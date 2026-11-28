@@ -184,14 +184,14 @@ test("an item runs on its own provider, else on the default", () => {
   const plain = Q.add(Q.emptyState(), described("b1"), "i1", 1).item;
   assert.equal(plain.provider, null);
   assert.equal(Q.providerOf(plain, "grok"), "grok");
-  assert.equal(Q.add(Q.emptyState(), Object.assign(described("b1"), { provider: "chatgpt" }), "i1", 1).item, null, "an unknown provider");
+  assert.equal(Q.add(Q.emptyState(), Object.assign(described("b1"), { provider: "bing" }), "i1", 1).item, null, "an unknown provider");
 });
 
 test("the provider can change only while the item waits or has failed", () => {
   let state = queueOf("b1", "b2");
   assert.equal(Q.find(Q.setProvider(state, "i0", "grok"), "i0").provider, "grok");
   assert.equal(Q.find(Q.setProvider(Q.setProvider(state, "i0", "grok"), "i0", null), "i0").provider, null, "back to the default");
-  assert.equal(Q.setProvider(state, "i0", "chatgpt"), state, "an unknown provider");
+  assert.equal(Q.setProvider(state, "i0", "bing"), state, "an unknown provider");
   state = Q.start(state, "i0", "deepseek");
   assert.equal(Q.setProvider(state, "i0", "grok"), state, "running");
   assert.equal(Q.setProvider(Q.finish(state, "i0"), "i0", "grok").items[0].provider, null, "done");

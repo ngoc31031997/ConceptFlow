@@ -66,9 +66,10 @@ test("the provider table names each provider's chat URL and host, and an unknown
   assert.equal(PR.find("grok").url, "https://grok.com/");
   assert.equal(PR.find("copilot").url, "https://copilot.com/");
   assert.equal(PR.find("deepseek").url, "https://chat.deepseek.com/");
-  assert.equal(PR.find("chatgpt"), null);
+  assert.equal(PR.find("chatgpt").url, "https://chatgpt.com/");
+  assert.equal(PR.find("bing"), null);
   assert.equal(PR.readDefault("grok"), "grok");
-  assert.equal(PR.readDefault("chatgpt"), "deepseek");
+  assert.equal(PR.readDefault("bing"), "deepseek");
   assert.equal(PR.readDefault(undefined), "deepseek");
   assert.equal(PR.nameOf("gemini"), "Gemini");
 });
