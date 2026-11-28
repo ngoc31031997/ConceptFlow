@@ -445,7 +445,6 @@ func TestCheckShot(t *testing.T) {
 		{"no subject", "VP-001", func(s *Shot) { s.Composition.Subject = "" }, nil, CheckShotEnum, "subject"},
 		{"main object without position", "VP-001", func(s *Shot) { s.Composition.MainObjectPosition = "" }, nil, CheckShotEnum, "vị trí của vật chính"},
 		{"position without main object", "VP-001", func(s *Shot) { s.Composition.MainObject = "" }, nil, CheckShotEnum, "không có vật chính"},
-		{"text over the word limit", "VP-001", func(s *Shot) { s.OnScreenText = []string{"một hai ba bốn năm"} }, nil, CheckShotText, "dài quá 4 từ"},
 		{"blank text", "VP-001", func(s *Shot) { s.OnScreenText = []string{" "} }, nil, CheckShotText, "trống"},
 		{"no frame", "VP-001", nil, func(s *StoryboardState) { delete(s.Frames, "SH-001") }, CheckShotFrame, "chưa có ảnh khung"},
 		{"stale frame", "VP-001", nil, func(s *StoryboardState) {
@@ -471,14 +470,11 @@ func TestCheckShot(t *testing.T) {
 			t.Errorf("%s: want a %s problem about %q, got %v", c.name, c.check, c.text, found)
 		}
 	}
-	noLimit := st
-	in2 := sbInput(t, nil)
-	in2.Seq.Concept.RepresentationRules.Typography.Labels.MaxWords = 0
 	long := good
-	long.OnScreenText = []string{"một hai ba bốn năm sáu"}
-	for _, p := range CheckShot(long, noLimit.ShotContextFor(in2, "VP-001", long)) {
+	long.OnScreenText = []string{"một hai ba bốn năm sáu bảy tám chín mười"}
+	for _, p := range CheckShot(long, sbShotContext(in, st, "VP-001", long)) {
 		if p.Check == CheckShotText {
-			t.Errorf("a concept without a word limit sets none: %v", p)
+			t.Errorf("a long line is wrapped when drawn, not rejected: %v", p)
 		}
 	}
 	if got := ShotChecksBlocking(good, sbShotContext(in, st, "VP-001", good)); len(got) != 0 {
@@ -548,7 +544,7 @@ func TestStoryboardChecks_BlockingAndWarnings(t *testing.T) {
 	bad := sbState(t, in)
 	u := bad.Units["VP-001"]
 	u.Shots[0].ScriptRefs = []string{"b1.1"}
-	u.Shots[0].OnScreenText = []string{"một hai ba bốn năm"}
+	u.Shots[0].OnScreenText = []string{" "}
 	bad.Units["VP-001"] = u
 	bad.Units["VP-099"] = UnitShots{Shots: []Shot{sbShot("SH-050", "b1.1")}}
 	m = byID(StoryboardChecks(in, bad))
@@ -693,7 +689,6 @@ func TestParseShotsReply(t *testing.T) {
 		"bad camera":                body(`["b2.1","b2.2"]`, strings.Replace(comp, "wide", "birdseye", 1), `[]`, assets),
 		"split_screen one object":   body(`["b2.1","b2.2"]`, strings.Replace(comp, "lower_left", "split_screen", 1), `[]`, assets),
 		"asset subject not in refs": body(`["b2.1","b2.2"]`, comp, `[]`, `[]`),
-		"text over the limit":       body(`["b2.1","b2.2"]`, comp, `["một hai ba bốn"]`, assets),
 		"blank text":                body(`["b2.1","b2.2"]`, comp, `[" "]`, assets),
 		"no purpose":                strings.Replace(body(`["b2.1","b2.2"]`, comp, `[]`, assets), `"so sánh"`, `""`, 1),
 	}

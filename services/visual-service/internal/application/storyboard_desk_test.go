@@ -306,8 +306,8 @@ func TestStoryboardDesk_ApproveAllLeavesShotsWithProblems(t *testing.T) {
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")))
 	f.must(f.desk.GenerateUnit(f.ctx, project, "VP-001", ""))
 	f.must(f.desk.GenerateUnit(f.ctx, project, "VP-002", ""))
-	// A shot whose text is too long for the rules cannot pass its checks.
-	f.must(f.desk.EditShot(f.ctx, project, "VP-002", "SH-002", jfields(t, map[string]any{"on_screen_text": []string{"một hai ba bốn năm sáu"}})))
+	// A shot whose text line is blank cannot pass its checks.
+	f.must(f.desk.EditShot(f.ctx, project, "VP-002", "SH-002", jfields(t, map[string]any{"on_screen_text": []string{" "}})))
 	st := f.must(f.desk.ApproveAll(f.ctx, project))
 	if st.ShotsApproved != 1 || unitOf(st, "VP-001").Shots[0].Status != domain.UnitApproved || unitOf(st, "VP-002").Shots[0].Status != domain.UnitPending {
 		t.Errorf("approved %d: %+v", st.ShotsApproved, unitOf(st, "VP-002").Shots[0].Problems)

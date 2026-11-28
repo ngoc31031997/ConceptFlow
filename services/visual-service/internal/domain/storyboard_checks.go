@@ -85,9 +85,6 @@ func CheckShot(sh Shot, ctx ShotContext) []ShotProblem {
 			add(CheckShotText, "%s: dòng chữ %d trống", sh.ShotID, i+1)
 			continue
 		}
-		if max := ctx.Typography.Labels.MaxWords; max > 0 && len(strings.Fields(t)) > max {
-			add(CheckShotText, "%s: dòng chữ «%s» dài quá %d từ của luật chữ", sh.ShotID, t, max)
-		}
 	}
 	switch {
 	case !ctx.Frame.Drawn():
