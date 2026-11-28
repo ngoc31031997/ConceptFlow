@@ -279,9 +279,6 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 			if strings.TrimSpace(t) == "" {
 				return nil, unreadable("shot %d có dòng chữ trống", n)
 			}
-			if max := ctx.Typography.Labels.MaxWords; max > 0 && len(strings.Fields(t)) > max {
-				return nil, unreadable("shot %d có dòng chữ «%s» dài quá %d từ của luật chữ", n, t, max)
-			}
 		}
 		sh := Shot{ScriptRefs: rs.ScriptRefs, ShotPurpose: rs.ShotPurpose, Composition: comp, ActionSummary: rs.ActionSummary,
 			OnScreenText: rs.OnScreenText, AssetRefs: rs.AssetRefs, Notes: rs.Notes, Status: UnitPending}

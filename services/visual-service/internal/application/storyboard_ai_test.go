@@ -184,7 +184,6 @@ func TestStoryboardAI_AShotReplyThatDoesNotFitStoresNothing(t *testing.T) {
 		"line outside the unit":       shotsReply(shotJSON([]string{"b2.1"}, nil, "x")),
 		"line of the unit uncovered":  shotsReply(strings.Replace(good, `["b1.1"]`, `[]`, 1)),
 		"position outside":            strings.Replace(shotsReply(good), "lower_left", "somewhere", 1),
-		"text longer than the rules":  shotsReply(shotJSON([]string{"b1.1"}, []string{"một hai ba bốn năm"}, "x")),
 		"no shot":                     `{"shots":[]}`,
 		"an id the machine writes":    strings.Replace(shotsReply(good), `{"script_refs"`, `{"shot_id":"SH-005","script_refs"`, 1),
 		"split_screen with one thing": strings.Replace(shotsReply(good), `"subject_position":"lower_left"`, `"subject_position":"split_screen"`, 1),
