@@ -1,7 +1,7 @@
 /**
  * The AI queue as it is kept in chrome.storage.local: items that run one
  * after another, each a plain HTTP request of ConceptFlow's API that the
- * service worker makes around a run on a provider (DeepSeek, Gemini or Grok):
+ * service worker makes around a run on a provider (DeepSeek, Gemini, Grok or Copilot):
  * the "prompt" and "paste" external-AI modes, or, for an item of kind "prompt",
  * a prompt the page already holds and a paste of the answer as `{raw}`.
  * An item names its provider, or null to run on the default at run time.
@@ -169,6 +169,11 @@
     return Object.assign({}, state, { items: state.items.filter(function (it) { return it.status === "running"; }) });
   }
 
+  /** Removes every finished item, leaving the waiting, running and failed ones. */
+  function clearDone(state) {
+    return Object.assign({}, state, { items: state.items.filter(function (it) { return it.status !== "done"; }) });
+  }
+
   function setPaused(state, paused) {
     return Object.assign({}, state, { paused: paused });
   }
@@ -212,7 +217,7 @@
     return { waiting: n.waiting, running: n.running, done: n.done, failed: n.failed, paused: state.paused };
   }
 
-  const api = { STATUSES, KINDS, emptyState, readState, readRequest, add, find, providerOf, setProvider, describe, next, start, setStage, finish, fail, retry, drop, clear, setPaused, recover, counts };
+  const api = { STATUSES, KINDS, emptyState, readState, readRequest, add, find, providerOf, setProvider, describe, next, start, setStage, finish, fail, retry, drop, clear, clearDone, setPaused, recover, counts };
   root.AiBridgeQueue = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

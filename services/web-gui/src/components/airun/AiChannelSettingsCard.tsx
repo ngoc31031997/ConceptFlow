@@ -12,7 +12,7 @@ import styles from "../../pages/AiModelSettingsPage.module.css";
 
 const CHANNEL_OPTIONS: { value: AiChannel; label: string }[] = [
   { value: "api", label: "API · model của hệ thống" },
-  { value: "extension", label: "Extension · DeepSeek, Gemini hoặc Grok qua AI Bridge" },
+  { value: "extension", label: "Extension · DeepSeek, Gemini, Grok hoặc Copilot qua AI Bridge" },
   { value: "manual", label: "Thủ công · chép prompt, dán câu trả lời" },
 ];
 

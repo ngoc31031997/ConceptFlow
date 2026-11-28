@@ -57,7 +57,7 @@ function QueuedSection<T>({ title, run, modes, disabled, onDone, onUnreadable, t
   if (!queued.available && !queued.outdated) {
     return (
       <p className={styles.hint} data-testid={`${testId}-extension-missing`}>
-        Cài extension ConceptFlow AI Bridge (tools/ai-bridge-extension) để chạy prompt bằng DeepSeek, Gemini hoặc Grok và tự dán kết quả.
+        Cài extension ConceptFlow AI Bridge (tools/ai-bridge-extension) để chạy prompt bằng DeepSeek, Gemini, Grok hoặc Copilot và tự dán kết quả.
       </p>
     );
   }

@@ -4,6 +4,7 @@ const PR = require("../src/providers.js");
 const DS = require("../src/providers/deepseek/selectors.js");
 const GS = require("../src/providers/gemini/selectors.js");
 const XS = require("../src/providers/grok/selectors.js");
+const CS = require("../src/providers/copilot/selectors.js");
 const { makePage } = require("./helpers/page.js");
 
 test("every provider has exactly the four basic selectors, all looked up on the whole page", () => {
@@ -40,6 +41,14 @@ test("Grok's Copy default is the first button of the toolbar under the answer", 
   assert.equal(XS.STORAGE_KEY, "grokSelectors");
 });
 
+test("Copilot's defaults find the Lexical input, the Send button, the reply and the Copy test id", () => {
+  const S = CS.resolve(undefined);
+  assert.equal(S.input, '[role="textbox"][data-lexical-editor="true"][contenteditable="true"]');
+  assert.equal(S.sendButton, 'button[aria-label="Send"]');
+  assert.equal(S.copyButton, 'button[data-testid="CopyButtonTestId"]');
+  assert.equal(CS.STORAGE_KEY, "copilotSelectors");
+});
+
 test("a non-blank override replaces its default, a blank one is ignored, and a broken one is reported and not used", () => {
   const page = makePage("<body></body>", "https://grok.com/");
   const S = XS.resolve({ copyButton: " button.copy ", answer: "div[", input: "  ", doneMarker: "gone" }, page.doc);
@@ -52,9 +61,10 @@ test("a non-blank override replaces its default, a blank one is ignored, and a b
 });
 
 test("the provider table names each provider's chat URL and host, and an unknown default falls back to DeepSeek", () => {
-  assert.deepEqual(PR.IDS, ["deepseek", "gemini", "grok"]);
+  assert.deepEqual(PR.IDS, ["deepseek", "gemini", "grok", "copilot", "kimi", "qwen", "chatgpt"]);
   assert.equal(PR.find("gemini").url, "https://gemini.google.com/app");
   assert.equal(PR.find("grok").url, "https://grok.com/");
+  assert.equal(PR.find("copilot").url, "https://copilot.com/");
   assert.equal(PR.find("deepseek").url, "https://chat.deepseek.com/");
   assert.equal(PR.find("chatgpt"), null);
   assert.equal(PR.readDefault("grok"), "grok");
@@ -71,5 +81,5 @@ test("the manifest has a host permission and a content script for every provider
     assert.ok(scripts.some((c) => c.world === "MAIN" && c.js.includes("src/adapter/clipboard-hook.js")), p.id + " clipboard hook in the page world");
     assert.ok(scripts.some((c) => c.js.includes("src/providers/" + p.id + "/adapter.js")), p.id + " adapter");
   });
-  assert.equal(manifest.version, "2.0.0");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });

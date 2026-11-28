@@ -1,5 +1,5 @@
 /**
- * Runs in the provider page's own world (DeepSeek, Gemini, Grok). The page's
+ * Runs in the provider page's own world (DeepSeek, Gemini, Grok, Copilot). The page's
  * Copy button puts the answer's original markdown on the clipboard; a
  * background tab is not allowed to read the clipboard, so instead this wraps
  * navigator.clipboard.writeText (and write, for a page that copies through a

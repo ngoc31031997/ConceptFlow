@@ -13,6 +13,10 @@
     { id: "deepseek", name: "DeepSeek", url: "https://chat.deepseek.com/", host: "chat.deepseek.com", match: "https://chat.deepseek.com/*", hasModes: true },
     { id: "gemini", name: "Gemini", url: "https://gemini.google.com/app", host: "gemini.google.com", match: "https://gemini.google.com/*", hasModes: false },
     { id: "grok", name: "Grok", url: "https://grok.com/", host: "grok.com", match: "https://grok.com/*", hasModes: false },
+    { id: "copilot", name: "Copilot", url: "https://copilot.com/", host: "copilot.com", match: "https://copilot.com/*", hasModes: false },
+    { id: "kimi", name: "Kimi", url: "https://www.kimi.com/", host: "www.kimi.com", match: "https://www.kimi.com/*", hasModes: false },
+    { id: "qwen", name: "Qwen", url: "https://chat.qwen.ai/", host: "chat.qwen.ai", match: "https://chat.qwen.ai/*", hasModes: false },
+    { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/", host: "chatgpt.com", match: "https://chatgpt.com/*", hasModes: false },
   ];
 
   /** Used when nothing valid is stored. */

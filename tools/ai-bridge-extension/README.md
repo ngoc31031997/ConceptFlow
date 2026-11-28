@@ -1,6 +1,6 @@
 # ConceptFlow AI Bridge
 
-Extension Chrome giúp ConceptFlow chạy prompt trên **DeepSeek**, **Gemini** hoặc **Grok** (bản web) thay cho việc chép/dán tay hoặc gọi API. Mọi lượt chạy đều đi qua **hàng đợi AI**:
+Extension Chrome giúp ConceptFlow chạy prompt trên **DeepSeek**, **Gemini**, **Grok** hoặc **Copilot**, **Kimi** **Qwen** hoặc **ChatGPT** (bản web) thay cho việc chép/dán tay hoặc gọi API. Mọi lượt chạy đều đi qua **hàng đợi AI**:
 
 - Ở bước 1–7, bấm **Thêm vào hàng đợi AI** (hộp thoại "Dùng AI ngoài", form làm lại, thanh chọn nơi sinh), hoặc **Thêm tất cả vào hàng đợi AI** (beat, ghi chú bàn giao, kế hoạch hình…).
 - Ở bước 3 · Nghiên cứu, bấm **Thêm vào hàng đợi AI** ở ô ② để AI tra web và trả bảng dữ kiện.
@@ -8,7 +8,7 @@ Extension Chrome giúp ConceptFlow chạy prompt trên **DeepSeek**, **Gemini** 
 Extension lấy prompt, mở tab chat mới của nhà cung cấp, chờ câu trả lời rồi gọi API ConceptFlow để lưu kết quả. ConceptFlow chỉ việc tải lại màn hình khi mục xong.
 
 - Dùng tài khoản web của bạn ở từng nhà cung cấp, không cần API key, không tốn tiền API.
-- Hỗ trợ: **DeepSeek** (`chat.deepseek.com`, mặc định), **Gemini** (`gemini.google.com/app`), **Grok** (`grok.com`). Extension **không đổi** chế độ hay model ở nhà cung cấp nào (kể cả DeepThink và Search của DeepSeek): mục chạy theo lựa chọn hiện có trong trang của họ.
+- Hỗ trợ: **DeepSeek** (`chat.deepseek.com`, mặc định), **Gemini** (`gemini.google.com/app`), **Grok** (`grok.com`), **Copilot** (`copilot.com`), **Kimi** (`www.kimi.com`), **Qwen Chat** (`chat.qwen.ai`), **ChatGPT** (`chatgpt.com`). Extension **không đổi** chế độ hay model ở nhà cung cấp nào (kể cả DeepThink và Search của DeepSeek): mục chạy theo lựa chọn hiện có trong trang của họ.
 - Dùng được cả khi ConceptFlow chưa cấu hình AI (không có API key).
 - Không gửi dữ liệu đi đâu khác ngoài các tab nhà cung cấp và API của ConceptFlow. Extension không có server riêng, không đọc trang nào khác ngoài ConceptFlow (`localhost:3000`) và ba trang AI trên.
 
@@ -20,7 +20,7 @@ Cần Google Chrome 111 trở lên (hoặc Edge, Brave, Arc, tức là trình du
 2. Bật **Developer mode** (góc trên bên phải).
 3. Bấm **Load unpacked** và chọn thư mục này: `tools/ai-bridge-extension` trong repo ConceptFlow.
 4. Extension **ConceptFlow AI Bridge** hiện trong danh sách. Nên ghim nó lên thanh công cụ: bấm icon để mở popup **Hàng đợi AI** và **Cài đặt**.
-5. Mở trang của từng nhà cung cấp bạn định dùng (`chat.deepseek.com`, `gemini.google.com`, `grok.com`) và **đăng nhập** một lần. Extension dùng phiên đăng nhập này.
+5. Mở trang của từng nhà cung cấp bạn định dùng (`chat.deepseek.com`, `gemini.google.com`, `grok.com`, `copilot.com`) và **đăng nhập** một lần. Extension dùng phiên đăng nhập này.
 6. Tải lại tab ConceptFlow nếu nó đang mở, để extension được nạp vào trang.
 
 Cập nhật extension sau khi kéo code mới (bản 2.0 đổi giao thức, nên **bắt buộc**): vào `chrome://extensions`, bấm nút ↻ trên thẻ của extension, rồi tải lại tab ConceptFlow và các tab nhà cung cấp. ConceptFlow gặp extension cũ thì hiện dòng "Cập nhật extension ConceptFlow AI Bridge lên bản mới" và không bật nút chạy.
@@ -50,7 +50,7 @@ Mọi lượt AI ở bước 1–7 (viết ý tưởng, đánh giá, brief, câu
 ### Chọn nhà cung cấp
 
 - **Mặc định**: trang **Cài đặt** của extension (popup → Cài đặt → Mở cài đặt) có ô **Nhà cung cấp mặc định**. Mục không chọn riêng chạy trên nhà cung cấp mặc định **tại lúc tới lượt**.
-- **Từng mục**: ở popup, mỗi mục chờ hoặc lỗi có ô chọn "Mặc định (DeepSeek) / DeepSeek / Gemini / Grok". Khoá khi mục đang chạy hoặc đã xong. Mục lỗi vì một nhà cung cấp (hết hạn đăng nhập, đổi giao diện) có thể đổi sang nhà cung cấp khác rồi **Thử lại**.
+- **Từng mục**: ở popup, mỗi mục chờ hoặc lỗi có ô chọn "Mặc định (DeepSeek) / DeepSeek / Gemini / Grok / Copilot". Khoá khi mục đang chạy hoặc đã xong. Mục lỗi vì một nhà cung cấp (hết hạn đăng nhập, đổi giao diện) có thể đổi sang nhà cung cấp khác rồi **Thử lại**.
 
 ## Hàng đợi AI
 
@@ -162,4 +162,4 @@ Thêm trang AI khác: thêm một dòng vào `src/providers.js`, viết `src/pro
 
 ## Lưu ý
 
-Extension tự động thao tác trên giao diện web của DeepSeek, Gemini và Grok thay bạn. Hãy dùng ở mức Creator bấm thêm mục khi cần, đúng như cách bạn tự làm bằng tay, và tự kiểm tra điều khoản sử dụng của từng nhà cung cấp.
+Extension tự động thao tác trên giao diện web của DeepSeek, Gemini, Grok và Copilot thay bạn. Hãy dùng ở mức Creator bấm thêm mục khi cần, đúng như cách bạn tự làm bằng tay, và tự kiểm tra điều khoản sử dụng của từng nhà cung cấp.

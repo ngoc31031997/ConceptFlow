@@ -34,6 +34,9 @@ When implementing:
 - Exception: a change that touches only `tools/ai-bridge-extension/` gets no worktree. Create its `fix/...` or `feature/cr-<NNN>-<slug>` branch in the primary checkout and edit the files in `tools/ai-bridge-extension/` there, so Chrome loads the change at once (Reload on `chrome://extensions`). Check first that the primary checkout is on a clean `main` and that no other session is using it; `/deliver` then switches it back to `main` when merging.
 - Before designing a CR, check the other open CRs/fixes for a dependency (it needs another CR delivered first) or an overlap (both change the same feature, files, contract or table), and tell the Creator before going on.
 
+## AI Bridge extension versioning
+- Every change to `tools/ai-bridge-extension/` bumps `version` in its `manifest.json` (semver `X.Y.Z`): a bug fix raises Z (`x.x.x+1`), a new feature raises Y and resets Z (`x.x+1.0`), a big update raises X and resets Y and Z (`x+1.0.0`). Bump it in the same change, so the Creator sees the new version on `chrome://extensions` after Reload.
+
 ## Git commit policy
 - Auto-commit (and push, once a remote is configured) is enabled for this project — no need to ask permission before each commit.
 - **CRITICAL**: Only commit after the user has given explicit approval for the stage/step whose artifacts are being committed (e.g., after they respond "ok"/"approve"/"go" to a stage's completion message). Do NOT commit immediately after generating artifacts, even if a stage is otherwise complete — generated-but-unapproved work must stay uncommitted until approval lands.

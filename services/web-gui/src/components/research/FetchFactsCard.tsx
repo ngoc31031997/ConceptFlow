@@ -131,7 +131,7 @@ export function FetchFactsCard({ projectId, questions, pastes, message, busy, lo
               </p>
             ) : (
               <p className={styles.hint} data-testid="research-bridge-missing">
-                Cài extension ConceptFlow AI Bridge (tools/ai-bridge-extension) để chạy prompt bằng DeepSeek, Gemini hoặc Grok và tự đọc kết quả.
+                Cài extension ConceptFlow AI Bridge (tools/ai-bridge-extension) để chạy prompt bằng DeepSeek, Gemini, Grok hoặc Copilot và tự đọc kết quả.
               </p>
             )}
           </div>

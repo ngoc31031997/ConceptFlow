@@ -21,7 +21,7 @@ export const CHANNEL_LABEL: Record<AiChannel, string> = {
 
 const CHANNEL_HINT: Record<AiChannel, string> = {
   api: "Model của hệ thống (đặt ở thẻ Chạy AI)",
-  extension: "DeepSeek, Gemini hoặc Grok qua AI Bridge",
+  extension: "DeepSeek, Gemini, Grok hoặc Copilot qua AI Bridge",
   manual: "Tự chép prompt, dán câu trả lời",
 };
 

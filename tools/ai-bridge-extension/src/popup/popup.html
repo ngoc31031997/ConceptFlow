@@ -15,13 +15,15 @@
   <div class="bar">
     <button type="button" id="toggle" class="primary"></button>
     <button type="button" id="clear">Xoá hàng</button>
+    <button type="button" id="clear-done">Xoá mục xong</button>
+    <button type="button" id="goto-failed">Tới mục lỗi</button>
     <span id="summary" role="status"></span>
   </div>
   <ol id="items"></ol>
   <p id="empty" class="hint">Chưa có mục nào. Ở ConceptFlow, bấm "Thêm vào hàng đợi AI" ở bước muốn chạy bằng AI ngoài.</p>
 </section>
 <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-  <p class="hint">Nhà cung cấp mặc định và selector của DeepSeek, Gemini, Grok chỉnh ở trang cài đặt. Khi một trang AI đổi giao diện, extension cần selector mới; trang cài đặt cho phép sửa và kiểm tra từng selector trên tab của nhà cung cấp đó.</p>
+  <p class="hint">Nhà cung cấp mặc định và selector của DeepSeek, Gemini, Grok, Copilot chỉnh ở trang cài đặt. Khi một trang AI đổi giao diện, extension cần selector mới; trang cài đặt cho phép sửa và kiểm tra từng selector trên tab của nhà cung cấp đó.</p>
   <button type="button" id="open-options" class="primary">Mở cài đặt</button>
 </section>
 <script src="../providers.js"></script>

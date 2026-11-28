@@ -28,6 +28,10 @@
   const summary = document.getElementById("summary");
   const toggle = document.getElementById("toggle");
   const clear = document.getElementById("clear");
+  const clearDone = document.getElementById("clear-done");
+  const gotoFailed = document.getElementById("goto-failed");
+  /** Index (among failed items) of the one last scrolled to, so repeated clicks walk through them. */
+  let failedCursor = -1;
   let state = Q.emptyState();
   let defaultId = PR.FALLBACK_ID;
 
@@ -134,11 +138,23 @@
     if (n.done) parts.push(n.done + " xong");
     summary.textContent = parts.join(" · ");
     toggle.textContent = state.paused ? "Chạy tiếp" : "Tạm dừng";
+    clearDone.disabled = n.done === 0;
+    gotoFailed.disabled = n.failed === 0;
     clear.disabled = state.items.every(function (it) { return it.status === "running"; });
   }
 
   toggle.addEventListener("click", function () { send({ kind: state.paused ? "queue_resume" : "queue_pause" }); });
   clear.addEventListener("click", function () { send({ kind: "queue_clear" }); });
+  clearDone.addEventListener("click", function () { send({ kind: "queue_clear_done" }); });
+  gotoFailed.addEventListener("click", function () {
+    const failed = list.querySelectorAll('li[data-status="failed"]');
+    if (!failed.length) return;
+    failedCursor = (failedCursor + 1) % failed.length;
+    const target = failed[failedCursor];
+    list.scrollTo({ top: target.offsetTop - list.offsetTop, behavior: "smooth" });
+    target.classList.add("flash");
+    setTimeout(function () { target.classList.remove("flash"); }, 1200);
+  });
   document.getElementById("open-options").addEventListener("click", function () { chrome.runtime.openOptionsPage(); });
 
   const tabs = ["queue", "settings"];

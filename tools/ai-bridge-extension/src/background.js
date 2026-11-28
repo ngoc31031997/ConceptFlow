@@ -1,7 +1,7 @@
 /**
  * Service worker: runs the AI queue (queue.js, kept in chrome.storage.local).
  * Each item in turn gets its prompt from the API (or carries it), opens a
- * chat tab of its provider (DeepSeek, Gemini or Grok), hands the prompt to
+ * chat tab of its provider (DeepSeek, Gemini, Grok or Copilot), hands the prompt to
  * that provider's adapter once the tab is ready, and has the API read the
  * answer the adapter brings back, with no ConceptFlow tab needed. One run at
  * a time; the run is kept in chrome.storage.session (see jobs.js). A failed
@@ -271,6 +271,7 @@ async function queueCommand(message) {
     if (message.kind === "queue_retry") return Q.retry(state, message.id);
     if (message.kind === "queue_drop") return Q.drop(state, message.id);
     if (message.kind === "queue_clear") return Q.clear(state);
+    if (message.kind === "queue_clear_done") return Q.clearDone(state);
     if (message.kind === "queue_set_provider") return Q.setProvider(state, message.id, message.provider === "" ? null : message.provider);
     return state;
   });
@@ -281,7 +282,7 @@ async function queueCommand(message) {
   await pump();
 }
 
-const QUEUE_COMMANDS = ["queue_pause", "queue_resume", "queue_retry", "queue_drop", "queue_clear", "queue_cancel", "queue_set_provider"];
+const QUEUE_COMMANDS = ["queue_pause", "queue_resume", "queue_retry", "queue_drop", "queue_clear", "queue_clear_done", "queue_cancel", "queue_set_provider"];
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message) return false;

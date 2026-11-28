@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ConceptFlow AI Bridge",
-  "version": "2.0.0",
-  "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini hoặc Grok (web), chờ câu trả lời rồi đưa về ConceptFlow.",
+  "version": "2.4.0",
+  "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini, Grok, Copilot, Kimi, Qwen hoặc ChatGPT (web), chờ câu trả lời rồi đưa về ConceptFlow.",
   "minimum_chrome_version": "111",
   "permissions": [
     "tabs",
@@ -12,6 +12,10 @@
     "https://chat.deepseek.com/*",
     "https://gemini.google.com/*",
     "https://grok.com/*",
+    "https://copilot.com/*",
+    "https://www.kimi.com/*",
+    "https://chat.qwen.ai/*",
+    "https://chatgpt.com/*",
     "http://localhost:8080/*",
     "http://127.0.0.1:8080/*"
   ],
@@ -35,7 +39,11 @@
       "matches": [
         "https://chat.deepseek.com/*",
         "https://gemini.google.com/*",
-        "https://grok.com/*"
+        "https://grok.com/*",
+        "https://copilot.com/*",
+        "https://www.kimi.com/*",
+        "https://chat.qwen.ai/*",
+        "https://chatgpt.com/*"
       ],
       "js": [
         "src/adapter/clipboard-hook.js"
@@ -85,6 +93,66 @@
         "src/adapter/selector-kit.js",
         "src/providers/grok/selectors.js",
         "src/providers/grok/adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://copilot.com/*"
+      ],
+      "js": [
+        "src/providers.js",
+        "src/protocol.js",
+        "src/adapter/answer.js",
+        "src/adapter/core.js",
+        "src/adapter/selector-kit.js",
+        "src/providers/copilot/selectors.js",
+        "src/providers/copilot/adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.kimi.com/*"
+      ],
+      "js": [
+        "src/providers.js",
+        "src/protocol.js",
+        "src/adapter/answer.js",
+        "src/adapter/core.js",
+        "src/adapter/selector-kit.js",
+        "src/providers/kimi/selectors.js",
+        "src/providers/kimi/adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chat.qwen.ai/*"
+      ],
+      "js": [
+        "src/providers.js",
+        "src/protocol.js",
+        "src/adapter/answer.js",
+        "src/adapter/core.js",
+        "src/adapter/selector-kit.js",
+        "src/providers/qwen/selectors.js",
+        "src/providers/qwen/adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "src/providers.js",
+        "src/protocol.js",
+        "src/adapter/answer.js",
+        "src/adapter/core.js",
+        "src/adapter/selector-kit.js",
+        "src/providers/chatgpt/selectors.js",
+        "src/providers/chatgpt/adapter.js"
       ],
       "run_at": "document_idle"
     }

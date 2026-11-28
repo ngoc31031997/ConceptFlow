@@ -7,13 +7,16 @@ const BRIDGE_VERSION = 2;
 const LEGACY_VERSION = 1;
 
 /** The outside AI sites the extension can drive. */
-export type AiBridgeProvider = "deepseek" | "gemini" | "grok";
+export type AiBridgeProvider = "deepseek" | "gemini" | "grok" | "copilot" | "kimi" | "qwen";
 
 /** Display names of the providers, for text that names the one an item runs on. */
 export const PROVIDER_NAMES: Record<AiBridgeProvider, string> = {
   deepseek: "DeepSeek",
   gemini: "Gemini",
   grok: "Grok",
+  copilot: "Copilot",
+  kimi: "Kimi",
+  qwen: "Qwen",
 };
 
 /** The name to show for a provider id the extension reported; an unknown id is shown as is. */

@@ -14,6 +14,13 @@ function queueOf(...keys) {
   return state;
 }
 
+test("clearDone removes only finished items", () => {
+  let state = queueOf("a", "b");
+  state = Q.finish(Q.start(state, "i0", "deepseek"), "i0");
+  state = Q.fail(Q.start(state, "i1", "deepseek"), "i1", "x", "");
+  assert.deepEqual(Q.clearDone(state).items.map((it) => it.id), ["i1"]);
+});
+
 test("an item is added once per request, even when the page asks again", () => {
   const first = Q.add(Q.emptyState(), described("b1"), "i1", 1);
   assert.equal(first.added, true);
