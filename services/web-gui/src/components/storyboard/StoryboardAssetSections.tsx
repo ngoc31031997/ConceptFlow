@@ -680,7 +680,7 @@ export function StoryboardAssetDrawSection({
             variant="primary"
             onClick={() => {
               drawn.forEach((a) => onToggle(a.asset_id, false));
-              void storyboard.approveAssets(drawn.map((a) => a.asset_id), projectName);
+              void storyboard.approveAssets(projectName);
             }}
             disabled={disabled}
             data-testid="sb-assets-approve-all"

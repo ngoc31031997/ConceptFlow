@@ -434,6 +434,23 @@ describe("StoryboardStepPage", () => {
       expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-open")).toBeInTheDocument();
     });
 
+    it("approves every drawn asset with one button and sends the video's title", async () => {
+      const approveAll = vi.spyOn(apiClient, "approveDrawnStoryboardAssets").mockResolvedValue(
+        baseState({
+          assets: {
+            approved: false,
+            approved_count: 3,
+            items: baseState().assets.items.map((a) => ({ ...a, status: "approved" as const })),
+            ...detailCounts(baseState().assets.items),
+          },
+        }),
+      );
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-assets-approve-all"));
+      await waitFor(() => expect(approveAll).toHaveBeenCalledWith("p1", "Hố đen"));
+      await waitFor(() => expect(screen.queryByTestId("sb-assets-approve-all")).toBeNull());
+    });
+
     it("reopens an approved asset to edit it when the Creator takes the approval back", async () => {
       const unapprove = vi.spyOn(apiClient, "unapproveStoryboardAsset").mockResolvedValue(
         baseState({

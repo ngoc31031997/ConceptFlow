@@ -16,6 +16,8 @@ var (
 	ErrAssetsMissing = errors.New("tài sản của video chưa đủ hoặc chưa duyệt hết")
 	// ErrAssetNoDetail: an asset is drawn only once it has its detail (a portrayal).
 	ErrAssetNoDetail = errors.New("tài sản chưa có chi tiết, viết chi tiết trước khi vẽ")
+	// ErrNothingToApprove: approving all drawn assets found none that is drawn and not approved.
+	ErrNothingToApprove = errors.New("không có tài sản đã vẽ nào chờ duyệt")
 	// ErrAssetListNotApproved: assets are drawn only once the Creator approved
 	// the asset list as it stands.
 	ErrAssetListNotApproved = errors.New("duyệt danh sách tài sản trước khi vẽ")

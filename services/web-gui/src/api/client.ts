@@ -4445,6 +4445,11 @@ export function approveStoryboardAsset(projectId: string, assetId: string, proje
   return sendStoryboard(projectId, "POST", `/assets/${assetId}/approve`, { project_name: projectName });
 }
 
+/** Approves every drawn asset in one call; `projectName` goes into the library descriptions. */
+export function approveDrawnStoryboardAssets(projectId: string, projectName: string): Promise<StoryboardState> {
+  return sendStoryboard(projectId, "POST", "/assets/approve-drawn", { project_name: projectName });
+}
+
 /** Takes an asset back to "drawn". */
 export function unapproveStoryboardAsset(projectId: string, assetId: string): Promise<StoryboardState> {
   return sendStoryboard(projectId, "POST", `/assets/${assetId}/unapprove`);

@@ -31,6 +31,7 @@ describe('storyboard routing', () => {
     ['post', `${base}/assets/unapprove`],
     ['put', `${base}/assets/AST-HERO-001`],
     ['delete', `${base}/assets/AST-HERO-001`],
+    ['post', `${base}/assets/approve-drawn`],
     ['post', `${base}/assets/AST-HERO-001/approve`],
     ['post', `${base}/assets/AST-HERO-001/unapprove`],
     ['delete', `${base}/units/VP-001/shots/SH-001`],

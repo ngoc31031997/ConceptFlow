@@ -80,6 +80,28 @@ func TestStoryboardDesk_DrawingNeedsAKitAndApprovalNeedsADrawing(t *testing.T) {
 	}
 }
 
+func TestStoryboardDesk_ApproveDrawnAssetsApprovesOnlyDrawnOnes(t *testing.T) {
+	f := newSbFixture(t)
+	f.must(f.desk.AddAsset(f.ctx, project, jfields(t, map[string]any{"concept_id": "astro", "name": "Astro", "portrayal": "p"})))
+	f.must(f.desk.AddAsset(f.ctx, project, jfields(t, map[string]any{"concept_id": "disk", "name": "Disk", "portrayal": "p"})))
+	f.must(f.desk.ApproveAssets(f.ctx, project))
+	if _, err := f.desk.ApproveDrawnAssets(f.ctx, project, "Hố đen"); !errors.Is(err, domain.ErrNothingToApprove) {
+		t.Fatalf("nothing drawn: want ErrNothingToApprove, got %v", err)
+	}
+	f.must(f.desk.DrawAsset(f.ctx, project, "AST-ASTRO-001"))
+	st := f.must(f.desk.ApproveDrawnAssets(f.ctx, project, " Hố đen "))
+	if len(f.rendering.approves) != 1 || f.rendering.approves[0].ProjectName != "Hố đen" || f.rendering.approves[0].RefID != "R12" {
+		t.Errorf("approve requests %+v", f.rendering.approves)
+	}
+	got := map[string]string{}
+	for _, a := range st.Assets.Items {
+		got[a.AssetID] = string(a.Status)
+	}
+	if got["AST-ASTRO-001"] != string(domain.AssetApproved) || got["AST-DISK-001"] == string(domain.AssetApproved) {
+		t.Errorf("statuses %v", got)
+	}
+}
+
 func TestStoryboardDesk_DrawRedrawApproveReachRenderingWithTheStyleOfStep8(t *testing.T) {
 	f := newSbFixture(t)
 	f.must(f.desk.AddAsset(f.ctx, project, jfields(t, map[string]any{"concept_id": "astro", "name": "Astro", "portrayal": "p"})))

@@ -69,6 +69,9 @@ func (f *fakeStoryboard) ApproveAsset(_ context.Context, _ string, id, name stri
 func (f *fakeStoryboard) UnapproveAsset(_ context.Context, _ string, id string) (*application.StoryboardScreen, error) {
 	return f.ret("unapprove-asset:" + id)
 }
+func (f *fakeStoryboard) ApproveDrawnAssets(_ context.Context, _ string, name string) (*application.StoryboardScreen, error) {
+	return f.ret("approve-drawn:" + name)
+}
 func (f *fakeStoryboard) ApproveAssets(context.Context, string) (*application.StoryboardScreen, error) {
 	return f.ret("approve-assets")
 }
@@ -154,6 +157,8 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"POST", base + "/assets/AST-ASTRO-001/draw", "", "draw:AST-ASTRO-001"},
 		{"POST", base + "/assets/AST-ASTRO-001/redraw", `{"note":"to hơn"}`, "redraw:AST-ASTRO-001:to hơn"},
 		{"POST", base + "/assets/AST-ASTRO-001/fix", `{"code":"c","error":{"kind":"syntax","message":"m","line":3,"snippet":"s"},"redraw":true}`, "fix:AST-ASTRO-001:c:syntax:m:3:true"},
+		{"POST", base + "/assets/approve-drawn", `{"project_name":"Hố đen"}`, "approve-drawn:Hố đen"},
+		{"POST", base + "/assets/approve-drawn", "", "approve-drawn:"},
 		{"POST", base + "/assets/AST-ASTRO-001/approve", "", "approve-asset:AST-ASTRO-001:"},
 		{"POST", base + "/assets/AST-ASTRO-001/approve", `{"project_name":"Hố đen"}`, "approve-asset:AST-ASTRO-001:Hố đen"},
 		{"GET", base + "/assets/AST-ASTRO-001/preview", "", "preview:AST-ASTRO-001"},

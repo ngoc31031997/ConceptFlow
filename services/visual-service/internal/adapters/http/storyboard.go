@@ -27,6 +27,7 @@ type storyboardDesk interface {
 	FixAsset(ctx context.Context, projectID, assetID string, fix application.AssetDrawFix, redraw bool) (*application.StoryboardScreen, error)
 	ApproveAsset(ctx context.Context, projectID, assetID, projectName string) (*application.StoryboardScreen, error)
 	UnapproveAsset(ctx context.Context, projectID, assetID string) (*application.StoryboardScreen, error)
+	ApproveDrawnAssets(ctx context.Context, projectID, projectName string) (*application.StoryboardScreen, error)
 	ApproveAssets(ctx context.Context, projectID string) (*application.StoryboardScreen, error)
 	UnapproveAssets(ctx context.Context, projectID string) (*application.StoryboardScreen, error)
 	Generate(ctx context.Context, projectID, note string) (*application.StoryboardScreen, error)
@@ -71,6 +72,7 @@ func (rt *Router) mountStoryboard(r chi.Router) {
 		r.With(externalAI).Post("/assets/{aid}/draw", rt.sbDrawAsset)
 		r.With(externalAI).Post("/assets/{aid}/redraw", rt.sbRedrawAsset)
 		r.With(externalAI).Post("/assets/{aid}/fix", rt.sbFixAsset)
+		r.Post("/assets/approve-drawn", rt.sbApproveDrawnAssets)
 		r.Post("/assets/{aid}/approve", rt.sbApproveAsset)
 		r.Get("/assets/{aid}/preview", rt.sbAssetPreview)
 		r.Post("/assets/{aid}/unapprove", sbParam(sb.UnapproveAsset, "aid"))
@@ -181,6 +183,20 @@ func (rt *Router) sbApproveAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := rt.storyboard.ApproveAsset(r.Context(), pid(r), chi.URLParam(r, "aid"), in.ProjectName)
+	writeConcept(w, st, err)
+}
+
+// sbApproveDrawnAssets approves every drawn asset in one call; the body is
+// optional and may name the project the library descriptions are written with.
+func (rt *Router) sbApproveDrawnAssets(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ProjectName string `json:"project_name"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	st, err := rt.storyboard.ApproveDrawnAssets(r.Context(), pid(r), in.ProjectName)
 	writeConcept(w, st, err)
 }
 

@@ -673,6 +673,32 @@ func (d *StoryboardDesk) AssetPreview(ctx context.Context, projectID, assetID st
 	return d.rendering.AssetPreview(ctx, projectID, assetID)
 }
 
+// ApproveDrawnAssets approves every asset that is drawn and not approved yet,
+// in list order, each one as ApproveAsset does. It stops at the first asset
+// rendering refuses and returns that error; the assets approved before it stay
+// approved. With no drawn asset to approve it fails with domain.ErrNothingToApprove.
+func (d *StoryboardDesk) ApproveDrawnAssets(ctx context.Context, projectID, projectName string) (*StoryboardScreen, error) {
+	data, err := d.load(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(projectName)
+	approved := 0
+	for _, a := range data.assets {
+		if a.Status != domain.AssetDrawn {
+			continue
+		}
+		if _, err := d.rendering.ApproveAsset(ctx, projectID, a.AssetID, AssetApproveRequest{RefID: data.refID, ProjectName: name}); err != nil {
+			return nil, err
+		}
+		approved++
+	}
+	if approved == 0 {
+		return nil, domain.ErrNothingToApprove
+	}
+	return d.State(ctx, projectID)
+}
+
 // UnapproveAsset puts an asset back to drawn.
 func (d *StoryboardDesk) UnapproveAsset(ctx context.Context, projectID, assetID string) (*StoryboardScreen, error) {
 	return d.assetAction(ctx, projectID, assetID, func(*storyboardData) (ProjectAsset, error) {
