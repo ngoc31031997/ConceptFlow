@@ -18,7 +18,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-ERROR_TAGS = {"pattern": "S1", "image": "S1", "text": "S1", "foreignObject": "S1"}
+#: Thẻ trái luật S1 chỉ cảnh báo: Creator xem hình rồi tự quyết duyệt hay vẽ lại.
+WARN_TAGS = {"pattern": "S1", "image": "S1", "text": "S1", "foreignObject": "S1"}
 GRADIENT_TAGS = {"linearGradient", "radialGradient"}
 ID_TAGS = GRADIENT_TAGS | {"clipPath", "mask"}
 FORBIDDEN_CALLS = {"Math.random(": "S22", "Date.now(": "S22", "setTimeout(": "S22", "setInterval(": "S22"}
@@ -78,9 +79,9 @@ def check_style(
     for m in TAG_RE.finditer(code):
         tag, attrs = m.group(1), m.group(2)
         line = _line(code, m.start())
-        if tag in ERROR_TAGS:
-            msg = f"không dùng <{tag}> — hình không có hoạ tiết, chữ hay ảnh"
-            errors.append(StyleFinding(ERROR_TAGS[tag], msg, line))
+        if tag in WARN_TAGS:
+            msg = f"không nên dùng <{tag}> — hình không có hoạ tiết, chữ hay ảnh"
+            warnings.append(StyleFinding(WARN_TAGS[tag], msg, line))
             continue
         if tag == "filter" or (tag.startswith("fe") and tag[2:3].isupper()):
             msg = f"không tự viết <{tag}> — bóng, hạt, quầng sáng do kit tính qua <Shape material>"

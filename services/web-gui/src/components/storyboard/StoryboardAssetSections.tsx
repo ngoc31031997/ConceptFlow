@@ -608,6 +608,7 @@ export function StoryboardAssetDrawSection({
   const [foldersError, setFoldersError] = useState<string | null>(null);
   const [session, setSession] = useState<DrawSession | null>(null);
   const toDraw = assetsToDraw(state);
+  const drawn = state.assets.items.filter((a) => a.status === "drawn");
   const disabled = readOnly || storyboard.busy || storyboard.running !== null || session !== null;
   const drawing = session ? state.assets.items.find((a) => a.asset_id === session.assetId) : undefined;
 
@@ -672,6 +673,22 @@ export function StoryboardAssetDrawSection({
           />
         ))}
       </div>
+      {drawn.length > 0 && (
+        <div className={researchStyles.actions}>
+          <span className={researchStyles.grow} />
+          <Button
+            variant="primary"
+            onClick={() => {
+              drawn.forEach((a) => onToggle(a.asset_id, false));
+              void storyboard.approveAssets(drawn.map((a) => a.asset_id), projectName);
+            }}
+            disabled={disabled}
+            data-testid="sb-assets-approve-all"
+          >
+            Duyệt tất cả hình đã vẽ · {drawn.length}
+          </Button>
+        </div>
+      )}
       {session && drawing && (
         <AssetDrawDialog
           key={session.assetId}

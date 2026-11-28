@@ -89,6 +89,8 @@ export interface StoryboardControls {
   deleteShot: (unitId: string, shotId: string) => Promise<void>;
   approveAsset: (assetId: string, projectName: string) => Promise<boolean>;
   unapproveAsset: (assetId: string) => Promise<boolean>;
+  /** Approves the given drawn assets one after another; stops at the first failure and reloads. */
+  approveAssets: (assetIds: string[], projectName: string) => Promise<boolean>;
   approveAssetList: () => Promise<boolean>;
   unapproveAssetList: () => Promise<boolean>;
   approveShot: (unitId: string, shotId: string) => Promise<boolean>;
@@ -223,6 +225,16 @@ export function useStoryboard(projectId: string): StoryboardControls {
     approveAsset: (assetId, projectName) =>
       act(() => approveStoryboardAsset(projectId, assetId, projectName)),
     unapproveAsset: (assetId) => act(() => unapproveStoryboardAsset(projectId, assetId)),
+    approveAssets: async (assetIds, projectName) => {
+      const ok = await act(async () => {
+        let last: StoryboardState | null = null;
+        for (const id of assetIds) last = await approveStoryboardAsset(projectId, id, projectName);
+        if (!last) throw new Error("Không có tài sản nào để duyệt.");
+        return last;
+      });
+      if (!ok) await reload();
+      return ok;
+    },
     approveAssetList: () => act(() => approveStoryboardAssetList(projectId)),
     unapproveAssetList: () => act(() => unapproveStoryboardAssetList(projectId)),
     approveShot: (unitId, shotId) => act(() => approveStoryboardShot(projectId, unitId, shotId)),

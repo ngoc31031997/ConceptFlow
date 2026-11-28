@@ -52,13 +52,21 @@ def test_hinh_sach_khong_co_gi():
 
 
 @pytest.mark.parametrize("insert", [
-    '<pattern id={p} />',
+    '<pattern />',
     '<text x={1}>Hi</text>',
     '<image href="x.png" />',
+    '<foreignObject />',
+])
+def test_pattern_text_and_image_tags_only_warn(insert):
+    errors, warnings = rules(CLEAN.replace("<g transform", insert + "<g transform", 1))
+    assert errors == [] and "S1" in warnings, insert
+
+
+@pytest.mark.parametrize("insert", [
     '<filter id={f}><feGaussianBlur stdDeviation={2} /></filter>',
     '<feDropShadow dx={2} />',
 ])
-def test_the_forbidden_tags_and_hand_written_filters_block_saving(insert):
+def test_hand_written_filters_block_saving(insert):
     errors, _ = rules(CLEAN.replace("<g transform", insert + "<g transform", 1))
     assert errors and set(errors) == {"S1"}, insert
 
