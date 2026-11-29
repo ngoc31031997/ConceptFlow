@@ -159,7 +159,17 @@
     }
 
     function answers(S) {
-      return queryAll(S.answer, "answer");
+      return S.answer ? queryAll(S.answer, "answer") : [];
+    }
+
+    /** Every Copy button on the page; the only thing a provider with no answer selector is read by. */
+    function copies(S) {
+      return S.copyButton ? queryAll(S.copyButton, "copyButton") : [];
+    }
+
+    /** What is counted before the prompt is sent: answers, or Copy buttons when the provider has no answer selector. */
+    function countOf(S) {
+      return S.answer ? answers(S).length : copies(S).length;
     }
 
     /** The Copy button of `answer`: the first Copy match inside it or after where it starts. */
@@ -272,6 +282,48 @@
       });
     }
 
+    /**
+     * For a provider with no answer selector: the answer is complete when a Copy
+     * button newer than the ones before the prompt was sent is on the page, is
+     * not one already rejected (`skip`), and the page has stopped changing.
+     * The last Copy button is the one under the newest answer.
+     */
+    async function waitForCopy(S, countBefore, deadline, skip) {
+      let changedAt = Date.now();
+      let loggedAt = 0;
+      const observer = new win.MutationObserver(function () {
+        changedAt = Date.now();
+      });
+      observer.observe(doc.body, { childList: true, subtree: true, characterData: true });
+      try {
+        for (;;) {
+          checkStillRunning(deadline);
+          const all = copies(S);
+          const last = all.length > countBefore ? all[all.length - 1] : null;
+          const quietMs = Date.now() - changedAt;
+          if (last && !skip.has(last) && quietMs >= T.STABLE_MS) {
+            log("câu trả lời xong, đã có nút Copy mới");
+            return { answer: null, copy: last };
+          }
+          if (Date.now() - loggedAt >= T.DIAGNOSE_EVERY_MS) {
+            loggedAt = Date.now();
+            log(
+              "đang chờ:",
+              "nút Copy=" + all.length + " (trước khi gửi " + countBefore + ")",
+              "trang đứng yên " + Math.round(quietMs / 1000) + "s",
+              "tab " + (doc.hidden ? "nền" : "đang xem"),
+            );
+          }
+          if (!last && quietMs >= T.STALLED_MS) {
+            throw new RunError("ui_changed", "không thấy \"Nút Copy\" (" + S.copyButton + ") mới sau khi gửi; trên trang có " + all.length + " nút khớp, trước khi gửi có " + countBefore);
+          }
+          await waitForPageChange(T.TICK_MS);
+        }
+      } finally {
+        observer.disconnect();
+      }
+    }
+
     async function waitForAnswer(S, countBefore, deadline) {
       let lastText = "";
       let changedAt = Date.now();
@@ -307,6 +359,27 @@
       }
     }
 
+    /**
+     * Copy-only read: the newest Copy button's text. Right after sending, the
+     * newest button can still be the one under the Creator's own prompt; its text
+     * is the prompt, so that button is skipped and the wait goes on.
+     */
+    async function readByCopy(S, countBefore, work) {
+      const skip = new Set();
+      for (;;) {
+        const done = await waitForCopy(S, countBefore, work.deadline, skip);
+        report({ kind: "progress", requestId: work.requestId, stage: "reading" });
+        const text = await copyViaButton(done.copy);
+        if (text.trim() === "") throw new RunError("ui_changed", "nội dung câu trả lời (nút Copy " + S.copyButton + " không đưa văn bản)");
+        if (text.trim() === work.prompt.trim()) {
+          skip.add(done.copy);
+          continue;
+        }
+        log("lấy câu trả lời qua nút Copy");
+        return text;
+      }
+    }
+
     async function run(work) {
       const S = await loadSelectors();
       log("bắt đầu lượt", work.requestId);
@@ -316,7 +389,7 @@
       if (!input) throw new RunError("not_logged_in");
       log("ô chat:", input.outerHTML.slice(0, 200));
       report({ kind: "progress", requestId: work.requestId, stage: "sending" });
-      const countBefore = answers(S).length;
+      const countBefore = countOf(S);
       typeInto(input, work.prompt);
       await wait(T.TYPE_SETTLE_MS);
       if (inputText(input).trim() === "") throw new RunError("ui_changed", "ghi prompt vào ô chat");
@@ -325,6 +398,7 @@
       log("đã gửi");
 
       report({ kind: "progress", requestId: work.requestId, stage: "answering" });
+      if (!S.answer) return readByCopy(S, countBefore, work);
       const done = await waitForAnswer(S, countBefore, work.deadline);
 
       report({ kind: "progress", requestId: work.requestId, stage: "reading" });
@@ -379,7 +453,7 @@
       if (S.copyButton) {
         one("copyButton", function () {
           const last = answers(S).slice(-1)[0];
-          const copy = last ? findCopy(S, last) : null;
+          const copy = last ? findCopy(S, last) : copies(S).slice(-1)[0] || null;
           return copy ? [copy] : [];
         }, "#2563eb");
       }
