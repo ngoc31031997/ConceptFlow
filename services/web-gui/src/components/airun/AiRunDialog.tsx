@@ -241,10 +241,18 @@ export function AiRunDialog({
   }, [open]);
 
   // With an auto channel the first run starts on opening, unless the action already has an open run.
+  // An open run that waits on the extension without an item of this page is queued again, so it
+  // does not wait for an item the extension no longer holds (the extension keeps one item per prompt).
   useEffect(() => {
     if (!open || autoChannel === undefined || autoStarted.current) return;
     autoStarted.current = true;
     if (isOpen(current)) {
+      if (current.channel === "extension" && current.status === "waiting" && !ai.queueItems[current.id]) {
+        ai.requeue(current)
+          .catch((err: unknown) => setError(reasonOf(err)))
+          .finally(() => setStarting(false));
+        return;
+      }
       setStarting(false);
       return;
     }

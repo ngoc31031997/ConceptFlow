@@ -34,6 +34,12 @@ export interface AiRuns {
   queueItems: Record<string, string>;
   /** Starts a run of the request; on the extension channel it also queues the prompt. Rejects with the reason. */
   start: (request: ExternalRequest, channel: AiChannel, label: string) => Promise<AiRun>;
+  /**
+   * Puts a run that waits on the extension back in its queue, for a run whose item is gone (the
+   * queue was cleared or the page reloaded). The extension holds one item per prompt, so a run
+   * whose item is still there is not queued twice. Rejects with the reason.
+   */
+  requeue: (run: AiRun) => Promise<void>;
   /** Puts a run read back from the server in place. */
   put: (run: AiRun) => void;
   refresh: () => Promise<void>;
@@ -103,6 +109,26 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
     return () => clearInterval(timer);
   }, [waiting, refresh]);
 
+  /** Queues the run's prompt on the extension and follows its item. */
+  const queueOnExtension = useCallback(
+    async (run: AiRun) => {
+      const outcome = await queue.add(
+        {
+          label: run.label,
+          project: projectId,
+          kind: "prompt",
+          prompt: run.prompt,
+          request: aiRunReplyRequest(service, projectId, run.id),
+          modes: DEFAULT_AI_MODES,
+        },
+        { watch: true },
+      );
+      if (!outcome.ok) throw new Error(`Không đưa được prompt vào hàng đợi của extension: ${outcome.message}`);
+      setQueueItems((before) => ({ ...before, [run.id]: outcome.itemId }));
+    },
+    [service, projectId, queue],
+  );
+
   const start = useCallback(
     async (request: ExternalRequest, channel: AiChannel, label: string) => {
       if (channel === "extension" && !queue.available) {
@@ -114,29 +140,17 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
       }
       const run = await startAiRun(service, projectId, { label, request, channel });
       put(run);
-      if (channel === "extension") {
-        const outcome = await queue.add(
-          {
-            label,
-            project: projectId,
-            kind: "prompt",
-            prompt: run.prompt,
-            request: aiRunReplyRequest(service, projectId, run.id),
-            modes: DEFAULT_AI_MODES,
-          },
-          { watch: true },
-        );
-        if (!outcome.ok) throw new Error(`Không đưa được prompt vào hàng đợi của extension: ${outcome.message}`);
-        setQueueItems((before) => ({ ...before, [run.id]: outcome.itemId }));
-      }
+      if (channel === "extension") await queueOnExtension(run);
       return run;
     },
-    [service, projectId, put, queue],
+    [service, projectId, put, queue, queueOnExtension],
   );
 
+  const requeue = useCallback((run: AiRun) => queueOnExtension(run), [queueOnExtension]);
+
   const value = useMemo(
-    () => ({ service, projectId, defaultChannel, runs, queue, queueItems, start, put, refresh }),
-    [service, projectId, defaultChannel, runs, queue, queueItems, start, put, refresh],
+    () => ({ service, projectId, defaultChannel, runs, queue, queueItems, start, requeue, put, refresh }),
+    [service, projectId, defaultChannel, runs, queue, queueItems, start, requeue, put, refresh],
   );
   return <AiRunsContext.Provider value={value}>{children}</AiRunsContext.Provider>;
 }

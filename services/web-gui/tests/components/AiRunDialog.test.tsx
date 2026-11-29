@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   ai: {} as Record<string, unknown>,
   apply: vi.fn(),
   cancel: vi.fn(),
+  requeue: vi.fn(),
 }));
 
 vi.mock("../../src/components/airun/AiRunsContext", () => ({
@@ -30,11 +31,13 @@ function runWith(status: AiRun["status"]): AiRun {
   };
 }
 
-function setup(runs: Record<string, AiRun>) {
+function setup(runs: Record<string, AiRun>, queueItems: Record<string, string> = {}) {
   const start = vi.fn().mockResolvedValue(runWith("running"));
+  h.requeue.mockReset();
+  h.requeue.mockResolvedValue(undefined);
   h.ai = {
     service: "authoring", projectId: "p1", defaultChannel: "api", runs,
-    queue: { items: {} }, queueItems: {}, start, put: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined),
+    queue: { items: {} }, queueItems, start, requeue: h.requeue, put: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined),
   };
   return start;
 }
@@ -74,6 +77,33 @@ describe("AiRunDialog auto channel and settling", () => {
     const start = setup({ [PATH]: runWith("ready") });
     dialog({ autoChannel: "api" });
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("queues an open extension run again when this page holds no item for it", async () => {
+    const start = setup({ [PATH]: { ...runWith("waiting"), channel: "extension" } });
+    dialog({ autoChannel: "extension" });
+    await waitFor(() => expect(h.requeue).toHaveBeenCalledTimes(1));
+    expect(h.requeue.mock.calls[0][0].id).toBe("r1");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("does not queue an open extension run again when its item is known", () => {
+    setup({ [PATH]: { ...runWith("waiting"), channel: "extension" } }, { r1: "q1" });
+    dialog({ autoChannel: "extension" });
+    expect(h.requeue).not.toHaveBeenCalled();
+  });
+
+  it("does not queue an open run of another channel", () => {
+    setup({ [PATH]: { ...runWith("waiting"), channel: "api" } });
+    dialog({ autoChannel: "api" });
+    expect(h.requeue).not.toHaveBeenCalled();
+  });
+
+  it("shows why the extension queue refused a run that is queued again", async () => {
+    setup({ [PATH]: { ...runWith("waiting"), channel: "extension" } });
+    h.requeue.mockRejectedValue(new Error("Extension không phản hồi"));
+    dialog({ autoChannel: "extension" });
+    expect(await screen.findByTestId("d-error")).toHaveTextContent("Extension không phản hồi");
   });
 
   it("calls onSettled, not onClose, after apply", async () => {
