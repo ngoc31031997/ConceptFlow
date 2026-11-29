@@ -71,6 +71,14 @@ export function approveBlockers(shot: StoryboardShot): string[] {
   return [];
 }
 
+/** The machine checks whose failure is a layout problem the AI fix can rewrite: a position or camera view outside the lists, or subject and main object on one position. */
+const LAYOUT_CHECKS = new Set(["m-shot-enum"]);
+
+/** Whether a shot's layout can be fixed by the AI: its frame failed to draw, or the machine check found a layout problem. */
+export function needsLayoutFix(shot: StoryboardShot): boolean {
+  return shot.frame.error !== "" || shot.problems.some((p) => LAYOUT_CHECKS.has(p.check));
+}
+
 /** Pending shots that can be approved now. */
 export function approvableShots(state: StoryboardState): StoryboardShot[] {
   return allShots(state).filter((s) => s.status === "pending" && approveBlockers(s).length === 0);

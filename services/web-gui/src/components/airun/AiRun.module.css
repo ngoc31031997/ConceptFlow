@@ -239,3 +239,25 @@
   font-size: 0.8rem;
   white-space: pre;
 }
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.diff th,
+.diff td {
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.diff th {
+  font-weight: 600;
+}
+
+.diffChanged td:last-child {
+  font-weight: 600;
+}

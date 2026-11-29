@@ -1,10 +1,10 @@
 package domain
 
 // --- Storyboard prompts ------------------------------------------------------------
-// Four system prompts of step 11 "Storyboard": the writer of the video's asset
+// Five system prompts of step 11 "Storyboard": the writer of the video's asset
 // list (the frame of it: which assets, their kind, tier and units), the writer of
-// one asset's detail, the writer of one unit's shots and the reviewer of the whole
-// storyboard.
+// one asset's detail, the writer of one unit's shots, the fixer of one shot's
+// layout and the reviewer of the whole storyboard.
 // visual-service pushes them to llm-service's prompt library with the prompts of
 // steps 8 to 10, under the same owner. The variables are filled by the storyboard
 // writers and reviewer in the application layer.
@@ -18,15 +18,20 @@ const PromptRoleStoryboardAssetDetail = "storyboard_asset_detail"
 // PromptRoleStoryboardUnit is the role of the writer of one unit's shots.
 const PromptRoleStoryboardUnit = "storyboard_unit"
 
+// PromptRoleStoryboardShotFix is the role of the AI turn that rewrites only the
+// layout (composition and asset_refs) of one shot. See ADR-0053.
+const PromptRoleStoryboardShotFix = "storyboard_shot_fix"
+
 // PromptRoleStoryboardReview is the role of the reviewer of the whole storyboard.
 const PromptRoleStoryboardReview = "storyboard_review"
 
-// storyboardPrompts lists the four shipped prompts of step 11.
+// storyboardPrompts lists the five shipped prompts of step 11.
 func storyboardPrompts() []SystemPrompt {
 	return []SystemPrompt{
 		{Role: PromptRoleStoryboardAssets, Name: SystemPromptName, TemplateText: storyboardAssetsVI},
 		{Role: PromptRoleStoryboardAssetDetail, Name: SystemPromptName, TemplateText: storyboardAssetDetailVI},
 		{Role: PromptRoleStoryboardUnit, Name: SystemPromptName, TemplateText: storyboardUnitVI},
+		{Role: PromptRoleStoryboardShotFix, Name: SystemPromptName, TemplateText: storyboardShotFixVI},
 		{Role: PromptRoleStoryboardReview, Name: SystemPromptName, TemplateText: storyboardReviewVI},
 	}
 }
@@ -144,6 +149,46 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"shots":[{"script_refs":["..."],"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":[],"asset_refs":["..."],"notes":[]}]}`
+
+const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Một shot của storyboard bị lỗi ở phần BỐ CỤC: ảnh khung của nó vẽ không thành, hoặc máy kiểm tra tìm ra vấn đề trong bố cục. Việc của bạn ở lượt này là sửa DUY NHẤT bố cục của shot đó để khung vẽ được. Bạn không viết lại shot.
+
+## SHOT ĐANG LỖI (JSON, giữ nguyên mọi trường ngoài bố cục)
+{{shot}}
+
+## LỖI GHI LẠI KHI VẼ ẢNH KHUNG
+{{frame_error}}
+
+## VẤN ĐỀ MÁY KIỂM TRA TÌM RA Ở SHOT
+{{problems}}
+
+## TÀI SẢN ĐÃ DUYỆT
+{{assets}}
+
+## VỊ TRÍ ĐƯỢC PHÉP
+{{positions}}
+
+## GÓC MÁY ĐƯỢC PHÉP
+{{camera_views}}
+
+## GHI CHÚ CỦA CREATOR
+{{note}}
+
+## VIỆC CẦN LÀM
+Đọc shot, lỗi vẽ ảnh và các vấn đề ở trên, tìm nguyên nhân trong bố cục, rồi trả về bố cục đã sửa:
+- composition: subject, subject_position, main_object, main_object_position, camera_view. Giữ nguyên những giá trị không liên quan đến lỗi; chỉ đổi những gì cần đổi để hết lỗi. main_object và main_object_position cùng để trống ("") khi khung không có vật chính.
+- asset_refs: mã các tài sản xuất hiện trong khung sau khi sửa. Mỗi tài sản được đặt vào bố cục bằng mã phải có mặt ở đây.
+
+## LUẬT
+- Chỉ sửa bố cục và asset_refs. Các trường khác của shot (script_refs, shot_purpose, action_summary, on_screen_text, notes) giữ nguyên, không viết lại và không đưa vào đầu ra.
+- Chỉ dùng mã tài sản có trong danh sách tài sản đã duyệt; không tự đặt mã. Nếu bố cục nhắc một đối tượng không có tài sản, giữ nguyên tên đối tượng đó như shot đang ghi.
+- subject_position, main_object_position và camera_view CHỈ lấy từ các danh sách được phép ở trên, chép đúng từng ký tự.
+- Hai đối tượng trong khung không bao giờ cùng một vị trí: subject_position và main_object_position phải khác nhau.
+- Giữ nguyên ý của shot: cùng những đối tượng đang kể điều shot kể; chỉ đổi chỗ, góc máy hoặc danh sách tài sản khi lỗi đòi hỏi.
+- Không giải thích, không nhận xét, không viết gì ngoài khối JSON.
+
+## ĐẦU RA
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+{"composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"asset_refs":["..."]}`
 
 const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc toàn bộ STORYBOARD (các tài sản và các shot của mọi unit) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
 

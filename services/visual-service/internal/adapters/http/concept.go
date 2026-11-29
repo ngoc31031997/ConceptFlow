@@ -116,6 +116,8 @@ func writeConceptError(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "asset_list_not_approved"
 	case errors.Is(err, domain.ErrAssetInUse):
 		status, code = http.StatusConflict, "asset_in_use"
+	case errors.Is(err, domain.ErrShotChangedSincePreview):
+		status, code = http.StatusConflict, "shot_changed_since_preview"
 	case errors.Is(err, domain.ErrLastShot):
 		status, code = http.StatusConflict, "last_shot"
 	case errors.Is(err, domain.ErrUnknownAsset), errors.Is(err, domain.ErrUnknownShot):

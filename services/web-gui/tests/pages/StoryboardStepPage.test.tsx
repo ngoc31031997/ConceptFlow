@@ -1186,6 +1186,131 @@ describe("StoryboardStepPage", () => {
       );
     });
 
+    describe("AI sửa bố cục", () => {
+      const fixPath = "/v1/projects/p1/storyboard/units/VP-002/shots/SH-003/fix";
+      const failedFrame = { drawn: false, stale: false, path: "", error: "Bộ dựng từ chối bố cục" };
+
+      function withShot003(over: Partial<StoryboardShot>) {
+        state = baseState();
+        const vp2 = state.beats[0].units[1];
+        vp2.shots[1] = { ...vp2.shots[1], ...over };
+      }
+
+      it("is hidden for a shot with a drawn frame and no problems, even a stale one", async () => {
+        renderPage();
+        await openShotsTab();
+        await screen.findByTestId("sb-shot-SH-003");
+        expect(screen.queryByTestId("sb-shot-SH-003-fix")).toBeNull();
+        expect(screen.queryByTestId("sb-shot-SH-003-fix-hint")).toBeNull();
+        // SH-004 only misses an asset: the fix is not offered for an asset problem.
+        expect(screen.queryByTestId("sb-shot-SH-004-fix")).toBeNull();
+      });
+
+      it("shows for a frame error and tells the Creator how to go on", async () => {
+        withShot003({ frame: failedFrame });
+        renderPage();
+        await openShotsTab();
+        expect(await screen.findByTestId("sb-shot-SH-003-fix")).toHaveTextContent("AI sửa bố cục");
+        expect(screen.getByTestId("sb-shot-SH-003-fix")).toBeEnabled();
+        expect(screen.getByTestId("sb-shot-SH-003-fix-hint")).toHaveTextContent("AI sửa bố cục");
+        expect(screen.getByTestId("sb-shot-SH-003-fix-hint")).toHaveTextContent("Sửa");
+      });
+
+      it("shows for a layout problem of the machine check", async () => {
+        withShot003({
+          problems: [{ check: "m-shot-enum", detail: "SH-003: đối tượng chính và vật chính không được cùng một vị trí" }],
+        });
+        renderPage();
+        await openShotsTab();
+        expect(await screen.findByTestId("sb-shot-SH-003-fix")).toBeEnabled();
+      });
+
+      it("is disabled while assets are missing, like the redraw button", async () => {
+        withShot003({ frame: failedFrame, missing_assets: ["AST-DISK-001"] });
+        renderPage();
+        await openShotsTab();
+        expect(await screen.findByTestId("sb-shot-SH-003-fix")).toBeDisabled();
+        expect(screen.getByTestId("sb-shot-SH-003-redraw")).toBeDisabled();
+      });
+
+      it("starts the run for this shot, previews before and after, and refreshes on apply", async () => {
+        withShot003({
+          frame: failedFrame,
+          creator_fields: ["SH-003.asset_refs"],
+        });
+        const start = vi
+          .spyOn(apiClient, "startAiRun")
+          .mockResolvedValue(aiRun({ channel: "manual", status: "waiting", path: fixPath }));
+        const preview = {
+          before: {
+            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "lower_left", camera_view: "wide" },
+            asset_refs: ["AST-HERO-001"],
+          },
+          after: {
+            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "upper_right", camera_view: "medium" },
+            asset_refs: ["AST-HERO-001"],
+          },
+          creator_kept: ["SH-003.asset_refs"],
+        };
+        vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(
+          aiRun({ channel: "manual", status: "ready", reply: "{...}", preview, path: fixPath }),
+        );
+        const apply = vi
+          .spyOn(apiClient, "applyAiRun")
+          .mockResolvedValue({ run: aiRun({ channel: "manual", status: "applied", path: fixPath }), state });
+        renderPage();
+        await openShotsTab();
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix"));
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-run-more"));
+        fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-run-manual"));
+        await waitFor(() =>
+          expect(start).toHaveBeenCalledWith("visual", "p1", {
+            label: expect.any(String),
+            request: expect.objectContaining({ method: "POST", path: fixPath, body: JSON.stringify({ note: "" }) }),
+            channel: "manual",
+          }),
+        );
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-tab-reply"));
+        fireEvent.change(screen.getByTestId("sb-shot-SH-003-fix-dialog-reply"), { target: { value: "{...}" } });
+        fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-read"));
+        const table = await screen.findByTestId("ai-run-fix-table");
+        expect(table).toHaveTextContent("Vật chính");
+        expect(table).toHaveTextContent("AST-OBSERVER-001 @ Dưới trái");
+        expect(table).toHaveTextContent("AST-OBSERVER-001 @ Trên phải");
+        expect(table).toHaveTextContent("Toàn cảnh");
+        expect(table).toHaveTextContent("Trung cảnh");
+        expect(screen.getByTestId("ai-run-fix-frame-error")).toHaveTextContent("Bộ dựng từ chối bố cục");
+        expect(screen.getByTestId("ai-run-fix-kept")).toHaveTextContent("Bạn đã tự sửa Tài sản");
+        expect(apply).not.toHaveBeenCalled();
+        const loads = vi.mocked(apiClient.getStoryboard).mock.calls.length;
+        fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-apply"));
+        await waitFor(() => expect(apply).toHaveBeenCalledWith("visual", "p1", "r1"));
+        await waitFor(() => expect(vi.mocked(apiClient.getStoryboard).mock.calls.length).toBeGreaterThan(loads));
+        await waitFor(() => expect(screen.queryByTestId("sb-shot-SH-003-fix-dialog")).toBeNull());
+      });
+
+      it("shows the server's reason when the shot changed since the preview", async () => {
+        withShot003({ frame: failedFrame });
+        vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ channel: "manual", status: "waiting", path: fixPath }));
+        vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(
+          aiRun({ channel: "manual", status: "ready", reply: "{...}", preview: { before: {}, after: {} }, path: fixPath }),
+        );
+        vi.spyOn(apiClient, "applyAiRun").mockRejectedValue(
+          new apiClient.ApiError("bố cục của shot đã đổi sau khi xem trước; chạy lại lượt sửa bố cục", "shot_changed_since_preview", undefined, 409),
+        );
+        renderPage();
+        await openShotsTab();
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix"));
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-run-more"));
+        fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-run-manual"));
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-tab-reply"));
+        fireEvent.change(screen.getByTestId("sb-shot-SH-003-fix-dialog-reply"), { target: { value: "{...}" } });
+        fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-read"));
+        fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-apply"));
+        expect(await screen.findByTestId("sb-shot-SH-003-fix-dialog-error")).toHaveTextContent("chạy lại lượt sửa bố cục");
+      });
+    });
+
     it("writes one unit by hand: copy the prompt, paste the reply, see the shots, then apply", async () => {
       state = baseState({ assets: allApprovedAssets() });
       const start = vi

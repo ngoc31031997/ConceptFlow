@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -258,22 +260,9 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 		if strings.TrimSpace(rs.ShotPurpose) == "" || strings.TrimSpace(rs.ActionSummary) == "" {
 			return nil, unreadable("shot %d thiếu shot_purpose hoặc action_summary", n)
 		}
-		for _, id := range rs.AssetRefs {
-			if !ctx.ApprovedAssets[id] {
-				return nil, unreadable("shot %d dùng tài sản «%s» không có trong danh sách đã duyệt", n, id)
-			}
-		}
-		comp, err := NormalizeComposition(rs.Composition)
+		comp, err := checkShotLayout(rs.Composition, rs.AssetRefs, ctx.ApprovedAssets)
 		if err != nil {
 			return nil, unreadable("shot %d: %v", n, err)
-		}
-		if bad := compositionProblems(comp); len(bad) > 0 {
-			return nil, unreadable("shot %d: %s", n, bad[0])
-		}
-		for _, name := range []string{comp.Subject, comp.MainObject} {
-			if IsAssetID(name) && !contains(rs.AssetRefs, name) {
-				return nil, unreadable("shot %d đặt %s vào bố cục nhưng asset_refs không có nó", n, name)
-			}
 		}
 		for _, t := range rs.OnScreenText {
 			if strings.TrimSpace(t) == "" {
@@ -295,6 +284,43 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 		return nil, unreadable("các shot không phủ câu %s của unit", strings.Join(missing, ", "))
 	}
 	return out, nil
+}
+
+// checkShotLayout checks the layout of a shot as the AI wrote it and returns the
+// composition with split_screen turned into the two halves of a split frame. It
+// is an error when asset_refs names an asset that is not approved, the
+// composition is outside the vocabularies or misses a part (see
+// compositionProblems), split_screen lacks two objects, or an asset id placed as
+// subject or main object is missing from asset_refs. A free name (a character
+// that is not an asset) needs no asset reference.
+func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]bool) (ShotComposition, error) {
+	for _, id := range assetRefs {
+		if !approved[id] {
+			return c, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", id)
+		}
+	}
+	comp, err := NormalizeComposition(c)
+	if err != nil {
+		return c, err
+	}
+	if bad := compositionProblems(comp); len(bad) > 0 {
+		return c, errors.New(bad[0])
+	}
+	if missing := placedAssetMissing(comp, assetRefs); missing != "" {
+		return c, fmt.Errorf("đặt %s vào bố cục nhưng asset_refs không có nó", missing)
+	}
+	return comp, nil
+}
+
+// placedAssetMissing returns the first asset id the composition places as
+// subject or main object that assetRefs lacks, or "".
+func placedAssetMissing(c ShotComposition, assetRefs []string) string {
+	for _, name := range []string{c.Subject, c.MainObject} {
+		if IsAssetID(name) && !contains(assetRefs, name) {
+			return name
+		}
+	}
+	return ""
 }
 
 // MergeShots puts the AI's shots in place of the unit's stored ones. The AI names

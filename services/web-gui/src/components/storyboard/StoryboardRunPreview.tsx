@@ -1,8 +1,9 @@
 import type { AssetDrawError, AssetDrawErrorKind } from "../../api/client";
 import styles from "../airun/AiRun.module.css";
+import { CAMERA_LABELS, POSITION_LABELS } from "./storyboardModel";
 
 /** The AI actions of step 11 whose result is previewed before it is stored. */
-export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw";
+export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw" | "shot_fix";
 
 /** How each kind of drawing error is named to the Creator. */
 export const DRAW_ERROR_LABEL: Record<AssetDrawErrorKind, string> = {
@@ -67,6 +68,97 @@ function AssetDrawPreview({ preview }: { preview: unknown }) {
 
 type Row = Record<string, unknown>;
 
+/** The fields of a shot's layout the AI fix may rewrite, as the Creator names them. */
+const FIX_FIELD_LABEL: Record<string, string> = { composition: "Bố cục", asset_refs: "Tài sản" };
+
+/** The layout of a shot before or after the fix, as the rows of the comparison. */
+interface LayoutView {
+  subject: string;
+  main: string;
+  camera: string;
+  assets: string;
+}
+
+function placed(name: unknown, position: unknown): string {
+  const n = typeof name === "string" ? name : "";
+  const p = typeof position === "string" ? position : "";
+  if (n === "") return "(không có)";
+  return p === "" ? n : `${n} @ ${POSITION_LABELS[p] ?? p}`;
+}
+
+function layoutView(side: unknown): LayoutView {
+  const v = (side ?? {}) as Row;
+  const c = (v.composition ?? {}) as Row;
+  const camera = typeof c.camera_view === "string" ? c.camera_view : "";
+  return {
+    subject: placed(c.subject, c.subject_position),
+    main: placed(c.main_object, c.main_object_position),
+    camera: CAMERA_LABELS[camera] ?? camera,
+    assets: text(v.asset_refs) || "(không có)",
+  };
+}
+
+/** The Creator's path of a kept field ("SH-001.composition") named as the field ("Bố cục"). */
+function keptLabel(path: string): string {
+  const field = path.slice(path.lastIndexOf(".") + 1);
+  return FIX_FIELD_LABEL[field] ?? field;
+}
+
+/**
+ * What the AI's layout fix would store for one shot: the subject, the main object, the camera
+ * view and the assets before and after, the frame error that was sent to the AI, and which fields
+ * the Creator wrote by hand and were therefore kept.
+ */
+function ShotFixPreview({ preview, frameError }: { preview: unknown; frameError: string }) {
+  const p = (preview ?? {}) as Row;
+  const before = layoutView(p.before);
+  const after = layoutView(p.after);
+  const kept = Array.isArray(p.creator_kept)
+    ? p.creator_kept.filter((x): x is string => typeof x === "string").map(keptLabel)
+    : [];
+  const rows: [string, string, string][] = [
+    ["Đối tượng chính", before.subject, after.subject],
+    ["Vật chính", before.main, after.main],
+    ["Góc máy", before.camera, after.camera],
+    ["Tài sản", before.assets, after.assets],
+  ];
+  return (
+    <div className={styles.preview} data-testid="ai-run-preview">
+      <p className={styles.previewHead}>
+        Bố cục mới của shot. Chỉ bố cục và tài sản đổi; shot về “Chưa duyệt” và khung được vẽ lại một lần khi áp dụng.
+      </p>
+      <table className={styles.diff} data-testid="ai-run-fix-table">
+        <thead>
+          <tr>
+            <th scope="col">Trường</th>
+            <th scope="col">Trước</th>
+            <th scope="col">Sau</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, was, now]) => (
+            <tr key={label} className={was !== now ? styles.diffChanged : undefined}>
+              <th scope="row">{label}</th>
+              <td>{was}</td>
+              <td>{now}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {frameError !== "" && (
+        <p className={styles.previewSub} data-testid="ai-run-fix-frame-error">
+          Lỗi dựng khung đã gửi cho AI: {frameError}
+        </p>
+      )}
+      {kept.length > 0 && (
+        <p className={styles.previewSub} data-testid="ai-run-fix-kept">
+          Bạn đã tự sửa {kept.join(" và ")} của shot này nên AI giữ nguyên phần đó, không ghi đè.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function list(v: unknown): Row[] {
   return Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Row[]) : [];
 }
@@ -81,7 +173,17 @@ function text(v: unknown): string {
  * list, one asset's detail, an asset's drawing, or the review's findings. Only what the Creator needs to judge the
  * reply is shown; the whole reply stays one tab away.
  */
-export function StoryboardRunPreview({ kind, preview }: { kind: StoryboardRunKind; preview: unknown }) {
+export function StoryboardRunPreview({
+  kind,
+  preview,
+  frameError = "",
+}: {
+  kind: StoryboardRunKind;
+  preview: unknown;
+  /** The frame error stored on the shot, shown with a shot fix. */
+  frameError?: string;
+}) {
+  if (kind === "shot_fix") return <ShotFixPreview preview={preview} frameError={frameError} />;
   if (kind === "asset_draw") return <AssetDrawPreview preview={preview} />;
   if (kind === "unit") {
     const shots = list(preview);

@@ -32,6 +32,7 @@ type storyboardDesk interface {
 	UnapproveAssets(ctx context.Context, projectID string) (*application.StoryboardScreen, error)
 	Generate(ctx context.Context, projectID, note string) (*application.StoryboardScreen, error)
 	GenerateUnit(ctx context.Context, projectID, unitID, note string) (*application.StoryboardScreen, error)
+	FixShot(ctx context.Context, projectID, unitID, shotID, note string) (*application.StoryboardScreen, error)
 	AddShot(ctx context.Context, projectID, unitID string, fields map[string]json.RawMessage) (*application.StoryboardScreen, error)
 	EditShot(ctx context.Context, projectID, unitID, shotID string, fields map[string]json.RawMessage) (*application.StoryboardScreen, error)
 	DeleteShot(ctx context.Context, projectID, unitID, shotID string) (*application.StoryboardScreen, error)
@@ -78,6 +79,7 @@ func (rt *Router) mountStoryboard(r chi.Router) {
 		r.Post("/assets/{aid}/unapprove", sbParam(sb.UnapproveAsset, "aid"))
 		r.Post("/generate", sbNote(sb.Generate))
 		r.With(externalAI).Post("/units/{vp}/generate", sbGenerate(sb.GenerateUnit, "vp"))
+		r.With(externalAI).Post("/units/{vp}/shots/{sid}/fix", rt.sbFixShot)
 		r.Post("/units/{vp}/shots", rt.sbAddShot)
 		r.Put("/units/{vp}/shots/{sid}", rt.sbEditShot)
 		r.Delete("/units/{vp}/shots/{sid}", sbShot(sb.DeleteShot))
@@ -145,6 +147,17 @@ func sbGenerate(fn func(ctx context.Context, projectID, id, note string) (*appli
 		st, err := fn(r.Context(), pid(r), chi.URLParam(r, param), in.Note)
 		writeConcept(w, st, err)
 	}
+}
+
+// sbFixShot serves the AI fix of one shot's layout, with the Creator's note.
+func (rt *Router) sbFixShot(w http.ResponseWriter, r *http.Request) {
+	var in noteBody
+	if err := decodeBody(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	st, err := rt.storyboard.FixShot(r.Context(), pid(r), chi.URLParam(r, "vp"), chi.URLParam(r, "sid"), in.Note)
+	writeConcept(w, st, err)
 }
 
 // sbFields serves an edit of the asset named by a path parameter.

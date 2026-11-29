@@ -84,6 +84,17 @@ func (f *fakeStoryboard) Generate(_ context.Context, _ string, note string) (*ap
 func (f *fakeStoryboard) GenerateUnit(_ context.Context, _ string, id, note string) (*application.StoryboardScreen, error) {
 	return f.ret("unit " + id + " " + note)
 }
+func (f *fakeStoryboard) FixShot(ctx context.Context, _ string, unit, shot, note string) (*application.StoryboardScreen, error) {
+	call := "fix-shot:" + unit + ":" + shot + ":" + note
+	if f.err == nil && application.UsingExternalAI(ctx) {
+		res, err := application.NewExternalAIProvider(nil, pasted{}).Chat(ctx, application.ChatRequest{System: "PROMPT"})
+		if err != nil {
+			return nil, err
+		}
+		call += ":reply=" + res.Content
+	}
+	return f.ret(call)
+}
 func (f *fakeStoryboard) AddShot(_ context.Context, _ string, unit string, fields map[string]json.RawMessage) (*application.StoryboardScreen, error) {
 	return f.ret(fmt.Sprintf("add-shot:%s:%d", unit, len(fields)))
 }
@@ -165,6 +176,7 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"POST", base + "/assets/AST-ASTRO-001/unapprove", "", "unapprove-asset:AST-ASTRO-001"},
 		{"POST", base + "/generate", `{"note":"n"}`, "generate n"},
 		{"POST", base + "/units/VP-003/generate", `{"note":"n"}`, "unit VP-003 n"},
+		{"POST", base + "/units/VP-001/shots/SH-002/fix", `{"note":"n"}`, "fix-shot:VP-001:SH-002:n"},
 		{"POST", base + "/units/VP-001/shots", `{"fields":{"shot_purpose":"x"}}`, "add-shot:VP-001:1"},
 		{"PUT", base + "/units/VP-001/shots/SH-002", `{"fields":{"shot_purpose":"x","notes":[]}}`, "edit-shot:VP-001:SH-002:2"},
 		{"DELETE", base + "/units/VP-001/shots/SH-002", "", "delete-shot:VP-001:SH-002"},
@@ -225,6 +237,9 @@ func TestStoryboardRoutesMapErrors(t *testing.T) {
 		{domain.ErrAssetInUse, 409, "asset_in_use"},
 		{domain.ErrAssetNoDetail, 409, "asset_no_detail"},
 		{domain.ErrLastShot, 409, "last_shot"},
+		{domain.ErrShotChangedSincePreview, 409, "shot_changed_since_preview"},
+		{domain.ErrAssetListNotApproved, 409, "asset_list_not_approved"},
+		{domain.ErrUnitRunning, 409, ""},
 		{domain.ErrLockNotReady, 409, ""},
 		{domain.ErrNothingToLock, 409, ""},
 		{domain.ErrUnitInvalid, 409, ""},
@@ -285,7 +300,7 @@ func TestStoryboardRoutesPassARenderingRefusalOnWithItsStatusAndKeys(t *testing.
 
 func TestStoryboardAIRoutesTakeTheExternalAIHeader(t *testing.T) {
 	const base = "/v1/projects/p1/storyboard"
-	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/review",
+	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/units/VP-001/shots/SH-001/fix", "/review",
 		"/assets/AST-A-001/draw", "/assets/AST-A-001/redraw", "/assets/AST-A-001/fix"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", base+path, strings.NewReader(`{}`))
@@ -345,5 +360,53 @@ func TestStoryboardAssetDrawRoutesAnswerRefusedCodeWithTheStructuredError(t *tes
 		if rec := storyboardRequest(f, "POST", base+"/fix", body); rec.Code != 400 || f.last != "" {
 			t.Errorf("fix with %s: want 400 before the desk, got %d %q", body, rec.Code, f.last)
 		}
+	}
+}
+
+func TestStoryboardShotFixRunsThroughAnAIOutsideTheSystem(t *testing.T) {
+	const path = "/v1/projects/p1/storyboard/units/VP-001/shots/SH-002/fix"
+	post := func(f *fakeStoryboard, mode, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set(externalAIHeader, mode)
+		NewRouter(&fakeDelete{}).WithStoryboard(f).Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	f := &fakeStoryboard{}
+	if rec := post(f, "prompt", `{"note":"n"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"external_prompt":"PROMPT"`) || f.last != "" {
+		t.Errorf("prompt mode: %d %s (desk finished %q)", rec.Code, rec.Body.String(), f.last)
+	}
+	f = &fakeStoryboard{}
+	if rec := post(f, "paste", `{"note":"n","external_reply":"{\"composition\":{}}"}`); rec.Code != 200 || f.last != `fix-shot:VP-001:SH-002:n:reply={"composition":{}}` {
+		t.Errorf("paste mode: %d %s (desk saw %q)", rec.Code, rec.Body.String(), f.last)
+	}
+	if rec := post(&fakeStoryboard{}, "paste", `{"note":"n"}`); rec.Code != 400 {
+		t.Errorf("paste without a reply: want 400, got %d", rec.Code)
+	}
+}
+
+func TestStoryboardShotFixRouteMapsItsErrors(t *testing.T) {
+	const path = "/v1/projects/p1/storyboard/units/VP-001/shots/SH-002/fix"
+	for _, c := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{domain.ErrUnknownShot, 404, ""},
+		{domain.ErrUnknownPlanUnit, 404, ""},
+		{domain.ErrAssetListNotApproved, 409, "asset_list_not_approved"},
+		{domain.ErrUnitRunning, 409, ""},
+		{domain.ErrShotChangedSincePreview, 409, "shot_changed_since_preview"},
+		{domain.ErrUnreadableReply, 502, ""},
+	} {
+		rec := storyboardRequest(&fakeStoryboard{err: c.err}, "POST", path, `{"note":"n"}`)
+		var body struct{ Error, Code string }
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if rec.Code != c.status || body.Code != c.code || body.Error == "" {
+			t.Errorf("%v: want %d %q, got %d %+v", c.err, c.status, c.code, rec.Code, body)
+		}
+	}
+	if rec := storyboardRequest(&fakeStoryboard{}, "POST", path, `not json`); rec.Code != 400 {
+		t.Errorf("a body that is not JSON: want 400, got %d", rec.Code)
 	}
 }

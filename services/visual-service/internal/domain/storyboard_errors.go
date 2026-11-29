@@ -27,6 +27,9 @@ var (
 	ErrUnknownShot = errors.New("không có shot này")
 	// ErrAssetInUse: shots use the asset, so it cannot be deleted.
 	ErrAssetInUse = errors.New("tài sản đang được shot dùng")
+	// ErrShotChangedSincePreview: the layout of a shot changed between the preview
+	// of an AI fix and its apply, so the fix no longer answers the shot as it is.
+	ErrShotChangedSincePreview = errors.New("bố cục của shot đã đổi sau khi xem trước; chạy lại lượt sửa bố cục")
 	// ErrLastShot: a unit keeps at least one shot.
 	ErrLastShot = errors.New("mỗi unit phải còn ít nhất một shot")
 )

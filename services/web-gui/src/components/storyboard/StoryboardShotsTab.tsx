@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   describeAiRequest,
+  fixStoryboardShot,
   generateStoryboardUnit,
   storyboardFrameUrl,
   type StoryboardBeat,
@@ -23,6 +24,7 @@ import {
   allShots,
   approvableShots,
   approveBlockers,
+  needsLayoutFix,
   writeBlocker,
 } from "./storyboardModel";
 import styles from "./storyboard.module.css";
@@ -91,6 +93,7 @@ interface ShotCardProps {
 function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded, onToggle }: ShotCardProps) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const id = shot.shot_id;
   const testId = `sb-shot-${id}`;
   const approved = shot.status === "approved";
@@ -105,6 +108,13 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
   const missing = shot.missing_assets.length > 0;
   const last = unit.shots.length <= 1;
   const comp = shot.composition;
+  const fixable = needsLayoutFix(shot);
+  const fixPath = `/v1/projects/${projectId}/storyboard/units/${unit.unit_id}/shots/${id}/fix`;
+  const redrawBlocker = missing
+    ? "Cần tài sản đã duyệt trước khi dựng khung"
+    : state.kit.missing
+      ? state.kit.message
+      : undefined;
 
   const summary = (
     <div className={styles.folded} data-testid={testId}>
@@ -206,6 +216,12 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
             Dựng khung lỗi: {shot.frame.error}
           </div>
         )}
+        {fixable && (
+          <p className={researchStyles.hint} data-testid={`${testId}-fix-hint`}>
+            Nếu khung lỗi vì bố cục (vị trí, góc máy hay tài sản), bấm “AI sửa bố cục” để AI viết lại bố cục,
+            hoặc “Sửa” để tự chỉnh.
+          </p>
+        )}
         {shot.problems.length > 0 && (
           <ul
             className={`${styles.notice} ${styles.noticeWarn} ${styles.noticeList}`}
@@ -230,17 +246,25 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
             variant="run"
             onClick={() => void storyboard.redrawFrame(unit.unit_id, id)}
             disabled={disabled || missing || state.kit.missing}
-            title={
-              missing
-                ? "Cần tài sản đã duyệt trước khi dựng khung"
-                : state.kit.missing
-                  ? state.kit.message
-                  : undefined
-            }
+            title={redrawBlocker}
             data-testid={`${testId}-redraw`}
           >
             Vẽ lại khung
           </Button>
+          {fixable && (
+            <>
+              <Button
+                variant={approved ? "impact" : "run"}
+                onClick={() => setFixing(true)}
+                disabled={disabled || missing || state.kit.missing}
+                title={redrawBlocker}
+                data-testid={`${testId}-fix`}
+              >
+                AI sửa bố cục
+              </Button>
+              <AiRunPill runPath={fixPath} onOpen={() => setFixing(true)} testId={`${testId}-fix-run`} />
+            </>
+          )}
           {approved ? (
             <>
               <Button variant="ghost" onClick={() => onToggle(false)} data-testid={`${testId}-fold`}>
@@ -289,6 +313,28 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
           shot={shot}
           assets={state.assets.items}
           onSave={(fields) => storyboard.editShot(unit.unit_id, id, fields)}
+        />
+        <AiRunDialog
+          open={fixing}
+          onClose={() => setFixing(false)}
+          title={`AI sửa bố cục ${id}`}
+          runPath={fixPath}
+          describe={(note) =>
+            describeAiRequest((external) => fixStoryboardShot(projectId, unit.unit_id, id, note, { external }))
+          }
+          renderPreview={(p) => (
+            <StoryboardRunPreview kind="shot_fix" preview={p} frameError={shot.frame.error} />
+          )}
+          impact={
+            <p className={researchStyles.hint} data-testid={`${testId}-fix-impact`}>
+              AI chỉ viết lại vị trí, góc máy và tài sản của {id}, đọc lỗi dựng khung và lỗi máy kiểm đã lưu. Mọi
+              trường khác và trường bạn đã sửa tay được giữ.
+              {approved ? ` ${id} đã duyệt sẽ về “Chưa duyệt”.` : ""} Khi áp dụng, khung được vẽ lại một lần. Nếu bạn
+              sửa bố cục shot sau khi xem trước, hãy chạy lại lượt sửa bố cục.
+            </p>
+          }
+          onApplied={storyboard.reload}
+          testId={`${testId}-fix-dialog`}
         />
         <FormDialog
           open={deleting}
