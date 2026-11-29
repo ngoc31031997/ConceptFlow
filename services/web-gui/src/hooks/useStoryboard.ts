@@ -14,6 +14,7 @@ import {
   deleteStoryboardShot,
   editStoryboardAsset,
   editStoryboardShot,
+  fixStoryboardShot,
   generateStoryboard,
   generateStoryboardAssetDetail,
   generateStoryboardAssetDetails,
@@ -77,6 +78,7 @@ export interface StoryboardControls {
   generateAssetDetail: (assetId: string, note: string) => Promise<boolean>;
   generateAssetDetails: (note: string) => Promise<boolean>;
   generateUnit: (unitId: string, note: string) => Promise<boolean>;
+  fixShot: (unitId: string, shotId: string, note: string) => Promise<boolean>;
   review: (note: string) => Promise<boolean>;
   redrawFrame: (unitId: string, shotId: string) => Promise<boolean>;
   /** Form and confirmation actions throw so the dialog can show why they failed. */
@@ -212,6 +214,8 @@ export function useStoryboard(projectId: string): StoryboardControls {
       runAi("details", (op) => generateStoryboardAssetDetails(projectId, note, op)),
     generateUnit: (unitId, note) =>
       runAi({ unit: unitId }, (op) => generateStoryboardUnit(projectId, unitId, note, op)),
+    fixShot: (unitId, shotId, note) =>
+      runAi({ shot: shotId }, (op) => fixStoryboardShot(projectId, unitId, shotId, note, op)),
     review: (note) => runAi("review", (op) => reviewStoryboard(projectId, note, op)),
     redrawFrame: (unitId, shotId) =>
       runAi({ shot: shotId }, (op) => redrawStoryboardFrame(projectId, unitId, shotId, op)),

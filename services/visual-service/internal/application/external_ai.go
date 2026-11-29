@@ -47,12 +47,32 @@ type ExternalAIRun struct {
 	prompt   atomic.Pointer[string]
 	captured atomic.Pointer[string]
 	preview  atomic.Pointer[json.RawMessage]
+	// previewed is the preview the Creator saw before applying, carried into
+	// the paste replay that applies it; nil when the paste comes without one.
+	previewed json.RawMessage
 }
 
 // NewExternalAIRun starts the external-AI state of a request. reply is the
 // pasted text and only matters in ExternalAIPaste mode.
 func NewExternalAIRun(mode ExternalAIMode, reply string) *ExternalAIRun {
 	return &ExternalAIRun{mode: mode, reply: reply}
+}
+
+// AfterPreview gives a paste run the preview the Creator applies, so a flow can
+// tell whether what it previewed still stands. It returns r.
+func (r *ExternalAIRun) AfterPreview(preview json.RawMessage) *ExternalAIRun {
+	r.previewed = preview
+	return r
+}
+
+// previewApplied is the preview a paste run under ctx applies, and whether
+// there is one: false outside a paste run or for a paste that saw no preview.
+func previewApplied(ctx context.Context) (json.RawMessage, bool) {
+	run := externalAIFrom(ctx)
+	if run == nil || run.mode != ExternalAIPaste || len(run.previewed) == 0 {
+		return nil, false
+	}
+	return run.previewed, true
 }
 
 // Prompt is the prompt captured in ExternalAIPrompt mode, and whether one was.

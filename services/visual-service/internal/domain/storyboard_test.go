@@ -889,7 +889,7 @@ func TestStoryboardLockBlockersAndDocument(t *testing.T) {
 
 func TestStoryboardPromptsShipWithTheOtherSteps(t *testing.T) {
 	ps := SystemPrompts()
-	if len(ps) != 19 {
+	if len(ps) != 20 {
 		t.Fatalf("%d prompts", len(ps))
 	}
 	want := map[string][]string{
@@ -897,13 +897,14 @@ func TestStoryboardPromptsShipWithTheOtherSteps(t *testing.T) {
 		PromptRoleStoryboardAssetDetail: {"brief", "asset", "concept", "palette", "units", "other_assets", "current", "creator_fields", "note"},
 		PromptRoleStoryboardUnit: {"brief", "composition_rules", "typography", "journey", "beat", "unit", "sequence_item", "assets", "positions",
 			"camera_views", "prev_shots", "current_shots", "creator_fields", "note"},
-		PromptRoleStoryboardReview: {"brief", "do_not_use", "plan", "sequence", "assets", "shots", "checks", "previous_findings", "note"},
+		PromptRoleStoryboardReview:  {"brief", "do_not_use", "plan", "sequence", "assets", "shots", "checks", "previous_findings", "note"},
+		PromptRoleStoryboardShotFix: {"shot", "frame_error", "problems", "assets", "positions", "camera_views", "note"},
 	}
-	if PromptRoleStoryboardAssets != "storyboard_assets" || PromptRoleStoryboardAssetDetail != "storyboard_asset_detail" || PromptRoleStoryboardUnit != "storyboard_unit" || PromptRoleStoryboardReview != "storyboard_review" {
+	if PromptRoleStoryboardAssets != "storyboard_assets" || PromptRoleStoryboardAssetDetail != "storyboard_asset_detail" || PromptRoleStoryboardUnit != "storyboard_unit" || PromptRoleStoryboardShotFix != "storyboard_shot_fix" || PromptRoleStoryboardReview != "storyboard_review" {
 		t.Error("role names")
 	}
 	vars := regexp.MustCompile(`\{\{([a-z_]+)\}\}`)
-	for i, role := range []string{PromptRoleStoryboardAssets, PromptRoleStoryboardAssetDetail, PromptRoleStoryboardUnit, PromptRoleStoryboardReview} {
+	for i, role := range []string{PromptRoleStoryboardAssets, PromptRoleStoryboardAssetDetail, PromptRoleStoryboardUnit, PromptRoleStoryboardShotFix, PromptRoleStoryboardReview} {
 		p := ps[15+i]
 		if p.Role != role || p.Name != SystemPromptName || !strings.Contains(p.TemplateText, "```json") {
 			t.Fatalf("%d: %s is not shipped as written", 15+i, p.Role)

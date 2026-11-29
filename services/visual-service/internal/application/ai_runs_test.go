@@ -111,6 +111,9 @@ func (d deskReplayer) serveOther(ctx context.Context, path, prefix, note string)
 	case strings.HasPrefix(path, prefix+"/units/") && strings.HasSuffix(path, "/generate"):
 		unit := strings.TrimSuffix(strings.TrimPrefix(path, prefix+"/units/"), "/generate")
 		return d.f.desk.GenerateUnit(ctx, project, unit, note)
+	case strings.HasPrefix(path, prefix+"/units/") && strings.HasSuffix(path, "/fix"):
+		unit, shot, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(path, prefix+"/units/"), "/fix"), "/shots/")
+		return d.f.desk.FixShot(ctx, project, unit, shot, note)
 	case path == prefix+"/model":
 		return d.f.desk.State(ctx, project)
 	}

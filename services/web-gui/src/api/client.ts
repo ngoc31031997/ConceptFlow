@@ -4475,6 +4475,17 @@ export function generateStoryboardUnit(projectId: string, unitId: string, note: 
   return sendStoryboard(projectId, "POST", `/units/${unitId}/generate`, { note }, call);
 }
 
+/** Has the AI fix the layout (composition and asset references) of one shot. */
+export function fixStoryboardShot(
+  projectId: string,
+  unitId: string,
+  shotId: string,
+  note: string,
+  call?: AiCall,
+): Promise<StoryboardState> {
+  return sendStoryboard(projectId, "POST", `/units/${unitId}/shots/${shotId}/fix`, { note }, call);
+}
+
 /** Adds a shot at the end of a unit. */
 export function addStoryboardShot(projectId: string, unitId: string, fields: Record<string, unknown>): Promise<StoryboardState> {
   return sendStoryboard(projectId, "POST", `/units/${unitId}/shots`, { fields });

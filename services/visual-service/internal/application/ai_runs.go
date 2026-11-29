@@ -330,8 +330,10 @@ func (s *AIRuns) Reply(ctx context.Context, projectID, id, reply string) (AIRun,
 
 // Apply stores a ready run's reply through the step's own request in paste
 // mode, so the Creator's fields are kept as usual, and returns what the step
-// answered (its screen). If the step changed since the preview and the reply no
-// longer fits, the run becomes unreadable with the reason and nothing is stored.
+// answered (its screen). The replay carries the run's preview, so a step can
+// compare it with what it has now. If the step changed since the preview and
+// the reply no longer fits, the run becomes unreadable with the reason and
+// nothing is stored.
 func (s *AIRuns) Apply(ctx context.Context, projectID, id string) (AIRun, json.RawMessage, error) {
 	run, err := s.store.AIRun(ctx, projectID, id)
 	if err != nil {
@@ -340,7 +342,8 @@ func (s *AIRuns) Apply(ctx context.Context, projectID, id string) (AIRun, json.R
 	if run.Status != AIRunReady {
 		return AIRun{}, nil, fmt.Errorf("%w: chỉ áp dụng được kết quả đã đọc xong (lượt đang %s)", ErrAIRunState, run.Status)
 	}
-	status, body := s.replay.Replay(WithExternalAI(ctx, NewExternalAIRun(ExternalAIPaste, run.Reply)), run.request())
+	paste := NewExternalAIRun(ExternalAIPaste, run.Reply).AfterPreview(run.Preview)
+	status, body := s.replay.Replay(WithExternalAI(ctx, paste), run.request())
 	if status < 200 || status >= 300 {
 		refused := refusal(status, body)
 		run.Status, run.Error, run.ErrorDetail, run.Preview = AIRunUnreadable, refused.Message, refused.Detail, nil
