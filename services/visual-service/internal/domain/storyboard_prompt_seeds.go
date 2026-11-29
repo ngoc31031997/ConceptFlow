@@ -133,6 +133,7 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 - script_refs: các mã câu của unit mà shot này phủ, chép đúng từng ký tự. Mọi câu của unit phải được ít nhất một shot phủ.
 - shot_purpose: shot này làm gì cho người xem hiểu, một câu; không lặp lại mục tiêu truyền đạt của unit.
 - composition: subject là tài sản hoặc đối tượng chính của khung (ưu tiên mã tài sản); subject_position là vị trí của nó; main_object là vật chính còn lại nếu có, không có thì ""; main_object_position là vị trí của vật đó, không có thì ""; camera_view là góc máy. subject_position, main_object_position và camera_view CHỈ lấy từ các danh sách được phép ở trên.
+- Ba trường subject_position, main_object_position và camera_view dùng ba danh sách riêng, không lấy giá trị của danh sách này điền sang trường khác. Tên một vị trí không bao giờ là góc máy: khung chia đôi màn hình thì vị trí lấy từ danh sách vị trí, còn camera_view là comparison.
 - action_summary: trong khung xảy ra điều gì, một hai câu, đủ để vẽ.
 - on_screen_text: các dòng chữ hiện trên màn hình; không có thì []. Lấy từ chữ kế hoạch hình đã chốt, không thêm chữ mới, và tuân thủ luật chữ trên màn hình ở trên.
 - asset_refs: mã các tài sản xuất hiện trong khung, CHỈ lấy từ danh sách tài sản đã duyệt. Khung dùng một thứ chưa có tài sản thì ghi điều đó vào notes, không tự đặt mã.
