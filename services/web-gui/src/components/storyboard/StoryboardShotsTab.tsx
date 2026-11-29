@@ -17,6 +17,7 @@ import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { Foldable } from "./Foldable";
+import { useShotsRunQueue } from "./ShotsRunQueue";
 import { ShotDialog } from "./ShotDialog";
 import {
   CAMERA_LABELS,
@@ -369,10 +370,9 @@ interface UnitBlockProps {
   onToggle: (id: string, open: boolean) => void;
 }
 
-/** Whether the system's AI is writing this unit now, alone or among the empty units. */
+/** Whether the system's AI is writing this unit now. */
 function unitRunning(storyboard: StoryboardControls, unit: StoryboardUnit): boolean {
   const r = storyboard.running;
-  if (r === "all") return !unit.written;
   return typeof r === "object" && r !== null && "unit" in r && r.unit === unit.unit_id;
 }
 
@@ -383,9 +383,11 @@ function unitRunning(storyboard: StoryboardControls, unit: StoryboardUnit): bool
 function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onToggle }: UnitBlockProps) {
   const [aiOpen, setAiOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const queue = useShotsRunQueue();
+  const queued = queue?.session?.unitId === unit.unit_id ? queue.session : null;
   const testId = `sb-unit-${unit.unit_id}`;
   const running = unitRunning(storyboard, unit);
-  const aiDisabled = readOnly || storyboard.busy || storyboard.running !== null;
+  const aiDisabled = readOnly || storyboard.busy || storyboard.running !== null || (queue?.session ?? null) !== null;
   const blocker = writeBlocker(state);
   const approvedShots = unit.shots.filter((s) => s.status === "approved").length;
   const hasApproved = approvedShots > 0;
@@ -486,8 +488,14 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
           ))}
         </div>
         <AiRunDialog
-          open={aiOpen}
-          onClose={() => setAiOpen(false)}
+          key={queued ? `queue-${queued.seq}` : "own"}
+          open={aiOpen || queued !== null}
+          onClose={() => {
+            setAiOpen(false);
+            if (queued) queue?.stop();
+          }}
+          autoChannel={queued?.channel}
+          onSettled={queued ? queue?.settled : undefined}
           title={
             unit.written
               ? `Viết lại shot của ${unit.unit_id} kèm ghi chú`
@@ -612,7 +620,10 @@ export function StoryboardShotsTab({
   focusShot,
   onFocused,
 }: StoryboardShotsTabProps) {
-  const [grid, setGrid] = useState(false);
+  const [gridChosen, setGrid] = useState(false);
+  // The shots run queue opens its dialogs in the unit list, so the list shows while it runs.
+  const queueRunning = (useShotsRunQueue()?.session ?? null) !== null;
+  const grid = gridChosen && !queueRunning;
   const shots = allShots(state);
   const ready = approvableShots(state);
   const disabled = readOnly || storyboard.busy;

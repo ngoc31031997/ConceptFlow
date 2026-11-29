@@ -42,6 +42,7 @@ Vẽ, vẽ lại kèm ghi chú và gửi lại kèm lỗi của một tài sản
 - Code AI trả không qua kiểm (không có code, sai tên component, lỗi cú pháp, bộ dựng từ chối, vi phạm kit) → lượt `unreadable` ở **mọi** kênh, kể cả `api`; không có lần gọi lại tự động. Lượt mang lỗi có cấu trúc trong `error_detail`: `{kind: "no_code"|"wrong_name"|"syntax"|"render"|"kit", message, line, snippet}` (`line`, `snippet` có thể `null`), còn `error` là `message`. Creator chọn tiếp: gửi lại kèm lỗi (một lượt mới cùng kênh, prompt chứa code hỏng và lỗi có số dòng), vẽ lại kèm ghi chú, hoặc bỏ (`cancel`).
 - Lỗi của chính lần gọi API (hết số dư, bị giới hạn tốc độ, reply rỗng) giữ thông báo cũ và lượt `failed`; không có `error_detail`.
 - "Vẽ tất cả" mở mỗi tài sản một lượt; lượt kế chỉ mở khi lượt trước `applied` hoặc `cancelled`.
+- "Viết shot cho các unit còn trống" mở mỗi unit một lượt, theo thứ tự chuỗi, trên mọi kênh (`api`, extension, dán tay); lượt kế chỉ mở khi lượt trước `applied` hoặc `cancelled`; đóng hộp thoại thì dừng hàng.
 - Luồng tài sản không còn vòng tự sửa 3 lượt; Thư viện hình vẫn giữ vòng đó và không đi qua lượt chạy.
 
 ## Kênh mặc định
@@ -55,4 +56,4 @@ llm-service `GET /v1/settings/ai-channel` (xem [`prompt-library-v1.md`](prompt-l
 - `AiRunPill({runPath, onOpen, testId})` đặt cạnh nút mở hộp thoại.
 - `ChannelButton` cho nút chạy hàng loạt (tự lưu từng mục, không xem trước).
 
-Chạy hàng loạt mà mỗi mục đọc kết quả **đã lưu** của mục trước (mọi unit, mọi tài sản chưa có chi tiết…) vẫn lưu ngay từng mục; nó không đi qua lượt chạy.
+Chạy hàng loạt mà mỗi mục đọc kết quả **đã lưu** của mục trước (mọi tài sản chưa có chi tiết…) vẫn lưu ngay từng mục; nó không đi qua lượt chạy. Viết shot cho các unit còn trống thì đi qua lượt chạy, từng unit một (xem các lượt bước 11 ở trên).

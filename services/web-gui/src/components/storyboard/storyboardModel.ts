@@ -84,9 +84,13 @@ export function approvableShots(state: StoryboardState): StoryboardShot[] {
   return allShots(state).filter((s) => s.status === "pending" && approveBlockers(s).length === 0);
 }
 
-/** The units the DeepSeek queue writes: every unit not approved yet, in sequence order. */
+/**
+ * The units "Viết shot cho N unit còn trống" writes: every unit with no shots yet, in sequence
+ * order. A unit with shots, approved or not, is left as it is.
+ */
 export function unitsToWrite(state: StoryboardState): StoryboardUnit[] {
-  return allUnits(state).filter((u) => !u.approved);
+  const empty = new Set(state.empty_units);
+  return allUnits(state).filter((u) => empty.has(u.unit_id) && !u.approved);
 }
 
 /** The assets without their detail yet, in list order: what the second phase of the asset list writes. */

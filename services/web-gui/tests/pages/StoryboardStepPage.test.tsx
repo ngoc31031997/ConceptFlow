@@ -340,69 +340,162 @@ describe("StoryboardStepPage", () => {
     expect(screen.getByTestId("sb-generate-more")).toBeDisabled();
   });
 
-  it("writes every empty unit with the Creator's note once the assets are approved", async () => {
-    state = baseState({
-      assets: allApprovedAssets(),
-    });
-    const gen = vi.spyOn(apiClient, "generateStoryboard").mockResolvedValue(state);
-    renderPage();
-    fireEvent.click(await screen.findByTestId("sb-generate"));
-    expect(await screen.findByTestId("sb-generate-dialog")).toHaveTextContent("1 unit chưa có shot: VP-004");
-    fireEvent.change(screen.getByTestId("sb-generate-note"), { target: { value: " nhanh " } });
-    fireEvent.click(screen.getByTestId("sb-generate-confirm"));
-    await waitFor(() =>
-      expect(gen).toHaveBeenCalledWith("p1", "nhanh", expect.objectContaining({ id: expect.any(String) })),
-    );
-  });
+  describe("writing the empty units one run at a time", () => {
+    const genPath = (id: string) => `/v1/projects/p1/storyboard/units/${id}/generate`;
+    const dialogId = (id: string) => `sb-unit-${id}-ai-dialog`;
 
-  it("queues one AI item per unit not approved, in sequence order, and shows the queue counts", async () => {
-    state = baseState({
-      assets: allApprovedAssets(),
-    });
-    const request = { gateway: "http://gw", method: "POST", path: "/v1/projects/p1/storyboard/units/VP-002/generate", body: "{}" };
-    const describe = vi
-      .spyOn(apiClient, "generateStoryboardUnit")
-      .mockRejectedValue(new apiClient.ExternalRequestDescribed(request));
-    queueAdd.mockResolvedValue({ ok: true, added: true });
-    renderPage();
-    expect(await screen.findByTestId("sb-queue-counts")).toHaveTextContent("1 đang chạy · 2 chờ · 0 lỗi");
-    expect(screen.getByTestId("sb-generate")).toHaveTextContent("(API)");
-    fireEvent.click(screen.getByTestId("sb-generate-more"));
-    fireEvent.click(screen.getByTestId("sb-generate-extension"));
-    await waitFor(() => expect(queueAdd).toHaveBeenCalledTimes(3));
-    expect(queueAdd.mock.calls.map((c) => c[0].label)).toEqual([
-      "Storyboard · VP-002",
-      "Storyboard · VP-003",
-      "Storyboard · VP-004",
-    ]);
-    expect(describe.mock.calls.map((c) => c[1])).toEqual(["VP-002", "VP-003", "VP-004"]);
-    expect(describe.mock.calls.every((c) => (c[3] as { external: { mode: string } }).external.mode === "describe")).toBe(true);
-    expect(await screen.findByTestId("sb-queue-note")).toHaveTextContent("Đã thêm 3 unit vào hàng đợi AI");
-  });
+    /** The approved-assets screen with VP-004 and VP-005 both still empty, in that order. */
+    function twoEmptyUnits(): StoryboardState {
+      const base = baseState({ assets: allApprovedAssets() });
+      const vp5 = unit("VP-005", 5, [], { beat_id: "b2" });
+      base.beats[1] = { ...base.beats[1], units: [...base.beats[1].units, vp5] };
+      return { ...base, empty_units: ["VP-004", "VP-005"] };
+    }
 
-  it("stops queueing at the unit the extension refuses and says which one", async () => {
-    state = baseState({
-      assets: allApprovedAssets(),
-    });
-    vi.spyOn(apiClient, "generateStoryboardUnit").mockRejectedValue(
-      new apiClient.ExternalRequestDescribed({ gateway: "g", method: "POST", path: "/p" }),
-    );
-    queueAdd.mockResolvedValueOnce({ ok: true, added: true }).mockResolvedValueOnce({ ok: false, message: "Extension không phản hồi" });
-    renderPage();
-    fireEvent.click(await screen.findByTestId("sb-generate-more"));
-    fireEvent.click(screen.getByTestId("sb-generate-extension"));
-    expect(await screen.findByTestId("sb-queue-note")).toHaveTextContent("Dừng ở unit 2/3: Extension không phản hồi");
-    expect(queueAdd).toHaveBeenCalledTimes(2);
-  });
+    /** Every unit's run is described to the dialog and starts as a ready preview of its own path. */
+    function fakeRuns() {
+      vi.spyOn(apiClient, "generateStoryboardUnit").mockImplementation(async (_p, id) => {
+        throw new apiClient.ExternalRequestDescribed({ gateway: "g", method: "POST", path: genPath(id), body: "{}" });
+      });
+      const start = vi.spyOn(apiClient, "startAiRun").mockImplementation(async (_s, _p, input) =>
+        aiRun({
+          id: `run-${input.request.path}`,
+          label: input.label,
+          path: input.request.path,
+          channel: input.channel,
+          status: "ready",
+          preview: {},
+        }),
+      );
+      const apply = vi.spyOn(apiClient, "applyAiRun").mockImplementation(async (_s, _p, runId) => ({
+        run: aiRun({ id: runId, status: "applied" }),
+        state,
+      }));
+      const cancel = vi.spyOn(apiClient, "cancelAiRun").mockImplementation(async (_s, _p, runId) =>
+        aiRun({ id: runId, status: "cancelled" }),
+      );
+      return { start, apply, cancel };
+    }
 
-  it("cannot pick the extension or a manual batch when there is no extension", async () => {
-    queueAvailable = false;
-    state = baseState({ assets: allApprovedAssets() });
-    renderPage();
-    fireEvent.click(await screen.findByTestId("sb-generate-more"));
-    expect(screen.getByTestId("sb-generate-extension")).toBeDisabled();
-    expect(screen.getByTestId("sb-generate-manual")).toBeDisabled();
-    expect(screen.getByTestId("sb-generate-manual")).toHaveTextContent("chạy thủ công ở từng unit");
+    it("opens the first empty unit's dialog and starts its run at once on the default channel", async () => {
+      state = twoEmptyUnits();
+      const { start } = fakeRuns();
+      renderPage();
+      expect(await screen.findByTestId("sb-generate")).toHaveTextContent("Viết shot cho 2 unit còn trống");
+      fireEvent.click(screen.getByTestId("sb-generate"));
+      expect(await screen.findByTestId(dialogId("VP-004"))).toBeInTheDocument();
+      await waitFor(() =>
+        expect(start).toHaveBeenCalledWith("visual", "p1", {
+          label: "Viết shot cho VP-004",
+          request: expect.objectContaining({ method: "POST", path: genPath("VP-004") }),
+          channel: "api",
+        }),
+      );
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId(dialogId("VP-005"))).toBeNull();
+      expect(screen.queryByTestId("sb-generate-dialog")).toBeNull();
+    });
+
+    it("opens the next empty unit once the run was applied", async () => {
+      state = twoEmptyUnits();
+      const { start, apply } = fakeRuns();
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate"));
+      fireEvent.click(await screen.findByTestId(`${dialogId("VP-004")}-apply`));
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+      expect(await screen.findByTestId(dialogId("VP-005"))).toBeInTheDocument();
+      await waitFor(() =>
+        expect(start).toHaveBeenLastCalledWith(
+          "visual",
+          "p1",
+          expect.objectContaining({ request: expect.objectContaining({ path: genPath("VP-005") }), channel: "api" }),
+        ),
+      );
+      expect(screen.queryByTestId(dialogId("VP-004"))).toBeNull();
+    });
+
+    it("opens the next empty unit once the run was dropped", async () => {
+      state = twoEmptyUnits();
+      const { cancel, apply } = fakeRuns();
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate"));
+      fireEvent.click(await screen.findByTestId(`${dialogId("VP-004")}-drop`));
+      await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+      expect(await screen.findByTestId(dialogId("VP-005"))).toBeInTheDocument();
+      expect(apply).not.toHaveBeenCalled();
+    });
+
+    it("ends the queue when the dialog is closed", async () => {
+      state = twoEmptyUnits();
+      const { start } = fakeRuns();
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate"));
+      fireEvent.click(await screen.findByTestId(`${dialogId("VP-004")}-done`));
+      await waitFor(() => expect(screen.queryByTestId(dialogId("VP-004"))).toBeNull());
+      expect(screen.queryByTestId(dialogId("VP-005"))).toBeNull();
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("sb-generate")).toBeEnabled();
+    });
+
+    it("ends the queue after the last empty unit was applied", async () => {
+      state = baseState({ assets: allApprovedAssets() });
+      const { start, apply } = fakeRuns();
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate"));
+      fireEvent.click(await screen.findByTestId(`${dialogId("VP-004")}-apply`));
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId(dialogId("VP-004"))).toBeNull());
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not queue a unit that already has shots or is approved", async () => {
+      state = twoEmptyUnits();
+      // VP-004 is approved and VP-005 has shots: only VP-006 is left to write.
+      const vp6 = unit("VP-006", 6, [], { beat_id: "b2" });
+      state.beats[1] = {
+        ...state.beats[1],
+        units: [
+          { ...state.beats[1].units[0], approved: true },
+          unit("VP-005", 5, [shot("SH-005", "VP-005")]),
+          vp6,
+        ],
+      };
+      state.empty_units = ["VP-004", "VP-006"];
+      const { start } = fakeRuns();
+      renderPage();
+      expect(await screen.findByTestId("sb-generate")).toHaveTextContent("Viết shot cho 1 unit còn trống");
+      fireEvent.click(screen.getByTestId("sb-generate"));
+      expect(await screen.findByTestId(dialogId("VP-006"))).toBeInTheDocument();
+      await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId(dialogId("VP-004"))).toBeNull();
+      expect(screen.queryByTestId(dialogId("VP-005"))).toBeNull();
+    });
+
+    it("leaves the button off when every unit has shots", async () => {
+      state = baseState({ assets: allApprovedAssets(), empty_units: [] });
+      renderPage();
+      const button = await screen.findByTestId("sb-generate");
+      expect(button).toHaveTextContent("Mọi unit đã có shot");
+      expect(button).toBeDisabled();
+    });
+
+    it("offers manual even without the extension and disables only the extension", async () => {
+      queueAvailable = false;
+      state = baseState({ assets: allApprovedAssets() });
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate-more"));
+      expect(screen.getByTestId("sb-generate-extension")).toBeDisabled();
+      expect(screen.getByTestId("sb-generate-manual")).toBeEnabled();
+      expect(screen.getByTestId("sb-generate-api")).toBeEnabled();
+    });
+
+    it("keeps the extension on offer when the extension queue is available", async () => {
+      state = baseState({ assets: allApprovedAssets() });
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-generate-more"));
+      expect(screen.getByTestId("sb-generate-extension")).toBeEnabled();
+      expect(screen.getByTestId("sb-generate-manual")).toBeEnabled();
+    });
   });
 
   describe("tab Tài sản", () => {
@@ -1538,21 +1631,17 @@ describe("StoryboardStepPage", () => {
   });
 
   it("shows the run in flight at the top with a stop button", async () => {
-    state = baseState({
-      assets: allApprovedAssets(),
-    });
     let signal: AbortSignal | undefined;
-    vi.spyOn(apiClient, "generateStoryboard").mockImplementation(
-      (_p, _n, call) =>
+    vi.spyOn(apiClient, "redrawStoryboardFrame").mockImplementation(
+      (_p, _u, _s, call) =>
         new Promise((_, reject) => {
           signal = call?.signal;
           signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
         }),
     );
     renderPage();
-    fireEvent.click(await screen.findByTestId("sb-generate"));
-    fireEvent.click(await screen.findByTestId("sb-generate-confirm"));
-    expect(await screen.findByTestId("sb-running")).toHaveTextContent("AI đang viết shot các unit còn trống");
+    fireEvent.click(await screen.findByTestId("sb-shot-SH-003-redraw"));
+    expect(await screen.findByTestId("sb-running")).toHaveTextContent("Đang dựng lại khung của shot. (SH-003)");
     fireEvent.click(screen.getByTestId("sb-stop"));
     expect(signal?.aborted).toBe(true);
     await waitFor(() => expect(screen.queryByTestId("sb-running")).toBeNull());

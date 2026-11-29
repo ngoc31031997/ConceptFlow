@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-123: Bước 11.3 viết shot theo hàng đợi có xem trước (kiểu 11.2)</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-123: Bước 11.3 viết shot theo hàng đợi có xem trước (kiểu 11.2)",
+  "summary": "Nút viết shot cho các unit còn trống chạy như 'Vẽ tất cả' của 11.2: mỗi unit một lượt chạy có xem trước, lượt kế mở khi lượt trước đã áp dụng hoặc huỷ. Bỏ hai kiểu chạy hàng loạt cũ (nền ở server, hàng đợi extension) và route POST /generate.",
+  "branch": "feature/cr-123-storyboard-shots-run-queue",
+  "created": "2026-11-29",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "AiRunDialog: tự chạy ngay trên một kênh và báo khi xong",
+      "service": "web-gui",
+      "goal": "AiRunDialog nhận autoChannel (bắt đầu lượt đầu ngay trên kênh đó, bỏ form) và onSettled (gọi khi lượt được áp dụng hoặc huỷ), theo mẫu StoryboardAssetDrawDialog.",
+      "steps": [
+        "Đọc cách AssetDrawDialog dùng autoChannel/onSettled",
+        "Thêm hai prop tuỳ chọn vào AiRunDialog, mặc định không đổi hành vi",
+        "Không gọi onSettled khi chỉ đóng hộp thoại"
+      ],
+      "files": [
+        "services/web-gui/src/components/airun/AiRunDialog.tsx"
+      ],
+      "acceptance": [
+        "Các màn khác dùng AiRunDialog không đổi hành vi",
+        "Có autoChannel thì lượt bắt đầu ngay, không hiện form",
+        "onSettled gọi đúng khi applied hoặc cancelled, không gọi khi đóng"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Một component dùng chung nhiều màn, có mẫu sẵn để theo nhưng phải giữ nguyên các chỗ dùng khác.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T2",
+      "title": "Hàng đợi tuần tự viết shot theo unit (nút ở RunCard, hộp thoại ở UnitBlock)",
+      "service": "web-gui",
+      "goal": "Nút 'Viết shot cho N unit còn trống' mở lần lượt hộp thoại từng unit, đọc shot unit liền trước, xem trước rồi mới lưu; unit kế mở khi unit trước applied hoặc cancelled; đóng hộp thoại thì dừng hàng. Chạy được ở cả ba kênh api, extension, manual.",
+      "steps": [
+        "Nâng trạng thái phiên (unit đang mở, kênh, danh sách còn lại) lên chỗ RunCard và UnitBlock cùng đọc được",
+        "Mở dialog của UnitBlock với autoChannel và onSettled của T1",
+        "Bỏ nhánh api dùng generateAll và nhánh extension xếp hàng describe không xem trước",
+        "Bỏ hộp thoại xác nhận 'Viết shot cho mọi unit còn trống' và ghi chú hàng đợi cũ",
+        "Đọc docs/ux-ui-design-rules.md trước khi sửa"
+      ],
+      "files": [
+        "services/web-gui/src/components/storyboard/StoryboardRunCard.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardShotsTab.tsx",
+        "services/web-gui/src/components/storyboard/storyboardModel.ts"
+      ],
+      "acceptance": [
+        "Một nút duy nhất theo kênh mặc định của bước, có ▾ chọn kênh khác",
+        "Unit đã duyệt không bị viết lại",
+        "Unit kế chỉ mở sau khi unit trước applied hoặc cancelled",
+        "Prompt của unit sau vẫn chứa shot đã lưu của unit trước",
+        "Nút khoá khi có blocker như trước (writeBlocker)"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Trạng thái phiên phải chia sẻ giữa hai component anh em, ba kênh, và phải giữ thứ tự phụ thuộc giữa các unit.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done"
+    },
+    {
+      "id": "T3",
+      "title": "Bỏ generateAll và generateStoryboard ở web",
+      "service": "web-gui",
+      "goal": "Không còn code web nào gọi POST /storyboard/generate.",
+      "steps": [
+        "Xoá generateStoryboard trong api/client.ts",
+        "Xoá generateAll khỏi kiểu StoryboardControls và useStoryboard",
+        "Xoá import và test id không còn dùng"
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/hooks/useStoryboard.ts"
+      ],
+      "acceptance": [
+        "tsc không lỗi",
+        "grep generateAll trong code storyboard không còn kết quả (bước 9, 10 giữ nguyên)"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 2,
+      "reason": "Xoá code đã hết người dùng sau T2, chỉ cần theo kiểu TypeScript.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T4",
+      "title": "Bỏ route POST /generate của storyboard ở visual-service và gateway",
+      "service": "visual-service",
+      "goal": "Không còn route, use case và test cho viết mọi unit chạy nền.",
+      "steps": [
+        "Bỏ r.Post('/generate') ở storyboard.go và phương thức Generate khỏi interface rồi tới StoryboardDesk.Generate",
+        "Gỡ code chỉ phục vụ Generate nếu không còn nơi nào gọi (kiểm bằng graphify affected)",
+        "Bỏ router.post(`${base}/generate`) ở visualStoryboard.js",
+        "Cập nhật test Go và test gateway"
+      ],
+      "files": [
+        "services/visual-service/internal/adapters/http/storyboard.go",
+        "services/visual-service/internal/adapters/http/storyboard_test.go",
+        "services/visual-service/internal/application/storyboard_writer.go",
+        "services/api-gateway/src/routes/visualStoryboard.js"
+      ],
+      "acceptance": [
+        "go test ./... của visual-service đạt",
+        "Test gateway đạt",
+        "POST /v1/projects/{id}/storyboard/generate trả 404",
+        "Route /units/{vp}/generate không đổi"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Xoá qua hai service, cần kiểm không còn chỗ gọi nào khác; không có logic mới.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T5",
+      "title": "Sửa tài liệu: contract storyboard-v1, ai-runs-v1 và thiết kế CR-117 bước 7",
+      "service": "docs",
+      "goal": "Tài liệu mô tả đúng hành vi mới: không còn POST /generate, 11.3 chạy hàng đợi tuần tự có xem trước.",
+      "steps": [
+        "storyboard-v1.md: bỏ dòng POST /generate và câu nói /generate không có chế độ ngoài, sửa phần web-gui xếp hàng DeepSeek từng unit",
+        "ai-runs-v1.md: thêm 'Viết shot cho các unit còn trống' mở mỗi unit một lượt, lượt kế mở khi lượt trước applied hoặc cancelled",
+        "cr-117-storyboard-design.md bước 7: viết lại theo cách mới",
+        "Comment code không nhắc số CR"
+      ],
+      "files": [
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/ai-runs-v1.md",
+        "aidlc-docs/construction/plans/cr-117-storyboard-design.md"
+      ],
+      "acceptance": [
+        "grep 'storyboard/generate' trong docs/contracts không còn route của mọi-unit",
+        "Ba tài liệu nhất quán với nhau"
+      ],
+      "depends_on": [],
+      "difficulty": 1,
+      "reason": "Sửa chữ, không đụng code.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T6",
+      "title": "Cập nhật Vitest cho trang Storyboard",
+      "service": "web-gui",
+      "goal": "Test phản ánh luồng mới và không còn test cho hộp thoại xác nhận cũ.",
+      "steps": [
+        "Sửa các test dùng sb-generate, sb-generate-more, sb-generate-dialog, sb-generate-confirm",
+        "Thêm test: mở unit đầu, áp dụng thì unit kế mở, huỷ thì hàng dừng",
+        "Thêm test: unit đã duyệt bị bỏ qua, nút khoá khi có blocker",
+        "Test AI giả, không gọi Hive hay Ollama thật"
+      ],
+      "files": [
+        "services/web-gui/tests/pages/StoryboardStepPage.test.tsx"
+      ],
+      "acceptance": [
+        "npm test (vitest) của web-gui đạt",
+        "Phủ các kênh api và extension ở mức nút và hộp thoại"
+      ],
+      "depends_on": [
+        "T2",
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "Test giao diện nhiều bước, phải khớp với cách T2 dựng phiên.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

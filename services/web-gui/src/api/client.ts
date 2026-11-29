@@ -4465,11 +4465,6 @@ export function unapproveStoryboardAssetList(projectId: string): Promise<Storybo
   return sendStoryboard(projectId, "POST", "/assets/unapprove");
 }
 
-/** Has the AI write the shots of every unit that has none, one unit per turn. */
-export function generateStoryboard(projectId: string, note: string, call?: OperationCall): Promise<StoryboardState> {
-  return sendStoryboard(projectId, "POST", "/generate", { note }, call);
-}
-
 /** Has the AI write the shots of one unit. */
 export function generateStoryboardUnit(projectId: string, unitId: string, note: string, call?: AiCall): Promise<StoryboardState> {
   return sendStoryboard(projectId, "POST", `/units/${unitId}/generate`, { note }, call);

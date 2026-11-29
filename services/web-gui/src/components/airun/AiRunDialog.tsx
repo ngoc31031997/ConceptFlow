@@ -169,6 +169,16 @@ interface AiRunDialogProps {
    * error text; a run without `error_detail` keeps the plain text.
    */
   renderError?: (run: AiRun) => ReactNode;
+  /**
+   * Starts the first run at once on this channel, without showing the note form (a queue of runs);
+   * an action that already has an open run shows that run instead.
+   */
+  autoChannel?: AiChannel;
+  /**
+   * Called once the run was applied or dropped, in place of closing the dialog after an apply, so a
+   * queue can open the next run. Closing the dialog without either does not call it.
+   */
+  onSettled?: () => void;
   testId: string;
 }
 
@@ -201,6 +211,8 @@ export function AiRunDialog({
   onApplied,
   onDropped,
   renderError,
+  autoChannel,
+  onSettled,
   testId,
 }: AiRunDialogProps) {
   const ai = useAiRuns();
@@ -212,6 +224,8 @@ export function AiRunDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastChannel, setLastChannel] = useState<AiChannel | null>(null);
+  const [starting, setStarting] = useState(autoChannel !== undefined);
+  const autoStarted = useRef(false);
 
   // Opening shows the open run if there is one, else the note form.
   useEffect(() => {
@@ -223,6 +237,19 @@ export function AiRunDialog({
     setReply(current?.reply ?? "");
     setTab(showRun && current.channel === "manual" && current.status === "waiting" ? "prompt" : "reply");
     // Only on opening; later changes of the run are followed below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // With an auto channel the first run starts on opening, unless the action already has an open run.
+  useEffect(() => {
+    if (!open || autoChannel === undefined || autoStarted.current) return;
+    autoStarted.current = true;
+    if (isOpen(current)) {
+      setStarting(false);
+      return;
+    }
+    void run(autoChannel).finally(() => setStarting(false));
+    // Only on opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -274,7 +301,8 @@ export function AiRunDialog({
       const out = await applyAiRun(ai.service, ai.projectId, current.id);
       ai.put(out.run);
       await onApplied(out.state);
-      onClose();
+      if (onSettled) onSettled();
+      else onClose();
     } catch (err) {
       setError(reasonOf(err));
       await ai.refresh().catch(() => undefined);
@@ -290,6 +318,7 @@ export function AiRunDialog({
       ai.put(await cancelAiRun(ai.service, ai.projectId, current.id));
       setComposing(true);
       onDropped?.();
+      onSettled?.();
     } catch (err) {
       setError(reasonOf(err));
     } finally {
@@ -358,7 +387,12 @@ export function AiRunDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title={title} size="lg" hasInput testId={testId} footer={footer}>
-      {!showRun && (
+      {!showRun && starting && (
+        <p className={styles.previewSub} role="status" data-testid={`${testId}-starting`}>
+          Đang bắt đầu lượt chạy AI…
+        </p>
+      )}
+      {!showRun && !starting && (
         <>
           {!noNote && (
             <FormField label="Ghi chú cho AI (không bắt buộc)">

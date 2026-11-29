@@ -41,7 +41,6 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
   router.post(`${base}/assets/:asset/unapprove`, plain);
 
   // Shots and the frames drawn from them.
-  router.post(`${base}/generate`, ai);
   router.post(`${base}/units/:unit/generate`, ai);
   router.post(`${base}/units/:unit/shots`, ai);
   router.put(`${base}/units/:unit/shots/:shot`, ai);

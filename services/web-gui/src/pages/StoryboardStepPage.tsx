@@ -14,6 +14,7 @@ import { StoryboardRunCard } from "../components/storyboard/StoryboardRunCard";
 import { StoryboardRunningBanner } from "../components/storyboard/StoryboardRunningBanner";
 import { StoryboardSection, type SectionState } from "../components/storyboard/StoryboardSection";
 import { StoryboardShotsTab } from "../components/storyboard/StoryboardShotsTab";
+import { ShotsRunQueueProvider } from "../components/storyboard/ShotsRunQueue";
 import {
   blockersSummary,
   blockersTooltip,
@@ -495,8 +496,8 @@ function StoryboardSections({
         )}
         testId="sb-section-shots"
       >
+        <ShotsRunQueueProvider state={state}>
         <StoryboardRunCard
-          projectId={projectId}
           state={state}
           storyboard={storyboard}
           readOnly={readOnly}
@@ -511,6 +512,7 @@ function StoryboardSections({
           focusShot={focusShot}
           onFocused={onFocused}
         />
+        </ShotsRunQueueProvider>
       </StoryboardSection>
       <StoryboardSection
         {...section(3)}

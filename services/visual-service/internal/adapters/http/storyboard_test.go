@@ -78,9 +78,6 @@ func (f *fakeStoryboard) ApproveAssets(context.Context, string) (*application.St
 func (f *fakeStoryboard) UnapproveAssets(context.Context, string) (*application.StoryboardScreen, error) {
 	return f.ret("unapprove-assets")
 }
-func (f *fakeStoryboard) Generate(_ context.Context, _ string, note string) (*application.StoryboardScreen, error) {
-	return f.ret("generate " + note)
-}
 func (f *fakeStoryboard) GenerateUnit(_ context.Context, _ string, id, note string) (*application.StoryboardScreen, error) {
 	return f.ret("unit " + id + " " + note)
 }
@@ -174,7 +171,6 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"POST", base + "/assets/AST-ASTRO-001/approve", `{"project_name":"Hố đen"}`, "approve-asset:AST-ASTRO-001:Hố đen"},
 		{"GET", base + "/assets/AST-ASTRO-001/preview", "", "preview:AST-ASTRO-001"},
 		{"POST", base + "/assets/AST-ASTRO-001/unapprove", "", "unapprove-asset:AST-ASTRO-001"},
-		{"POST", base + "/generate", `{"note":"n"}`, "generate n"},
 		{"POST", base + "/units/VP-003/generate", `{"note":"n"}`, "unit VP-003 n"},
 		{"POST", base + "/units/VP-001/shots/SH-002/fix", `{"note":"n"}`, "fix-shot:VP-001:SH-002:n"},
 		{"POST", base + "/units/VP-001/shots", `{"fields":{"shot_purpose":"x"}}`, "add-shot:VP-001:1"},

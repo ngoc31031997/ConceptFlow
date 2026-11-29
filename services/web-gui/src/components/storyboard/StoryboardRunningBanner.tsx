@@ -5,7 +5,6 @@ import { UnitStatusChip } from "../units/UnitStatusChip";
 import styles from "./storyboard.module.css";
 
 const RUNNING_TEXT = {
-  all: "AI đang viết shot các unit còn trống, mỗi unit một lượt, theo thứ tự chuỗi hình, rồi dựng khung.",
   assets: "AI đang lập danh sách tài sản. Tài sản bạn đã sửa tay giữ nguyên.",
   details:
     "AI đang viết chi tiết cho các tài sản chưa có, mỗi tài sản một lượt. Trường bạn đã sửa tay giữ nguyên.",

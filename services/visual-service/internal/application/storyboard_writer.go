@@ -438,40 +438,6 @@ func (d *StoryboardDesk) GenerateUnit(ctx context.Context, projectID, unitID, no
 	return d.State(ctx, projectID)
 }
 
-// Generate has the AI write every unit that has no shot yet, one model turn per
-// unit in sequence order, each reading the shots written before it. A failure
-// stops the run; the units written before it stay.
-func (d *StoryboardDesk) Generate(ctx context.Context, projectID, note string) (*StoryboardScreen, error) {
-	if err := d.aiReady(); err != nil {
-		return nil, err
-	}
-	data, err := d.load(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	if err := data.assetsReady(); err != nil {
-		return nil, err
-	}
-	var todo []string
-	for _, u := range data.in.Seq.Plan.Units {
-		if d.running.has(projectID, u.UnitID) {
-			return nil, domain.ErrUnitRunning
-		}
-		if len(data.units[u.UnitID].Shots) == 0 {
-			todo = append(todo, u.UnitID)
-		}
-	}
-	finish := d.running.start(projectID, todo...)
-	defer finish()
-	for _, unitID := range todo {
-		if err := d.writeUnit(ctx, projectID, data, unitID, note); err != nil {
-			return nil, fmt.Errorf("%s: %w", unitID, err)
-		}
-		d.running.done(projectID, unitID)
-	}
-	return d.State(ctx, projectID)
-}
-
 // Review has the AI review the whole storyboard in one turn. A later review
 // compares with the earlier findings: those the AI no longer reports are fixed,
 // new ones are added.

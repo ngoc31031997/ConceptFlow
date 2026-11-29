@@ -138,9 +138,6 @@ func TestStoryboardAI_ShotsAreWrittenOnlyOverApprovedAssets(t *testing.T) {
 	if len(f.llm.calls) != 0 {
 		t.Error("no model turn may run")
 	}
-	if _, err := f.desk.Generate(f.ctx, project, ""); !errors.Is(err, domain.ErrAssetsMissing) {
-		t.Errorf("generate all: want ErrAssetsMissing, got %v", err)
-	}
 }
 
 func TestStoryboardAI_AUnitIsWrittenWithItsFramesAndNumbersTheNextUnitContinues(t *testing.T) {
@@ -235,7 +232,7 @@ func TestStoryboardAI_GenerateWritesEachEmptyUnitInItsOwnTurnInSequenceOrder(t *
 	f.queue(domain.PromptRoleStoryboardUnit,
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
 		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
-	st := f.must(f.desk.Generate(f.ctx, project, ""))
+	st := f.generateEmptyUnits("VP-002", "VP-003")
 	if len(st.EmptyUnits) != 0 || st.ShotsTotal != 3 {
 		t.Fatalf("empty %v total %d", st.EmptyUnits, st.ShotsTotal)
 	}
@@ -246,8 +243,9 @@ func TestStoryboardAI_GenerateWritesEachEmptyUnitInItsOwnTurnInSequenceOrder(t *
 	f2 := newSbFixture(t)
 	f2.approvedAssets()
 	f2.queue(domain.PromptRoleStoryboardUnit, shotsReply(shotJSON([]string{"b1.1"}, nil, "mở")), `{"shots":[]}`)
-	if _, err := f2.desk.Generate(f2.ctx, project, ""); !errors.Is(err, domain.ErrUnreadableReply) || !strings.Contains(err.Error(), "VP-002") {
-		t.Fatalf("want ErrUnreadableReply naming VP-002, got %v", err)
+	f2.must(f2.desk.GenerateUnit(f2.ctx, project, "VP-001", ""))
+	if _, err := f2.desk.GenerateUnit(f2.ctx, project, "VP-002", ""); !errors.Is(err, domain.ErrUnreadableReply) {
+		t.Fatalf("want ErrUnreadableReply, got %v", err)
 	}
 	if st := f2.must(f2.desk.State(f2.ctx, project)); st.ShotsTotal != 1 {
 		t.Errorf("VP-001 stays: %d shots", st.ShotsTotal)
@@ -352,7 +350,7 @@ func (f *sbFixture) readyToLock() {
 		shotsReply(shotJSON([]string{"b1.1"}, nil, "mở")),
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
 		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
-	f.must(f.desk.Generate(f.ctx, project, ""))
+	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
 	f.must(f.desk.Review(f.ctx, project, ""))
 	f.must(f.desk.ApproveAll(f.ctx, project))
@@ -368,7 +366,7 @@ func TestStoryboardAI_LockNeedsEverythingApprovedDrawnAndReviewedThenSendsTheDoc
 		shotsReply(shotJSON([]string{"b1.1"}, nil, "mở")),
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
 		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
-	f.must(f.desk.Generate(f.ctx, project, ""))
+	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
 	_, err := f.desk.Lock(f.ctx, project, "")
 	if !errors.Is(err, domain.ErrLockNotReady) || !strings.Contains(err.Error(), "chưa duyệt") || !strings.Contains(err.Error(), "rà soát") {
 		t.Fatalf("shots unapproved and not reviewed: got %v", err)
@@ -652,4 +650,15 @@ func TestStoryboardAI_EditingTheUnitsOfAnAssetReopensTheListAndIsTheCreators(t *
 	if st.Assets.Approved || !containsStr(st.Assets.Items[0].CreatorFields, "units") || st.Assets.Items[0].Units[0] != "VP-003" {
 		t.Errorf("assets %+v approved %v", st.Assets.Items[0], st.Assets.Approved)
 	}
+}
+
+// generateEmptyUnits writes the given units one after the other, each reading
+// the shots written before it, and returns the screen after the last.
+func (f *sbFixture) generateEmptyUnits(units ...string) *StoryboardScreen {
+	f.t.Helper()
+	var st *StoryboardScreen
+	for _, u := range units {
+		st = f.must(f.desk.GenerateUnit(f.ctx, project, u, ""))
+	}
+	return st
 }

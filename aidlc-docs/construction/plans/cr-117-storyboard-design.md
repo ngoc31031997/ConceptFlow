@@ -60,7 +60,7 @@ Bootstrap `CREATE TABLE IF NOT EXISTS` trong `adapters/persistence/db.py`. Mã `
 
 **Pha shot** (chỉ chạy khi mọi tài sản mà unit cần đã `approved`; không thì `409 assets_missing` kèm danh sách)
 6. **AI viết shot một unit** (`POST /units/{vp}/generate`, `{note}`, `X-External-AI`): prompt `storyboard_unit`. Reply `{"shots":[{script_refs, shot_purpose, composition, action_summary, on_screen_text, asset_refs, notes}]}`; phải ≥ 1 shot, `script_refs` ⊆ `script_refs` của unit và phủ hết chúng, `asset_refs` là tài sản đã duyệt, enum vị trí/góc máy hợp lệ, số từ chữ không vượt typography; sai → 502. Truyền các shot của unit trước. Giữ `creator_fields`.
-7. **Viết cho mọi unit còn trống** (`POST /generate`): lần lượt theo thứ tự chuỗi; DeepSeek xếp hàng đợi như bước 9–10.
+7. **Viết shot cho mọi unit còn trống** (nút «Viết shot cho N unit còn trống», bước 11.3): không có route gộp. Web-gui mở một lượt `POST /units/{vp}/generate` cho mỗi unit chưa có shot, theo thứ tự chuỗi, mỗi lượt qua hộp thoại lượt chạy có xem trước (kênh `api`, extension hoặc dán tay). Lượt kế chỉ mở khi lượt trước đã áp dụng hay bỏ; đóng hộp thoại thì dừng hàng. Mỗi unit đọc shot đã lưu của unit trước; áp dụng xong thì shot của unit được lưu ngay.
 8. **Dựng khung** (`POST /units/{vp}/shots/{sid}/frame`, và tự động sau khi viết/sửa bố cục): visual-service gửi `spec` cho rendering (§5); rendering vẽ, ghi PNG, cập nhật `storyboard_shots`. Vẽ lỗi không chặn lưu shot; hiện lỗi trên thẻ.
 9. **Sửa tay shot** (`PUT /units/{vp}/shots/{sid}`), thêm/xoá shot trong unit (shot cuối của unit không xoá được; mỗi unit ≥ 1 shot). Sửa → `pending`, khung cũ.
 10. **Duyệt shot**; unit tự duyệt khi mọi shot duyệt; "Duyệt tất cả còn lại" bỏ qua shot có lỗi máy kiểm hoặc khung stale.
@@ -102,7 +102,7 @@ Máy kiểm (không lưu, tính mỗi lần đọc), lỗi chặn duyệt shot: 
 | POST/PUT/DELETE | `/assets`, `/assets/{aid}` | thêm, sửa, xoá |
 | POST | `/assets/{aid}/draw` · `/redraw` · `/approve` · `/unapprove` | |
 | POST | `/assets/approve` | duyệt danh sách |
-| POST | `/generate` · `/units/{vp}/generate` | `{note}`, `X-External-AI` |
+| POST | `/units/{vp}/generate` | `{note}`, `X-External-AI` |
 | PUT/POST/DELETE | `/units/{vp}/shots`, `/units/{vp}/shots/{sid}` | sửa, thêm, xoá |
 | POST | `/units/{vp}/shots/{sid}/frame` · `/approve` · `/unapprove` | |
 | POST | `/approve-all` · `/review` · `/findings/{fid}/apply` · `/accept` · `/lock` | |
@@ -154,8 +154,8 @@ Ba vai `storyboard_assets`, `storyboard_unit`, `storyboard_review`, owner `visua
 ## 13. AI ngoài và DeepSeek (bổ sung theo mockup v2)
 Ba lượt AI viết chữ của bước (lập tài sản, viết shot của một unit, rà soát) dùng cùng cơ chế với bước 8–10 (ADR-0047):
 - **Dùng AI ngoài:** route nhận `X-External-AI` (`describe` dựng yêu cầu mà không gửi, `reply` nhận kết quả dán về). Hộp thoại hai bước: chép prompt sang AI ngoài, dán kết quả; kết quả đọc chặt như reply AI trong, đọc không được thì báo lý do.
-- **Chạy bằng DeepSeek:** qua extension AI Bridge, khi đã cài. Có nút từng việc và nút **"Chạy tất cả bằng DeepSeek (n)"** trong thẻ "Chạy AI": mỗi unit chưa duyệt một mục trong hàng đợi, theo thứ tự chuỗi, mỗi unit đọc shot của unit trước. Hàng đợi hiện số đang chạy, chờ, lỗi.
-- **Thẻ "Chạy AI"** đặt trước các tab: chọn model của bước (`storyboard_model`, mặc định của bước `storyboard` ở llm-service), nút viết cho các unit còn trống, nút DeepSeek, trạng thái hàng đợi.
+- **Chạy bằng DeepSeek:** qua extension AI Bridge, khi đã cài, trên nút AI của từng việc. Viết shot cho các unit còn trống không có hàng đợi DeepSeek riêng: mỗi unit là một lượt có xem trước (bước 7 ở mục 3), chọn kênh như mọi lượt khác. Hàng đợi DeepSeek chỉ còn cho chi tiết tài sản (dưới đây).
+- **Thẻ "Chạy AI"** đặt trước các tab: chọn model của bước (`storyboard_model`, mặc định của bước `storyboard` ở llm-service), nút «Viết shot cho N unit còn trống» (hàng đợi có xem trước), nút DeepSeek của chi tiết tài sản, trạng thái hàng đợi chi tiết.
 - **Không áp dụng cho vẽ tài sản và dựng khung:** vẽ tài sản chạy bộ vẽ AI của rendering (gọi `/v1/chat` của llm-service), dựng khung chạy Remotion; cả hai chạy trên hệ thống, không có chế độ AI ngoài.
 Mockup: `cr-117-storyboard-mockup.html` (artifact https://claude.ai/artifact/5D3n6WfATdcf76picCqoLt, bản 2).
 
