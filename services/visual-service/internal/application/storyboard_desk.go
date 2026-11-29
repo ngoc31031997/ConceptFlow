@@ -330,6 +330,20 @@ type StoryboardInputSummary struct {
 	Outdated        []string `json:"outdated"`
 }
 
+// ReviewBeatView is one beat with shots and whether it has been reviewed.
+type ReviewBeatView struct {
+	Key      string `json:"key"`
+	Shots    int    `json:"shots"`
+	Reviewed bool   `json:"reviewed"`
+}
+
+// StoryboardReviewView is the review of step 11: Reviewed holds once every beat
+// with shots has been reviewed.
+type StoryboardReviewView struct {
+	PlanReviewView
+	Beats []ReviewBeatView `json:"beats"`
+}
+
 // StoryboardScreen is the whole screen of step 11.
 type StoryboardScreen struct {
 	Input         StoryboardInputSummary `json:"input"`
@@ -339,7 +353,7 @@ type StoryboardScreen struct {
 	ShotsApproved int                    `json:"shots_approved"`
 	ShotsTotal    int                    `json:"shots_total"`
 	Checks        []CheckView            `json:"checks"`
-	Review        PlanReviewView         `json:"review"`
+	Review        StoryboardReviewView   `json:"review"`
 	Blockers      []string               `json:"blockers"`
 	CanLock       bool                   `json:"can_lock"`
 	LockedVersion int                    `json:"locked_version"`
@@ -427,8 +441,14 @@ func (d *StoryboardDesk) state(ctx context.Context, projectID string, data *stor
 		}
 		sc.Checks = append(sc.Checks, cv)
 	}
-	sc.Review = PlanReviewView{Reviewed: data.review.Rounds > 0, Rounds: data.review.Rounds, Notes: data.review.Notes,
-		OpenCount: data.review.OpenCount(), Findings: []PlanFindingView{}}
+	beats := domain.ReviewBeats(in, data.units)
+	sc.Review = StoryboardReviewView{Beats: []ReviewBeatView{}, PlanReviewView: PlanReviewView{
+		Reviewed: data.review.Rounds > 0 && len(data.review.PendingReviewBeats(beats)) == 0,
+		Rounds:   data.review.Rounds, Notes: data.review.Notes,
+		OpenCount: data.review.OpenCount(), Findings: []PlanFindingView{}}}
+	for _, b := range beats {
+		sc.Review.Beats = append(sc.Review.Beats, ReviewBeatView{Key: b.Key, Shots: len(b.ShotIDs), Reviewed: data.review.BeatReviewed(b.Key)})
+	}
 	for _, f := range data.review.Findings {
 		sc.Review.Findings = append(sc.Review.Findings, PlanFindingView{Finding: f, GroupLabel: domain.FindingGroupLabels[f.Group]})
 	}

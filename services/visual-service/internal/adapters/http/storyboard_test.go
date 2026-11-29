@@ -113,8 +113,8 @@ func (f *fakeStoryboard) UnapproveShot(_ context.Context, _ string, unit, shot s
 func (f *fakeStoryboard) ApproveAll(context.Context, string) (*application.StoryboardScreen, error) {
 	return f.ret("approve-all")
 }
-func (f *fakeStoryboard) Review(_ context.Context, _ string, note string) (*application.StoryboardScreen, error) {
-	return f.ret("review " + note)
+func (f *fakeStoryboard) Review(_ context.Context, _ string, beat, note string) (*application.StoryboardScreen, error) {
+	return f.ret("review:" + beat + ":" + note)
 }
 func (f *fakeStoryboard) ApplyFinding(_ context.Context, _ string, id string) (*application.StoryboardScreen, error) {
 	return f.ret("apply:" + id)
@@ -180,7 +180,7 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"POST", base + "/units/VP-001/shots/SH-002/approve", "", "approve-shot:VP-001:SH-002"},
 		{"POST", base + "/units/VP-001/shots/SH-002/unapprove", "", "unapprove-shot:VP-001:SH-002"},
 		{"POST", base + "/approve-all", "", "approve-all"},
-		{"POST", base + "/review", `{"note":"n"}`, "review n"},
+		{"POST", base + "/review/b1", `{"note":"n"}`, "review:b1:n"},
 		{"POST", base + "/findings/f1/apply", "", "apply:f1"},
 		{"POST", base + "/findings/m-asset-unused/accept", `{"why":"cố ý"}`, "accept:m-asset-unused:cố ý"},
 		{"POST", base + "/lock", `{"note":"v1"}`, "lock:v1"},
@@ -296,7 +296,7 @@ func TestStoryboardRoutesPassARenderingRefusalOnWithItsStatusAndKeys(t *testing.
 
 func TestStoryboardAIRoutesTakeTheExternalAIHeader(t *testing.T) {
 	const base = "/v1/projects/p1/storyboard"
-	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/units/VP-001/shots/SH-001/fix", "/review",
+	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/units/VP-001/shots/SH-001/fix", "/review/b1",
 		"/assets/AST-A-001/draw", "/assets/AST-A-001/redraw", "/assets/AST-A-001/fix"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", base+path, strings.NewReader(`{}`))

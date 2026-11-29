@@ -20,6 +20,9 @@
     ui_changed: function (name) {
       return "Giao diện " + name + " đã đổi, extension không tìm thấy phần cần dùng. Dán tay và sửa selector theo README của extension.";
     },
+    send_blocked: function (name) {
+      return name + " khoá nút gửi nên prompt chưa được gửi, thường do prompt quá dài. Xem tab " + name + " để biết lý do.";
+    },
     timeout: function (name) {
       return name + " chưa trả lời xong sau 15 phút. Xem tab " + name + "; nếu đã có câu trả lời thì chép và dán tay.";
     },

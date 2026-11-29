@@ -24,7 +24,6 @@ import {
   lockStoryboard,
   newOperationId,
   redrawStoryboardFrame,
-  reviewStoryboard,
   setStoryboardModel,
   unapproveStoryboardAsset,
   unapproveStoryboardAssetList,
@@ -35,12 +34,11 @@ import { visualErrorText } from "./useVisualConcept";
 
 /**
  * What the system's AI or drawer is doing now: the asset list, the detail of every asset
- * without one, the review, one unit's shots, one asset's detail, or one shot's frame.
+ * without one, one unit's shots, one asset's detail, or one shot's frame.
  */
 export type StoryboardRunning =
   | "assets"
   | "details"
-  | "review"
   | { unit: string }
   | { detail: string }
   | { shot: string }
@@ -76,7 +74,6 @@ export interface StoryboardControls {
   generateAssetDetails: (note: string) => Promise<boolean>;
   generateUnit: (unitId: string, note: string) => Promise<boolean>;
   fixShot: (unitId: string, shotId: string, note: string) => Promise<boolean>;
-  review: (note: string) => Promise<boolean>;
   redrawFrame: (unitId: string, shotId: string) => Promise<boolean>;
   /** Form and confirmation actions throw so the dialog can show why they failed. */
   addAsset: (fields: Record<string, unknown>) => Promise<void>;
@@ -212,7 +209,6 @@ export function useStoryboard(projectId: string): StoryboardControls {
       runAi({ unit: unitId }, (op) => generateStoryboardUnit(projectId, unitId, note, op)),
     fixShot: (unitId, shotId, note) =>
       runAi({ shot: shotId }, (op) => fixStoryboardShot(projectId, unitId, shotId, note, op)),
-    review: (note) => runAi("review", (op) => reviewStoryboard(projectId, note, op)),
     redrawFrame: (unitId, shotId) =>
       runAi({ shot: shotId }, (op) => redrawStoryboardFrame(projectId, unitId, shotId, op)),
     addAsset: (fields) => change(() => addStoryboardAsset(projectId, fields)),

@@ -373,3 +373,20 @@
 .tableScroll {
   overflow-x: auto;
 }
+
+/* The beats of the review, each with its state and its own run. */
+.reviewBeats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reviewBeat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}

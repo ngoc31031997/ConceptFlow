@@ -41,6 +41,8 @@ type Finding struct {
 	Replaces string `json:"replaces"`
 	State    string `json:"state"`
 	Why      string `json:"why"`
+	// Beat is the beat whose review raised the finding; "" outside step 11.
+	Beat string `json:"beat,omitempty"`
 }
 
 // CheckDecision is the Creator's acceptance of a failing machine check, valid
@@ -57,6 +59,10 @@ type ReviewState struct {
 	Notes    []string                 `json:"notes"`
 	Rounds   int                      `json:"rounds"`
 	Checks   map[string]CheckDecision `json:"checks"`
+	// ReviewedBeats and BeatNotes belong to a review run beat by beat (step 11):
+	// the beats reviewed so far and each one's notes.
+	ReviewedBeats []string            `json:"reviewed_beats,omitempty"`
+	BeatNotes     map[string][]string `json:"beat_notes,omitempty"`
 }
 
 // ParseReviewState reads the stored review; empty content is a review not run.

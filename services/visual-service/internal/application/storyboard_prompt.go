@@ -54,16 +54,6 @@ func paletteText(cs domain.ColorSystem) string {
 	return orNone(strings.Join(lines, "\n"))
 }
 
-// storyboardPlanText is the locked plan in order: unit, beat, what the picture
-// must carry and how it is shown.
-func storyboardPlanText(in domain.StoryboardInput) string {
-	var lines []string
-	for _, u := range in.Seq.Plan.Units {
-		lines = append(lines, planUnitBriefLine(u))
-	}
-	return orNone(strings.Join(lines, "\n"))
-}
-
 // planUnitBriefLine is one plan unit: id, beat, what the picture must carry and
 // how it is shown.
 func planUnitBriefLine(u domain.DocumentUnit) string {
@@ -339,36 +329,120 @@ func unitVars(data *storyboardData, unitID string, prev []domain.Shot, hasPrev b
 	return vars, nil
 }
 
-// shotLines is every shot in viewing order for the reviewer: the shot with its
-// unit, beat and frame state.
-func shotLines(data *storyboardData, st domain.StoryboardState) string {
-	var lines []string
-	for _, u := range data.in.Seq.Plan.Units {
-		for _, sh := range data.units[u.UnitID].Shots {
-			frame := "chưa có ảnh khung"
-			if fr := st.Frames[sh.ShotID]; fr.Drawn() {
-				frame = "có ảnh khung"
-				if hash, err := st.SpecHashOf(data.in, u.UnitID, sh); err == nil && fr.Stale(hash) {
-					frame = "ảnh khung cũ"
-				}
-			}
-			sh.Status = ""
-			raw, _ := json.Marshal(sh)
-			lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s", sh.ShotID, u.UnitID, u.BeatID, frame, raw))
+// reviewVars are the variables of the prompt that reviews beats[i]: what is
+// locked for that beat, the assets its shots use, its shots with their script
+// lines, and the shot just before it for comparison. scope holds the earlier
+// findings the beat answers for.
+func reviewVars(data *storyboardData, projectID string, beats []domain.ReviewBeat, i int, scope domain.ReviewState, note string) map[string]string {
+	in, beat := data.in, beats[i]
+	var plan, sequence []string
+	for _, id := range beat.UnitIDs {
+		ui, ok := in.Unit(id)
+		if !ok {
+			continue
 		}
+		plan = append(plan, planUnitBriefLine(ui.Unit))
+		sequence = append(sequence, reviewSequenceLine(ui.Item))
+	}
+	used := idSet(beat.AssetIDs)
+	var assets []domain.StoryboardAsset
+	for _, a := range data.domainAssets() {
+		if used[a.AssetID] {
+			assets = append(assets, a)
+		}
+	}
+	scopeText := fmt.Sprintf("Beat %s · rà soát các shot %s và các tài sản được liệt kê.", beat.Key, strings.Join(beat.ShotIDs, ", "))
+	var shots []string
+	if i > 0 {
+		// beats holds only beats with shots, so the one before ends with a shot.
+		prev := beats[i-1]
+		id := prev.ShotIDs[len(prev.ShotIDs)-1]
+		scopeText += " Shot " + id + " chỉ để đối chiếu."
+		shots = reviewShotBlocks(data, prev.UnitIDs, map[string]bool{id: true}, " · chỉ để đối chiếu")
+	}
+	shots = append(shots, reviewShotBlocks(data, beat.UnitIDs, idSet(beat.ShotIDs), "")...)
+	return map[string]string{
+		"brief":             briefText(in.Seq.Script.Brief),
+		"composition_rules": orNone(strings.Join(in.Seq.Concept.VisualLanguage.CompositionRules, "\n")),
+		"do_not_use":        forbiddenText(in.Seq.Concept.DoNotUse),
+		"plan":              orNone(strings.Join(plan, "\n")),
+		"sequence":          orNone(strings.Join(sequence, "\n")),
+		"assets":            reviewAssetsText(assets),
+		"shots":             orNone(strings.Join(shots, "\n")),
+		"checks":            storyboardChecksText(domain.StoryboardChecks(in, data.checkState(projectID))),
+		"previous_findings": planPreviousFindings(scope),
+		"scope":             scopeText,
+		"note":              orNone(note),
+	}
+}
+
+// forbiddenText lists what the video does not use, without the reasons.
+func forbiddenText(items []domain.Forbidden) string {
+	var lines []string
+	for _, f := range items {
+		lines = append(lines, "- "+f.Text)
 	}
 	return orNone(strings.Join(lines, "\n"))
 }
 
-// storyboardSequenceText is the locked sequence in order, one item a line.
-func storyboardSequenceText(in domain.StoryboardInput) string {
+// reviewSequenceLine is one unit of the locked sequence as the reviewer needs
+// it: pace, kind of transition and motifs, without the descriptions.
+func reviewSequenceLine(it domain.DocumentSeqItem) string {
+	transition := none
+	if t := it.TransitionFromPrevious; t != nil {
+		transition = t.Type
+		if t.ViaMotif != "" {
+			transition += " (qua " + t.ViaMotif + ")"
+		}
+	}
+	return fmt.Sprintf("%s · nhịp: %s, %s · chuyển: %s · motif: %s", it.UnitID, it.Pacing.Name, it.Pacing.Tempo,
+		transition, orNone(strings.Join(it.MotifRefs, ", ")))
+}
+
+// reviewAssetsText lists assets one a line: id, name, kind, tier, portrayal, what
+// it must not suggest and its colours.
+func reviewAssetsText(assets []domain.StoryboardAsset) string {
 	var lines []string
-	for _, it := range in.Sequence.Sequence {
-		it.Status = ""
-		raw, _ := json.Marshal(it)
-		lines = append(lines, string(raw))
+	for _, a := range assets {
+		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s · không được gợi ý: %s · màu: %s", a.AssetID, a.Name, a.Kind, a.Tier,
+			a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", "))))
 	}
 	return orNone(strings.Join(lines, "\n"))
+}
+
+// reviewShotBlocks is one block for each wanted shot of the units, in viewing
+// order: purpose, frame, action, on-screen text, assets and the script lines the
+// shot covers. mark follows the shot id.
+func reviewShotBlocks(data *storyboardData, unitIDs []string, wanted map[string]bool, mark string) []string {
+	var blocks []string
+	for _, unitID := range unitIDs {
+		ui, ok := data.in.Unit(unitID)
+		if !ok {
+			continue
+		}
+		said := map[string]string{}
+		for _, l := range ui.Lines {
+			said[l.ID] = l.Text
+		}
+		for _, sh := range data.units[unitID].Shots {
+			if !wanted[sh.ShotID] {
+				continue
+			}
+			c := sh.Composition
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "%s%s · %s · mục đích: %s", sh.ShotID, mark, unitID, sh.ShotPurpose)
+			fmt.Fprintf(&sb, "\n  khung: góc máy %s; chủ thể %s @ %s; vật chính %s @ %s", c.CameraView,
+				orNone(c.Subject), orNone(c.SubjectPosition), orNone(c.MainObject), orNone(c.MainObjectPosition))
+			fmt.Fprintf(&sb, "\n  hành động: %s", sh.ActionSummary)
+			fmt.Fprintf(&sb, "\n  chữ: %s", orNone(strings.Join(sh.OnScreenText, " | ")))
+			fmt.Fprintf(&sb, "\n  tài sản: %s", orNone(strings.Join(sh.AssetRefs, ", ")))
+			for _, ref := range sh.ScriptRefs {
+				fmt.Fprintf(&sb, "\n  lời thoại %s: %s", ref, orNone(said[ref]))
+			}
+			blocks = append(blocks, sb.String())
+		}
+	}
+	return blocks
 }
 
 // storyboardChecksText lists what the machine already checked.

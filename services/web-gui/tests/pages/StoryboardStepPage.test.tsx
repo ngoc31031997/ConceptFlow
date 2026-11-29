@@ -164,6 +164,10 @@ function baseState(over: Partial<StoryboardState> = {}): StoryboardState {
     ],
     review: {
       reviewed: true,
+      beats: [
+        { key: "b1", shots: 3, reviewed: true },
+        { key: "b2", shots: 1, reviewed: true },
+      ],
       rounds: 1,
       notes: ["Nhịp ổn"],
       open_count: 2,
@@ -1567,16 +1571,46 @@ describe("StoryboardStepPage", () => {
       expect(await screen.findByTestId("sb-shot-SH-003")).toBeInTheDocument();
     });
 
-    it("runs the AI review on the step's channel", async () => {
-      const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ path: "/v1/projects/p1/storyboard/review" }));
+    it("reviews the beats not yet reviewed one run at a time on the step's channel", async () => {
+      state = baseState({
+        review: {
+          ...baseState().review,
+          reviewed: false,
+          beats: [
+            { key: "b1", shots: 3, reviewed: true },
+            { key: "b2", shots: 1, reviewed: false },
+          ],
+        },
+      });
+      const path = "/v1/projects/p1/storyboard/review/b2";
+      const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ path }));
       renderPage();
       await openReview();
-      fireEvent.click(await screen.findByTestId("sb-review-run"));
+      const run = await screen.findByTestId("sb-review-run");
+      expect(run).toHaveTextContent("Rà soát 1 beat còn lại");
+      fireEvent.click(run);
+      await waitFor(() =>
+        expect(start).toHaveBeenCalledWith("visual", "p1", {
+          label: expect.any(String),
+          request: expect.objectContaining({ method: "POST", path, body: JSON.stringify({ note: "" }) }),
+          channel: "api",
+        }),
+      );
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it("reviews one chosen beat after its note form", async () => {
+      const path = "/v1/projects/p1/storyboard/review/b1";
+      const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ path }));
+      renderPage();
+      await openReview();
+      fireEvent.click(await screen.findByTestId("sb-review-beat-b1"));
+      expect(start).not.toHaveBeenCalled();
       fireEvent.click(await screen.findByTestId("sb-review-dialog-run"));
       await waitFor(() =>
         expect(start).toHaveBeenCalledWith("visual", "p1", {
           label: expect.any(String),
-          request: expect.objectContaining({ method: "POST", path: "/v1/projects/p1/storyboard/review", body: JSON.stringify({ note: "" }) }),
+          request: expect.objectContaining({ method: "POST", path }),
           channel: "api",
         }),
       );

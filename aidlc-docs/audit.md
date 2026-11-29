@@ -3811,3 +3811,9 @@ mà theo sơ đồ này tôi không biết ở bước mỹ thuật lượt 1 ha
 **User Input**: "sửa lại theo dạng chạy AI Extension bằng cách add task vào queue default chạy deepseek có thể đổi qua kimi" / "dùng qua kimi.com bổ sung thêm gemini" / "bỏ kimi" (thêm Grok, gửi HTML Gemini/Grok) / "ok chỉ dùng hàng đợi. mỗi lượt mở lượt chat mới" / "trong hàng đợi có thể cho thay đổi model cho 1 task. còn trong cài đặt là thay đổi model default cho toàn bộ task" / "go"
 **AI Response**: Mở worktree feature/cr-118-ai-bridge-providers. Không chồng lấn CR-117. Viết cr-118-ai-bridge-providers.md (FR-1..9), ADR-0051 (Proposed), cr-118-ai-bridge-providers-design.md. Chưa code.
 **Context**: Inception + Application Design CR-118, chờ Creator duyệt.
+
+## Fix · Rà soát storyboard chia theo beat
+**Timestamp**: 2026-11-29
+**User Input**: "PROMT Ở BƯỚC NÀY dài quá rồi, sửa xem có tối ưu được không" / "chia theo beat luôn ko cần gom beat" / "ok làm đi, chia theo beat" / áp dụng "Từng beat như 11.3"
+**AI Response**: Rà soát bước 11 thành một lượt mỗi beat (POST /storyboard/review/{beat}), đầu vào gọn kèm lời thoại và luật bố cục; áp dụng chỉ đổi vấn đề của beat đó; chốt đòi rà đủ mọi beat. Extension 2.6.2 báo send_blocked khi nút gửi bị khoá. Prompt thật đo ở chế độ prompt (không gọi model): 24.040-57.805 ký tự (trước: 355.358).
+**Context**: Nhánh fix/storyboard-review-per-beat, chờ Creator duyệt. Chưa commit.

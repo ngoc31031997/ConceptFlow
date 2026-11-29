@@ -17,7 +17,8 @@
  *
  * Every element it cannot find ends the run with `ui_changed` naming that
  * element and its selector, so a redesign shows up as a clear error, never as
- * a wrong answer. Each step is logged to the tab's console with the prefix
+ * a wrong answer. A send button that is there but stays locked ends it with
+ * `send_blocked`: the page refuses the prompt, for one that is too long. Each step is logged to the tab's console with the prefix
  * "ai-bridge:". `create` takes its environment (document, window, report,
  * selector overrides) as arguments so node tests can run it on a fake page.
  */
@@ -207,7 +208,7 @@
       return !button.disabled && button.getAttribute("aria-disabled") !== "true";
     }
 
-    async function send(S, input) {
+    async function send(S, input, length) {
       const sent = function () {
         const current = findInput(S);
         return !current || inputText(current).trim() === "";
@@ -225,6 +226,8 @@
       }
       pressEnter(input);
       if (await waitFor(sent, T.SEND_CHECK_MS)) return;
+      const locked = button ? null : findSendButton(S);
+      if (locked && !isEnabled(locked)) throw new RunError("send_blocked", "prompt " + length + " ký tự");
       throw new RunError("ui_changed", button ? "gửi prompt (đã bấm nút gửi và Enter)" : "nút gửi (" + (S.sendButton || "để trống, đã thử Enter") + ")");
     }
 
@@ -394,7 +397,7 @@
       await wait(T.TYPE_SETTLE_MS);
       if (inputText(input).trim() === "") throw new RunError("ui_changed", "ghi prompt vào ô chat");
       log("đã ghi prompt,", work.prompt.length, "ký tự");
-      await send(S, input);
+      await send(S, input, work.prompt.length);
       log("đã gửi");
 
       report({ kind: "progress", requestId: work.requestId, stage: "answering" });

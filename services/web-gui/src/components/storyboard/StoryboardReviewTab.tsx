@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
   describeAiRequest,
-  reviewStoryboard,
+  reviewStoryboardBeat,
   getStoryboardVersion,
+  type AiChannel,
   type StoryboardState,
 } from "../../api/client";
 import { visualErrorText } from "../../hooks/useVisualConcept";
@@ -10,7 +11,8 @@ import type { StoryboardControls } from "../../hooks/useStoryboard";
 import lockStyles from "../lock/lock.module.css";
 import researchStyles from "../research/research.module.css";
 import { Button, Card, CopyBox, Dialog, FormField, TextInput } from "../ui";
-import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
+import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
+import { useAiRuns } from "../airun/AiRunsContext";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import visualStyles from "../visual/visual.module.css";
 import { ACCEPTABLE_CHECKS, allShots, blockersTooltip, keyTarget, storyboardCriteria } from "./storyboardModel";
@@ -20,6 +22,16 @@ const STATE_LABEL: Record<string, string> = {
   fixed: "✓ Đã sửa (AI không báo lại)",
   applied: "✓ Đã áp dụng gợi ý · về chờ duyệt",
 };
+
+/** The beat whose review dialog is open, the beats that follow it and the channel they start on. */
+interface ReviewSession {
+  beat: string;
+  rest: string[];
+  /** Absent when the Creator opened one beat: the dialog shows its note form or its open run. */
+  channel?: AiChannel;
+  /** Counts the dialogs opened, so each opens fresh. */
+  seq: number;
+}
 
 interface StoryboardReviewTabProps {
   projectId: string;
@@ -42,7 +54,8 @@ export function StoryboardReviewTab({
   readOnly,
   onOpen,
 }: StoryboardReviewTabProps) {
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [session, setSession] = useState<ReviewSession | null>(null);
+  const ai = useAiRuns();
   const [lockOpen, setLockOpen] = useState(false);
   const [lockNote, setLockNote] = useState("");
   const [viewing, setViewing] = useState<{ version: number; text: string } | null>(null);
@@ -55,6 +68,33 @@ export function StoryboardReviewTab({
   const written = allShots(state).length > 0;
   const lockBlockers = state.can_lock ? [] : state.blockers;
   const versions = Array.from({ length: state.locked_version }, (_, i) => i + 1);
+
+  const beats = state.review.beats;
+  const pending = beats.filter((b) => !b.reviewed);
+  /** What the main button reviews: the beats not yet reviewed, else every beat again. */
+  const due = (pending.length > 0 ? pending : beats).map((b) => b.key);
+  const runLabel =
+    pending.length === 0 && written
+      ? `Rà soát lại ${beats.length} beat`
+      : pending.length < beats.length
+        ? `Rà soát ${pending.length} beat còn lại`
+        : `Rà soát ${beats.length} beat bằng AI`;
+  const reviewPath = (beatKey: string) => `/v1/projects/${projectId}/storyboard/review/${beatKey}`;
+
+  /** Opens the first beat's run; with a channel it starts at once and the next beats follow. */
+  function openRuns(keys: string[], channel?: AiChannel) {
+    const [first, ...rest] = keys;
+    if (first) setSession((s) => ({ beat: first, rest, channel, seq: (s?.seq ?? 0) + 1 }));
+  }
+
+  /** The current beat was applied or dropped: opens the next one, or ends after the last. */
+  function settled() {
+    setSession((s) => {
+      if (!s || s.rest.length === 0) return null;
+      const [next, ...rest] = s.rest;
+      return { beat: next, rest, channel: s.channel, seq: s.seq + 1 };
+    });
+  }
 
   async function openVersion(n: number) {
     setViewError(null);
@@ -74,21 +114,42 @@ export function StoryboardReviewTab({
             <h3>Rà soát</h3>
             <span className={researchStyles.hint}>
               Máy luôn kiểm: shot thuộc unit có thật, tài sản đã duyệt, vị trí và góc máy hợp lệ, số
-              dòng chữ, ảnh khung còn mới. AI rà soát cả storyboard.
+              dòng chữ, ảnh khung còn mới. AI rà soát từng beat, mỗi beat một lượt có xem trước; áp
+              dụng hoặc bỏ lượt thì beat kế tiếp mở, đóng hộp thoại là dừng.
             </span>
             <span className={researchStyles.grow} />
-            <Button
-              variant="run"
-              onClick={() => setReviewOpen(true)}
-              disabled={disabled || !written}
-              title={written ? undefined : "Chưa có shot nào để rà soát"}
-              data-testid="sb-review-run"
-            >
-              {state.review.reviewed ? "Rà soát lại" : "Rà soát bằng AI"}
-            </Button>
-            <AiRunPill runPath={`/v1/projects/${projectId}/storyboard/review`} onOpen={() => setReviewOpen(true)} testId="sb-review-ai-run" />
+            <ChannelButton
+              channel={ai.defaultChannel}
+              label={runLabel}
+              onRun={(c) => openRuns(due, c)}
+              disabled={disabled || !written || session !== null}
+              unavailable={ai.queue.available ? {} : { extension: "Chưa có extension AI Bridge trên trình duyệt này" }}
+              testId="sb-review-run"
+            />
           </div>
-          {!state.review.reviewed && failing.length === 0 && (
+          {beats.length > 0 && (
+            <ul className={styles.reviewBeats} data-testid="sb-review-beats">
+              {beats.map((b) => (
+                <li key={b.key} className={styles.reviewBeat}>
+                  <span className={styles.mono}>{b.key}</span>
+                  <span className={researchStyles.hint}>{b.shots} shot</span>
+                  <span className={`${researchStyles.chip} ${b.reviewed ? researchStyles.chipOk : researchStyles.chipWait}`}>
+                    {b.reviewed ? "Đã rà soát" : "Chưa rà soát"}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    onClick={() => openRuns([b.key])}
+                    disabled={disabled || session !== null}
+                    data-testid={`sb-review-beat-${b.key}`}
+                  >
+                    {b.reviewed ? "Rà lại" : "Rà soát"}
+                  </Button>
+                  <AiRunPill runPath={reviewPath(b.key)} onOpen={() => openRuns([b.key])} testId={`sb-review-ai-run-${b.key}`} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {state.review.rounds === 0 && failing.length === 0 && (
             <p className={researchStyles.hint} data-testid="sb-review-none">
               AI chưa rà soát. Rà soát sau khi các unit đã có shot.
             </p>
@@ -282,22 +343,29 @@ export function StoryboardReviewTab({
         </div>
       </Card>
 
-      <AiRunDialog
-        open={reviewOpen}
-        onClose={() => setReviewOpen(false)}
-        title={state.review.reviewed ? "Rà soát lại storyboard" : "Rà soát storyboard"}
-        runPath={`/v1/projects/${projectId}/storyboard/review`}
-        describe={(note) => describeAiRequest((external) => reviewStoryboard(projectId, note, { external }))}
-        renderPreview={(p) => <StoryboardRunPreview kind="review" preview={p} />}
-        impact={
-          <p className={researchStyles.hint}>
-            AI so storyboard hiện tại với các vấn đề cũ: vấn đề đã hết thì đánh dấu đã sửa, vấn đề
-            mới thì thêm vào. Vấn đề trỏ tới một shot, một unit hoặc một tài sản.
-          </p>
-        }
-        onApplied={storyboard.reload}
-        testId="sb-review-dialog"
-      />
+      {session && (
+        <AiRunDialog
+          key={session.seq}
+          open
+          onClose={() => setSession(null)}
+          autoChannel={session.channel}
+          onSettled={settled}
+          title={`Rà soát storyboard · beat ${session.beat}`}
+          runPath={reviewPath(session.beat)}
+          describe={(note) =>
+            describeAiRequest((external) => reviewStoryboardBeat(projectId, session.beat, note, { external }))
+          }
+          renderPreview={(p) => <StoryboardRunPreview kind="review" preview={p} />}
+          impact={
+            <p className={researchStyles.hint}>
+              AI so các shot của beat {session.beat} với những vấn đề cũ của beat này: vấn đề đã hết thì đánh dấu
+              đã sửa, vấn đề mới thì thêm vào. Vấn đề của các beat khác giữ nguyên.
+            </p>
+          }
+          onApplied={storyboard.reload}
+          testId="sb-review-dialog"
+        />
+      )}
 
       <Dialog
         open={lockOpen}

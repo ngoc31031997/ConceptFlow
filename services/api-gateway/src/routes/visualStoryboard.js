@@ -52,7 +52,7 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
   router.get(`${base}/frames/:shot`, plain);
 
   // Review and lock.
-  router.post(`${base}/review`, ai);
+  router.post(`${base}/review/:beat`, ai);
   router.post(`${base}/findings/:finding/apply`, plain);
   router.post(`${base}/findings/:finding/accept`, plain);
   router.post(`${base}/lock`, plain);

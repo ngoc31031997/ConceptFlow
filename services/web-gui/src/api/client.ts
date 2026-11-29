@@ -4292,7 +4292,10 @@ export interface StoryboardState {
   shots_total: number;
   checks: VisualPlanCheck[];
   review: {
+    /** Every beat with shots has been reviewed. */
     reviewed: boolean;
+    /** The beats that have shots, in viewing order. */
+    beats: { key: string; shots: number; reviewed: boolean }[];
     rounds: number;
     /** `unit_key` is a shot (`SH-003`), a unit (`VP-002`) or an asset (`AST-HERO-001`). */
     findings: VisualPlanFinding[];
@@ -4516,9 +4519,9 @@ export function approveAllStoryboard(projectId: string): Promise<StoryboardState
   return sendStoryboard(projectId, "POST", "/approve-all");
 }
 
-/** Has the AI review the whole storyboard. */
-export function reviewStoryboard(projectId: string, note: string, call?: AiCall): Promise<StoryboardState> {
-  return sendStoryboard(projectId, "POST", "/review", { note }, call);
+/** Has the AI review the shots of one beat of the storyboard. */
+export function reviewStoryboardBeat(projectId: string, beatKey: string, note: string, call?: AiCall): Promise<StoryboardState> {
+  return sendStoryboard(projectId, "POST", `/review/${beatKey}`, { note }, call);
 }
 
 /** Writes a finding's suggested fix into the field it points to. */

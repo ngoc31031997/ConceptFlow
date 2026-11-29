@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"visual/internal/domain"
@@ -438,10 +439,10 @@ func (d *StoryboardDesk) GenerateUnit(ctx context.Context, projectID, unitID, no
 	return d.State(ctx, projectID)
 }
 
-// Review has the AI review the whole storyboard in one turn. A later review
-// compares with the earlier findings: those the AI no longer reports are fixed,
-// new ones are added.
-func (d *StoryboardDesk) Review(ctx context.Context, projectID, note string) (*StoryboardScreen, error) {
+// Review has the AI review one beat of the storyboard in one turn. A later
+// review of the beat compares with its earlier findings: those the AI no longer
+// reports are fixed, new ones are added. The findings of other beats stay.
+func (d *StoryboardDesk) Review(ctx context.Context, projectID, beatID, note string) (*StoryboardScreen, error) {
 	if err := d.aiReady(); err != nil {
 		return nil, err
 	}
@@ -452,48 +453,41 @@ func (d *StoryboardDesk) Review(ctx context.Context, projectID, note string) (*S
 	if d.running.has(projectID, domain.ReviewUnitKey) {
 		return nil, domain.ErrUnitRunning
 	}
-	shotIDs, unitIDs, assetIDs := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, u := range data.in.Seq.Plan.Units {
-		unitIDs[u.UnitID] = true
-		for _, sh := range data.units[u.UnitID].Shots {
-			shotIDs[sh.ShotID] = true
-		}
+	if _, ok := data.in.Seq.Beat(beatID); !ok {
+		return nil, domain.ErrUnknownPlanBeat
 	}
-	if len(shotIDs) == 0 {
-		return nil, fmt.Errorf("%w: chưa có shot nào để rà soát", domain.ErrUnitNotWritten)
+	beats := domain.ReviewBeats(data.in, data.units)
+	i := slices.IndexFunc(beats, func(b domain.ReviewBeat) bool { return b.Key == beatID })
+	if i < 0 {
+		return nil, fmt.Errorf("%w: beat %s chưa có shot nào để rà soát", domain.ErrUnitNotWritten, beatID)
 	}
-	for _, a := range data.assets {
-		assetIDs[a.AssetID] = true
-	}
-	st := data.checkState(projectID)
-	in := data.in
-	vars := map[string]string{
-		"brief":             briefText(in.Seq.Script.Brief),
-		"do_not_use":        doNotUseText(in.Seq.Concept.DoNotUse),
-		"plan":              storyboardPlanText(in),
-		"sequence":          storyboardSequenceText(in),
-		"assets":            assetsLinesText(data.domainAssets()),
-		"shots":             shotLines(data, st),
-		"checks":            storyboardChecksText(domain.StoryboardChecks(in, st)),
-		"previous_findings": planPreviousFindings(data.review),
-		"note":              orNone(note),
-	}
+	scope := data.review.BeatFindings(beats, i)
+	vars := reviewVars(data, projectID, beats, i, scope, note)
 	finish := d.running.start(projectID, domain.ReviewUnitKey)
 	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardReview, vars)
 	finish()
 	if err != nil {
 		return nil, err
 	}
-	parsed, err := domain.ParseStoryboardReviewReply(reply, data.review, shotIDs, unitIDs, assetIDs)
+	parsed, err := domain.ParseStoryboardReviewReply(reply, scope, idSet(beats[i].ShotIDs), idSet(beats[i].UnitIDs), idSet(beats[i].AssetIDs))
 	if err != nil {
 		return nil, err
 	}
 	if err := stopForPreview(ctx, parsed); err != nil {
 		return nil, err
 	}
-	data.review = domain.MergeReview(data.review, parsed)
+	data.review = domain.MergeBeatReview(data.review, parsed, beats, i)
 	if err := d.saveReview(ctx, data); err != nil {
 		return nil, err
 	}
 	return d.State(ctx, projectID)
+}
+
+// idSet is the set of ids.
+func idSet(ids []string) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }

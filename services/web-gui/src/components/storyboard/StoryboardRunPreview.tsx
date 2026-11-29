@@ -242,8 +242,8 @@ export function StoryboardRunPreview({
   return (
     <div className={styles.preview} data-testid="ai-run-preview">
       <p className={styles.previewHead}>
-        {findings.length === 0 ? "AI không báo vấn đề nào." : `AI báo ${findings.length} vấn đề.`} Vấn đề cũ AI không
-        báo lại sẽ được đánh dấu đã sửa khi áp dụng.
+        {findings.length === 0 ? "AI không báo vấn đề nào." : `AI báo ${findings.length} vấn đề.`} Vấn đề cũ của beat này
+        mà AI không báo lại sẽ được đánh dấu đã sửa khi áp dụng.
       </p>
       <ul className={styles.previewList}>
         {findings.map((f, i) => (

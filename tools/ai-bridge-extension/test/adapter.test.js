@@ -145,6 +145,18 @@ test("a Copy button that hands over nothing ends the run with ui_changed, not a 
   page.close();
 });
 
+test("a send button that stays locked ends the run with send_blocked, not ui_changed", async () => {
+  const page = makePage(GROK_HTML, "https://grok.com/");
+  page.doc.getElementById("send").setAttribute("disabled", "");
+  const { runner } = runnerFor(grok, page);
+  await assert.rejects(runner.run(work("prompt dài")), (err) => {
+    assert.equal(err.code, "send_blocked");
+    assert.match(P.errorMessage(err.code, err.detail, { name: grok.name, host: "grok.com" }), /khoá nút gửi.*10 ký tự/);
+    return true;
+  });
+  page.close();
+});
+
 test("a cancelled run stops while it waits for the answer", async () => {
   const page = makePage(GEMINI_HTML, "https://gemini.google.com/app");
   page.doc.getElementById("send").addEventListener("click", () => {

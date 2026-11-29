@@ -39,7 +39,7 @@ type storyboardDesk interface {
 	ApproveShot(ctx context.Context, projectID, unitID, shotID string) (*application.StoryboardScreen, error)
 	UnapproveShot(ctx context.Context, projectID, unitID, shotID string) (*application.StoryboardScreen, error)
 	ApproveAll(ctx context.Context, projectID string) (*application.StoryboardScreen, error)
-	Review(ctx context.Context, projectID, note string) (*application.StoryboardScreen, error)
+	Review(ctx context.Context, projectID, beatID, note string) (*application.StoryboardScreen, error)
 	ApplyFinding(ctx context.Context, projectID, findingID string) (*application.StoryboardScreen, error)
 	AcceptFinding(ctx context.Context, projectID, findingID, why string) (*application.StoryboardScreen, error)
 	Lock(ctx context.Context, projectID, note string) (*application.StoryboardScreen, error)
@@ -85,7 +85,7 @@ func (rt *Router) mountStoryboard(r chi.Router) {
 		r.Post("/units/{vp}/shots/{sid}/approve", sbShot(sb.ApproveShot))
 		r.Post("/units/{vp}/shots/{sid}/unapprove", sbShot(sb.UnapproveShot))
 		r.Post("/approve-all", sbProject(sb.ApproveAll))
-		r.With(externalAI).Post("/review", sbNote(sb.Review))
+		r.With(externalAI).Post("/review/{beat}", sbGenerate(sb.Review, "beat"))
 		r.Post("/findings/{finding}/apply", sbParam(sb.ApplyFinding, "finding"))
 		r.Post("/findings/{finding}/accept", rt.sbAccept)
 		r.Post("/lock", rt.sbLock)
@@ -133,7 +133,7 @@ func sbNote(fn func(ctx context.Context, projectID, note string) (*application.S
 	}
 }
 
-// sbGenerate serves a call on one asset or unit, named by a path parameter, with
+// sbGenerate serves a call on one asset, unit or beat, named by a path parameter, with
 // the Creator's note.
 func sbGenerate(fn func(ctx context.Context, projectID, id, note string) (*application.StoryboardScreen, error), param string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

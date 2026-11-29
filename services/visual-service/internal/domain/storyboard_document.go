@@ -102,6 +102,8 @@ func StoryboardLockBlockers(in StoryboardInput, st StoryboardState) []string {
 	switch {
 	case st.Review.Rounds < 1:
 		out = append(out, "Chưa rà soát storyboard lần nào")
+	case len(st.Review.PendingReviewBeats(ReviewBeats(in, st.Units))) > 0:
+		out = append(out, "Chưa rà soát beat "+strings.Join(st.Review.PendingReviewBeats(ReviewBeats(in, st.Units)), ", "))
 	case st.Review.OpenCount() > 0:
 		out = append(out, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý", st.Review.OpenCount()))
 	}

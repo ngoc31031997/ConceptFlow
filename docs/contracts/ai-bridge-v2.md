@@ -70,7 +70,7 @@ Nhà cung cấp mặc định do Creator chọn ở Cài đặt của extension 
 
 ## Mã lỗi
 
-`not_logged_in` (không thấy ô chat sau 30 giây: chưa đăng nhập hoặc giao diện đổi; nêu tên nhà cung cấp), `ui_changed` (kèm tên phần không tìm thấy), `timeout` (15 phút), `tab_closed`, `bad_request`, `queue_bad_item`. Mã `busy` của v1 không còn: hàng đợi tự xếp lượt.
+`not_logged_in` (không thấy ô chat sau 30 giây: chưa đăng nhập hoặc giao diện đổi; nêu tên nhà cung cấp), `ui_changed` (kèm tên phần không tìm thấy), `send_blocked` (nút gửi có đó nhưng bị khoá nên prompt chưa gửi, thường do quá dài; kèm số ký tự), `timeout` (15 phút), `tab_closed`, `bad_request`, `queue_bad_item`. Mã `busy` của v1 không còn: hàng đợi tự xếp lượt.
 
 ## Cách một mục chạy
 

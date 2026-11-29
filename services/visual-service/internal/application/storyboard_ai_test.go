@@ -282,7 +282,7 @@ func TestStoryboardAI_AIOutsideTheSystemBuildsThePromptThenReadsThePastedReply(t
 		t.Errorf("assets: %v", err)
 	}
 	reviewRun := NewExternalAIRun(ExternalAIPrompt, "")
-	if _, err := f.desk.Review(WithExternalAI(f.ctx, reviewRun), project, ""); !errors.Is(err, ErrExternalAIPromptBuilt) {
+	if _, err := f.desk.Review(WithExternalAI(f.ctx, reviewRun), project, "b1", ""); !errors.Is(err, ErrExternalAIPromptBuilt) {
 		t.Errorf("review: %v", err)
 	}
 }
@@ -295,14 +295,14 @@ func TestStoryboardAI_ReviewFindingsNameAShotAnAssetOrAUnit(t *testing.T) {
 	f := newSbFixture(t)
 	f.approvedAssets()
 	f.writeUnit1()
-	if _, err := newSbFixture(t).desk.Review(f.ctx, project, ""); !errors.Is(err, domain.ErrUnitNotWritten) {
+	if _, err := newSbFixture(t).desk.Review(f.ctx, project, "b1", ""); !errors.Is(err, domain.ErrUnitNotWritten) {
 		t.Errorf("nothing to review: %v", err)
 	}
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply(
 		sbFinding("clarity", "SH-001", "shot_purpose", "mơ hồ", "Cho thấy phi hành gia"),
 		sbFinding("consistency", "AST-ASTRO-001", "portrayal", "lệch", "Phi hành gia thật"),
 		sbFinding("accuracy", "VP-001", "", "sai", "")))
-	st := f.must(f.desk.Review(f.ctx, project, ""))
+	st := f.must(f.desk.Review(f.ctx, project, "b1", ""))
 	if len(st.Review.Findings) != 3 || st.Review.OpenCount != 3 || !st.Review.Reviewed {
 		t.Fatalf("review %+v", st.Review)
 	}
@@ -337,8 +337,71 @@ func TestStoryboardAI_ReviewFindingsNameAShotAnAssetOrAUnit(t *testing.T) {
 		t.Errorf("a blocking check cannot be accepted: %v", err)
 	}
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply(sbFinding("clarity", "SH-777", "", "lạ", "")))
-	if _, err := f.desk.Review(f.ctx, project, ""); !errors.Is(err, domain.ErrUnreadableReply) {
+	if _, err := f.desk.Review(f.ctx, project, "b1", ""); !errors.Is(err, domain.ErrUnreadableReply) {
 		t.Errorf("a finding about an unknown shot: want ErrUnreadableReply, got %v", err)
+	}
+}
+
+// reviewAllBeats reviews both beats with no finding.
+func (f *sbFixture) reviewAllBeats() {
+	f.t.Helper()
+	for _, beat := range []string{"b1", "b2"} {
+		f.queue(domain.PromptRoleStoryboardReview, reviewReply())
+		f.must(f.desk.Review(f.ctx, project, beat, ""))
+	}
+}
+
+func TestStoryboardAI_ReviewOfABeatSendsAndChangesOnlyThatBeat(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	f.queue(domain.PromptRoleStoryboardUnit,
+		shotsReply(shotJSON([]string{"b1.1"}, nil, "mục đích mở")),
+		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "mục đích giữa")),
+		shotsReply(shotJSON([]string{"b2.1"}, nil, "mục đích đóng")))
+	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
+	prompt := func() string { return f.llm.calls[len(f.llm.calls)-1].System }
+
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply(sbFinding("clarity", "SH-001", "", "mơ hồ", "")))
+	f.must(f.desk.Review(f.ctx, project, "b1", ""))
+	first := prompt()
+	for _, want := range []string{"Beat b1 · rà soát các shot SH-001, SH-002", "mục đích giữa", "lời thoại b1.2:", "quy tắc một phần ba"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("the b1 prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(first, "mục đích đóng") {
+		t.Error("the b1 prompt carries a shot of b2")
+	}
+
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply(sbFinding("accuracy", "SH-003", "", "sai", "")))
+	st := f.must(f.desk.Review(f.ctx, project, "b2", ""))
+	second := prompt()
+	for _, want := range []string{"Shot SH-002 chỉ để đối chiếu", "SH-002 · chỉ để đối chiếu", "mục đích đóng"} {
+		if !strings.Contains(second, want) {
+			t.Errorf("the b2 prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(second, "mục đích mở") || strings.Contains(second, "mơ hồ") {
+		t.Error("the b2 prompt carries another shot or finding of b1")
+	}
+	if len(st.Review.Findings) != 2 || st.Review.OpenCount != 2 || !st.Review.Reviewed {
+		t.Fatalf("both beats' findings stay open: %+v", st.Review)
+	}
+	if got := strings.Join(st.Review.Notes, "|"); got != "b1 · ổn|b2 · ổn" {
+		t.Errorf("notes %q", got)
+	}
+
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply(sbFinding("clarity", "SH-002", "", "ngữ cảnh", "")))
+	if _, err := f.desk.Review(f.ctx, project, "b2", ""); !errors.Is(err, domain.ErrUnreadableReply) {
+		t.Errorf("a finding about the comparison shot: want ErrUnreadableReply, got %v", err)
+	}
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
+	st = f.must(f.desk.Review(f.ctx, project, "b2", ""))
+	if st.Review.Findings[0].State != domain.FindingOpen || st.Review.Findings[1].State != domain.FindingFixed {
+		t.Errorf("only b2's finding is fixed: %+v", st.Review.Findings)
+	}
+	if _, err := f.desk.Review(f.ctx, project, "b9", ""); !errors.Is(err, domain.ErrUnknownPlanBeat) {
+		t.Errorf("unknown beat: %v", err)
 	}
 }
 
@@ -351,8 +414,7 @@ func (f *sbFixture) readyToLock() {
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
 		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
 	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
-	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
-	f.must(f.desk.Review(f.ctx, project, ""))
+	f.reviewAllBeats()
 	f.must(f.desk.ApproveAll(f.ctx, project))
 }
 
@@ -372,7 +434,12 @@ func TestStoryboardAI_LockNeedsEverythingApprovedDrawnAndReviewedThenSendsTheDoc
 		t.Fatalf("shots unapproved and not reviewed: got %v", err)
 	}
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
-	f.must(f.desk.Review(f.ctx, project, ""))
+	reviewed := f.must(f.desk.Review(f.ctx, project, "b1", ""))
+	if reviewed.Review.Reviewed || !strings.Contains(strings.Join(reviewed.Blockers, " "), "Chưa rà soát beat b2") {
+		t.Fatalf("one beat of two reviewed: %+v blockers %v", reviewed.Review, reviewed.Blockers)
+	}
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
+	f.must(f.desk.Review(f.ctx, project, "b2", ""))
 	st := f.must(f.desk.ApproveAll(f.ctx, project))
 	if st.ShotsApproved != 3 {
 		t.Fatalf("approved %d", st.ShotsApproved)

@@ -168,19 +168,19 @@ Mọi route (trừ `GET /versions/{n}`, `GET /frames/{shot}` và `GET /assets/{a
 | POST | `/units/{vp}/shots/{sid}/frame` | | dựng lại khung từ shot hiện có |
 | POST | `/units/{vp}/shots/{sid}/approve`, `/unapprove` | | duyệt cần qua mọi máy kiểm chặn (`m-shot-*`, gồm khung đã vẽ và không cũ) → `409` kèm lý do |
 | POST | `/approve-all` | | duyệt mọi shot đang chờ qua được máy kiểm; shot lỗi hay có khung cũ ở lại |
-| POST | `/review` | `{note}` + `X-External-AI` | một lượt AI rà soát, vai `storyboard_review`; vấn đề trỏ `SH-xxx`, `VP-xxx` hoặc `AST-xxx` |
+| POST | `/review/{beat}` | `{note}` + `X-External-AI` | một lượt AI rà soát **một beat**, vai `storyboard_review`. Đầu vào chỉ của beat đó: brief, luật bố cục, điều không dùng, kế hoạch hình và chuỗi hình (gọn) của các unit, tài sản shot của beat dùng, các shot kèm lời thoại, shot cuối của beat trước (chỉ để đối chiếu), máy kiểm, vấn đề cũ của beat, ghi chú. Vấn đề trỏ `SH-xxx`, `VP-xxx` hoặc `AST-xxx` có trong beat (shot đối chiếu bị từ chối → `502`). Áp dụng chỉ đổi vấn đề và nhận xét của beat đó; vấn đề có `beat`. Beat lạ → `404`; beat chưa có shot → `409` |
 | POST | `/findings/{fid}/apply` | | ghi `fix` vào trường của shot (hay tài sản) vấn đề trỏ tới; vấn đề trỏ unit không áp dụng được (`400`) |
 | POST | `/findings/{fid}/accept` | `{why}` | chấp nhận vấn đề hay cảnh báo máy kiểm (`m-asset-unused`, `m-unit-cover`, `m-asset-count`); máy kiểm chặn `m-shot-*` không chấp nhận được |
 | POST | `/lock` | `{note}` | dựng tài liệu bằng `BuildStoryboardDocument`, gửi rendering `POST …/storyboard/versions`; không đổi so với bản trước → `409` |
 | GET | `/versions/{n}` | | `{project_id, version, sequence_version, note, locked_at, document}` đọc từ rendering; `404` khi không có |
 | GET | `/frames/{shot}` | | PNG khung đã vẽ gần nhất, đọc qua rendering (`image/png`, `Cache-Control: private, no-cache`); `404` khi chưa vẽ |
 
-Năm lượt AI chữ (`/assets/generate`, `/assets/{aid}/detail`, `/units/{vp}/generate`, `/units/{vp}/shots/{sid}/fix`, `/review`) nhận `X-External-AI: prompt` (trả `{"external_prompt":"…"}`, không gọi model, không ghi gì) hoặc `X-External-AI: paste` (thân thêm `external_reply`, đọc chặt như reply của AI trong): cùng cơ chế bước 8–10, ADR-0047. `/assets/detail` (mọi tài sản chưa có chi tiết) không có chế độ ngoài; web-gui xếp hàng DeepSeek từng tài sản (mỗi mục dựng yêu cầu bằng chế độ mô tả của web-gui, không gửi, extension chạy rồi dán kết quả về như `paste`).
+Năm lượt AI chữ (`/assets/generate`, `/assets/{aid}/detail`, `/units/{vp}/generate`, `/units/{vp}/shots/{sid}/fix`, `/review/{beat}`) nhận `X-External-AI: prompt` (trả `{"external_prompt":"…"}`, không gọi model, không ghi gì) hoặc `X-External-AI: paste` (thân thêm `external_reply`, đọc chặt như reply của AI trong): cùng cơ chế bước 8–10, ADR-0047. `/assets/detail` (mọi tài sản chưa có chi tiết) không có chế độ ngoài; web-gui xếp hàng DeepSeek từng tài sản (mỗi mục dựng yêu cầu bằng chế độ mô tả của web-gui, không gửi, extension chạy rồi dán kết quả về như `paste`).
 
 
 ## Lượt chạy AI (ADR-0052)
 
-Năm lượt AI chữ trên chạy qua lượt chạy có xem trước của visual-service, `/v1/projects/{id}/visual/ai-runs`, theo [`ai-runs-v1.md`](ai-runs-v1.md). Điểm dừng xem trước của từng lượt: `/units/{vp}/generate` → mảng shot đã ghép; `/units/{vp}/shots/{sid}/fix` → `{before, after}` của `composition` và `asset_refs`; `/assets/generate` → mảng tài sản AI lập; `/assets/{aid}/detail` → `{portrayal, must_not_imply, palette_tokens, expressions}`; `/review` → `{findings, notes}`. Nút «Viết shot cho N unit còn trống» ở web-gui là hàng đợi các lượt `/units/{vp}/generate`, mỗi unit một lượt có xem trước, theo thứ tự chuỗi; unit sau đọc shot đã lưu của unit trước. Lượt kế chỉ mở khi lượt trước đã áp dụng hay bỏ; đóng hộp thoại thì dừng hàng.
+Năm lượt AI chữ trên chạy qua lượt chạy có xem trước của visual-service, `/v1/projects/{id}/visual/ai-runs`, theo [`ai-runs-v1.md`](ai-runs-v1.md). Điểm dừng xem trước của từng lượt: `/units/{vp}/generate` → mảng shot đã ghép; `/units/{vp}/shots/{sid}/fix` → `{before, after}` của `composition` và `asset_refs`; `/assets/generate` → mảng tài sản AI lập; `/assets/{aid}/detail` → `{portrayal, must_not_imply, palette_tokens, expressions}`; `/review/{beat}` → `{findings, notes}`. Nút «Viết shot cho N unit còn trống» ở web-gui là hàng đợi các lượt `/units/{vp}/generate`, mỗi unit một lượt có xem trước, theo thứ tự chuỗi; unit sau đọc shot đã lưu của unit trước. Lượt kế chỉ mở khi lượt trước đã áp dụng hay bỏ; đóng hộp thoại thì dừng hàng. Nút rà soát là hàng đợi cùng dạng trên các lượt `/review/{beat}`: mỗi beat chưa rà soát một lượt (đã rà đủ thì chạy lại mọi beat).
 
 ## Toàn màn (`GET /`)
 
@@ -194,7 +194,9 @@ Mỗi shot: các trường của shot (`shot_id`, `script_refs`, `shot_purpose`,
 |---|---|---|
 | `storyboard_assets` | `main` | `{"assets":[{asset_id, status}], "next_seq":1}`: duyệt **danh sách**; chi tiết tài sản ở rendering. `creator_fields`: `AST-…<trường>` |
 | `storyboard_unit` | `VP-xxx` | `{"shots":[Shot…], "next_seq":n, "frames":{"SH-001":{frame_path, spec_hash, frame_hash, error}}}`; `creator_fields`: `SH-001.<trường>`; `input_hashes`: `seq`, `plan`, `script`, `assets` |
-| `storyboard_review` | `main` | như bước 8–10 |
+| `storyboard_review` | `main` | như bước 8–10, thêm `beat` ở mỗi vấn đề, `reviewed_beats` và `beat_notes`. Bản có `rounds > 0` mà không có `reviewed_beats` là bản rà cả storyboard một lượt: mọi beat coi như đã rà |
+
+`review` của toàn màn thêm `beats[]` (`{key, shots, reviewed}`, các beat có shot); `reviewed` chỉ đúng khi mọi beat đó đã rà soát, và chốt đòi điều này.
 
 `frames` là bản ghi khung vẽ gần nhất rendering trả về (`spec_hash` do visual-service tính bằng `SpecHash` rồi gửi sang). Khung cũ (`stale`) khi `spec_hash` đã lưu khác `spec_hash` của shot hiện có (bố cục, chữ, tài sản và version của chúng, kit, màu nền). Dựng khung lỗi: `503` của rendering xoá đường dẫn ảnh (rendering cũng không còn ảnh); từ chối khác (`400`/`409`) giữ ảnh cũ và ghi `error`; không có kit hay không dựng được spec cũng ghi `error`.
 

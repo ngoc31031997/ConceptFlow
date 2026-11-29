@@ -4,7 +4,7 @@ package domain
 // Five system prompts of step 11 "Storyboard": the writer of the video's asset
 // list (the frame of it: which assets, their kind, tier and units), the writer of
 // one asset's detail, the writer of one unit's shots, the fixer of one shot's
-// layout and the reviewer of the whole storyboard.
+// layout and the reviewer of one beat of the storyboard.
 // visual-service pushes them to llm-service's prompt library with the prompts of
 // steps 8 to 10, under the same owner. The variables are filled by the storyboard
 // writers and reviewer in the application layer.
@@ -22,7 +22,7 @@ const PromptRoleStoryboardUnit = "storyboard_unit"
 // layout (composition and asset_refs) of one shot. See ADR-0053.
 const PromptRoleStoryboardShotFix = "storyboard_shot_fix"
 
-// PromptRoleStoryboardReview is the role of the reviewer of the whole storyboard.
+// PromptRoleStoryboardReview is the role of the reviewer of one beat of the storyboard.
 const PromptRoleStoryboardReview = "storyboard_review"
 
 // storyboardPrompts lists the five shipped prompts of step 11.
@@ -191,24 +191,27 @@ const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kên
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"asset_refs":["..."]}`
 
-const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc toàn bộ STORYBOARD (các tài sản và các shot của mọi unit) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
+const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc STORYBOARD của MỘT beat (các shot và tài sản chúng dùng) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
 
 ## CREATIVE BRIEF
 {{brief}}
 
+## NGÔN NGỮ HÌNH ẢNH ĐÃ CHỐT: LUẬT BỐ CỤC
+{{composition_rules}}
+
 ## NGÔN NGỮ HÌNH ẢNH ĐÃ CHỐT: ĐIỀU KHÔNG DÙNG
 {{do_not_use}}
 
-## KẾ HOẠCH HÌNH ĐÃ CHỐT THEO THỨ TỰ
+## KẾ HOẠCH HÌNH ĐÃ CHỐT (mã unit, beat, thông tin hình bắt buộc, cách thể hiện)
 {{plan}}
 
-## CHUỖI HÌNH ĐÃ CHỐT
+## CHUỖI HÌNH ĐÃ CHỐT (mã unit, nhịp, kiểu chuyển, motif)
 {{sequence}}
 
-## TÀI SẢN (mã, tên, loại, hạng, mô tả, điều không được gợi ý, màu, biểu cảm)
+## TÀI SẢN (mã, tên, loại, hạng, mô tả, điều không được gợi ý, màu)
 {{assets}}
 
-## CÁC SHOT THEO THỨ TỰ (shot, unit, beat, câu phủ, mục đích, bố cục, hành động, chữ, tài sản, ghi chú)
+## CÁC SHOT THEO THỨ TỰ (shot, unit, mục đích, khung, hành động, chữ, tài sản, lời thoại)
 {{shots}}
 
 ## MÁY ĐÃ KIỂM (đừng lặp lại các mục này)
@@ -220,6 +223,10 @@ const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một 
 ## GHI CHÚ CỦA CREATOR CHO LẦN RÀ SOÁT NÀY
 {{note}}
 
+## PHẠM VI LƯỢT NÀY
+{{scope}}
+Chỉ nêu vấn đề của các shot và tài sản trong phạm vi này. Shot ghi «chỉ để đối chiếu» không được nêu vấn đề.
+
 ## NHÓM VẤN ĐỀ
 - accuracy: shot không truyền đạt đúng điều kế hoạch hình muốn truyền đạt, hoặc hình gợi sai điều lời thoại nói, hoặc gợi điều khoa học sai.
 - consistency: shot gợi điều tài sản ghi là không được gợi ý hoặc điều «không dùng»; cùng một tài sản được tả khác nhau giữa các shot; nhịp của shot trái nhịp của chuỗi hình đã chốt; bố cục trái luật bố cục đã chốt.
@@ -229,15 +236,15 @@ const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một 
 ## LUẬT
 - Chỉ nêu vấn đề có thật và cụ thể; không khen, không nêu chung chung. Không có gì thì trả về danh sách rỗng.
 - Độ phủ câu và unit, mã hợp lệ, tài sản đã duyệt, vị trí và góc máy thuộc danh sách, số dòng chữ và ảnh khung có tồn tại do máy kiểm; đừng nêu lại những điều đó.
-- unit_key là mã shot (SH-xxx), mã unit (VP-xxx) hoặc mã tài sản (AST-xxx) có vấn đề. field là trường cấp ngoài của đối tượng đó: của shot là shot_purpose, composition, action_summary, on_screen_text, asset_refs, notes; của tài sản là portrayal, must_not_imply, palette_tokens, expressions; để "" nếu vấn đề không gắn một trường.
+- unit_key là mã shot (SH-xxx), mã unit (VP-xxx) hoặc mã tài sản (AST-xxx) có vấn đề. field là trường cấp ngoài của đối tượng đó: của shot là shot_purpose, composition, action_summary, on_screen_text, asset_refs; của tài sản là portrayal, must_not_imply, palette_tokens; để "" nếu vấn đề không gắn một trường.
 - text là vấn đề, ngắn gọn; detail giải thích vì sao đó là vấn đề.
-- fix là MỘT câu sửa thay cả trường khi trường là một câu (shot_purpose, action_summary, portrayal). Để "" với trường có cấu trúc (composition, on_screen_text, asset_refs, must_not_imply, palette_tokens, expressions, notes).
+- fix là MỘT câu sửa thay cả trường khi trường là một câu (shot_purpose, action_summary, portrayal). Để "" với trường có cấu trúc (composition, on_screen_text, asset_refs, must_not_imply, palette_tokens).
 - Nếu một vấn đề ở lần trước vẫn còn đúng, đưa lại với same_as là mã của nó (dạng f1, f2…). Vấn đề mới, hoặc lần rà soát đầu: same_as là "". Vấn đề không còn đúng thì KHÔNG đưa lại.
 - Viết bằng tiếng Việt.
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"findings":[{"group":"clarity","unit_key":"SH-001","field":"shot_purpose","text":"...","detail":"...","fix":"...","same_as":""}],"notes":["nhận xét ngắn của bạn về cả storyboard"]}`
+{"findings":[{"group":"clarity","unit_key":"SH-001","field":"shot_purpose","text":"...","detail":"...","fix":"...","same_as":""}],"notes":["nhận xét ngắn của bạn về beat này"]}`
 
 const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Danh sách tài sản của video đã được lập. Ở lượt này bạn viết MÔ TẢ CHI TIẾT cho MỘT tài sản, đủ để người vẽ vẽ nó một lần rồi dùng lại ở mọi unit nó xuất hiện.
 

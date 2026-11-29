@@ -897,7 +897,7 @@ func TestStoryboardPromptsShipWithTheOtherSteps(t *testing.T) {
 		PromptRoleStoryboardAssetDetail: {"brief", "asset", "concept", "palette", "units", "other_assets", "current", "creator_fields", "note"},
 		PromptRoleStoryboardUnit: {"brief", "composition_rules", "typography", "journey", "beat", "unit", "sequence_item", "assets", "positions",
 			"camera_views", "prev_shots", "current_shots", "creator_fields", "note"},
-		PromptRoleStoryboardReview:  {"brief", "do_not_use", "plan", "sequence", "assets", "shots", "checks", "previous_findings", "note"},
+		PromptRoleStoryboardReview:  {"brief", "composition_rules", "do_not_use", "plan", "sequence", "assets", "shots", "checks", "previous_findings", "scope", "note"},
 		PromptRoleStoryboardShotFix: {"shot", "frame_error", "problems", "assets", "positions", "camera_views", "note"},
 	}
 	if PromptRoleStoryboardAssets != "storyboard_assets" || PromptRoleStoryboardAssetDetail != "storyboard_asset_detail" || PromptRoleStoryboardUnit != "storyboard_unit" || PromptRoleStoryboardShotFix != "storyboard_shot_fix" || PromptRoleStoryboardReview != "storyboard_review" {
