@@ -15,6 +15,7 @@ let queueAvailable = true;
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
     available: queueAvailable,
+    providers: [],
     outdated: false,
     counts: { waiting: 0, running: 0, done: 0, failed: 0, paused: false },
     add: queueAdd,

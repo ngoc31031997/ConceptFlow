@@ -13,6 +13,7 @@ import type { Project } from "../../src/types";
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
     available: false,
+    providers: [],
     outdated: false,
     counts: null,
     defaultProvider: null,

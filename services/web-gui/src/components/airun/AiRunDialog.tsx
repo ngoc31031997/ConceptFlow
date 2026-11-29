@@ -8,7 +8,8 @@ import {
   type ExternalRequest,
 } from "../../api/client";
 import { messageOf } from "../../hooks/useQueuedExternalRun";
-import { Button, CopyBox, Dialog, FormField, TextArea } from "../ui";
+import { providerName, type AiBridgeProvider } from "../../hooks/useAiBridge";
+import { Button, CopyBox, Dialog, Dropdown, FormField, TextArea } from "../ui";
 import { isOpen, useAiRuns } from "./AiRunsContext";
 import styles from "./AiRun.module.css";
 
@@ -26,6 +27,9 @@ const CHANNEL_HINT: Record<AiChannel, string> = {
 };
 
 const CHANNELS: AiChannel[] = ["api", "extension", "manual"];
+
+/** The dropdown value for "the extension's own default provider". */
+const DEFAULT_PROVIDER = "";
 
 /** The server's reason, or the reason the page itself gave (no extension, queue refused). */
 function reasonOf(err: unknown): string {
@@ -224,6 +228,7 @@ export function AiRunDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastChannel, setLastChannel] = useState<AiChannel | null>(null);
+  const [provider, setProvider] = useState<string>(DEFAULT_PROVIDER);
   const [starting, setStarting] = useState(autoChannel !== undefined);
   const autoStarted = useRef(false);
 
@@ -233,6 +238,7 @@ export function AiRunDialog({
     const showRun = isOpen(current);
     setComposing(!showRun);
     setNote("");
+    setProvider(DEFAULT_PROVIDER);
     setError(null);
     setReply(current?.reply ?? "");
     setTab(showRun && current.channel === "manual" && current.status === "waiting" ? "prompt" : "reply");
@@ -276,7 +282,7 @@ export function AiRunDialog({
     setError(null);
     setLastChannel(channel);
     try {
-      const r = await ai.start(await describe(note.trim()), channel, title);
+      const r = await ai.start(await describe(note.trim()), channel, title, (provider || null) as AiBridgeProvider | null);
       setComposing(false);
       setReply("");
       setTab(r.channel === "manual" ? "prompt" : "reply");
@@ -410,6 +416,25 @@ export function AiRunDialog({
                 rows={4}
                 placeholder="Viết điều chưa ổn và muốn đổi thế nào"
                 data-testid={`${testId}-note`}
+              />
+            </FormField>
+          )}
+          {ai.queue.available && ai.queue.providers.length > 0 && (
+            <FormField label="AI chạy khi dùng kênh Extension">
+              <Dropdown
+                aria-label="AI chạy khi dùng kênh Extension"
+                value={provider}
+                onChange={setProvider}
+                data-testid={`${testId}-provider`}
+                options={[
+                  {
+                    value: DEFAULT_PROVIDER,
+                    label: ai.queue.defaultProvider
+                      ? `Mặc định của extension (${providerName(ai.queue.defaultProvider)})`
+                      : "Mặc định của extension",
+                  },
+                  ...ai.queue.providers.map((id) => ({ value: id, label: providerName(id) })),
+                ]}
               />
             </FormField>
           )}

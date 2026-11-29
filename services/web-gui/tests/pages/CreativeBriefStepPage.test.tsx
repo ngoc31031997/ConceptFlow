@@ -12,6 +12,7 @@ import type { BriefReview, BriefScreen, ProjectBrief } from "../../src/api/clien
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
     available: true,
+    providers: [],
     outdated: false,
     counts: { waiting: 0, running: 0, done: 0, failed: 0, paused: false },
     add: vi.fn(),

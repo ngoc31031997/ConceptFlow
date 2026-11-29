@@ -10,6 +10,7 @@ import {
   type ExternalRequest,
 } from "../../api/client";
 import { useAiQueue, type AiQueue } from "../../hooks/useAiQueue";
+import type { AiBridgeProvider } from "../../hooks/useAiBridge";
 import { DEFAULT_AI_MODES } from "../../hooks/useQueuedExternalRun";
 
 /** How often open runs are read back while one waits on the model or the extension. */
@@ -32,14 +33,17 @@ export interface AiRuns {
   queue: AiQueue;
   /** The extension queue item that carries each run, by run id. */
   queueItems: Record<string, string>;
-  /** Starts a run of the request; on the extension channel it also queues the prompt. Rejects with the reason. */
-  start: (request: ExternalRequest, channel: AiChannel, label: string) => Promise<AiRun>;
+  /**
+   * Starts a run of the request; on the extension channel it also queues the prompt, on `provider`
+   * when given, else on the extension's default. Rejects with the reason.
+   */
+  start: (request: ExternalRequest, channel: AiChannel, label: string, provider?: AiBridgeProvider | null) => Promise<AiRun>;
   /**
    * Puts a run that waits on the extension back in its queue, for a run whose item is gone (the
    * queue was cleared or the page reloaded). The extension holds one item per prompt, so a run
    * whose item is still there is not queued twice. Rejects with the reason.
    */
-  requeue: (run: AiRun) => Promise<void>;
+  requeue: (run: AiRun, provider?: AiBridgeProvider | null) => Promise<void>;
   /** Puts a run read back from the server in place. */
   put: (run: AiRun) => void;
   refresh: () => Promise<void>;
@@ -109,9 +113,9 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
     return () => clearInterval(timer);
   }, [waiting, refresh]);
 
-  /** Queues the run's prompt on the extension and follows its item. */
+  /** Queues the run's prompt on the extension (on `provider`, else its default) and follows its item. */
   const queueOnExtension = useCallback(
-    async (run: AiRun) => {
+    async (run: AiRun, provider?: AiBridgeProvider | null) => {
       const outcome = await queue.add(
         {
           label: run.label,
@@ -120,6 +124,7 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
           prompt: run.prompt,
           request: aiRunReplyRequest(service, projectId, run.id),
           modes: DEFAULT_AI_MODES,
+          provider: provider ?? null,
         },
         { watch: true },
       );
@@ -130,7 +135,7 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
   );
 
   const start = useCallback(
-    async (request: ExternalRequest, channel: AiChannel, label: string) => {
+    async (request: ExternalRequest, channel: AiChannel, label: string, provider?: AiBridgeProvider | null) => {
       if (channel === "extension" && !queue.available) {
         throw new Error(
           queue.outdated
@@ -140,13 +145,16 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
       }
       const run = await startAiRun(service, projectId, { label, request, channel });
       put(run);
-      if (channel === "extension") await queueOnExtension(run);
+      if (channel === "extension") await queueOnExtension(run, provider);
       return run;
     },
     [service, projectId, put, queue, queueOnExtension],
   );
 
-  const requeue = useCallback((run: AiRun) => queueOnExtension(run), [queueOnExtension]);
+  const requeue = useCallback(
+    (run: AiRun, provider?: AiBridgeProvider | null) => queueOnExtension(run, provider),
+    [queueOnExtension],
+  );
 
   const value = useMemo(
     () => ({ service, projectId, defaultChannel, runs, queue, queueItems, start, requeue, put, refresh }),

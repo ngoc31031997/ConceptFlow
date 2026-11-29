@@ -76,6 +76,8 @@ export interface AiQueue {
   counts: QueueCounts | null;
   /** The provider an item without its own choice runs on, once the extension has said. */
   defaultProvider: AiBridgeProvider | null;
+  /** The providers the installed extension can run an item on, once it has said. */
+  providers: AiBridgeProvider[];
   /**
    * Adds one item; resolves when the extension answers, never rejects. With `watch`, the item is
    * followed from the moment it is queued, so `items[itemId]` holds its status.
@@ -107,6 +109,7 @@ export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
   const [counts, setCounts] = useState<QueueCounts | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [defaultProvider, setDefaultProvider] = useState<AiBridgeProvider | null>(null);
+  const [providers, setProviders] = useState<AiBridgeProvider[]>([]);
   const [items, setItems] = useState<Record<string, QueueItemStatus>>({});
   const pending = useRef(new Map<string, PendingAdd>());
   const watched = useRef(new Set<string>());
@@ -126,6 +129,7 @@ export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
       if (msg.type === "pong") {
         setOutdated(false);
         setDefaultProvider(msg.default_provider ?? null);
+        setProviders(msg.providers ?? []);
         return;
       }
       if (msg.type === "queue_state") {
@@ -205,5 +209,5 @@ export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
     post({ type: "cancel", item_id: itemId });
   }, []);
 
-  return { available: counts !== null, outdated, counts, defaultProvider, add, watch, items, cancel };
+  return { available: counts !== null, outdated, counts, defaultProvider, providers, add, watch, items, cancel };
 }

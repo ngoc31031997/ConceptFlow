@@ -31,13 +31,17 @@ function runWith(status: AiRun["status"]): AiRun {
   };
 }
 
-function setup(runs: Record<string, AiRun>, queueItems: Record<string, string> = {}) {
+function setup(
+  runs: Record<string, AiRun>,
+  queueItems: Record<string, string> = {},
+  queue: Record<string, unknown> = { items: {} },
+) {
   const start = vi.fn().mockResolvedValue(runWith("running"));
   h.requeue.mockReset();
   h.requeue.mockResolvedValue(undefined);
   h.ai = {
     service: "authoring", projectId: "p1", defaultChannel: "api", runs,
-    queue: { items: {} }, queueItems, start, requeue: h.requeue, put: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined),
+    queue, queueItems, start, requeue: h.requeue, put: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined),
   };
   return start;
 }
@@ -51,6 +55,38 @@ function dialog(extra: { autoChannel?: AiChannel; onSettled?: () => void } = {})
   render(<AiRunDialog {...props} />);
   return props;
 }
+
+describe("AiRunDialog extension provider", () => {
+  const bridge = { items: {}, available: true, providers: ["deepseek", "gemini", "grok"], defaultProvider: "deepseek" };
+
+  it("shows no provider choice while the extension is absent", () => {
+    setup({});
+    dialog();
+    expect(screen.queryByTestId("d-provider")).not.toBeInTheDocument();
+  });
+
+  it("runs on the extension's default provider unless one is picked", async () => {
+    const start = setup({}, {}, bridge);
+    dialog();
+    expect(screen.getByTestId("d-provider")).toHaveTextContent("Mặc định của extension (DeepSeek)");
+    fireEvent.click(screen.getByTestId("d-run-more"));
+    fireEvent.click(screen.getByTestId("d-run-extension"));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(start.mock.calls[0][3]).toBeNull();
+  });
+
+  it("starts an extension run on the provider the Creator picked", async () => {
+    const start = setup({}, {}, bridge);
+    dialog();
+    fireEvent.click(screen.getByTestId("d-provider"));
+    fireEvent.click(await screen.findByText("Gemini"));
+    fireEvent.click(screen.getByTestId("d-run-more"));
+    fireEvent.click(screen.getByTestId("d-run-extension"));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(start.mock.calls[0][1]).toBe("extension");
+    expect(start.mock.calls[0][3]).toBe("gemini");
+  });
+});
 
 describe("AiRunDialog auto channel and settling", () => {
   beforeEach(() => {
