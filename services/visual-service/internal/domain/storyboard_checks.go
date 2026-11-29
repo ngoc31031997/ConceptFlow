@@ -108,6 +108,9 @@ func compositionProblems(c ShotComposition) []string {
 		}
 	} else {
 		p.enum(c.MainObjectPosition, ShotPositions, "vị trí của vật chính")
+		if c.MainObjectPosition != "" && c.MainObjectPosition == c.SubjectPosition {
+			p.addf("đối tượng chính và vật chính không được cùng một vị trí (%s)", c.SubjectPosition)
+		}
 	}
 	return p.list
 }
