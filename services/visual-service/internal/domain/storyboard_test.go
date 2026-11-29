@@ -972,3 +972,16 @@ func TestStoryboardLockBlockersGroupManyUnitsWithoutShots(t *testing.T) {
 		t.Errorf("blockers list must stay short, got %d: %q", len(b), b)
 	}
 }
+
+func TestCompositionProblems_SubjectAndMainShareAPosition(t *testing.T) {
+	c := ShotComposition{Subject: astAstronaut, SubjectPosition: "center_left", MainObject: astBlackHole,
+		MainObjectPosition: "center_left", CameraView: "medium"}
+	bad := compositionProblems(c)
+	if len(bad) != 1 || !strings.Contains(bad[0], "cùng một vị trí") {
+		t.Fatalf("want one same-position problem, got %v", bad)
+	}
+	c.MainObjectPosition = "center_right"
+	if bad := compositionProblems(c); len(bad) != 0 {
+		t.Fatalf("distinct positions must pass, got %v", bad)
+	}
+}
