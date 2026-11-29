@@ -142,6 +142,10 @@ Selector mặc định nằm trong `src/providers/<id>/selectors.js`. Nếu mộ
 
 Mở tab nhà cung cấp mà extension đã tạo, nhấn F12, chọn tab **Console** và lọc theo `ai-bridge`. Mỗi bước đều có một dòng log: ô chat tìm thấy, nút gửi đã bấm, số câu trả lời trước và sau khi gửi, nút Copy đã có chưa, cách lấy câu trả lời, và lỗi nếu có. Gửi các dòng này khi cần hỗ trợ.
 
+## Trang chủ tuỳ chỉnh
+
+Trong **Cài đặt → Trang chủ**, mỗi nhà cung cấp có thể dùng một địa chỉ khác địa chỉ có sẵn, ví dụ Kimi là `https://www.kimi.ai/`. Địa chỉ phải là `https://`, không kèm cổng hay tài khoản. Với tên miền mới, Chrome hỏi cấp quyền cho đúng tên miền đó (`optional_host_permissions`) và extension đăng ký adapter của nhà cung cấp trên tên miền ấy lúc chạy. Selector vẫn là của nhà cung cấp; nếu trang mới có giao diện khác, sửa selector trong cùng trang Cài đặt. Để trống ô này để về địa chỉ có sẵn.
+
 ## Phát triển và test
 
 Phần logic thuần (giao thức, lượt chạy, hàng đợi và các lời gọi API của nó, bảng nhà cung cấp, luật đọc câu trả lời, ghép selector) và adapter chạy trên trang giả của từng nhà cung cấp (dựng từ selector mặc định) có test chạy bằng Node 20+:

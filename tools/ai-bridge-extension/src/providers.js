@@ -19,6 +19,12 @@
     { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/", host: "chatgpt.com", match: "https://chatgpt.com/*", hasModes: false },
   ];
 
+  /** chrome.storage.local key holding true when runs open their tab in the background instead of bringing it to the front. */
+  const BACKGROUND_KEY = "backgroundTab";
+
+  /** chrome.storage.local key holding the Creator's own homepage per provider id ({ id: url }). */
+  const HOME_KEY = "providerHomes";
+
   /** Used when nothing valid is stored. */
   const FALLBACK_ID = "deepseek";
 
@@ -50,7 +56,39 @@
     return p ? p.name : String(id);
   }
 
-  const api = { DEFAULT_KEY, LIST, IDS, FALLBACK_ID, isId, find, readDefault, nameOf };
+  /**
+   * Reads a homepage the Creator typed. Returns { url, host, match, matches } (matches: the host with and without "www.", since sites redirect between them) for an
+   * https address without credentials or port, or null for anything else.
+   */
+  function parseHome(raw) {
+    if (typeof raw !== "string" || raw.trim() === "") return null;
+    let u;
+    try {
+      u = new URL(raw.trim());
+    } catch (err) {
+      return null;
+    }
+    if (u.protocol !== "https:" || u.username || u.password || u.port || !u.hostname.includes(".")) return null;
+    const bare = u.hostname.replace(/^www\./, "");
+    const matches = [u.hostname, bare === u.hostname ? "www." + bare : bare].map(function (h) {
+      return "https://" + h + "/*";
+    });
+    return { url: u.href, host: u.hostname, match: matches[0], matches: matches };
+  }
+
+  /**
+   * The provider with this id as it runs now: its table entry, with url, host
+   * and match replaced by the Creator's homepage when `homes` holds a valid
+   * one for it. Null for an unknown id.
+   */
+  function resolve(id, homes) {
+    const base = find(id);
+    if (!base) return null;
+    const home = parseHome(homes && typeof homes === "object" ? homes[id] : undefined);
+    return home ? Object.assign({}, base, home, { custom: home.match !== base.match }) : Object.assign({}, base, { matches: [base.match], custom: false });
+  }
+
+  const api = { DEFAULT_KEY, BACKGROUND_KEY, HOME_KEY, parseHome, resolve, LIST, IDS, FALLBACK_ID, isId, find, readDefault, nameOf };
   root.AiBridgeProviders = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -84,3 +84,21 @@ test("the manifest has a host permission and a content script for every provider
   });
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });
+
+test("a saved homepage replaces a provider's url, host and match, and only a plain https address counts", () => {
+  const kimi = PR.resolve("kimi", { kimi: "https://www.kimi.ai/" });
+  assert.equal(kimi.url, "https://www.kimi.ai/");
+  assert.equal(kimi.host, "www.kimi.ai");
+  assert.equal(kimi.match, "https://www.kimi.ai/*");
+  assert.equal(kimi.custom, true);
+  assert.deepEqual(kimi.matches, ["https://www.kimi.ai/*", "https://kimi.ai/*"]);
+  assert.deepEqual(PR.parseHome("https://kimi.ai/").matches, ["https://kimi.ai/*", "https://www.kimi.ai/*"], "a bare host also covers its www page");
+  const same = PR.resolve("kimi", { kimi: "https://www.kimi.com/chat" });
+  assert.equal(same.custom, false, "the built-in host needs no extra registration");
+  assert.equal(PR.resolve("kimi", {}).url, "https://www.kimi.com/");
+  assert.equal(PR.resolve("kimi", { kimi: "http://kimi.ai/" }).url, "https://www.kimi.com/");
+  assert.equal(PR.resolve("bing", {}), null);
+  ["", "kimi.ai", "http://kimi.ai", "https://u:p@kimi.ai/", "https://kimi.ai:8443/", "https://localhost/", "javascript:1", 5].forEach((raw) => {
+    assert.equal(PR.parseHome(raw), null, String(raw));
+  });
+});

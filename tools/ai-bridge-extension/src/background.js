@@ -38,6 +38,45 @@ async function readDefaultProvider() {
   return PR.readDefault(stored[PR.DEFAULT_KEY]);
 }
 
+/** The provider as it runs now, with the Creator's homepage when one is saved. */
+async function resolveProvider(providerId) {
+  const stored = await chrome.storage.local.get(PR.HOME_KEY);
+  return PR.resolve(providerId, stored[PR.HOME_KEY]);
+}
+
+const HOME_SCRIPT_PREFIX = "home-";
+
+/**
+ * Makes the adapter run on each provider's saved homepage whose host is not
+ * the built-in one: registers the page-world clipboard hook and the adapter
+ * scripts there, once the Creator has granted that host. The registrations
+ * are replaced as a whole, so a changed or removed homepage leaves nothing behind.
+ */
+async function syncHomeScripts() {
+  const stored = await chrome.storage.local.get(PR.HOME_KEY);
+  const homes = stored[PR.HOME_KEY];
+  const old = await chrome.scripting.getRegisteredContentScripts();
+  const oldIds = old.filter(function (s) { return s.id.startsWith(HOME_SCRIPT_PREFIX); }).map(function (s) { return s.id; });
+  if (oldIds.length) await chrome.scripting.unregisterContentScripts({ ids: oldIds });
+  const scripts = [];
+  for (const base of PR.LIST) {
+    const p = PR.resolve(base.id, homes);
+    if (!p.custom) continue;
+    if (!(await chrome.permissions.contains({ origins: p.matches }))) {
+      console.warn("ai-bridge: no permission yet for " + p.host + ", so " + p.name + " keeps its built-in page");
+      continue;
+    }
+    scripts.push({ id: HOME_SCRIPT_PREFIX + base.id + "-hook", matches: p.matches, js: ["src/adapter/clipboard-hook.js"], world: "MAIN", runAt: "document_start" });
+    scripts.push({
+      id: HOME_SCRIPT_PREFIX + base.id,
+      matches: p.matches,
+      js: ["src/providers.js", "src/protocol.js", "src/adapter/answer.js", "src/adapter/core.js", "src/adapter/selector-kit.js", "src/providers/" + base.id + "/selectors.js", "src/providers/" + base.id + "/adapter.js"],
+      runAt: "document_idle",
+    });
+  }
+  if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
+}
+
 function toPage(tabId, payload) {
   return chrome.tabs.sendMessage(tabId, { kind: "to-page", payload: payload }).catch(function (err) {
     console.warn("ai-bridge: ConceptFlow tab " + tabId + " did not take the message:", err);
@@ -132,8 +171,8 @@ async function finishItem(item) {
 }
 
 /** The words for a run that ended in an error code, as the page would show them, naming the provider the run used. */
-function errorText(code, detail, providerId) {
-  return P.errorMessage(code, detail, PR.find(providerId));
+async function errorText(code, detail, providerId) {
+  return P.errorMessage(code, detail, await resolveProvider(providerId));
 }
 
 /** Starts the next waiting item when nothing else is running. */
@@ -170,8 +209,16 @@ async function runItem(item, providerId) {
   await writeJob(job);
   await setStage(item.id, "opening");
   await broadcastQueue();
-  // The tab is shown, not hidden: Chrome slows a hidden tab's timers and page updates, which delays reading the answer.
-  const tab = await chrome.tabs.create({ url: PR.find(providerId).url, active: true });
+  // By default the tab is shown: Chrome slows a hidden tab's timers and page updates, which delays reading the answer. With the window option the run gets its own window that does not take focus, so the Creator keeps working in theirs while the page stays visible beside it.
+  const stored = await chrome.storage.local.get(PR.BACKGROUND_KEY);
+  const url = (await resolveProvider(providerId)).url;
+  let tab;
+  if (stored[PR.BACKGROUND_KEY] === true) {
+    const win = await chrome.windows.create({ url: url, focused: false, state: "normal" });
+    tab = win.tabs[0];
+  } else {
+    tab = await chrome.tabs.create({ url: url, active: true });
+  }
   job.providerTabId = tab.id;
   await writeJob(job);
 }
@@ -186,7 +233,7 @@ async function settleQueueRun(job, message) {
   }
   await clearJob();
   if (message.kind === "error") {
-    await failItem(item.id, errorText(message.code, message.detail, job.provider));
+    await failItem(item.id, await errorText(message.code, message.detail, job.provider));
     await pump();
     return;
   }
@@ -324,9 +371,17 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
   readJob().then(async function (job) {
     if (!job || job.providerTabId !== tabId) return;
     await clearJob();
-    await failItem(job.itemId, errorText("tab_closed", "", job.provider));
+    await failItem(job.itemId, await errorText("tab_closed", "", job.provider));
   }).catch(function (err) {
     console.error("ai-bridge: could not settle the run of closed tab " + tabId + ":", err);
+  });
+});
+
+// A changed homepage or a newly granted host takes effect at once.
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area !== "local" || !changes[PR.HOME_KEY]) return;
+  syncHomeScripts().catch(function (err) {
+    console.error("ai-bridge: could not register the saved homepages:", err);
   });
 });
 
@@ -349,6 +404,9 @@ chrome.storage.onChanged.addListener(function (changes, area) {
 async function boot() {
   const job = await readJob();
   const keep = J.isActive(job, Date.now()) && job.itemId ? job.itemId : null;
+  await syncHomeScripts().catch(function (err) {
+    console.error("ai-bridge: could not register the saved homepages:", err);
+  });
   await changeQueue(function (state) { return Q.recover(state, keep); });
   await pump();
 }

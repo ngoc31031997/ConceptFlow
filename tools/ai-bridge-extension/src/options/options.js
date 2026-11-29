@@ -27,6 +27,46 @@
     status.style.color = tone === "bad" ? "var(--bad)" : tone === "ok" ? "var(--ok)" : "";
   }
 
+  const homeSelect = document.getElementById("home-provider");
+  const homeInput = document.getElementById("home-url");
+
+  /** The saved homepages ({ id: url }). */
+  async function readHomes() {
+    const stored = await chrome.storage.local.get(PR.HOME_KEY);
+    return stored[PR.HOME_KEY] && typeof stored[PR.HOME_KEY] === "object" ? stored[PR.HOME_KEY] : {};
+  }
+
+  async function showHome() {
+    const homes = await readHomes();
+    const base = PR.find(homeSelect.value);
+    homeInput.placeholder = base.url;
+    homeInput.value = homes[base.id] || "";
+  }
+
+  async function saveHome() {
+    const base = PR.find(homeSelect.value);
+    const raw = homeInput.value.trim();
+    const home = PR.parseHome(raw);
+    if (raw !== "" && !home) {
+      say("Trang chủ phải là địa chỉ https:// có tên miền, không kèm cổng hay tài khoản.", "bad");
+      return;
+    }
+    // Must run in the click itself: Chrome only shows the permission prompt for a user gesture.
+    if (home && home.match !== base.match) {
+      const granted = await chrome.permissions.request({ origins: home.matches });
+      if (!granted) {
+        say("Chưa lưu: bạn chưa cấp quyền cho " + home.host + ".", "bad");
+        return;
+      }
+    }
+    const homes = await readHomes();
+    if (home) homes[base.id] = home.url;
+    else delete homes[base.id];
+    await chrome.storage.local.set({ [PR.HOME_KEY]: homes });
+    say(home ? "Đã lưu trang chủ của " + base.name + ": " + home.url : "Đã về trang chủ mặc định của " + base.name + ".", "ok");
+    await showHome();
+  }
+
   function fillProviders(select) {
     PR.LIST.forEach(function (p) {
       const option = document.createElement("option");
@@ -91,8 +131,8 @@
   }
 
   async function check() {
-    const p = provider();
-    const tabs = await chrome.tabs.query({ url: p.match });
+    const p = PR.resolve(providerSelect.value, await readHomes());
+    const tabs = await chrome.tabs.query({ url: p.matches });
     if (!tabs.length) {
       say("Chưa có tab " + p.name + " nào. Mở " + p.host + " rồi bấm Kiểm tra lại.", "bad");
       return;
@@ -160,6 +200,40 @@
     );
   });
 
+  document.getElementById("home-save").addEventListener("click", function () {
+    saveHome().catch(function (err) {
+      say("Không lưu được trang chủ: " + err.message, "bad");
+    });
+  });
+  document.getElementById("home-reset").addEventListener("click", function () {
+    homeInput.value = "";
+    saveHome().catch(function (err) {
+      say("Không lưu được trang chủ: " + err.message, "bad");
+    });
+  });
+  homeSelect.addEventListener("change", function () {
+    say("", "");
+    showHome().catch(function (err) {
+      say("Không đọc được trang chủ đã lưu: " + err.message, "bad");
+    });
+  });
+
+  const backgroundTab = document.getElementById("background-tab");
+  chrome.storage.local.get(PR.BACKGROUND_KEY).then(function (stored) {
+    backgroundTab.checked = stored[PR.BACKGROUND_KEY] === true;
+  }, function (err) {
+    say("Không đọc được cài đặt tab nền: " + err.message, "bad");
+  });
+  backgroundTab.addEventListener("change", function () {
+    chrome.storage.local.set({ [PR.BACKGROUND_KEY]: backgroundTab.checked }).then(function () {
+      say(backgroundTab.checked ? "Lượt chạy sau mở AI trong cửa sổ riêng." : "Lượt chạy sau đưa tab AI lên trước.", "ok");
+    }, function (err) {
+      say("Không lưu được: " + err.message, "bad");
+    });
+  });
+
+  fillProviders(homeSelect);
+  void showHome();
   fillProviders(providerSelect);
   fillProviders(defaultSelect);
   chrome.storage.local.get(PR.DEFAULT_KEY).then(

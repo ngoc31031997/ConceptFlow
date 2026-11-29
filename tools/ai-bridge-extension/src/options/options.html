@@ -15,6 +15,23 @@
     <label for="default-provider">Mặc định</label>
     <select id="default-provider"></select>
   </section>
+  <section aria-labelledby="bg-heading">
+    <h2 id="bg-heading">Tab chạy AI</h2>
+    <label><input type="checkbox" id="background-tab"> Mở AI trong cửa sổ riêng, không giành màn hình của tôi</label>
+    <p class="hint">Mặc định tab AI được đưa lên trước. Khi bật mục này, mỗi lượt chạy mở một cửa sổ Chrome mới nhưng không chuyển focus sang đó: bạn tiếp tục xem YouTube hay làm việc ở cửa sổ hiện tại. Đừng thu nhỏ cửa sổ AI và đừng che kín nó, vì Chrome làm chậm trang bị ẩn, có thể khiến lượt chạy treo. Đặt nó cạnh cửa sổ của bạn.</p>
+  </section>
+  <section aria-labelledby="home-heading">
+    <h2 id="home-heading">Trang chủ</h2>
+    <p class="hint">Địa chỉ mà extension mở cho mỗi nhà cung cấp, ví dụ Kimi là https://www.kimi.ai/. Để trống dùng địa chỉ có sẵn. Với một tên miền mới, Chrome sẽ hỏi cấp quyền cho tên miền đó. Selector bên dưới vẫn là của nhà cung cấp đã chọn; nếu trang mới có giao diện khác, sửa selector cho khớp.</p>
+    <label for="home-provider">Nhà cung cấp</label>
+    <select id="home-provider"></select>
+    <label for="home-url">Trang chủ</label>
+    <input id="home-url" type="url" inputmode="url" autocomplete="off">
+    <div class="actions">
+      <button type="button" id="home-reset" class="ghost">Về mặc định</button>
+      <button type="button" id="home-save" class="primary">Lưu trang chủ</button>
+    </div>
+  </section>
   <section aria-labelledby="selectors-heading">
     <h2 id="selectors-heading">Selector</h2>
     <p class="hint">Khi một trang AI đổi giao diện, mở tab của nhà cung cấp đó, nhấn F12, chuột phải vào phần cần tìm → Inspect → chuột phải dòng HTML → Copy → Copy selector, rồi dán vào ô tương ứng. Ô để trống dùng giá trị mặc định (chữ mờ trong ô).</p>

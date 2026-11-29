@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "ConceptFlow AI Bridge",
-  "version": "2.4.0",
+  "version": "2.6.0",
   "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini, Grok, Copilot, Kimi, Qwen hoặc ChatGPT (web), chờ câu trả lời rồi đưa về ConceptFlow.",
   "minimum_chrome_version": "111",
   "permissions": [
     "tabs",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "https://chat.deepseek.com/*",
@@ -164,5 +165,8 @@
   "action": {
     "default_title": "ConceptFlow AI Bridge · Hàng đợi AI",
     "default_popup": "src/popup/popup.html"
-  }
+  },
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
 }
