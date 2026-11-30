@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-124: Storyboard — AI sửa shot theo một vấn đề rà soát</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-124: Storyboard — AI sửa shot theo một vấn đề rà soát",
+  "summary": "Nút «AI sửa» trên vấn đề rà soát của một shot (SH-xxx): một lượt AI storyboard_finding_fix sửa shot_purpose, composition, action_summary, on_screen_text, asset_refs; xem trước trước/sau rồi mới áp dụng; vấn đề chuyển fixed, ảnh khung vẽ lại khi bố cục đổi. Thiết kế: aidlc-docs/inception/requirements/cr-124-storyboard-ai-fix-finding.md.",
+  "branch": "feature/cr-124-storyboard-ai-fix-finding",
+  "created": "2026-11-30",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Prompt seed storyboard_finding_fix + domain parse/apply",
+      "service": "visual-service",
+      "goal": "Domain có role PromptRoleStoryboardFindingFix với prompt seed đúng nguyên văn Creator đã duyệt, ParseFindingFixReply và ApplyFindingFix có test.",
+      "steps": [
+        "Thêm const role + seed vào storyboard_prompt_seeds.go, nguyên văn bản nháp đã duyệt (ghi trong aidlc-docs/inception/requirements/cr-124-storyboard-ai-fix-finding.md); biến: shot, finding, neighbours, assets, positions, camera_views, note",
+        "Tạo storyboard_finding_fix.go: FindingFix (5 trường), parse từ chối khoá lạ/thiếu khoá, kiểm bố cục bằng checkShotLayout",
+        "ApplyFindingFix giữ shot_id/script_refs/notes, giữ trường Creator sửa tay và trả danh sách giữ lại, shot về pending",
+        "Test domain: reply hợp lệ, khoá lạ, thiếu khoá, tài sản chưa duyệt, vị trí sai, trường Creator được giữ; test prompt có đúng các biến"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/storyboard_prompt_seeds.go",
+        "services/visual-service/internal/domain/storyboard_finding_fix.go",
+        "services/visual-service/internal/domain/storyboard_finding_fix_test.go",
+        "services/visual-service/internal/domain/storyboard_prompt_test.go"
+      ],
+      "acceptance": [
+        "go test ./internal/domain/... xanh",
+        "Prompt seed khớp từng chữ bản đã duyệt",
+        "Không trường nào ngoài 5 trường bị đổi"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Theo sát mẫu storyboard_shot_fix có sẵn, một service.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Xong; sửa thêm 4 test đếm số prompt 20→21"
+    },
+    {
+      "id": "T2",
+      "title": "Application FixFinding (preview → apply) + HTTP route",
+      "service": "visual-service",
+      "goal": "StoryboardDesk.FixFinding chạy một lượt AI theo mẫu preview-trước-apply, guard trước khi gọi model, đánh dấu vấn đề fixed, vẽ lại khung khi bố cục đổi; có route HTTP.",
+      "steps": [
+        "application/storyboard_finding_fix.go: vars (shot, finding, shot liền trước/sau, tài sản đã duyệt, vocab, note)",
+        "Guard: aiReady, finding tồn tại + open, unit_key là shot tồn tại, tài sản đã duyệt, unit không đang chạy",
+        "stopForPreview với before/after 5 trường + creator_kept; khi apply kiểm shot không đổi kể từ preview (ErrShotChangedSincePreview)",
+        "Lưu unit, finding → FindingFixed, drawFrames nếu composition/asset_refs đổi",
+        "Route POST .../findings/{id}/ai-fix trong adapters/http/storyboard.go, cùng dạng AI run như route fix shot",
+        "Test application với AI giả + test HTTP"
+      ],
+      "files": [
+        "services/visual-service/internal/application/storyboard_finding_fix.go",
+        "services/visual-service/internal/application/storyboard_finding_fix_test.go",
+        "services/visual-service/internal/adapters/http/storyboard.go",
+        "services/visual-service/internal/adapters/http/storyboard_test.go"
+      ],
+      "acceptance": [
+        "go test ./... trong visual-service xanh",
+        "Preview không ghi gì vào store",
+        "Apply sau khi shot đổi bị từ chối",
+        "Vấn đề không phải shot / không open bị từ chối trước khi gọi model"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Trạng thái preview/apply, đổi trạng thái finding và vẽ khung; logic AI run.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "Xong; vẽ lại khung cả khi on_screen_text đổi"
+    },
+    {
+      "id": "T3",
+      "title": "api-gateway proxy route",
+      "service": "api-gateway",
+      "goal": "Gateway chuyển tiếp POST findings/{id}/ai-fix tới visual-service như các route storyboard khác.",
+      "steps": [
+        "Thêm route trong visualStoryboard.js",
+        "Thêm vào danh sách route trong test"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualStoryboard.js",
+        "services/api-gateway/tests/routes/visualStoryboard.test.js"
+      ],
+      "acceptance": [
+        "npm test của api-gateway xanh"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 2,
+      "reason": "Một route proxy theo mẫu có sẵn.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T4",
+      "title": "Web UI: nút «AI sửa» + hộp xem trước",
+      "service": "web-gui",
+      "goal": "Trên thẻ vấn đề open của shot ở StoryboardReviewTab có nút «AI sửa», chạy theo mẫu một nút + kênh mặc định, hiển thị trước/sau từng trường đổi và trường Creator được giữ, nút Áp dụng.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md",
+        "Thêm hàm client trong api/client.ts",
+        "Thêm nút và dialog xem trước, dùng lại cơ chế AI run dialog hiện có (như fix shot ở StoryboardShotsTab)",
+        "Ẩn nút với vấn đề của AST/VP và vấn đề không open",
+        "Test component"
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/components/storyboard/StoryboardReviewTab.tsx",
+        "services/web-gui/src/components/storyboard/"
+      ],
+      "acceptance": [
+        "npm test + typecheck web-gui xanh",
+        "Không ghi gì trước khi Creator bấm Áp dụng"
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "UI theo mẫu AI run dialog có sẵn.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T5",
+      "title": "ADR + contract docs",
+      "service": "docs",
+      "goal": "ADR mới cho role storyboard_finding_fix; storyboard-v1.md và contracts README ghi route mới.",
+      "steps": [
+        "Viết aidlc-docs/decisions/ADR-00NN-ai-fixes-shot-from-finding.md (số kế tiếp)",
+        "Cập nhật docs/contracts/storyboard-v1.md và README"
+      ],
+      "files": [
+        "aidlc-docs/decisions/",
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "ADR nêu phạm vi 5 trường, ngoài phạm vi AST/VP, lý do preview-trước-apply"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 2,
+      "reason": "Tài liệu theo mẫu ADR-0053.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T6",
+      "title": "Rebuild + kiểm tra trên stack",
+      "service": "visual-service, api-gateway, web-gui",
+      "goal": "Ba service được rebuild bằng scripts/worktree.sh rebuild và báo healthy; seed prompt mới có trong DB.",
+      "steps": [
+        "scripts/worktree.sh rebuild visual-service api-gateway web-gui",
+        "Kiểm health",
+        "Kiểm prompt role storyboard_finding_fix đã được seed và không có prompt Creator đang đè",
+        "Không chạy model thật"
+      ],
+      "files": [],
+      "acceptance": [
+        "Ba service healthy",
+        "Không để lại dữ liệu test"
+      ],
+      "depends_on": [
+        "T4",
+        "T5"
+      ],
+      "difficulty": 2,
+      "reason": "Thao tác rebuild theo script.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

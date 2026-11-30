@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   describeAiRequest,
+  fixStoryboardFinding,
   reviewStoryboardBeat,
   getStoryboardVersion,
   type AiChannel,
@@ -56,6 +57,7 @@ export function StoryboardReviewTab({
 }: StoryboardReviewTabProps) {
   const [session, setSession] = useState<ReviewSession | null>(null);
   const ai = useAiRuns();
+  const [fixingId, setFixingId] = useState<string | null>(null);
   const [lockOpen, setLockOpen] = useState(false);
   const [lockNote, setLockNote] = useState("");
   const [viewing, setViewing] = useState<{ version: number; text: string } | null>(null);
@@ -79,6 +81,8 @@ export function StoryboardReviewTab({
       : pending.length < beats.length
         ? `Rà soát ${pending.length} beat còn lại`
         : `Rà soát ${beats.length} beat bằng AI`;
+  const fixPath = (findingId: string) => `/v1/projects/${projectId}/storyboard/findings/${findingId}/ai-fix`;
+  const fixingFinding = state.review.findings.find((f) => f.id === fixingId) ?? null;
   const reviewPath = (beatKey: string) => `/v1/projects/${projectId}/storyboard/review/${beatKey}`;
 
   /** Opens the first beat's run; with a channel it starts at once and the next beats follow. */
@@ -211,6 +215,23 @@ export function StoryboardReviewTab({
                           >
                             Áp dụng gợi ý
                           </Button>
+                        )}
+                        {f.unit_key.startsWith("SH-") && (
+                          <>
+                            <Button
+                              variant="run"
+                              onClick={() => setFixingId(f.id)}
+                              disabled={disabled}
+                              data-testid={`sb-finding-ai-fix-${f.id}`}
+                            >
+                              AI sửa
+                            </Button>
+                            <AiRunPill
+                              runPath={fixPath(f.id)}
+                              onOpen={() => setFixingId(f.id)}
+                              testId={`sb-finding-ai-fix-run-${f.id}`}
+                            />
+                          </>
                         )}
                         <Button
                           variant="ghost"
@@ -364,6 +385,29 @@ export function StoryboardReviewTab({
           }
           onApplied={storyboard.reload}
           testId="sb-review-dialog"
+        />
+      )}
+
+      {fixingId !== null && (
+        <AiRunDialog
+          key={fixingId}
+          open
+          onClose={() => setFixingId(null)}
+          title={`AI sửa ${fixingFinding?.unit_key ?? ""} theo vấn đề đã rà soát`}
+          runPath={fixPath(fixingId)}
+          describe={(note) =>
+            describeAiRequest((external) => fixStoryboardFinding(projectId, fixingId, note, { external }))
+          }
+          renderPreview={(p) => <StoryboardRunPreview kind="finding_fix" preview={p} />}
+          impact={
+            <p className={researchStyles.hint} data-testid="sb-finding-ai-fix-impact">
+              AI chỉ viết lại mục đích, bố cục, hành động, chữ trên màn hình và tài sản của {fixingFinding?.unit_key}{" "}
+              để sửa vấn đề này. Trường bạn đã sửa tay được giữ. Khi áp dụng, shot về “Chưa duyệt” và vấn đề được đánh
+              dấu đã sửa. Nếu bạn sửa shot sau khi xem trước, hãy chạy lại lượt sửa.
+            </p>
+          }
+          onApplied={storyboard.reload}
+          testId="sb-finding-ai-fix-dialog"
         />
       )}
 

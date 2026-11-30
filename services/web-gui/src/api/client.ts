@@ -4484,6 +4484,16 @@ export function fixStoryboardShot(
   return sendStoryboard(projectId, "POST", `/units/${unitId}/shots/${shotId}/fix`, { note }, call);
 }
 
+/** Has the AI fix one open review finding on a shot, rewriting only the fields that finding is about. */
+export function fixStoryboardFinding(
+  projectId: string,
+  findingId: string,
+  note: string,
+  call?: AiCall,
+): Promise<StoryboardState> {
+  return sendStoryboard(projectId, "POST", `/findings/${findingId}/ai-fix`, { note }, call);
+}
+
 /** Adds a shot at the end of a unit. */
 export function addStoryboardShot(projectId: string, unitId: string, fields: Record<string, unknown>): Promise<StoryboardState> {
   return sendStoryboard(projectId, "POST", `/units/${unitId}/shots`, { fields });

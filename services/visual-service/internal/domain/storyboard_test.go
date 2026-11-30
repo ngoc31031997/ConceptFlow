@@ -889,7 +889,7 @@ func TestStoryboardLockBlockersAndDocument(t *testing.T) {
 
 func TestStoryboardPromptsShipWithTheOtherSteps(t *testing.T) {
 	ps := SystemPrompts()
-	if len(ps) != 20 {
+	if len(ps) != 21 {
 		t.Fatalf("%d prompts", len(ps))
 	}
 	want := map[string][]string{

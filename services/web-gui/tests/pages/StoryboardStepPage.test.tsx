@@ -1571,6 +1571,88 @@ describe("StoryboardStepPage", () => {
       expect(await screen.findByTestId("sb-shot-SH-003")).toBeInTheDocument();
     });
 
+    describe("AI sửa theo vấn đề rà soát", () => {
+      const fixPath = "/v1/projects/p1/storyboard/findings/f1/ai-fix";
+
+      it("offers the fix on an open shot finding only", async () => {
+        state = baseState();
+        state.review.findings = [
+          ...state.review.findings,
+          { id: "f3", group: "consistency", group_label: "Nhất quán", unit_key: "SH-003", field: "", text: "Đã xong", detail: "", fix: "", state: "fixed", why: "" },
+        ];
+        renderPage();
+        await openReview();
+        expect(await screen.findByTestId("sb-finding-ai-fix-f1")).toHaveTextContent("AI sửa");
+        expect(screen.queryByTestId("sb-finding-ai-fix-f2")).toBeNull();
+        expect(screen.queryByTestId("sb-finding-ai-fix-f3")).toBeNull();
+      });
+
+      it("starts the run, previews only the changed fields and applies on request", async () => {
+        const start = vi
+          .spyOn(apiClient, "startAiRun")
+          .mockResolvedValue(aiRun({ channel: "manual", status: "waiting", path: fixPath }));
+        const preview = {
+          finding_id: "f1",
+          shot_id: "SH-003",
+          changed: ["action_summary"],
+          before: { action_summary: "Áo đỏ", shot_purpose: "Mở" },
+          after: { action_summary: "Áo xanh", shot_purpose: "Mở" },
+          creator_kept: ["SH-003.asset_refs"],
+        };
+        vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(
+          aiRun({ channel: "manual", status: "ready", reply: "{...}", preview, path: fixPath }),
+        );
+        const apply = vi
+          .spyOn(apiClient, "applyAiRun")
+          .mockResolvedValue({ run: aiRun({ channel: "manual", status: "applied", path: fixPath }), state });
+        renderPage();
+        await openReview();
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-f1"));
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-dialog-run-more"));
+        fireEvent.click(screen.getByTestId("sb-finding-ai-fix-dialog-run-manual"));
+        await waitFor(() =>
+          expect(start).toHaveBeenCalledWith("visual", "p1", {
+            label: expect.any(String),
+            request: expect.objectContaining({ method: "POST", path: fixPath, body: JSON.stringify({ note: "" }) }),
+            channel: "manual",
+          }),
+        );
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-dialog-tab-reply"));
+        fireEvent.change(screen.getByTestId("sb-finding-ai-fix-dialog-reply"), { target: { value: "{...}" } });
+        fireEvent.click(screen.getByTestId("sb-finding-ai-fix-dialog-read"));
+        const table = await screen.findByTestId("ai-run-finding-table");
+        expect(table).toHaveTextContent("Hành động");
+        expect(table).toHaveTextContent("Áo đỏ");
+        expect(table).toHaveTextContent("Áo xanh");
+        expect(table).not.toHaveTextContent("Mục đích shot");
+        expect(screen.getByTestId("ai-run-finding-kept")).toHaveTextContent("Bạn đã tự sửa Tài sản");
+        expect(apply).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId("sb-finding-ai-fix-dialog-apply"));
+        await waitFor(() => expect(apply).toHaveBeenCalledWith("visual", "p1", "r1"));
+        await waitFor(() => expect(screen.queryByTestId("sb-finding-ai-fix-dialog")).toBeNull());
+      });
+
+      it("shows the server's reason when the shot changed since the preview", async () => {
+        vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ channel: "manual", status: "waiting", path: fixPath }));
+        vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(
+          aiRun({ channel: "manual", status: "ready", reply: "{...}", preview: { changed: [], before: {}, after: {} }, path: fixPath }),
+        );
+        vi.spyOn(apiClient, "applyAiRun").mockRejectedValue(
+          new apiClient.ApiError("shot đã đổi sau khi xem trước; chạy lại lượt AI sửa", "shot_changed_since_preview", undefined, 409),
+        );
+        renderPage();
+        await openReview();
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-f1"));
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-dialog-run-more"));
+        fireEvent.click(screen.getByTestId("sb-finding-ai-fix-dialog-run-manual"));
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-dialog-tab-reply"));
+        fireEvent.change(screen.getByTestId("sb-finding-ai-fix-dialog-reply"), { target: { value: "{...}" } });
+        fireEvent.click(screen.getByTestId("sb-finding-ai-fix-dialog-read"));
+        fireEvent.click(await screen.findByTestId("sb-finding-ai-fix-dialog-apply"));
+        expect(await screen.findByTestId("sb-finding-ai-fix-dialog-error")).toHaveTextContent("chạy lại lượt AI sửa");
+      });
+    });
+
     it("reviews the beats not yet reviewed one run at a time on the step's channel", async () => {
       state = baseState({
         review: {

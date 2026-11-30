@@ -61,6 +61,7 @@ describe('storyboard routing', () => {
     ['post', `${base}/assets/AST-HERO-001/draw`],
     ['post', `${base}/assets/AST-HERO-001/redraw`],
     ['post', `${base}/assets/AST-HERO-001/fix`],
+    ['post', `${base}/findings/FND-001/ai-fix`],
     ['post', `${base}/units/VP-002/generate`],
     ['post', `${base}/units/VP-002/shots`],
     ['put', `${base}/units/VP-002/shots/SH-003`],

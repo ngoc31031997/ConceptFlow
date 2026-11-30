@@ -3,7 +3,7 @@ import styles from "../airun/AiRun.module.css";
 import { CAMERA_LABELS, POSITION_LABELS } from "./storyboardModel";
 
 /** The AI actions of step 11 whose result is previewed before it is stored. */
-export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw" | "shot_fix";
+export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw" | "shot_fix" | "finding_fix";
 
 /** How each kind of drawing error is named to the Creator. */
 export const DRAW_ERROR_LABEL: Record<AssetDrawErrorKind, string> = {
@@ -159,6 +159,82 @@ function ShotFixPreview({ preview, frameError }: { preview: unknown; frameError:
   );
 }
 
+/** The fields of a shot the AI fix of a review finding may rewrite, as the Creator names them. */
+const FINDING_FIELD_LABEL: Record<string, string> = {
+  shot_purpose: "Mục đích shot",
+  composition: "Bố cục",
+  action_summary: "Hành động",
+  on_screen_text: "Chữ trên màn hình",
+  asset_refs: "Tài sản",
+};
+
+/** One field of a shot before or after the fix as a readable line. */
+function fieldText(field: string, side: unknown): string {
+  const v = (side ?? {}) as Row;
+  if (field === "composition") {
+    const c = (v.composition ?? {}) as Row;
+    const camera = typeof c.camera_view === "string" ? c.camera_view : "";
+    return [
+      `Đối tượng chính: ${placed(c.subject, c.subject_position)}`,
+      `Vật chính: ${placed(c.main_object, c.main_object_position)}`,
+      `Góc máy: ${CAMERA_LABELS[camera] ?? (camera || "(không có)")}`,
+    ].join("; ");
+  }
+  return text(v[field]) || "(trống)";
+}
+
+/**
+ * What the AI's fix of one review finding would store for a shot: only the fields that change,
+ * before and after, and the fields the Creator wrote by hand and were therefore kept.
+ */
+function FindingFixPreview({ preview }: { preview: unknown }) {
+  const p = (preview ?? {}) as Row;
+  const shotId = typeof p.shot_id === "string" ? p.shot_id : "";
+  const changed = Array.isArray(p.changed) ? p.changed.filter((x): x is string => typeof x === "string") : [];
+  const kept = Array.isArray(p.creator_kept)
+    ? p.creator_kept
+        .filter((x): x is string => typeof x === "string")
+        .map((k) => {
+          const field = k.slice(k.lastIndexOf(".") + 1);
+          return FINDING_FIELD_LABEL[field] ?? field;
+        })
+    : [];
+  return (
+    <div className={styles.preview} data-testid="ai-run-preview">
+      <p className={styles.previewHead}>
+        {changed.length === 0
+          ? `AI không đổi trường nào của ${shotId || "shot"}.`
+          : `${shotId || "Shot"}: ${changed.length} trường sẽ đổi. Shot về “Chưa duyệt” và vấn đề này được đánh dấu đã sửa khi áp dụng.`}
+      </p>
+      {changed.length > 0 && (
+        <table className={styles.diff} data-testid="ai-run-finding-table">
+          <thead>
+            <tr>
+              <th scope="col">Trường</th>
+              <th scope="col">Trước</th>
+              <th scope="col">Sau</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changed.map((field) => (
+              <tr key={field} className={styles.diffChanged}>
+                <th scope="row">{FINDING_FIELD_LABEL[field] ?? field}</th>
+                <td>{fieldText(field, p.before)}</td>
+                <td>{fieldText(field, p.after)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {kept.length > 0 && (
+        <p className={styles.previewSub} data-testid="ai-run-finding-kept">
+          Bạn đã tự sửa {kept.join(", ")} của shot này nên AI giữ nguyên phần đó, không ghi đè.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function list(v: unknown): Row[] {
   return Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Row[]) : [];
 }
@@ -184,6 +260,7 @@ export function StoryboardRunPreview({
   frameError?: string;
 }) {
   if (kind === "shot_fix") return <ShotFixPreview preview={preview} frameError={frameError} />;
+  if (kind === "finding_fix") return <FindingFixPreview preview={preview} />;
   if (kind === "asset_draw") return <AssetDrawPreview preview={preview} />;
   if (kind === "unit") {
     const shots = list(preview);

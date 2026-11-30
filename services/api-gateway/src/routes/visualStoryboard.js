@@ -55,6 +55,7 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
   router.post(`${base}/review/:beat`, ai);
   router.post(`${base}/findings/:finding/apply`, plain);
   router.post(`${base}/findings/:finding/accept`, plain);
+  router.post(`${base}/findings/:finding/ai-fix`, ai);
   router.post(`${base}/lock`, plain);
   router.get(`${base}/versions/:version`, plain);
 

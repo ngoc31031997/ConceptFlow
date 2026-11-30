@@ -122,6 +122,17 @@ func (f *fakeStoryboard) ApplyFinding(_ context.Context, _ string, id string) (*
 func (f *fakeStoryboard) AcceptFinding(_ context.Context, _ string, id, why string) (*application.StoryboardScreen, error) {
 	return f.ret("accept:" + id + ":" + why)
 }
+func (f *fakeStoryboard) FixFinding(ctx context.Context, _ string, id, note string) (*application.StoryboardScreen, error) {
+	call := "ai-fix:" + id + ":" + note
+	if f.err == nil && application.UsingExternalAI(ctx) {
+		res, err := application.NewExternalAIProvider(nil, pasted{}).Chat(ctx, application.ChatRequest{System: "PROMPT"})
+		if err != nil {
+			return nil, err
+		}
+		call += ":reply=" + res.Content
+	}
+	return f.ret(call)
+}
 func (f *fakeStoryboard) Lock(_ context.Context, _ string, note string) (*application.StoryboardScreen, error) {
 	return f.ret("lock:" + note)
 }
@@ -183,6 +194,7 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"POST", base + "/review/b1", `{"note":"n"}`, "review:b1:n"},
 		{"POST", base + "/findings/f1/apply", "", "apply:f1"},
 		{"POST", base + "/findings/m-asset-unused/accept", `{"why":"cố ý"}`, "accept:m-asset-unused:cố ý"},
+		{"POST", base + "/findings/f1/ai-fix", `{"note":"n"}`, "ai-fix:f1:n"},
 		{"POST", base + "/lock", `{"note":"v1"}`, "lock:v1"},
 		{"GET", base + "/versions/2", "", "version:2"},
 		{"GET", base + "/frames/SH-004", "", "image:SH-004"},
@@ -296,7 +308,7 @@ func TestStoryboardRoutesPassARenderingRefusalOnWithItsStatusAndKeys(t *testing.
 
 func TestStoryboardAIRoutesTakeTheExternalAIHeader(t *testing.T) {
 	const base = "/v1/projects/p1/storyboard"
-	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/units/VP-001/shots/SH-001/fix", "/review/b1",
+	for _, path := range []string{"/assets/generate", "/assets/AST-A-001/detail", "/units/VP-001/generate", "/units/VP-001/shots/SH-001/fix", "/review/b1", "/findings/f1/ai-fix",
 		"/assets/AST-A-001/draw", "/assets/AST-A-001/redraw", "/assets/AST-A-001/fix"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", base+path, strings.NewReader(`{}`))
@@ -390,6 +402,54 @@ func TestStoryboardShotFixRouteMapsItsErrors(t *testing.T) {
 	}{
 		{domain.ErrUnknownShot, 404, ""},
 		{domain.ErrUnknownPlanUnit, 404, ""},
+		{domain.ErrAssetListNotApproved, 409, "asset_list_not_approved"},
+		{domain.ErrUnitRunning, 409, ""},
+		{domain.ErrShotChangedSincePreview, 409, "shot_changed_since_preview"},
+		{domain.ErrUnreadableReply, 502, ""},
+	} {
+		rec := storyboardRequest(&fakeStoryboard{err: c.err}, "POST", path, `{"note":"n"}`)
+		var body struct{ Error, Code string }
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if rec.Code != c.status || body.Code != c.code || body.Error == "" {
+			t.Errorf("%v: want %d %q, got %d %+v", c.err, c.status, c.code, rec.Code, body)
+		}
+	}
+	if rec := storyboardRequest(&fakeStoryboard{}, "POST", path, `not json`); rec.Code != 400 {
+		t.Errorf("a body that is not JSON: want 400, got %d", rec.Code)
+	}
+}
+
+func TestStoryboardFindingFixRunsThroughAnAIOutsideTheSystem(t *testing.T) {
+	const path = "/v1/projects/p1/storyboard/findings/f1/ai-fix"
+	post := func(f *fakeStoryboard, mode, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set(externalAIHeader, mode)
+		NewRouter(&fakeDelete{}).WithStoryboard(f).Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	f := &fakeStoryboard{}
+	if rec := post(f, "prompt", `{"note":"n"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"external_prompt":"PROMPT"`) || f.last != "" {
+		t.Errorf("prompt mode: %d %s (desk finished %q)", rec.Code, rec.Body.String(), f.last)
+	}
+	f = &fakeStoryboard{}
+	if rec := post(f, "paste", `{"note":"n","external_reply":"{\"shot_purpose\":\"x\"}"}`); rec.Code != 200 || f.last != `ai-fix:f1:n:reply={"shot_purpose":"x"}` {
+		t.Errorf("paste mode: %d %s (desk saw %q)", rec.Code, rec.Body.String(), f.last)
+	}
+	if rec := post(&fakeStoryboard{}, "paste", `{"note":"n"}`); rec.Code != 400 {
+		t.Errorf("paste without a reply: want 400, got %d", rec.Code)
+	}
+}
+
+func TestStoryboardFindingFixRouteMapsItsErrors(t *testing.T) {
+	const path = "/v1/projects/p1/storyboard/findings/f1/ai-fix"
+	for _, c := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{domain.ErrUnknownFinding, 404, ""},
+		{domain.ErrFindingNotApplicable, 400, ""},
 		{domain.ErrAssetListNotApproved, 409, "asset_list_not_approved"},
 		{domain.ErrUnitRunning, 409, ""},
 		{domain.ErrShotChangedSincePreview, 409, "shot_changed_since_preview"},

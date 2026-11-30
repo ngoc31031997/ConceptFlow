@@ -43,6 +43,41 @@ func TestShotFixPromptHasExactlyTheVariablesTheApplicationFills(t *testing.T) {
 	}
 }
 
+func TestFindingFixPromptHasExactlyTheVariablesTheApplicationFills(t *testing.T) {
+	var tpl string
+	for _, p := range SystemPrompts() {
+		if p.Role == PromptRoleStoryboardFindingFix {
+			if p.Name != SystemPromptName {
+				t.Fatalf("name %q", p.Name)
+			}
+			tpl = p.TemplateText
+		}
+	}
+	if tpl == "" {
+		t.Fatal("no shipped prompt for storyboard_finding_fix")
+	}
+	supplied := []string{"shot", "finding", "neighbours", "assets", "positions", "camera_views", "note"}
+	found := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\{\{([a-z_]+)\}\}`).FindAllStringSubmatch(tpl, -1) {
+		found[m[1]] = true
+	}
+	for _, v := range supplied {
+		if !found[v] {
+			t.Errorf("the template lacks {{%s}}", v)
+		}
+		delete(found, v)
+	}
+	for v := range found {
+		t.Errorf("the template asks for {{%s}} which nothing fills", v)
+	}
+	if strings.Count(tpl, "{{") != len(supplied) || strings.Count(tpl, "}}") != len(supplied) {
+		t.Errorf("each variable appears once: %d openings", strings.Count(tpl, "{{"))
+	}
+	if !strings.Contains(tpl, "```json") {
+		t.Error("the answer format is shipped as a json block")
+	}
+}
+
 func TestShotFixPromptTakesTheVocabularyFromVariables(t *testing.T) {
 	tpl := shotFixTemplate(t)
 	words := append(append([]string{}, ShotPositions...), ShotCameraViews...)

@@ -50,3 +50,4 @@
 | [ADR-0047](ADR-0047-external-ai-through-the-chat-gate.md) | Chạy bước AI bằng AI ngoài qua cổng `Chat`; mỗi lượt đúng một prompt | Proposed | Construction (CR-102) | 2026-10-26 |
 | [ADR-0052](ADR-0052-ai-runs-preview-before-apply.md) | Lượt chạy AI có xem trước trước khi lưu; kênh mặc định (API, extension, thủ công) ở Cài đặt; mọi bước | Proposed | Construction (CR-119, CR-120) | 2026-11-23 |
 | [ADR-0053](ADR-0053-ai-fixes-one-shot-layout.md) | AI sửa bố cục của một shot: chỉ `composition` và `asset_refs`, xem trước bằng chữ, áp dụng dựng lại khung một lần | Proposed | Construction (CR-122) | 2026-11-29 |
+| [ADR-0054](ADR-0054-ai-fixes-one-shot-from-review-finding.md) | AI sửa một shot theo một vấn đề rà soát: năm trường nội dung, xem trước, từ chối khi shot đã đổi | Proposed | Construction (CR-124) | 2026-11-30 |

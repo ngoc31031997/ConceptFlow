@@ -42,6 +42,7 @@ type storyboardDesk interface {
 	Review(ctx context.Context, projectID, beatID, note string) (*application.StoryboardScreen, error)
 	ApplyFinding(ctx context.Context, projectID, findingID string) (*application.StoryboardScreen, error)
 	AcceptFinding(ctx context.Context, projectID, findingID, why string) (*application.StoryboardScreen, error)
+	FixFinding(ctx context.Context, projectID, findingID, note string) (*application.StoryboardScreen, error)
 	Lock(ctx context.Context, projectID, note string) (*application.StoryboardScreen, error)
 	Version(ctx context.Context, projectID string, version int) (application.StoryboardVersionRecord, error)
 	LatestDocument(ctx context.Context, projectID string) (json.RawMessage, error)
@@ -88,6 +89,7 @@ func (rt *Router) mountStoryboard(r chi.Router) {
 		r.With(externalAI).Post("/review/{beat}", sbGenerate(sb.Review, "beat"))
 		r.Post("/findings/{finding}/apply", sbParam(sb.ApplyFinding, "finding"))
 		r.Post("/findings/{finding}/accept", rt.sbAccept)
+		r.With(externalAI).Post("/findings/{finding}/ai-fix", sbGenerate(sb.FixFinding, "finding"))
 		r.Post("/lock", rt.sbLock)
 		r.Get("/versions/{version}", rt.sbVersion)
 		r.Get("/frames/{shot}", rt.sbFrame)
@@ -133,8 +135,8 @@ func sbNote(fn func(ctx context.Context, projectID, note string) (*application.S
 	}
 }
 
-// sbGenerate serves a call on one asset, unit or beat, named by a path parameter, with
-// the Creator's note.
+// sbGenerate serves a call on one asset, unit, beat or finding, named by a path
+// parameter, with the Creator's note.
 func sbGenerate(fn func(ctx context.Context, projectID, id, note string) (*application.StoryboardScreen, error), param string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in noteBody

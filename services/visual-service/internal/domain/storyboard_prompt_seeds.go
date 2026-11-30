@@ -1,10 +1,11 @@
 package domain
 
 // --- Storyboard prompts ------------------------------------------------------------
-// Five system prompts of step 11 "Storyboard": the writer of the video's asset
+// Six system prompts of step 11 "Storyboard": the writer of the video's asset
 // list (the frame of it: which assets, their kind, tier and units), the writer of
 // one asset's detail, the writer of one unit's shots, the fixer of one shot's
-// layout and the reviewer of one beat of the storyboard.
+// layout, the reviewer of one beat of the storyboard and the fixer of one review
+// finding.
 // visual-service pushes them to llm-service's prompt library with the prompts of
 // steps 8 to 10, under the same owner. The variables are filled by the storyboard
 // writers and reviewer in the application layer.
@@ -22,10 +23,15 @@ const PromptRoleStoryboardUnit = "storyboard_unit"
 // layout (composition and asset_refs) of one shot. See ADR-0053.
 const PromptRoleStoryboardShotFix = "storyboard_shot_fix"
 
+// PromptRoleStoryboardFindingFix is the role of the AI turn that rewrites the
+// purpose, composition, action, on-screen text and asset references of one shot
+// to clear one review finding.
+const PromptRoleStoryboardFindingFix = "storyboard_finding_fix"
+
 // PromptRoleStoryboardReview is the role of the reviewer of one beat of the storyboard.
 const PromptRoleStoryboardReview = "storyboard_review"
 
-// storyboardPrompts lists the five shipped prompts of step 11.
+// storyboardPrompts lists the shipped prompts of step 11.
 func storyboardPrompts() []SystemPrompt {
 	return []SystemPrompt{
 		{Role: PromptRoleStoryboardAssets, Name: SystemPromptName, TemplateText: storyboardAssetsVI},
@@ -33,6 +39,7 @@ func storyboardPrompts() []SystemPrompt {
 		{Role: PromptRoleStoryboardUnit, Name: SystemPromptName, TemplateText: storyboardUnitVI},
 		{Role: PromptRoleStoryboardShotFix, Name: SystemPromptName, TemplateText: storyboardShotFixVI},
 		{Role: PromptRoleStoryboardReview, Name: SystemPromptName, TemplateText: storyboardReviewVI},
+		{Role: PromptRoleStoryboardFindingFix, Name: SystemPromptName, TemplateText: storyboardFindingFixVI},
 	}
 }
 
@@ -190,6 +197,44 @@ const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kên
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"asset_refs":["..."]}`
+
+const storyboardFindingFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Biên tập viên đã chỉ ra MỘT vấn đề ở một shot. Việc của bạn ở lượt này là sửa shot đó cho hết vấn đề, đổi càng ít càng tốt. Bạn không viết lại shot từ đầu.
+
+## SHOT CẦN SỬA (JSON)
+{{shot}}
+
+## VẤN ĐỀ BIÊN TẬP VIÊN NÊU
+{{finding}}
+
+## SHOT LIỀN TRƯỚC VÀ LIỀN SAU (chỉ để đối chiếu, không sửa)
+{{neighbours}}
+
+## TÀI SẢN ĐÃ DUYỆT
+{{assets}}
+
+## VỊ TRÍ ĐƯỢC PHÉP
+{{positions}}
+
+## GÓC MÁY ĐƯỢC PHÉP
+{{camera_views}}
+
+## GHI CHÚ CỦA CREATOR
+{{note}}
+
+## VIỆC CẦN LÀM
+Đọc vấn đề, tìm chỗ gây ra nó trong shot, rồi trả về shot đã sửa với đủ năm trường: shot_purpose, composition, action_summary, on_screen_text, asset_refs. Trường không liên quan đến vấn đề thì chép nguyên như shot đang ghi.
+
+## LUẬT
+- Chỉ sửa những gì vấn đề đòi hỏi; giữ nguyên ý shot và câu thoại shot minh hoạ.
+- Không đưa shot_id, script_refs, notes, status vào đầu ra.
+- Chỉ dùng mã tài sản trong danh sách đã duyệt; mỗi tài sản đặt vào bố cục phải có trong asset_refs.
+- subject_position, main_object_position, camera_view CHỈ lấy từ các danh sách được phép, chép đúng từng ký tự; hai đối tượng không cùng một vị trí.
+- Khi vấn đề là tả khác shot bên cạnh, sửa shot này cho khớp shot bên cạnh, không sửa ngược lại.
+- Không giải thích, không viết gì ngoài khối JSON.
+
+## ĐẦU RA
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+{"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":["..."],"asset_refs":["..."]}`
 
 const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc STORYBOARD của MỘT beat (các shot và tài sản chúng dùng) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
 
