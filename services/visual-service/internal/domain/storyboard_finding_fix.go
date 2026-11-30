@@ -12,7 +12,7 @@ type FindingFix struct {
 	ShotPurpose   string
 	Composition   ShotComposition
 	ActionSummary string
-	OnScreenText  []string
+	OnScreenText  []ShotLabel
 	AssetRefs     []string
 }
 
@@ -22,14 +22,16 @@ type findingFixReply struct {
 	ShotPurpose   *string          `json:"shot_purpose"`
 	Composition   *ShotComposition `json:"composition"`
 	ActionSummary *string          `json:"action_summary"`
-	OnScreenText  *[]string        `json:"on_screen_text"`
+	OnScreenText  *[]ShotLabel     `json:"on_screen_text"`
 	AssetRefs     *[]string        `json:"asset_refs"`
 }
 
 // ParseFindingFixReply reads the AI's fix of one shot. The reply is unusable
 // (ErrUnreadableReply), and nothing is stored, when it has an unknown key at any
-// depth, lacks one of the five keys, has an empty shot_purpose or action_summary
-// or an empty on-screen text line, or when the layout fails checkShotLayout
+// depth, lacks one of the five keys, has an empty shot_purpose or action_summary,
+// has an on-screen label that is not a {text, target, style} object, has empty
+// text, a target not drawn in the frame or an unknown style (ShotLabel.Problem), or
+// when the layout fails checkShotLayout
 // against approvedAssets. The composition comes back with split_screen turned
 // into the two halves of a split frame.
 func ParseFindingFixReply(raw []byte, approvedAssets map[string]bool) (FindingFix, error) {
@@ -52,18 +54,16 @@ func ParseFindingFixReply(raw []byte, approvedAssets map[string]bool) (FindingFi
 	if strings.TrimSpace(*r.ShotPurpose) == "" || strings.TrimSpace(*r.ActionSummary) == "" {
 		return FindingFix{}, unreadable("shot_purpose hoặc action_summary để trống")
 	}
-	for _, t := range *r.OnScreenText {
-		if strings.TrimSpace(t) == "" {
-			return FindingFix{}, unreadable("on_screen_text có dòng chữ trống")
-		}
-	}
 	comp, err := checkShotLayout(*r.Composition, *r.AssetRefs, approvedAssets)
 	if err != nil {
 		return FindingFix{}, unreadable("%v", err)
 	}
+	if p := LabelsProblem(*r.OnScreenText, comp, *r.AssetRefs); p != "" {
+		return FindingFix{}, unreadable("on_screen_text: %s", p)
+	}
 	return FindingFix{
 		ShotPurpose: *r.ShotPurpose, Composition: comp, ActionSummary: *r.ActionSummary,
-		OnScreenText: nonNil(*r.OnScreenText), AssetRefs: nonNil(*r.AssetRefs),
+		OnScreenText: nonNilLabels(*r.OnScreenText), AssetRefs: nonNil(*r.AssetRefs),
 	}, nil
 }
 
@@ -74,7 +74,7 @@ func ParseFindingFixReply(raw []byte, approvedAssets map[string]bool) (FindingFi
 // those paths so the caller can tell the Creator which part of the fix was not
 // applied. When the Creator's value of one field and the AI's value of another
 // do not fit together (an asset placed in the composition missing from
-// asset_refs), the fix is unusable (ErrUnreadableReply) and nothing is to be
+// asset_refs, or a label whose target is not drawn in the frame), the fix is unusable (ErrUnreadableReply) and nothing is to be
 // stored.
 func ApplyFindingFix(sh Shot, fix FindingFix, creatorFields []string) (Shot, []string, error) {
 	out := sh
@@ -103,6 +103,9 @@ func ApplyFindingFix(sh Shot, fix FindingFix, creatorFields []string) (Shot, []s
 	}
 	if missing := placedAssetMissing(out.Composition, out.AssetRefs); missing != "" {
 		return Shot{}, nil, unreadable("%s: bố cục đặt %s nhưng asset_refs không có nó (một trong hai trường do Creator sửa tay)", sh.ShotID, missing)
+	}
+	if p := LabelsProblem(out.OnScreenText, out.Composition, out.AssetRefs); p != "" {
+		return Shot{}, nil, unreadable("%s: %s (on_screen_text, composition hoặc asset_refs do Creator sửa tay)", sh.ShotID, p)
 	}
 	out.Status = UnitPending
 	out.normalize()

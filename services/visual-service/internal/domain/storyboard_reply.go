@@ -209,7 +209,7 @@ type shotReply struct {
 	ShotPurpose   string          `json:"shot_purpose"`
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
-	OnScreenText  []string        `json:"on_screen_text"`
+	OnScreenText  []ShotLabel     `json:"on_screen_text"`
 	AssetRefs     []string        `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 }
@@ -234,8 +234,9 @@ type ShotsReplyContext struct {
 // shot; a shot covers no line, a line outside the unit, or leaves a line of the
 // unit with no shot; names an asset that is not approved; has a position or
 // camera view outside the vocabularies, a split_screen without exactly two
-// objects, or an asset id as subject that asset_refs lacks; or has a line of text
-// longer than the typography allows.
+// objects, or an asset id as subject that asset_refs lacks; or has an on-screen
+// label that is not a {text, target, style} object, has empty text, a target
+// that is not drawn in the frame or a style outside sign, print and callout.
 func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 	var r shotsReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -264,10 +265,8 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 		if err != nil {
 			return nil, unreadable("shot %d: %v", n, err)
 		}
-		for _, t := range rs.OnScreenText {
-			if strings.TrimSpace(t) == "" {
-				return nil, unreadable("shot %d có dòng chữ trống", n)
-			}
+		if p := LabelsProblem(rs.OnScreenText, comp, rs.AssetRefs); p != "" {
+			return nil, unreadable("shot %d: %s", n, p)
 		}
 		sh := Shot{ScriptRefs: rs.ScriptRefs, ShotPurpose: rs.ShotPurpose, Composition: comp, ActionSummary: rs.ActionSummary,
 			OnScreenText: rs.OnScreenText, AssetRefs: rs.AssetRefs, Notes: rs.Notes, Status: UnitPending}

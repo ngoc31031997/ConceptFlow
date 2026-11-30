@@ -46,7 +46,7 @@ func newFindingFixFixture(t *testing.T) *sbFixture {
 
 // findingFixReplyText is an AI reply that writes the five fixable fields of a
 // shot: the astronaut at subjectPos over the refs.
-func findingFixReplyText(purpose, subjectPos, action string, text []string, refs ...string) string {
+func findingFixReplyText(purpose, subjectPos, action string, text []domain.ShotLabel, refs ...string) string {
 	raw := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	return fmt.Sprintf(`{"shot_purpose":%q,"composition":{"subject":"AST-ASTRO-001","subject_position":%q,"main_object":"","main_object_position":"","camera_view":"wide"},"action_summary":%q,"on_screen_text":%s,"asset_refs":%s}`,
 		purpose, subjectPos, action, raw(text), raw(refs))
@@ -54,10 +54,10 @@ func findingFixReplyText(purpose, subjectPos, action string, text []string, refs
 
 // sameFrameReply keeps the layout and the text of the stored SH-001 and rewrites
 // only its purpose and action summary.
-var sameFrameReply = findingFixReplyText("mở rõ hơn", "lower_left", "cảnh mới", []string{"Góc nhìn A"}, "AST-ASTRO-001", "AST-SPACE-001")
+var sameFrameReply = findingFixReplyText("mở rõ hơn", "lower_left", "cảnh mới", labelsA, "AST-ASTRO-001", "AST-SPACE-001")
 
 // movedReply moves the astronaut to the centre left.
-var movedReply = findingFixReplyText("mở", "center_left", "cảnh", []string{"Góc nhìn A"}, "AST-ASTRO-001", "AST-SPACE-001")
+var movedReply = findingFixReplyText("mở", "center_left", "cảnh", labelsA, "AST-ASTRO-001", "AST-SPACE-001")
 
 func (f *sbFixture) findingState(st *StoryboardScreen, id string) string {
 	f.t.Helper()
@@ -197,7 +197,7 @@ func TestStoryboardFindingFix_AFieldTheCreatorWroteIsKeptAndReported(t *testing.
 	f := newFindingFixFixture(t)
 	f.must(f.desk.EditShot(f.ctx, project, "VP-001", "SH-001", jfields(t, map[string]any{"shot_purpose": "của Creator"})))
 	f.rendering.frames = nil
-	reply := findingFixReplyText("của AI", "center_left", "cảnh", []string{"Góc nhìn A"}, "AST-ASTRO-001", "AST-SPACE-001")
+	reply := findingFixReplyText("của AI", "center_left", "cảnh", labelsA, "AST-ASTRO-001", "AST-SPACE-001")
 	preview, p := f.previewFindingFix(reply)
 	if len(p.CreatorKept) != 1 || p.CreatorKept[0] != "SH-001.shot_purpose" || p.After.ShotPurpose != "của Creator" {
 		t.Errorf("the preview keeps the Creator's purpose and names it: %+v", p)

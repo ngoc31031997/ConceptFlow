@@ -117,7 +117,7 @@ func TestStoryboardShotFix_ApplyingSavesTheLayoutAndDrawsTheShotOnce(t *testing.
 	if sh.Composition.SubjectPosition != "center_left" || sh.Composition.CameraView != domain.CameraMedium || sh.Status != domain.UnitPending {
 		t.Errorf("the fixed layout is stored and the shot goes back to review: %+v", sh)
 	}
-	if sh.ShotPurpose != "mở" || len(sh.ScriptRefs) != 1 || sh.OnScreenText[0] != "Góc nhìn A" {
+	if sh.ShotPurpose != "mở" || len(sh.ScriptRefs) != 1 || sh.OnScreenText[0].Text != "Góc nhìn A" {
 		t.Errorf("the fields outside the layout stay: %+v", sh)
 	}
 	if len(f.rendering.frames) != 1 || f.rendering.frames[0].ShotID != "SH-001" {

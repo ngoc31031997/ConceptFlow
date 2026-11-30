@@ -9,8 +9,10 @@
  *   <- {"id", "ok": true, "png": base64, "gif"?: base64}
  *   -> {"id", "op": "still", "kit": {drawing tokens}, "composition": id of a sample composition, "frame"?: n, "output": path}
  *   <- {"id", "ok": true, "path": output}
- *   -> {"id", "op": "frame", "kit", "background": {color, backdrop?: {code, name, props}}, "placements": [{code?, name, props?, position, tier?}],
- *       "camera_view", "on_screen_text": [{text, min_px}], "text_color", "output": path}   (1280x720 storyboard frame)
+ *   -> {"id", "op": "frame", "kit", "background": {color, backdrop?: {code, name, props}},
+ *       "placements": [{asset_id, code?, name, props?, position, tier?}], "camera_view",
+ *       "on_screen_text": [{text, min_px, target: asset_id of a placement, style: sign|print|callout}],
+ *       "text_color", "output": path}   (1280x720 storyboard frame)
  *   <- {"id", "ok": true, "path": output}
  *   <- {"id", "ok": false, "error": "..."}
  *
@@ -54,19 +56,21 @@ async function compile(code, name) {
   }
 }
 
-/** One storyboard frame (several drawings on a grid plus text), written to `req.output`. */
+/** One storyboard frame (several drawings on a grid, each label drawn on its target drawing), written to `req.output`. */
 async function handleFrame(req) {
   if (!req.kit) throw new Error('thiếu kit: lượt vẽ không nhận được bộ thông số vẽ');
   const placements = [];
   for (const pl of req.placements ?? []) {
-    placements.push({name: pl.name, props: pl.props ?? {}, position: pl.position, tier: pl.tier,
+    placements.push({asset_id: pl.asset_id, name: pl.name, props: pl.props ?? {}, position: pl.position, tier: pl.tier,
       js: pl.code ? await compile(pl.code, pl.name) : ''});
   }
   const bd = req.background?.backdrop;
   const background = {color: req.background?.color ?? '#FFFFFF',
     backdrop: bd ? {js: await compile(bd.code, bd.name), name: bd.name, props: bd.props ?? {}} : null};
   const inputProps = {kit: req.kit, background, placements, camera_view: req.camera_view,
-    on_screen_text: req.on_screen_text ?? [], text_color: req.text_color ?? '#FFFFFF'};
+    on_screen_text: (req.on_screen_text ?? []).map((label) => ({text: label.text, min_px: label.min_px,
+      target: label.target, style: label.style})),
+    text_color: req.text_color ?? '#FFFFFF'};
   const composition = await selectComposition({serveUrl, id: 'frame', inputProps, puppeteerInstance: browser});
   await renderStill({composition, serveUrl, inputProps, frame: 20, output: req.output, puppeteerInstance: browser});
   return {id: req.id, ok: true, path: req.output};

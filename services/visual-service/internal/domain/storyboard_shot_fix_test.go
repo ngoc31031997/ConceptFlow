@@ -73,7 +73,7 @@ func TestApplyShotFix(t *testing.T) {
 	stored := Shot{
 		ShotID: "SH-004", ScriptRefs: []string{"b2.1"}, ShotPurpose: "so sánh",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "center", MainObject: astBlackHole, MainObjectPosition: "center", CameraView: "wide"},
-		ActionSummary: "hai cảnh", OnScreenText: []string{"Góc nhìn A"}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: []string{astAstronaut, astBlackHole},
 		Notes: []string{"tay"}, Status: UnitApproved,
 	}
 	fixedComp := ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"}

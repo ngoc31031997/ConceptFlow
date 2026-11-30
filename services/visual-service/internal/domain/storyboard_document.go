@@ -30,7 +30,7 @@ type DocumentShot struct {
 	ShotPurpose   string          `json:"shot_purpose"`
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
-	OnScreenText  []string        `json:"on_screen_text"`
+	OnScreenText  []ShotLabel     `json:"on_screen_text"`
 	AssetRefs     []string        `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 }
@@ -131,7 +131,7 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 			shots = append(shots, DocumentShot{
 				ShotID: sh.ShotID, UnitID: unitID, BeatID: pu.BeatID, ScriptRefs: nonNil(sh.ScriptRefs),
 				FramePath: StoryboardFramePath(version, sh.ShotID), ShotPurpose: sh.ShotPurpose, Composition: sh.Composition,
-				ActionSummary: sh.ActionSummary, OnScreenText: nonNil(sh.OnScreenText), AssetRefs: nonNil(sh.AssetRefs), Notes: nonNil(sh.Notes),
+				ActionSummary: sh.ActionSummary, OnScreenText: nonNilLabels(sh.OnScreenText), AssetRefs: nonNil(sh.AssetRefs), Notes: nonNil(sh.Notes),
 			})
 		}
 	}

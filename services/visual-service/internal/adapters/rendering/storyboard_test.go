@@ -172,6 +172,16 @@ func TestStoryboardClient_FramesAndVersions(t *testing.T) {
 		t.Errorf("a placement carries no version: %s", rec.body["placements"])
 	}
 
+	c, rec = fakeRendering(t, 200, `{"frame_path":"p","frame_hash":"h","spec_hash":"abc","error":"","cache_hit":false}`)
+	labelled := domain.FrameSpec{ShotID: "SH-001", Kit: json.RawMessage(`{}`),
+		OnScreenText: []domain.FrameText{{Text: "Góc nhìn A", MinPx: 28, Target: "AST-ASTRO-001", Style: "sign"}}}
+	if _, err := c.DrawFrame(ctx, "p1", application.FrameRequest{FrameSpec: labelled, UnitID: "VP-001", BeatID: "b1", SpecHash: "abc"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(rec.body["on_screen_text"]); got != `[{"text":"Góc nhìn A","min_px":28,"target":"AST-ASTRO-001","style":"sign"}]` {
+		t.Errorf("each label goes to rendering with its text, size, target and style: %s", got)
+	}
+
 	c, rec = fakeRendering(t, 201, `{"project_id":"p1","version":1,"sequence_version":1,"note":"n","locked_at":"2026-11-20T10:00:00Z","document":{"shots":[]}}`)
 	v, err := c.LockStoryboard(ctx, "p1", json.RawMessage(`{"shots":[]}`), 1, "n")
 	if err != nil || v.Version != 1 || v.LockedAt.IsZero() || rec.path != "/internal/v1/projects/p1/storyboard/versions" || string(rec.body["sequence_version"]) != "1" {

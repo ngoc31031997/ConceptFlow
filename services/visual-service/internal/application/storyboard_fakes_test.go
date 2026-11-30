@@ -390,7 +390,7 @@ func (f *sbFixture) approvedAssets() (figure, backdrop string) {
 
 // shotJSON is one shot of an AI reply: the astronaut at the lower left over the
 // space backdrop.
-func shotJSON(refs []string, text []string, purpose string) string {
+func shotJSON(refs []string, text []domain.ShotLabel, purpose string) string {
 	raw := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	return fmt.Sprintf(`{"script_refs":%s,"shot_purpose":%q,"composition":{"subject":"AST-ASTRO-001","subject_position":"lower_left","main_object":"","main_object_position":"","camera_view":"wide"},"action_summary":"cảnh","on_screen_text":%s,"asset_refs":["AST-ASTRO-001","AST-SPACE-001"],"notes":[]}`,
 		raw(refs), purpose, raw(text))
@@ -401,7 +401,7 @@ func shotsReply(shots ...string) string { return `{"shots":[` + strings.Join(sho
 // writeUnitShots has the fake AI write VP-001 with one shot.
 func (f *sbFixture) writeUnit1() *StoryboardScreen {
 	f.t.Helper()
-	f.queue(domain.PromptRoleStoryboardUnit, shotsReply(shotJSON([]string{"b1.1"}, []string{"Góc nhìn A"}, "mở")))
+	f.queue(domain.PromptRoleStoryboardUnit, shotsReply(shotJSON([]string{"b1.1"}, labelsA, "mở")))
 	return f.must(f.desk.GenerateUnit(f.ctx, project, "VP-001", ""))
 }
 
@@ -420,3 +420,6 @@ func jfields(t *testing.T, m map[string]any) map[string]json.RawMessage {
 	t.Helper()
 	return fields(t, m)
 }
+
+// labelsA is one label on the astronaut, who is the subject of the fixture shots.
+var labelsA = []domain.ShotLabel{{Text: "Góc nhìn A", Target: "AST-ASTRO-001", Style: "sign"}}

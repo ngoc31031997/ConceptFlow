@@ -4195,6 +4195,17 @@ export const SHOT_POSITIONS = [
 /** The closed camera views of a shot. */
 export const SHOT_CAMERA_VIEWS = ["wide", "medium", "close", "comparison"] as const;
 
+/** How a label is drawn on its object: a sign attached to it, print on its body or a callout with a leader line. */
+export const SHOT_LABEL_STYLES = ["sign", "print", "callout"] as const;
+
+/** A short name drawn on an object of the frame; `target` is the shot's subject or main object. */
+export interface ShotLabel {
+  text: string;
+  /** The asset id of the object the label names. */
+  target: string;
+  style: (typeof SHOT_LABEL_STYLES)[number];
+}
+
 /** What is where in a frame; the positions and the camera view come from the closed lists. */
 export interface ShotComposition {
   /** An asset id or a free name. */
@@ -4224,7 +4235,7 @@ export interface StoryboardShot {
   shot_purpose: string;
   composition: ShotComposition;
   action_summary: string;
-  on_screen_text: string[];
+  on_screen_text: ShotLabel[];
   asset_refs: string[];
   notes: string[];
   status: "pending" | "approved";

@@ -54,7 +54,7 @@ Unit (`VP-001`…, mã cấp theo `visual_plan_seq`, không dùng lại, kể c�
 | `script_refs` | ID câu liền nhau của đúng một beat; đổi bằng tách/gộp |
 | `narration_summary`, `communication_goal` | văn bản, bắt buộc |
 | `essential_visual_info[{item, priority}]` | `priority` ∈ `must, nice`; ít nhất một dòng |
-| `on_screen_text[]` | chữ hiện trên hình |
+| `on_screen_text[]` | nhãn gọi tên một vật trong hình (không phải lời thoại) |
 | `visual_approach{method, description, concept_rule_refs[]}` | `method` ∈ `spatial_composition, split_perspective_comparison, diagram, analogy, process_sequence, scale_comparison, data_visual, character_action, text_emphasis, timeline, cross_section` |
 | `narration_relationship` | `direct_illustration, contrast, complement, metaphor` |
 | `risk_notes[{fact_id, note}]` | `fact_id` phải nằm trong `fact_refs` |

@@ -70,7 +70,12 @@ Chia các câu của beat thành các unit và viết từng unit.
 - narration_summary: tóm tắt lời thoại của unit bằng một hai câu.
 - communication_goal: sau unit này người xem cần hiểu hoặc cảm thấy điều gì. Phải là một mục tiêu cụ thể, không lặp lại lời thoại.
 - essential_visual_info: những thứ nhất định phải thấy trên hình; mỗi mục có item và priority: must (thiếu thì mục tiêu truyền đạt hỏng) hoặc nice (có thì tốt).
-- on_screen_text: chữ sẽ hiện trên hình, ngắn; không có chữ thì []. Không dùng cách gọi nằm trong cột «tránh» của bảng thuật ngữ hay trong danh sách cách thể hiện không được dùng.
+- on_screen_text: các nhãn chữ thuộc về chính thế giới trong hình, dùng để người xem nhận ra một vật, một nơi hay một bộ phận là gì khi hình dáng một mình chưa nói đủ. Viết theo bốn bước:
+  - Khi nào cần: chỉ thêm nhãn khi hình vẽ có thể bị hiểu sai hoặc hiểu mơ hồ (nhiều thứ trông giống nhau, hình được giản lược đến mức mất dấu hiệu nhận biết, một khái niệm trừu tượng được gán cho một hình cụ thể) VÀ việc nhận ra đúng vật đó cần cho mục tiêu truyền đạt của unit. Vật đã rõ nhờ hình dáng thì không gắn nhãn.
+  - Viết gì: đúng cái tên mà người xem sẽ đọc được trên vật ngoài đời hoặc trên một sơ đồ quen thuộc (biển hiệu, chữ in trên thân, thẻ tên, chú thích bộ phận, đơn vị đo). Một đến ba từ, không thành câu, không dấu câu cuối. Gọi tên theo bảng thuật ngữ; ngôn ngữ của nhãn theo cách vật đó thực sự được ghi trong bối cảnh của video.
+  - Mỗi nhãn gọi tên đúng một vật đã có trong essential_visual_info của unit. Một vật tối đa một nhãn; cả unit chỉ vài nhãn, đủ để không nhầm, không phủ kín hình.
+  - Không bao giờ: chép, tóm tắt hay diễn lại lời thoại (lời thoại đã thành giọng đọc và phụ đề); viết tiêu đề, khẩu hiệu, lời bình hay câu giải thích; dùng cách gọi nằm trong cột «tránh» của bảng thuật ngữ hay trong danh sách cách thể hiện không được dùng.
+  Không cần nhãn nào thì [].
 - visual_approach:
   - method: một trong spatial_composition, split_perspective_comparison, diagram, analogy, process_sequence, scale_comparison, data_visual, character_action, text_emphasis, timeline, cross_section.
   - description: mô tả cách hiển thị đủ cụ thể để bước sau dựng được mà không tự đoán: có gì trên khung, đặt ở đâu, thay đổi thế nào theo lời thoại.
@@ -124,7 +129,7 @@ const planReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh 
 ## NHÓM VẤN ĐỀ
 - accuracy: hình có thể gây hiểu lầm khoa học, sai so với hồ sơ nghiên cứu, giả thuyết hay ngộ nhận bị thể hiện như điều đã chứng minh, ghi chú rủi ro thiếu hoặc không đủ.
 - consistency: trái quy tắc hay cách thể hiện không được dùng của ngôn ngữ hình ảnh đã chốt; mạch hình giữa các unit đứt hoặc lặp vô cớ; cùng một khái niệm được thể hiện khác nhau mà không có lý do; chữ trên hình lệch bảng thuật ngữ.
-- clarity: mục tiêu truyền đạt chưa rõ hoặc lặp lại lời thoại; mô tả cách hiển thị mơ hồ đến mức bước sau phải tự đoán; thông tin thiết yếu thiếu; chữ trên hình quá nhiều so với thời gian giữ hình; thời lượng giữ hình dài hay ngắn bất hợp lý so với việc hình cần làm.
+- clarity: mục tiêu truyền đạt chưa rõ hoặc lặp lại lời thoại; mô tả cách hiển thị mơ hồ đến mức bước sau phải tự đoán; thông tin thiết yếu thiếu; nhãn chữ chép, tóm tắt lời thoại hoặc là câu bình luận thay vì tên một vật; nhãn gắn cho vật vốn đã rõ nhờ hình dáng; vật dễ nhầm và cần cho mục tiêu truyền đạt nhưng thiếu nhãn; nhãn quá dài hoặc quá nhiều so với thời gian giữ hình; thời lượng giữ hình dài hay ngắn bất hợp lý so với việc hình cần làm.
 - feasibility: cách thể hiện khó hoặc tốn công dựng bằng code (mọi hình được dựng bằng code, không quay phim, không vẽ tay), hoặc rủi ro chưa có cách giảm.
 
 ## LUẬT

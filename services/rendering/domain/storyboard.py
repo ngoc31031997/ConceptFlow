@@ -1,8 +1,9 @@
 """Khung hình và bản chốt của bước Storyboard: từ vựng đóng, yêu cầu dựng khung, lỗi nghiệp vụ.
 
-Một khung ghép nhiều tài sản đã duyệt lên lưới vị trí rồi vẽ chữ ở dải dưới. Kích thước từng hình do bộ
-dựng quyết (nó đo hộp thật của hình, xem `host.tsx`), người gọi chỉ nói đặt hình nào ở đâu. Hai từ vựng
-đóng `POSITIONS` và `CAMERA_VIEWS` giống hệt bảng trong host. Xem ADR-0051.
+Một khung ghép nhiều tài sản đã duyệt lên lưới vị trí rồi vẽ từng nhãn chữ gắn vào tài sản nó gọi tên.
+Kích thước từng hình do bộ dựng quyết (nó đo hộp thật của hình, xem `host.tsx`), người gọi chỉ nói đặt hình
+nào ở đâu. Ba từ vựng đóng `POSITIONS`, `CAMERA_VIEWS` và `LABEL_STYLES` giống hệt bảng trong host.
+Xem ADR-0051 và ADR-0055.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ CAMERA_VIEWS = ("wide", "medium", "close", "comparison")
 ROLES = ("subject", "main")
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
+LABEL_STYLES = ("sign", "print", "callout")
 MAX_TEXT_LINES = 6
 MAX_TEXT_PX = 200
 SHOT_ID_RE = re.compile(r"^SH-\d{3,}$")
@@ -93,9 +95,13 @@ class Placement:
 
 
 @dataclass(frozen=True)
-class TextLine:
+class TextLabel:
+    """Một nhãn chữ gắn vào placement có `asset_id == target`, vẽ theo `style` (thuộc LABEL_STYLES)."""
+
     text: str
     min_px: int
+    target: str
+    style: str
 
 
 @dataclass(frozen=True)
@@ -112,7 +118,7 @@ class FrameRequest:
     camera_view: str
     background_color: str
     background_asset_id: str = ""
-    text: tuple[TextLine, ...] = field(default_factory=tuple)
+    text: tuple[TextLabel, ...] = field(default_factory=tuple)
     text_color: str = "#FFFFFF"
 
     @property
@@ -126,6 +132,23 @@ class FrameRequest:
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise InvalidFrameRequestError(message)
+
+
+def _parse_labels(text: list[dict], placed: set[str]) -> tuple[TextLabel, ...]:
+    """Kiểm các nhãn chữ: chữ không rỗng, `min_px` nguyên 1..MAX_TEXT_PX, `target` là mã tài sản của một
+    placement trong `placed`, `style` thuộc LABEL_STYLES. Sai thì ném InvalidFrameRequestError."""
+    _require(len(text) <= MAX_TEXT_LINES, f"tối đa {MAX_TEXT_LINES} nhãn chữ")
+    labels = []
+    for label in text:
+        words, px, target, style = (label.get(key) for key in ("text", "min_px", "target", "style"))
+        _require(isinstance(words, str) and bool(words.strip()), "nhãn chữ rỗng")
+        _require(isinstance(px, int) and not isinstance(px, bool) and 1 <= px <= MAX_TEXT_PX,
+                 f"min_px phải là số nguyên 1..{MAX_TEXT_PX}")
+        _require(isinstance(target, str) and target in placed,
+                 f"nhãn {words!r}: target {target!r} không phải mã tài sản của một placement trong khung")
+        _require(style in LABEL_STYLES, f"nhãn {words!r}: style {style!r} ngoài từ vựng đóng {LABEL_STYLES}")
+        labels.append(TextLabel(words, px, target, style))
+    return tuple(labels)
 
 
 def build_frame_request(
@@ -156,14 +179,7 @@ def build_frame_request(
     color = background.get("color") or ""
     _require(bool(COLOR_RE.match(color)), f"màu nền không hợp lệ: {color!r}")
     _require(bool(COLOR_RE.match(text_color)), f"màu chữ không hợp lệ: {text_color!r}")
-    _require(len(text) <= MAX_TEXT_LINES, f"tối đa {MAX_TEXT_LINES} dòng chữ")
-    lines = []
-    for line in text:
-        px = line.get("min_px")
-        _require(bool(line.get("text")), "dòng chữ rỗng")
-        _require(isinstance(px, int) and not isinstance(px, bool) and 1 <= px <= MAX_TEXT_PX,
-                 f"min_px phải là số nguyên 1..{MAX_TEXT_PX}")
-        lines.append(TextLine(line["text"], px))
+    labels = _parse_labels(text, {p.asset_id for p in parsed})
     try:
         checked_kit = validate_kit(kit)
     except InvalidKitError as exc:
@@ -171,7 +187,7 @@ def build_frame_request(
     return FrameRequest(
         project_id=project_id, shot_id=shot_id, unit_id=unit_id, beat_id=beat_id, spec_hash=spec_hash,
         kit=checked_kit, placements=tuple(parsed), camera_view=camera_view, background_color=color,
-        background_asset_id=background.get("asset_id") or "", text=tuple(lines), text_color=text_color)
+        background_asset_id=background.get("asset_id") or "", text=labels, text_color=text_color)
 
 
 @dataclass(frozen=True)

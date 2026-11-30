@@ -142,7 +142,12 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 - composition: subject là tài sản hoặc đối tượng chính của khung (ưu tiên mã tài sản); subject_position là vị trí của nó; main_object là vật chính còn lại nếu có, không có thì ""; main_object_position là vị trí của vật đó, không có thì ""; camera_view là góc máy. subject_position, main_object_position và camera_view CHỈ lấy từ các danh sách được phép ở trên.
 - Ba trường subject_position, main_object_position và camera_view dùng ba danh sách riêng, không lấy giá trị của danh sách này điền sang trường khác. Tên một vị trí không bao giờ là góc máy: khung chia đôi màn hình thì vị trí lấy từ danh sách vị trí, còn camera_view là comparison.
 - action_summary: trong khung xảy ra điều gì, một hai câu, đủ để vẽ.
-- on_screen_text: các dòng chữ hiện trên màn hình; không có thì []. Lấy từ chữ kế hoạch hình đã chốt, không thêm chữ mới, và tuân thủ luật chữ trên màn hình ở trên.
+- on_screen_text: nhãn chữ vẽ trên vật trong khung, mỗi nhãn có text, target và style.
+  - text CHỈ lấy từ nhãn trong kế hoạch hình đã chốt của unit, chép đúng; không thêm nhãn mới, không đổi chữ.
+  - target là mã tài sản đang được vẽ trong khung, tức composition.subject hoặc composition.main_object, chính là vật mà nhãn gọi tên. Nhãn sẽ được vẽ lên hoặc sát vật đó như một phần của vật, nên vật phải đủ lớn trong khung để chữ đạt cỡ tối thiểu theo luật chữ trên màn hình ở trên.
+  - style là cách nhãn hiện trong hình, chọn theo cách chính vật đó mang chữ ngoài đời: sign khi vật thường có biển gắn lên (công trình, nơi chốn, quầy, cổng); print khi chữ in hay sơn thẳng trên thân vật (phương tiện, vỏ thiết bị, bao bì, đồ vật có tên trên mặt); callout khi vật ngoài đời không mang chữ (bộ phận, chất, sinh vật, khái niệm được gán hình) hoặc vật quá nhỏ để chứa chữ đủ cỡ, khi đó chữ đặt cạnh vật với đường chỉ vào vật.
+  - Một nhãn của kế hoạch chỉ xuất hiện ở shot nào thật sự có vật đó trong khung. Vật không có tài sản tương ứng thì không gắn nhãn và ghi điều đó vào notes.
+  - Không bao giờ là lời thoại, phụ đề hay chú thích chung cho cả khung. Không có nhãn thì [].
 - asset_refs: mã các tài sản xuất hiện trong khung, CHỈ lấy từ danh sách tài sản đã duyệt. Khung dùng một thứ chưa có tài sản thì ghi điều đó vào notes, không tự đặt mã.
 - notes: điều người sau cần lưu ý về shot này; không có thì [].
 
@@ -156,7 +161,7 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"shots":[{"script_refs":["..."],"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":[],"asset_refs":["..."],"notes":[]}]}`
+{"shots":[{"script_refs":["..."],"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":[{"text":"...","target":"...","style":"..."}],"asset_refs":["..."],"notes":[]}]}`
 
 const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Một shot của storyboard bị lỗi ở phần BỐ CỤC: ảnh khung của nó vẽ không thành, hoặc máy kiểm tra tìm ra vấn đề trong bố cục. Việc của bạn ở lượt này là sửa DUY NHẤT bố cục của shot đó để khung vẽ được. Bạn không viết lại shot.
 
@@ -230,11 +235,12 @@ const storyboardFindingFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một k
 - Chỉ dùng mã tài sản trong danh sách đã duyệt; mỗi tài sản đặt vào bố cục phải có trong asset_refs.
 - subject_position, main_object_position, camera_view CHỈ lấy từ các danh sách được phép, chép đúng từng ký tự; hai đối tượng không cùng một vị trí.
 - Khi vấn đề là tả khác shot bên cạnh, sửa shot này cho khớp shot bên cạnh, không sửa ngược lại.
+- on_screen_text giữ dạng {text, target, style}; chỉ sửa target, style hoặc bỏ nhãn, không đặt chữ mới ngoài nhãn của kế hoạch hình.
 - Không giải thích, không viết gì ngoài khối JSON.
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":["..."],"asset_refs":["..."]}`
+{"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","main_object":"","main_object_position":"","camera_view":"..."},"action_summary":"...","on_screen_text":[{"text":"...","target":"...","style":"..."}],"asset_refs":["..."]}`
 
 const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc STORYBOARD của MỘT beat (các shot và tài sản chúng dùng) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
 
@@ -275,12 +281,12 @@ Chỉ nêu vấn đề của các shot và tài sản trong phạm vi này. Shot
 ## NHÓM VẤN ĐỀ
 - accuracy: shot không truyền đạt đúng điều kế hoạch hình muốn truyền đạt, hoặc hình gợi sai điều lời thoại nói, hoặc gợi điều khoa học sai.
 - consistency: shot gợi điều tài sản ghi là không được gợi ý hoặc điều «không dùng»; cùng một tài sản được tả khác nhau giữa các shot; nhịp của shot trái nhịp của chuỗi hình đã chốt; bố cục trái luật bố cục đã chốt.
-- clarity: chữ trên màn hình dài, khó đọc hoặc che hình; khung quá đông hoặc không rõ chủ thể; hai shot liền nhau gần như giống nhau mà không có lý do; shot không giúp người xem hiểu thêm.
+- clarity: nhãn chữ là lời thoại, câu bình luận hay chú thích chung thay vì tên một vật; nhãn gắn sai vật hoặc gắn vào vật quá nhỏ để đọc; kiểu nhãn không hợp với cách vật mang chữ, hoặc chữ in trên vật quá nhỏ để đọc; nhãn che mất phần quan trọng của vật; vật dễ nhầm có nhãn trong kế hoạch hình nhưng shot bỏ sót; khung quá đông hoặc không rõ chủ thể; hai shot liền nhau gần như giống nhau mà không có lý do; shot không giúp người xem hiểu thêm.
 - feasibility: khung khó dựng bằng code từ các tài sản hiện có (mọi hình được dựng bằng code, không quay phim, không vẽ tay), hoặc đòi tài sản chưa có.
 
 ## LUẬT
 - Chỉ nêu vấn đề có thật và cụ thể; không khen, không nêu chung chung. Không có gì thì trả về danh sách rỗng.
-- Độ phủ câu và unit, mã hợp lệ, tài sản đã duyệt, vị trí và góc máy thuộc danh sách, số dòng chữ và ảnh khung có tồn tại do máy kiểm; đừng nêu lại những điều đó.
+- Độ phủ câu và unit, mã hợp lệ, tài sản đã duyệt, vị trí và góc máy thuộc danh sách, nhãn chữ có target là subject hoặc main_object của khung, style của nhãn hợp lệ và ảnh khung có tồn tại do máy kiểm; đừng nêu lại những điều đó.
 - unit_key là mã shot (SH-xxx), mã unit (VP-xxx) hoặc mã tài sản (AST-xxx) có vấn đề. field là trường cấp ngoài của đối tượng đó: của shot là shot_purpose, composition, action_summary, on_screen_text, asset_refs; của tài sản là portrayal, must_not_imply, palette_tokens; để "" nếu vấn đề không gắn một trường.
 - text là vấn đề, ngắn gọn; detail giải thích vì sao đó là vấn đề.
 - fix là MỘT câu sửa thay cả trường khi trường là một câu (shot_purpose, action_summary, portrayal). Để "" với trường có cấu trúc (composition, on_screen_text, asset_refs, must_not_imply, palette_tokens).

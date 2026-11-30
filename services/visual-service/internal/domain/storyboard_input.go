@@ -281,10 +281,14 @@ type FramePlacement struct {
 	Version  int    `json:"-"`
 }
 
-// FrameText is one line of on-screen text and the smallest size it is drawn at.
+// FrameText is one on-screen label: its text, the smallest size it is drawn at,
+// the asset id of the placement it is drawn on or next to, and its style (sign,
+// print or callout). See ADR-0055.
 type FrameText struct {
-	Text  string `json:"text"`
-	MinPx int    `json:"min_px"`
+	Text   string `json:"text"`
+	MinPx  int    `json:"min_px"`
+	Target string `json:"target"`
+	Style  string `json:"style"`
 }
 
 // Roles of a placement.
@@ -346,15 +350,15 @@ func BuildFrameSpec(projectID string, sh Shot, ui UnitInput, assets map[string]S
 		}
 		spec.Placements = append(spec.Placements, FramePlacement{AssetID: p.ref, Role: p.role, Position: p.pos, Version: a.Version})
 	}
-	for _, t := range sh.OnScreenText {
-		spec.OnScreenText = append(spec.OnScreenText, FrameText{Text: t, MinPx: ui.Typography.Labels.MinPx})
+	for _, l := range sh.OnScreenText {
+		spec.OnScreenText = append(spec.OnScreenText, FrameText{Text: l.Text, MinPx: ui.Typography.Labels.MinPx, Target: l.Target, Style: l.Style})
 	}
 	return spec, nil
 }
 
 // SpecHash is the hash of what a frame is drawn from, over exactly what
 // visual-service knows: the positions and camera view of the composition, the
-// on-screen text (each line with its min_px) and its colour, each placed asset's id and version, the kit and the background
+// on-screen labels (each with its text, min_px, target and style) and their colour, each placed asset's id and version, the kit and the background
 // (colour, backdrop asset and its version). Two shots with the same look share a
 // hash. Rendering stores it as the frame's spec_hash when it draws.
 func SpecHash(spec FrameSpec) string {

@@ -98,10 +98,8 @@ function Preview() {
 }
 
 export const FRAME_SIZE = {width: 1280, height: 720};
-/** Height of the bottom band that holds the on-screen text lines. */
-const TEXT_BAND = 150;
 
-/** Closed vocabulary of a storyboard frame: cell centre as a share of the drawing area (the frame above the text band). */
+/** Closed vocabulary of a storyboard frame: cell centre as a share of the whole frame. */
 export const POSITIONS = {
   upper_left: [1 / 6, 1 / 6], upper_center: [1 / 2, 1 / 6], upper_right: [5 / 6, 1 / 6],
   center_left: [1 / 6, 1 / 2], center: [1 / 2, 1 / 2], center_right: [5 / 6, 1 / 2],
@@ -110,10 +108,7 @@ export const POSITIONS = {
 } as const;
 export type FramePosition = keyof typeof POSITIONS;
 
-/**
- * Largest share of the drawing area (the frame above the text band) a drawing's box may fill, by camera
- * view and tier (hero = the subject of the shot).
- */
+/** Largest share of the frame a drawing's box may fill, by camera view and tier (hero = the subject of the shot). */
 export const CAMERA_SCALE = {
   wide: {hero: 0.8, support: 0.55},
   medium: {hero: 0.9, support: 0.65},
@@ -122,28 +117,52 @@ export const CAMERA_SCALE = {
 } as const;
 export type CameraView = keyof typeof CAMERA_SCALE;
 
-/** Share of the area's width one drawing may take, so two side-by-side drawings never touch. */
+/**
+ * Closed vocabulary of how a label is drawn on its target drawing (same table as `LABEL_STYLES` in
+ * domain/storyboard.py): `sign` a plate at the drawing's top edge, `print` text on the drawing's body,
+ * `callout` text beside the drawing with a leader line to it. See ADR-0055.
+ */
+export const LABEL_STYLES = ['sign', 'print', 'callout'] as const;
+export type LabelStyle = (typeof LABEL_STYLES)[number];
+
+/** Share of the frame's width one drawing may take, so two side-by-side drawings never touch. */
 const WIDTH_SHARE = 0.42;
-/** Clear space kept between a drawing and the edges of the drawing area. */
+/** Clear space kept between a drawing and the edges of the frame. */
 const EDGE_MARGIN = 24;
 /** Size a drawing is rendered at while its box is measured; the box scales linearly with `size`. */
 const MEASURE_SIZE = 100;
 const MEASURE_ANCHOR = 500;
+/** Clear space kept between a label and the edges of the frame. */
+const LABEL_MARGIN = 12;
+/** Widest a label may be before its text wraps: the frame less its label margins. */
+const LABEL_MAX_WIDTH = FRAME_SIZE.width - 2 * LABEL_MARGIN;
+/** Gap between a sign plate's bottom and its drawing's top edge. */
+const SIGN_GAP = 6;
+/** Distance between a callout's text and the edge of its drawing; the leader line spans it. */
+const CALLOUT_GAP = 56;
+const LABEL_FONT = 'sans-serif';
+const LABEL_LINE_HEIGHT = 1.15;
 
 type Placement = {
-  js?: string; name: string; props?: Record<string, unknown>;
+  asset_id: string; js?: string; name: string; props?: Record<string, unknown>;
   position: FramePosition; tier?: string;
 };
+/** One label: `target` is the `asset_id` of the placement it names; it is drawn at `min_px`, never smaller. */
+type Label = {text: string; min_px: number; target: string; style: LabelStyle};
 type FrameProps = {
   kit?: unknown;
   background: {color: string; backdrop?: {js: string; name: string; props: Omit<SceneKit.BackdropInput, 'layer'>} | null};
   placements: Placement[];
   camera_view: CameraView;
-  on_screen_text: {text: string; min_px: number}[];
+  on_screen_text: Label[];
   text_color: string;
 };
 /** A drawing's painted box per unit of `size`: its width, height and centre offset from the anchor point (x, y). */
 type UnitBox = {w: number; h: number; dx: number; dy: number};
+/** A drawing's box as placed on the frame: centre and half sizes in frame pixels. */
+type FrameBox = {cx: number; cy: number; halfW: number; halfH: number};
+/** A label's rendered size in pixels. */
+type LabelSize = {w: number; h: number};
 
 /**
  * Union of the figure boxes (the `svg` elements a drawing renders, whose size follows `size`) under `root`, per unit
@@ -164,16 +183,96 @@ function measureBox(root: HTMLElement, name: string): UnitBox {
   };
 }
 
+/** Relative luminance (0 dark .. 1 light) of a `#RGB` / `#RRGGBB` colour. */
+function luminance(color: string): number {
+  const hex = color.replace('#', '');
+  const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex;
+  const value = Number.parseInt(full, 16);
+  if (full.length !== 6 || Number.isNaN(value)) throw new Error(`text_color '${color}' is not a #RGB or #RRGGBB colour`);
+  const channel = (shift: number) => {
+    const c = ((value >> shift) & 0xff) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+}
+
+/** Text styling of a label: the sign gets a plate whose colour contrasts with the text, the others a halo. */
+function labelStyle(style: LabelStyle, fontSize: number, textColor: string): React.CSSProperties {
+  const lightText = luminance(textColor) > 0.5;
+  const contrast = lightText ? 'rgba(12,16,28,0.88)' : 'rgba(255,255,255,0.92)';
+  const base: React.CSSProperties = {
+    fontFamily: LABEL_FONT, fontWeight: 700, fontSize, lineHeight: LABEL_LINE_HEIGHT, color: textColor,
+    textAlign: 'center', maxWidth: LABEL_MAX_WIDTH, boxSizing: 'border-box', overflowWrap: 'break-word',
+  };
+  if (style === 'sign') {
+    return {...base, background: contrast, borderRadius: Math.round(fontSize * 0.35),
+      padding: `${Math.round(fontSize * 0.2)}px ${Math.round(fontSize * 0.5)}px`,
+      boxShadow: '0 3px 8px rgba(0,0,0,0.35)'};
+  }
+  const halo = lightText ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.85)';
+  return {...base, textShadow: `0 2px 6px ${halo}, 0 0 2px ${halo}`};
+}
+
+/** Keeps a label's left/top inside the frame; a label larger than the frame cannot be drawn honestly. */
+function clampInFrame(label: Label, size: LabelSize, left: number, top: number): {left: number; top: number} {
+  if (size.w > FRAME_SIZE.width - 2 * LABEL_MARGIN || size.h > FRAME_SIZE.height - 2 * LABEL_MARGIN) {
+    throw new Error(`label '${label.text}' (${Math.ceil(size.w)}x${Math.ceil(size.h)}px at ${label.min_px}px) does not fit in the frame`);
+  }
+  return {
+    left: Math.min(Math.max(left, LABEL_MARGIN), FRAME_SIZE.width - LABEL_MARGIN - size.w),
+    top: Math.min(Math.max(top, LABEL_MARGIN), FRAME_SIZE.height - LABEL_MARGIN - size.h),
+  };
+}
+
+type Side = 'left' | 'right' | 'above' | 'below';
+
+/** The side of a drawing with the most free space between it and the frame's edge. */
+function freestSide(box: FrameBox): Side {
+  const space: [Side, number][] = [
+    ['right', FRAME_SIZE.width - (box.cx + box.halfW)], ['left', box.cx - box.halfW],
+    ['below', FRAME_SIZE.height - (box.cy + box.halfH)], ['above', box.cy - box.halfH],
+  ];
+  return space.reduce((best, next) => (next[1] > best[1] ? next : best))[0];
+}
+
+/** Where a label goes for its style, and for a callout the leader line from the label to the drawing's edge. */
+function placeLabel(label: Label, size: LabelSize, box: FrameBox):
+  {left: number; top: number; leader?: {x1: number; y1: number; x2: number; y2: number}} {
+  const top = box.cy - box.halfH;
+  if (label.style === 'sign') return clampInFrame(label, size, box.cx - size.w / 2, top - SIGN_GAP - size.h);
+  if (label.style === 'print') return clampInFrame(label, size, box.cx - size.w / 2, box.cy - size.h / 2);
+  const side = freestSide(box);
+  const wanted = {
+    right: {left: box.cx + box.halfW + CALLOUT_GAP, top: box.cy - size.h / 2},
+    left: {left: box.cx - box.halfW - CALLOUT_GAP - size.w, top: box.cy - size.h / 2},
+    below: {left: box.cx - size.w / 2, top: box.cy + box.halfH + CALLOUT_GAP},
+    above: {left: box.cx - size.w / 2, top: top - CALLOUT_GAP - size.h},
+  }[side];
+  const at = clampInFrame(label, size, wanted.left, wanted.top);
+  const midX = at.left + size.w / 2;
+  const midY = at.top + size.h / 2;
+  const clampX = (x: number) => Math.min(Math.max(x, box.cx - box.halfW), box.cx + box.halfW);
+  const clampY = (y: number) => Math.min(Math.max(y, top), box.cy + box.halfH);
+  const leader = {
+    right: {x1: at.left, y1: midY, x2: box.cx + box.halfW, y2: clampY(midY)},
+    left: {x1: at.left + size.w, y1: midY, x2: box.cx - box.halfW, y2: clampY(midY)},
+    below: {x1: midX, y1: at.top, x2: clampX(midX), y2: box.cy + box.halfH},
+    above: {x1: midX, y1: at.top + size.h, x2: clampX(midX), y2: top},
+  }[side];
+  return {...at, leader};
+}
+
 /**
- * One storyboard frame: several drawings on a 3x3 grid (or split / full) plus text lines in the bottom band.
- * Each drawing is first rendered unseen to measure its real painted box (a Person is taller than wide, a Germ
- * is square), then sized to fit its cell by that box and kept inside the drawing area, so nothing is cut and
- * nothing reaches the text band.
+ * One storyboard frame: several drawings on a 3x3 grid (or split / full) of the whole 1280x720 frame, plus
+ * labels each drawn on the drawing it names. Each drawing is first rendered unseen to measure its real painted
+ * box (a Person is taller than wide, a Germ is square), then sized to fit its cell by that box and kept inside
+ * the frame, so nothing is cut. Labels are measured in the same pass, then placed by their target's box and
+ * style and kept inside the frame; a label never shrinks below its `min_px`. See ADR-0055.
  */
 function StoryboardFrame() {
   const {background, placements, camera_view, on_screen_text, text_color} = getInputProps() as unknown as FrameProps;
   const kit = currentKit();
-  const area = {w: FRAME_SIZE.width, h: FRAME_SIZE.height - TEXT_BAND};
+  const area = {w: FRAME_SIZE.width, h: FRAME_SIZE.height};
   const view = CAMERA_SCALE[camera_view];
   if (!view) throw new Error(`camera_view '${camera_view}' is not in the closed vocabulary`);
   const figures = placements.map((pl) => {
@@ -183,19 +282,31 @@ function StoryboardFrame() {
     if (typeof Figure !== 'function') throw new Error(`component '${pl.name}' is not exported`);
     return Figure;
   });
+  on_screen_text.forEach((label) => {
+    if (!LABEL_STYLES.includes(label.style)) throw new Error(`label style '${label.style}' is not in the closed vocabulary`);
+    if (!placements.some((pl) => pl.asset_id === label.target)) {
+      throw new Error(`label '${label.text}' targets '${label.target}', which is not the asset_id of a placement of this frame`);
+    }
+  });
   const probes = React.useRef<(HTMLDivElement | null)[]>([]);
-  const [boxes, setBoxes] = React.useState<UnitBox[] | null>(null);
-  const [handle] = React.useState(() => Remotion.delayRender('measure storyboard drawings'));
+  const labelProbes = React.useRef<(HTMLDivElement | null)[]>([]);
+  const [measured, setMeasured] = React.useState<{boxes: UnitBox[]; labels: LabelSize[]} | null>(null);
+  const [handle] = React.useState(() => Remotion.delayRender('measure storyboard drawings and labels'));
   React.useLayoutEffect(() => {
-    setBoxes(placements.map((pl, i) => measureBox(probes.current[i] as HTMLDivElement, pl.name)));
+    setMeasured({
+      boxes: placements.map((pl, i) => measureBox(probes.current[i] as HTMLDivElement, pl.name)),
+      labels: on_screen_text.map((_, i) => {
+        const r = (labelProbes.current[i] as HTMLDivElement).getBoundingClientRect();
+        return {w: Math.ceil(r.width) + 1, h: Math.ceil(r.height)};
+      }),
+    });
   }, []);
   React.useEffect(() => {
-    if (boxes) Remotion.continueRender(handle);
-  }, [boxes]);
+    if (measured) Remotion.continueRender(handle);
+  }, [measured]);
 
-  const drawn = boxes ? placements.map((pl, i) => {
-    const Figure = figures[i];
-    const box = boxes[i];
+  const laidOut = measured ? placements.map((pl, i) => {
+    const box = measured.boxes[i];
     const [cellX, cellY] = POSITIONS[pl.position];
     const share = view[pl.tier === 'hero' ? 'hero' : 'support'];
     const full = pl.position === 'full';
@@ -208,14 +319,41 @@ function StoryboardFrame() {
     const halfH = (box.h * size) / 2;
     const cx = Math.min(Math.max(cellX * area.w, EDGE_MARGIN + halfW), area.w - EDGE_MARGIN - halfW);
     const cy = Math.min(Math.max(cellY * area.h, EDGE_MARGIN + halfH), area.h - EDGE_MARGIN - halfH);
-    return <Figure key={i} x={cx - box.dx * size} y={cy - box.dy * size} size={size} {...(pl.props ?? {})} />;
+    return {unit: box, size, frameBox: {cx, cy, halfW, halfH}};
   }) : null;
-  const text = (
-    <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: TEXT_BAND, display: 'flex', flexDirection: 'column',
-      justifyContent: 'center', alignItems: 'center', gap: 8, color: text_color, fontFamily: 'sans-serif', fontWeight: 700,
-      textAlign: 'center', textShadow: '0 2px 6px rgba(0,0,0,0.45)'}}>
-      {on_screen_text.map((line, i) => <div key={i} style={{fontSize: line.min_px}}>{line.text}</div>)}
-    </div>
+  const drawn = laidOut ? placements.map((pl, i) => {
+    const Figure = figures[i];
+    const {unit, size, frameBox} = laidOut[i];
+    return <Figure key={i} x={frameBox.cx - unit.dx * size} y={frameBox.cy - unit.dy * size} size={size} {...(pl.props ?? {})} />;
+  }) : null;
+
+  const placedBoxes = new Map<string, FrameBox>();
+  laidOut?.forEach((entry, i) => {
+    if (!placedBoxes.has(placements[i].asset_id)) placedBoxes.set(placements[i].asset_id, entry.frameBox);
+  });
+  const placedLabels = measured ? on_screen_text.map((label, i) => {
+    const size = measured.labels[i];
+    return {label, size, ...placeLabel(label, size, placedBoxes.get(label.target) as FrameBox)};
+  }) : [];
+  const leaders = placedLabels.filter((placed) => placed.leader);
+  const labels = (
+    <>
+      {leaders.length > 0 ? (
+        <svg width={FRAME_SIZE.width} height={FRAME_SIZE.height} style={{position: 'absolute', left: 0, top: 0}}>
+          {leaders.map(({leader}, i) => leader ? (
+            <g key={i} stroke={text_color} fill={text_color} style={{filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))'}}>
+              <line x1={leader.x1} y1={leader.y1} x2={leader.x2} y2={leader.y2} strokeWidth={3} strokeLinecap="round" />
+              <circle cx={leader.x2} cy={leader.y2} r={5} />
+            </g>
+          ) : null)}
+        </svg>
+      ) : null}
+      {placedLabels.map(({label, size, left, top}, i) => (
+        <div key={i} style={{...labelStyle(label.style, label.min_px, text_color), position: 'absolute', left, top, width: size.w}}>
+          {label.text}
+        </div>
+      ))}
+    </>
   );
   const backdrop = background.backdrop;
   const Backdrop = backdrop ? ((load(backdrop.js)[backdrop.name]) as React.ComponentType<SceneKit.BackdropInput> | undefined) : undefined;
@@ -230,6 +368,12 @@ function StoryboardFrame() {
           </div>
         );
       })}
+      {on_screen_text.map((label, i) => (
+        <div key={`label-${i}`} ref={(el) => { labelProbes.current[i] = el; }}
+          style={{...labelStyle(label.style, label.min_px, text_color), position: 'absolute', left: 0, top: 0, width: 'max-content'}}>
+          {label.text}
+        </div>
+      ))}
     </div>
   );
   return (
@@ -238,8 +382,8 @@ function StoryboardFrame() {
         {Backdrop && backdrop ? (
           <SceneKit.Scene duration={PREVIEW_FRAMES} backdrop={Backdrop} backdropProps={backdrop.props}>{drawn}</SceneKit.Scene>
         ) : drawn}
-        {text}
-        {boxes ? null : probe}
+        {labels}
+        {measured ? null : probe}
       </AbsoluteFill>
     </LookProvider>
   );

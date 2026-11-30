@@ -195,9 +195,9 @@ func TestStoryboardDesk_ShotsAreEditedAddedAndDeletedByTheCreator(t *testing.T) 
 	if sh := unitOf(st, "VP-001").Shots[0]; sh.ShotID != "SH-001" || sh.Status != domain.UnitPending || !sh.Frame.Drawn {
 		t.Fatalf("shot %+v", sh)
 	}
-	st = f.must(f.desk.EditShot(f.ctx, project, "VP-001", "SH-001", jfields(t, map[string]any{"on_screen_text": []string{"Góc nhìn B"}})))
+	st = f.must(f.desk.EditShot(f.ctx, project, "VP-001", "SH-001", jfields(t, map[string]any{"on_screen_text": []domain.ShotLabel{{Text: "Góc nhìn B", Target: "AST-ASTRO-001", Style: "sign"}}})))
 	sh := unitOf(st, "VP-001").Shots[0]
-	if len(sh.CreatorFields) != 1 || sh.CreatorFields[0] != "on_screen_text" || sh.OnScreenText[0] != "Góc nhìn B" {
+	if len(sh.CreatorFields) != 1 || sh.CreatorFields[0] != "on_screen_text" || sh.OnScreenText[0].Text != "Góc nhìn B" {
 		t.Errorf("shot %+v", sh)
 	}
 	if len(f.rendering.frames) != 2 || f.rendering.frames[0].SpecHash == f.rendering.frames[1].SpecHash {
@@ -269,7 +269,7 @@ func TestStoryboardDesk_ARefusalOfRenderingKeepsTheLastImageAndShowsTheReason(t 
 	f.approvedAssets()
 	f.writeUnit1()
 	f.rendering.frameErr = &RenderingError{Status: 409, Message: "tài sản chưa duyệt"}
-	st := f.must(f.desk.EditShot(f.ctx, project, "VP-001", "SH-001", jfields(t, map[string]any{"on_screen_text": []string{"Đổi"}})))
+	st := f.must(f.desk.EditShot(f.ctx, project, "VP-001", "SH-001", jfields(t, map[string]any{"on_screen_text": []domain.ShotLabel{{Text: "Đổi", Target: "AST-ASTRO-001", Style: "sign"}}})))
 	sh := unitOf(st, "VP-001").Shots[0]
 	if !sh.Frame.Drawn || !sh.Frame.Stale || !strings.Contains(sh.Frame.Error, "tài sản chưa duyệt") {
 		t.Errorf("an image rendering still has stays, stale, with the reason: %+v", sh.Frame)
@@ -306,8 +306,8 @@ func TestStoryboardDesk_ApproveAllLeavesShotsWithProblems(t *testing.T) {
 		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")))
 	f.must(f.desk.GenerateUnit(f.ctx, project, "VP-001", ""))
 	f.must(f.desk.GenerateUnit(f.ctx, project, "VP-002", ""))
-	// A shot whose text line is blank cannot pass its checks.
-	f.must(f.desk.EditShot(f.ctx, project, "VP-002", "SH-002", jfields(t, map[string]any{"on_screen_text": []string{" "}})))
+	// A shot that draws an asset the project does not have cannot pass its checks.
+	f.must(f.desk.EditShot(f.ctx, project, "VP-002", "SH-002", jfields(t, map[string]any{"asset_refs": []string{"AST-ASTRO-001", "AST-GHOST-001"}})))
 	st := f.must(f.desk.ApproveAll(f.ctx, project))
 	if st.ShotsApproved != 1 || unitOf(st, "VP-001").Shots[0].Status != domain.UnitApproved || unitOf(st, "VP-002").Shots[0].Status != domain.UnitPending {
 		t.Errorf("approved %d: %+v", st.ShotsApproved, unitOf(st, "VP-002").Shots[0].Problems)

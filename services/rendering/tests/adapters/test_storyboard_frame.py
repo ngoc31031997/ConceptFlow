@@ -1,4 +1,4 @@
-"""Dựng một khung storyboard nhiều hình + chữ. Cần node_modules và một trình duyệt."""
+"""Dựng một khung storyboard nhiều hình + nhãn chữ gắn vào hình. Cần node_modules và một trình duyệt."""
 
 import asyncio
 import json
@@ -36,12 +36,18 @@ def _spec(**over) -> dict:
         "kit": KIT,
         "background": {"color": "#0F1B3D"},
         "placements": [
-            {"code": PERSON, "name": "Person", "position": "lower_left", "tier": "hero"},
-            {"code": GERM, "name": "Germ", "position": "upper_right", "tier": "support"},
+            {"asset_id": "AST-PERSON-001", "code": PERSON, "name": "Person", "position": "lower_left",
+             "tier": "hero"},
+            {"asset_id": "AST-GERM-001", "code": GERM, "name": "Germ", "position": "upper_right",
+             "tier": "support"},
+            {"asset_id": "AST-GERM-002", "code": GERM, "name": "Germ", "position": "center",
+             "tier": "support"},
         ],
         "camera_view": "wide",
         "on_screen_text": [
-            {"text": "Vi khuẩn tấn công", "min_px": 44}, {"text": "Cơ thể phản ứng", "min_px": 32}],
+            {"text": "Bạch cầu", "min_px": 36, "target": "AST-PERSON-001", "style": "sign"},
+            {"text": "Vi khuẩn", "min_px": 32, "target": "AST-GERM-001", "style": "print"},
+            {"text": "Độc tố lan ra", "min_px": 30, "target": "AST-GERM-002", "style": "callout"}],
         "text_color": "#FFFFFF",
     }
     spec.update(over)
@@ -55,7 +61,7 @@ def _png_size(path: Path) -> tuple[int, int]:
 
 
 @needs_browser
-def test_khung_hai_hinh_va_chu_ra_png_1280x720_va_tu_choi_gia_tri_la(tmp_path):
+def test_khung_ba_hinh_va_ba_kieu_nhan_ra_png_1280x720_va_tu_choi_gia_tri_la(tmp_path):
     previewer = IllustrationPreviewer(PROJECT, timeout_seconds=240)
     try:
         out = tmp_path / "frame.png"
@@ -67,6 +73,9 @@ def test_khung_hai_hinh_va_chu_ra_png_1280x720_va_tu_choi_gia_tri_la(tmp_path):
                             str(tmp_path / "bad.png"))
         with pytest.raises(IllustrationPreviewError, match="camera_view"):
             previewer.frame(_spec(camera_view="drone"), str(tmp_path / "bad2.png"))
+        with pytest.raises(IllustrationPreviewError, match="AST-NOPE-001"):
+            stray = {"text": "x", "min_px": 30, "target": "AST-NOPE-001", "style": "sign"}
+            previewer.frame(_spec(on_screen_text=[stray]), str(tmp_path / "bad3.png"))
     finally:
         previewer.close()
 
@@ -86,7 +95,8 @@ async def test_use_case_draws_a_real_frame_from_approved_assets_and_caches_it(tm
         "p1", "SH-001", "VP-001", "B1", "c" * 64, KIT,
         [{"asset_id": "AST-PERSON-001", "role": "subject", "position": "lower_left"},
          {"asset_id": "AST-GERM-001", "role": "main", "position": "upper_right"}],
-        "close", {"color": "#0F1B3D"}, [{"text": "Vi khuẩn tấn công", "min_px": 44}], "#FFFFFF")
+        "close", {"color": "#0F1B3D"},
+        [{"text": "Vi khuẩn", "min_px": 44, "target": "AST-GERM-001", "style": "callout"}], "#FFFFFF")
     try:
         first = await storyboard.draw_frame(request)
         assert not first.cache_hit and _png_size(tmp_path / "p1" / first.shot.frame_path) == (1280, 720)

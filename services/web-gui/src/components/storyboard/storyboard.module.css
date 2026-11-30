@@ -415,3 +415,31 @@
   align-items: center;
   gap: 0.6rem;
 }
+
+.labelRows {
+  display: grid;
+  gap: 8px;
+}
+
+.labelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 190px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.labelError {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--danger-soft);
+  color: var(--danger, #b3261e);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .labelRow {
+    grid-template-columns: 1fr;
+  }
+}

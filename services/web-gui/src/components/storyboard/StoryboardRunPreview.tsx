@@ -1,6 +1,6 @@
 import type { AssetDrawError, AssetDrawErrorKind } from "../../api/client";
 import styles from "../airun/AiRun.module.css";
-import { CAMERA_LABELS, POSITION_LABELS } from "./storyboardModel";
+import { CAMERA_LABELS, POSITION_LABELS, labelText } from "./storyboardModel";
 
 /** The AI actions of step 11 whose result is previewed before it is stored. */
 export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw" | "shot_fix" | "finding_fix";
@@ -164,7 +164,7 @@ const FINDING_FIELD_LABEL: Record<string, string> = {
   shot_purpose: "Mục đích shot",
   composition: "Bố cục",
   action_summary: "Hành động",
-  on_screen_text: "Chữ trên màn hình",
+  on_screen_text: "Nhãn chữ trên vật",
   asset_refs: "Tài sản",
 };
 
@@ -179,6 +179,10 @@ function fieldText(field: string, side: unknown): string {
       `Vật chính: ${placed(c.main_object, c.main_object_position)}`,
       `Góc máy: ${CAMERA_LABELS[camera] ?? (camera || "(không có)")}`,
     ].join("; ");
+  }
+  if (field === "on_screen_text") {
+    const labels = list(v.on_screen_text).map(labelText);
+    return labels.length > 0 ? labels.join("; ") : "(trống)";
   }
   return text(v[field]) || "(trống)";
 }

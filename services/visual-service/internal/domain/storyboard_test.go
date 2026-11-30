@@ -70,7 +70,7 @@ func sbShot(id string, refs ...string) Shot {
 	return Shot{
 		ShotID: id, ScriptRefs: refs, ShotPurpose: "so sánh", ActionSummary: "phi hành gia nhìn hố đen",
 		Composition:  ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: CameraWide},
-		OnScreenText: []string{"Góc nhìn A"}, AssetRefs: []string{astAstronaut, astBlackHole, astSpace}, Notes: []string{}, Status: UnitApproved,
+		OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: []string{astAstronaut, astBlackHole, astSpace}, Notes: []string{}, Status: UnitApproved,
 	}
 }
 
@@ -183,6 +183,26 @@ func TestUnitShotsCodecAndApproval(t *testing.T) {
 	if _, err := DecodeShot([]byte(`{"shot_purpose":3}`)); !errors.Is(err, ErrInvalidEdit) {
 		t.Errorf("wrong type: %v", err)
 	}
+	label := func(text string) string {
+		return `{"shot_id":"SH-001","composition":{"subject":"AST-ASTRONAUT-001","subject_position":"center","camera_view":"wide"},` +
+			`"asset_refs":["AST-ASTRONAUT-001","AST-SPACE-001"],"on_screen_text":[` + text + `]}`
+	}
+	if sh, err := DecodeShot([]byte(label(`{"text":"Phi hành gia","target":"AST-ASTRONAUT-001","style":"print"}`))); err != nil ||
+		!reflect.DeepEqual(sh.OnScreenText, []ShotLabel{{Text: "Phi hành gia", Target: astAstronaut, Style: LabelStylePrint}}) {
+		t.Errorf("an edit with a good label is read: %+v %v", sh, err)
+	}
+	for name, text := range map[string]string{
+		"plain string":            `"Phi hành gia"`,
+		"target not in the shot":  `{"text":"Hố đen","target":"AST-BLACKHOLE-001","style":"sign"}`,
+		"target not drawn":        `{"text":"Không gian","target":"AST-SPACE-001","style":"sign"}`,
+		"style outside the three": `{"text":"Phi hành gia","target":"AST-ASTRONAUT-001","style":"banner"}`,
+		"empty text":              `{"text":"","target":"AST-ASTRONAUT-001","style":"sign"}`,
+		"unknown key":             `{"text":"A","target":"AST-ASTRONAUT-001","style":"sign","size":3}`,
+	} {
+		if _, err := DecodeShot([]byte(label(text))); !errors.Is(err, ErrInvalidEdit) {
+			t.Errorf("an edited label with %s is refused, got %v", name, err)
+		}
+	}
 	approved, pending := sbShot("SH-001"), sbShot("SH-002")
 	pending.Status = UnitPending
 	cases := []struct {
@@ -208,6 +228,30 @@ func TestUnitShotsCodecAndApproval(t *testing.T) {
 	}
 	if UnitApproval(UnitShots{Shots: []Shot{approved, pending}}) != UnitPending {
 		t.Error("a unit is approved only when every shot is")
+	}
+}
+
+func TestDecodeUnitShots_StoredLabels(t *testing.T) {
+	old, err := DecodeUnitShots([]byte(`{"shots":[{"shot_id":"SH-001","on_screen_text":["Góc nhìn A","Góc nhìn B"]}],"next_seq":2}`))
+	if err != nil {
+		t.Fatalf("on-screen text stored as plain strings still reads: %v", err)
+	}
+	if got := old.Shots[0].OnScreenText; got == nil || len(got) != 0 {
+		t.Errorf("plain string lines read as no label: %#v", got)
+	}
+	raw, err := old.Encode()
+	if err != nil || !strings.Contains(string(raw), `"on_screen_text":[]`) {
+		t.Errorf("the shot is stored back with an empty label list: %s %v", raw, err)
+	}
+	labels, err := DecodeUnitShots([]byte(`{"shots":[{"shot_id":"SH-001","asset_refs":["AST-ASTRONAUT-001"],"on_screen_text":[{"text":"Phi hành gia","target":"AST-ASTRONAUT-001","style":"callout"}]}],"next_seq":2}`))
+	if err != nil || !reflect.DeepEqual(labels.Shots[0].OnScreenText, []ShotLabel{{Text: "Phi hành gia", Target: astAstronaut, Style: LabelStyleCallout}}) {
+		t.Errorf("stored labels read back: %+v %v", labels, err)
+	}
+	if _, err := DecodeUnitShots([]byte(`{"shots":[{"shot_id":"SH-001","on_screen_text":[{"text":"A","size":3}]}],"next_seq":2}`)); !errors.Is(err, ErrInvalidEdit) {
+		t.Errorf("a stored label with an unknown key is an error: %v", err)
+	}
+	if _, err := DecodeUnitShots([]byte(`{"shots":[{"shot_id":"SH-001","bogus":1}],"next_seq":2}`)); !errors.Is(err, ErrInvalidEdit) {
+		t.Errorf("an unknown key in a stored shot is an error: %v", err)
 	}
 }
 
@@ -354,8 +398,8 @@ func TestBuildFrameSpecAndStale(t *testing.T) {
 	if len(spec.Placements) != 2 || spec.Placements[0] != (FramePlacement{AssetID: astAstronaut, Role: "subject", Position: "lower_left", Version: 1}) || spec.Placements[1].Role != "main" || spec.Placements[1].Position != "upper_right" {
 		t.Errorf("subject and main object are placed: %+v", spec.Placements)
 	}
-	if len(spec.OnScreenText) != 1 || spec.OnScreenText[0] != (FrameText{Text: "Góc nhìn A", MinPx: 36}) {
-		t.Errorf("text at the concept's size: %+v", spec.OnScreenText)
+	if len(spec.OnScreenText) != 1 || spec.OnScreenText[0] != (FrameText{Text: "Góc nhìn A", MinPx: 36, Target: astBlackHole, Style: LabelStyleSign}) {
+		t.Errorf("the label with its target and style, at the concept's size: %+v", spec.OnScreenText)
 	}
 	raw, _ := json.Marshal(spec)
 	if strings.Contains(string(raw), "version") {
@@ -379,7 +423,9 @@ func TestBuildFrameSpecAndStale(t *testing.T) {
 		t.Error("two shots with the same look share a spec hash")
 	}
 	edits := map[string]func(*Shot, map[string]StoryboardAsset){
-		"text":          func(s *Shot, _ map[string]StoryboardAsset) { s.OnScreenText = []string{"Khác"} },
+		"label text":    func(s *Shot, _ map[string]StoryboardAsset) { s.OnScreenText[0].Text = "Khác" },
+		"label target":  func(s *Shot, _ map[string]StoryboardAsset) { s.OnScreenText[0].Target = astAstronaut },
+		"label style":   func(s *Shot, _ map[string]StoryboardAsset) { s.OnScreenText[0].Style = LabelStyleCallout },
 		"position":      func(s *Shot, _ map[string]StoryboardAsset) { s.Composition.SubjectPosition = "center" },
 		"camera":        func(s *Shot, _ map[string]StoryboardAsset) { s.Composition.CameraView = CameraClose },
 		"asset version": func(_ *Shot, a map[string]StoryboardAsset) { x := a[astBlackHole]; x.Version = 2; a[astBlackHole] = x },
@@ -387,6 +433,7 @@ func TestBuildFrameSpecAndStale(t *testing.T) {
 	}
 	for name, edit := range edits {
 		s, a := sh, map[string]StoryboardAsset{}
+		s.OnScreenText = append([]ShotLabel{}, sh.OnScreenText...)
 		for k, v := range assets {
 			a[k] = v
 		}
@@ -402,9 +449,11 @@ func TestBuildFrameSpecAndStale(t *testing.T) {
 		t.Error("the text colour changes the spec hash")
 	}
 	size := spec
-	size.OnScreenText = []FrameText{{Text: spec.OnScreenText[0].Text, MinPx: spec.OnScreenText[0].MinPx + 4}}
+	bigger := spec.OnScreenText[0]
+	bigger.MinPx += 4
+	size.OnScreenText = []FrameText{bigger}
 	if SpecHash(size) == base {
-		t.Error("the min_px of a text line changes the spec hash")
+		t.Error("the min_px of a label changes the spec hash")
 	}
 	if kitChanged, _ := BuildFrameSpec("p", sh, ui, assets, json.RawMessage(`{"k":2}`)); SpecHash(kitChanged) == base {
 		t.Error("the kit changes the spec hash")
@@ -445,7 +494,26 @@ func TestCheckShot(t *testing.T) {
 		{"no subject", "VP-001", func(s *Shot) { s.Composition.Subject = "" }, nil, CheckShotEnum, "subject"},
 		{"main object without position", "VP-001", func(s *Shot) { s.Composition.MainObjectPosition = "" }, nil, CheckShotEnum, "vị trí của vật chính"},
 		{"position without main object", "VP-001", func(s *Shot) { s.Composition.MainObject = "" }, nil, CheckShotEnum, "không có vật chính"},
-		{"blank text", "VP-001", func(s *Shot) { s.OnScreenText = []string{" "} }, nil, CheckShotText, "trống"},
+		{"blank label", "VP-001", func(s *Shot) { s.OnScreenText = []ShotLabel{{Text: " ", Target: astBlackHole, Style: LabelStyleSign}} }, nil, CheckShotText, "trống"},
+		{"label target not in asset refs", "VP-001", func(s *Shot) {
+			s.OnScreenText = []ShotLabel{{Text: "Hố đen", Target: "AST-NOPE-001", Style: LabelStyleSign}}
+		}, nil, CheckShotText, "AST-NOPE-001"},
+		{"label target in asset refs but not drawn", "VP-001", func(s *Shot) {
+			s.OnScreenText = []ShotLabel{{Text: "Không gian", Target: astSpace, Style: LabelStyleSign}}
+		}, nil, CheckShotText, "không phải subject hay main_object"},
+		{"label target no longer drawn after a layout fix", "VP-001", func(s *Shot) {
+			fixed, _, err := ApplyShotFix(*s, ShotFix{
+				Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "center", CameraView: CameraWide},
+				AssetRefs:   s.AssetRefs,
+			}, nil)
+			if err != nil {
+				t.Fatalf("the layout fix applies: %v", err)
+			}
+			*s = fixed
+		}, nil, CheckShotText, astBlackHole},
+		{"label style unknown", "VP-001", func(s *Shot) {
+			s.OnScreenText = []ShotLabel{{Text: "Hố đen", Target: astBlackHole, Style: "banner"}}
+		}, nil, CheckShotText, "banner"},
 		{"no frame", "VP-001", nil, func(s *StoryboardState) { delete(s.Frames, "SH-001") }, CheckShotFrame, "chưa có ảnh khung"},
 		{"stale frame", "VP-001", nil, func(s *StoryboardState) {
 			s.Frames["SH-001"] = DrawnFrame{FramePath: "x.png", SpecHash: "old"}
@@ -471,7 +539,7 @@ func TestCheckShot(t *testing.T) {
 		}
 	}
 	long := good
-	long.OnScreenText = []string{"một hai ba bốn năm sáu bảy tám chín mười"}
+	long.OnScreenText = []ShotLabel{{Text: "một hai ba bốn năm sáu bảy tám chín mười", Target: astBlackHole, Style: LabelStyleCallout}}
 	for _, p := range CheckShot(long, sbShotContext(in, st, "VP-001", long)) {
 		if p.Check == CheckShotText {
 			t.Errorf("a long line is wrapped when drawn, not rejected: %v", p)
@@ -544,7 +612,7 @@ func TestStoryboardChecks_BlockingAndWarnings(t *testing.T) {
 	bad := sbState(t, in)
 	u := bad.Units["VP-001"]
 	u.Shots[0].ScriptRefs = []string{"b1.1"}
-	u.Shots[0].OnScreenText = []string{" "}
+	u.Shots[0].OnScreenText = []ShotLabel{{Text: " ", Target: astBlackHole, Style: LabelStyleSign}}
 	bad.Units["VP-001"] = u
 	bad.Units["VP-099"] = UnitShots{Shots: []Shot{sbShot("SH-050", "b1.1")}}
 	m = byID(StoryboardChecks(in, bad))
@@ -660,9 +728,13 @@ func TestParseShotsReply(t *testing.T) {
 	}
 	comp := `{"subject":"AST-ASTRONAUT-001","subject_position":"lower_left","main_object":"","main_object_position":"","camera_view":"wide"}`
 	assets := `["AST-ASTRONAUT-001"]`
-	got, err := ParseShotsReply([]byte(body(`["b2.1","b2.2"]`, comp, `["Góc nhìn A"]`, assets)), ctx)
+	label := `[{"text":"Góc nhìn A","target":"AST-ASTRONAUT-001","style":"sign"}]`
+	got, err := ParseShotsReply([]byte(body(`["b2.1","b2.2"]`, comp, label, assets)), ctx)
 	if err != nil || len(got) != 1 || got[0].ShotID != "" || got[0].Status != UnitPending || got[0].Notes == nil {
 		t.Fatalf("a valid reply, shots without ids and pending: %+v %v", got, err)
+	}
+	if want := []ShotLabel{{Text: "Góc nhìn A", Target: astAstronaut, Style: LabelStyleSign}}; !reflect.DeepEqual(got[0].OnScreenText, want) {
+		t.Errorf("the label is read with its target and style: %+v", got[0].OnScreenText)
 	}
 	split := `{"subject":"AST-ASTRONAUT-001","subject_position":"split_screen","main_object":"AST-BLACKHOLE-001","main_object_position":"split_screen","camera_view":"comparison"}`
 	got, err = ParseShotsReply([]byte(body(`["b2.1","b2.2"]`, split, `[]`, `["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]`)), ctx)
@@ -689,7 +761,12 @@ func TestParseShotsReply(t *testing.T) {
 		"bad camera":                body(`["b2.1","b2.2"]`, strings.Replace(comp, "wide", "birdseye", 1), `[]`, assets),
 		"split_screen one object":   body(`["b2.1","b2.2"]`, strings.Replace(comp, "lower_left", "split_screen", 1), `[]`, assets),
 		"asset subject not in refs": body(`["b2.1","b2.2"]`, comp, `[]`, `[]`),
-		"blank text":                body(`["b2.1","b2.2"]`, comp, `[" "]`, assets),
+		"blank label text":          body(`["b2.1","b2.2"]`, comp, `[{"text":" ","target":"AST-ASTRONAUT-001","style":"sign"}]`, assets),
+		"label as a plain string":   body(`["b2.1","b2.2"]`, comp, `["Góc nhìn A"]`, assets),
+		"label target not in refs":  body(`["b2.1","b2.2"]`, comp, `[{"text":"Hố đen","target":"AST-BLACKHOLE-001","style":"sign"}]`, assets),
+		"label target not drawn":    body(`["b2.1","b2.2"]`, comp, `[{"text":"Hố đen","target":"AST-BLACKHOLE-001","style":"sign"}]`, `["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]`),
+		"label style unknown":       body(`["b2.1","b2.2"]`, comp, `[{"text":"Hố đen","target":"AST-ASTRONAUT-001","style":"banner"}]`, assets),
+		"label unknown key":         body(`["b2.1","b2.2"]`, comp, `[{"text":"A","target":"AST-ASTRONAUT-001","style":"sign","x":1}]`, assets),
 		"no purpose":                strings.Replace(body(`["b2.1","b2.2"]`, comp, `[]`, assets), `"so sánh"`, `""`, 1),
 	}
 	for name, raw := range cases {

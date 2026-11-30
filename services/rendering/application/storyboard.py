@@ -218,7 +218,7 @@ class Storyboard:
 
 
 def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dict:
-    """Thân lệnh `frame` của bộ dựng: code của từng tài sản, vị trí, hạng (từ tài sản), chữ và nền."""
+    """Thân lệnh `frame` của bộ dựng: mã, code, vị trí và hạng của từng tài sản, nhãn chữ và nền."""
     background: dict = {"color": request.background_color}
     if request.background_asset_id:
         backdrop = assets[request.background_asset_id]
@@ -227,10 +227,12 @@ def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dic
         "kit": request.kit,
         "background": background,
         "placements": [
-            {"code": assets[p.asset_id].code, "name": assets[p.asset_id].name, "position": p.position,
-             "tier": assets[p.asset_id].tier}
+            {"asset_id": p.asset_id, "code": assets[p.asset_id].code, "name": assets[p.asset_id].name,
+             "position": p.position, "tier": assets[p.asset_id].tier}
             for p in request.placements],
         "camera_view": request.camera_view,
-        "on_screen_text": [{"text": line.text, "min_px": line.min_px} for line in request.text],
+        "on_screen_text": [
+            {"text": label.text, "min_px": label.min_px, "target": label.target, "style": label.style}
+            for label in request.text],
         "text_color": request.text_color,
     }

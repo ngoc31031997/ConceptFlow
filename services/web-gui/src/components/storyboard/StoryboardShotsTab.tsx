@@ -25,6 +25,7 @@ import {
   allShots,
   approvableShots,
   approveBlockers,
+  labelText,
   needsLayoutFix,
   writeBlocker,
 } from "./storyboardModel";
@@ -177,10 +178,10 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
           </dd>
           <dt>Hành động</dt>
           <dd>{shot.action_summary}</dd>
-          <dt>Chữ</dt>
+          <dt>Nhãn chữ</dt>
           <dd data-testid={`${testId}-text`}>
             {shot.on_screen_text.length > 0
-              ? shot.on_screen_text.map((t) => `«${t}»`).join(" ")
+              ? shot.on_screen_text.map(labelText).join(" ")
               : "—"}
           </dd>
           <dt>Tài sản</dt>

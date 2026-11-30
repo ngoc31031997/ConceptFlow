@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -97,10 +99,117 @@ type Shot struct {
 	ShotPurpose   string          `json:"shot_purpose"`
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
-	OnScreenText  []string        `json:"on_screen_text"`
+	OnScreenText  []ShotLabel     `json:"on_screen_text"`
 	AssetRefs     []string        `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 	Status        string          `json:"status"`
+}
+
+// Styles of a shot label: how the label sits on its target in the frame.
+const (
+	// LabelStyleSign is a small board on the top edge of the target.
+	LabelStyleSign = "sign"
+	// LabelStylePrint is text printed on the body of the target.
+	LabelStylePrint = "print"
+	// LabelStyleCallout is text beside the target with a leader line to it.
+	LabelStyleCallout = "callout"
+)
+
+// ShotLabel is one piece of on-screen text: a short label naming an object of
+// the frame, drawn on or next to the asset Target in the given Style. Target is
+// an asset drawn in the frame: the subject or main object of the composition and
+// one of the shot's asset references. See ADR-0055.
+type ShotLabel struct {
+	Text   string `json:"text"`
+	Target string `json:"target"`
+	Style  string `json:"style"`
+}
+
+// UnmarshalJSON reads a label strictly: it must be a JSON object with no key
+// other than text, target and style. A plain string is an error that names the
+// object shape, so an AI reply or an edit that writes text lines is told what
+// to write instead.
+func (l *ShotLabel) UnmarshalJSON(raw []byte) error {
+	if isJSONString(raw) {
+		return errors.New("nhãn chữ phải là đối tượng {text, target, style}, không phải một chuỗi")
+	}
+	type plain ShotLabel
+	var p plain
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return fmt.Errorf("nhãn chữ không đọc được: %w", err)
+	}
+	*l = ShotLabel(p)
+	return nil
+}
+
+// isJSONString reports whether raw is a JSON string value.
+func isJSONString(raw []byte) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) > 0 && t[0] == '"'
+}
+
+// IsLabelStyle reports whether style is one of the label styles.
+func IsLabelStyle(style string) bool {
+	switch style {
+	case LabelStyleSign, LabelStylePrint, LabelStyleCallout:
+		return true
+	}
+	return false
+}
+
+// Problem describes what is wrong with the label in a shot with composition c
+// and asset references assetRefs, or returns "": empty text, a target that is
+// not drawn in the frame (not the subject or main object, or missing from
+// assetRefs, the same condition that makes a frame placement), or a style
+// outside sign, print and callout. See ADR-0055.
+func (l ShotLabel) Problem(c ShotComposition, assetRefs []string) string {
+	switch {
+	case strings.TrimSpace(l.Text) == "":
+		return fmt.Sprintf("nhãn gắn vào «%s» để trống chữ", l.Target)
+	case l.Target == "" || (l.Target != c.Subject && l.Target != c.MainObject):
+		return fmt.Sprintf("nhãn «%s» gắn vào «%s» không phải subject hay main_object của khung", l.Text, l.Target)
+	case !contains(assetRefs, l.Target):
+		return fmt.Sprintf("nhãn «%s» gắn vào «%s» không có trong asset_refs của shot", l.Text, l.Target)
+	case !IsLabelStyle(l.Style):
+		return fmt.Sprintf("nhãn «%s» có style «%s» không thuộc %s, %s, %s", l.Text, l.Style, LabelStyleSign, LabelStylePrint, LabelStyleCallout)
+	}
+	return ""
+}
+
+// String renders the label on one line for a prompt: «text» → target (style).
+func (l ShotLabel) String() string {
+	return fmt.Sprintf("«%s» → %s (%s)", l.Text, l.Target, l.Style)
+}
+
+// JoinLabels renders labels on one line for a prompt, separated by " | ", or ""
+// when there is none.
+func JoinLabels(labels []ShotLabel) string {
+	parts := make([]string, 0, len(labels))
+	for _, l := range labels {
+		parts = append(parts, l.String())
+	}
+	return strings.Join(parts, " | ")
+}
+
+// nonNilLabels returns labels, or an empty list for nil.
+func nonNilLabels(labels []ShotLabel) []ShotLabel {
+	if labels == nil {
+		return []ShotLabel{}
+	}
+	return labels
+}
+
+// LabelsProblem returns the problem of the first faulty label among labels in a
+// shot with composition c and asset references assetRefs, or "".
+func LabelsProblem(labels []ShotLabel, c ShotComposition, assetRefs []string) string {
+	for _, l := range labels {
+		if p := l.Problem(c, assetRefs); p != "" {
+			return p
+		}
+	}
+	return ""
 }
 
 // UnitShots is the content of a storyboard_unit review unit: the shots of one
@@ -216,13 +325,57 @@ func NormalizeComposition(c ShotComposition) (ShotComposition, error) {
 	return c, nil
 }
 
+// storedShot reads one stored shot. Its on_screen_text shadows the field of
+// Shot so each item is looked at before it is read as a label.
+type storedShot struct {
+	Shot
+	OnScreenText []json.RawMessage `json:"on_screen_text"`
+}
+
+// storedUnitShots reads the stored content of a unit with storedShot shots.
+type storedUnitShots struct {
+	UnitShots
+	Shots []storedShot `json:"shots"`
+}
+
+// storedLabels reads the stored on-screen text of a shot. An item stored as a
+// plain string is not a label and is left out, so such a shot reads with no
+// label (see ADR-0055); an object item is read strictly as a ShotLabel.
+func storedLabels(items []json.RawMessage) ([]ShotLabel, error) {
+	out := []ShotLabel{}
+	for _, item := range items {
+		if isJSONString(item) {
+			continue
+		}
+		var l ShotLabel
+		if err := json.Unmarshal(item, &l); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidEdit, err)
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 // DecodeUnitShots reads the stored shots of a unit. Empty content is a unit with
-// no shot yet; an unknown field is an error.
+// no shot yet; an unknown field is an error. On-screen text stored as plain
+// strings reads as no label.
 func DecodeUnitShots(raw []byte) (UnitShots, error) {
 	var s UnitShots
 	if !isEmptyContent(raw) {
-		if err := strictDecode(raw, &s); err != nil {
+		var stored storedUnitShots
+		if err := strictDecode(raw, &stored); err != nil {
 			return UnitShots{}, err
+		}
+		s = stored.UnitShots
+		s.Shots = make([]Shot, 0, len(stored.Shots))
+		for _, st := range stored.Shots {
+			labels, err := storedLabels(st.OnScreenText)
+			if err != nil {
+				return UnitShots{}, err
+			}
+			sh := st.Shot
+			sh.OnScreenText = labels
+			s.Shots = append(s.Shots, sh)
 		}
 	}
 	for i := range s.Shots {
@@ -240,9 +393,25 @@ func DecodeUnitShots(raw []byte) (UnitShots, error) {
 	return s, nil
 }
 
-// DecodeShot reads one shot's JSON strictly. An unknown field or a value of the
-// wrong type is ErrInvalidEdit.
+// DecodeShot reads one shot's JSON strictly. An unknown field, a value of the
+// wrong type, or an on-screen label with empty text, a target that is not drawn
+// in the frame or an unknown style (ShotLabel.Problem) is ErrInvalidEdit.
 func DecodeShot(raw []byte) (Shot, error) {
+	sh, err := DecodeShotShape(raw)
+	if err != nil {
+		return Shot{}, err
+	}
+	if p := LabelsProblem(sh.OnScreenText, sh.Composition, sh.AssetRefs); p != "" {
+		return Shot{}, fmt.Errorf("%w: %s", ErrInvalidEdit, p)
+	}
+	return sh, nil
+}
+
+// DecodeShotShape reads one shot's JSON strictly for its shape only: an unknown
+// field or a value of the wrong type is an error, but a label whose target is
+// not drawn is not. It reads a shot that is already stored, whose labels may
+// have lost their target to a later layout change.
+func DecodeShotShape(raw []byte) (Shot, error) {
 	var sh Shot
 	if err := strictDecode(raw, &sh); err != nil {
 		return Shot{}, err
@@ -279,7 +448,7 @@ func (sh *Shot) normalize() {
 		sh.ScriptRefs = []string{}
 	}
 	if sh.OnScreenText == nil {
-		sh.OnScreenText = []string{}
+		sh.OnScreenText = []ShotLabel{}
 	}
 	if sh.AssetRefs == nil {
 		sh.AssetRefs = []string{}

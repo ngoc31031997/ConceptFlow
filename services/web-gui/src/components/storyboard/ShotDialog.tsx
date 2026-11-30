@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import {
   SHOT_CAMERA_VIEWS,
+  SHOT_LABEL_STYLES,
   SHOT_POSITIONS,
+  type ShotLabel,
   type StoryboardAsset,
   type StoryboardShot,
   type StoryboardUnit,
 } from "../../api/client";
 import researchStyles from "../research/research.module.css";
-import { FormField, Select, TextArea, TextInput } from "../ui";
+import { Button, FormField, Select, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { CAMERA_LABELS, POSITION_LABELS, textLines } from "./storyboardModel";
+import { CAMERA_LABELS, LABEL_STYLE_LABELS, POSITION_LABELS, textLines } from "./storyboardModel";
 import styles from "./storyboard.module.css";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -81,9 +83,16 @@ function ClosedSelect({
   );
 }
 
+/** Why a label cannot be saved, or "" when it can: it needs a text and an object drawn in the frame. */
+function labelProblem(label: ShotLabel, drawn: string[]): string {
+  if (label.text.trim() === "") return "Nhãn chưa có chữ.";
+  if (!drawn.includes(label.target)) return "Vật của nhãn không còn được vẽ trong khung: chọn lại vật.";
+  return "";
+}
+
 /**
  * Add or edit one shot by hand: purpose, what is where in the frame (positions and
- * camera view from the closed lists), action, on-screen text, the assets it uses
+ * camera view from the closed lists), action, the labels drawn on its objects, the assets it uses
  * and the script lines it covers. An edit sends only the fields the Creator
  * changed, so only those become the Creator's and survive the AI writing the unit
  * again. Saving sends the shot back to "Chưa duyệt" and draws its frame again.
@@ -96,7 +105,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
   const [mainObjectPosition, setMainObjectPosition] = useState("");
   const [camera, setCamera] = useState("");
   const [action, setAction] = useState("");
-  const [text, setText] = useState("");
+  const [labels, setLabels] = useState<ShotLabel[]>([]);
   const [refs, setRefs] = useState<string[]>([]);
   const [scriptRefs, setScriptRefs] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
@@ -110,7 +119,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     setMainObjectPosition(shot?.composition.main_object_position ?? "");
     setCamera(shot?.composition.camera_view ?? "");
     setAction(shot?.action_summary ?? "");
-    setText((shot?.on_screen_text ?? []).join("\n"));
+    setLabels((shot?.on_screen_text ?? []).map((l) => ({ ...l })));
     setRefs(shot?.asset_refs ?? []);
     setScriptRefs(shot?.script_refs ?? []);
     setNotes((shot?.notes ?? []).join("\n"));
@@ -130,7 +139,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     shot_purpose: purpose.trim(),
     composition,
     action_summary: action.trim(),
-    on_screen_text: textLines(text),
+    on_screen_text: labels.map((l) => ({ text: l.text.trim(), target: l.target, style: l.style })),
     asset_refs: assets.map((a) => a.asset_id).filter((id) => refs.includes(id)),
     notes: textLines(notes),
   };
@@ -146,7 +155,13 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
       }
     : {};
   const changed = Object.keys(next).filter((k) => shot === null || !same(next[k], prev[k]));
+  // Objects a label may name: the subject and the main object, as far as the shot uses them.
+  const drawn = [subject, mainObject].filter((id, i, all) => id !== "" && refs.includes(id) && all.indexOf(id) === i);
+  const problems = labels.map((l) => labelProblem(l, drawn));
+  const setLabel = (i: number, patch: Partial<ShotLabel>) =>
+    setLabels(labels.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const complete =
+    problems.every((p) => p === "") &&
     purpose.trim() !== "" &&
     action.trim() !== "" &&
     subject !== "" &&
@@ -241,13 +256,70 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
           data-testid="sb-shot-action"
         />
       </FormField>
-      <FormField label="Chữ trên màn hình (mỗi dòng một mục, tối đa theo luật chữ của bước 8)">
-        <TextArea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={2}
-          data-testid="sb-shot-text"
-        />
+      <FormField label="Nhãn chữ gọi tên vật (không phải lời thoại)">
+        <div className={styles.labelRows} data-testid="sb-shot-labels">
+          {labels.length === 0 && <span className={researchStyles.hint}>Chưa có nhãn.</span>}
+          {labels.map((l, i) => (
+            <div key={i} className={styles.labelRow}>
+              <TextInput
+                value={l.text}
+                onChange={(e) => setLabel(i, { text: e.target.value })}
+                aria-label={`Chữ của nhãn ${i + 1}`}
+                data-testid={`sb-shot-label-${i}-text`}
+              />
+              <Select
+                value={l.target}
+                onChange={(e) => setLabel(i, { target: e.target.value })}
+                aria-label={`Vật của nhãn ${i + 1}`}
+                data-testid={`sb-shot-label-${i}-target`}
+              >
+                {!drawn.includes(l.target) && <option value={l.target}>{l.target || "Chọn vật"}</option>}
+                {drawn.map((id) => (
+                  <option key={id} value={id}>
+                    {assets.find((a) => a.asset_id === id)?.name ?? id} ({id})
+                  </option>
+                ))}
+              </Select>
+              <Select
+                value={l.style}
+                onChange={(e) => setLabel(i, { style: e.target.value as ShotLabel["style"] })}
+                aria-label={`Kiểu nhãn ${i + 1}`}
+                data-testid={`sb-shot-label-${i}-style`}
+              >
+                {SHOT_LABEL_STYLES.map((s) => (
+                  <option key={s} value={s}>
+                    {LABEL_STYLE_LABELS[s]}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                variant="ghost"
+                onClick={() => setLabels(labels.filter((_, j) => j !== i))}
+                data-testid={`sb-shot-label-${i}-remove`}
+              >
+                Xoá
+              </Button>
+              {problems[i] !== "" && (
+                <p className={styles.labelError} role="alert" data-testid={`sb-shot-label-${i}-error`}>
+                  {problems[i]}
+                </p>
+              )}
+            </div>
+          ))}
+          <div>
+            <Button
+              variant="ghost"
+              disabled={drawn.length === 0}
+              onClick={() => setLabels([...labels, { text: "", target: drawn[0] ?? "", style: "sign" }])}
+              data-testid="sb-shot-label-add"
+            >
+              Thêm nhãn
+            </Button>
+            {drawn.length === 0 && (
+              <span className={researchStyles.hint}> Chọn chủ thể (hoặc vật chính) và đánh dấu tài sản shot dùng để gắn nhãn.</span>
+            )}
+          </div>
+        </div>
       </FormField>
       <div className={researchStyles.grid2}>
         <FormField label="Tài sản shot dùng">

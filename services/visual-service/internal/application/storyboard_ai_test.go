@@ -144,7 +144,7 @@ func TestStoryboardAI_AUnitIsWrittenWithItsFramesAndNumbersTheNextUnitContinues(
 	f := newSbFixture(t)
 	f.approvedAssets()
 	f.queue(domain.PromptRoleStoryboardUnit,
-		shotsReply(shotJSON([]string{"b1.1"}, []string{"Góc nhìn A"}, "mở")),
+		shotsReply(shotJSON([]string{"b1.1"}, labelsA, "mở")),
 		shotsReply(shotJSON([]string{"b1.2"}, nil, "một"), shotJSON([]string{"b1.3"}, nil, "hai")))
 	st := f.must(f.desk.GenerateUnit(f.ctx, project, "VP-001", ""))
 	sh := unitOf(st, "VP-001").Shots[0]

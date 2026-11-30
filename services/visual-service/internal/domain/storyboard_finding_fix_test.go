@@ -10,7 +10,7 @@ import (
 const findingFixComp = `{"subject":"AST-ASTRONAUT-001","subject_position":"lower_left","main_object":"AST-BLACKHOLE-001","main_object_position":"upper_right","camera_view":"wide"}`
 
 func findingFixBody(comp string) string {
-	return `{"shot_purpose":"so sánh","composition":` + comp + `,"action_summary":"hai cảnh","on_screen_text":["Góc nhìn A"],"asset_refs":["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]}`
+	return `{"shot_purpose":"so sánh","composition":` + comp + `,"action_summary":"hai cảnh","on_screen_text":[{"text":"Góc nhìn A","target":"AST-BLACKHOLE-001","style":"sign"}],"asset_refs":["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]}`
 }
 
 func TestParseFindingFixReply(t *testing.T) {
@@ -22,7 +22,7 @@ func TestParseFindingFixReply(t *testing.T) {
 	want := FindingFix{
 		ShotPurpose:   "so sánh",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"},
-		ActionSummary: "hai cảnh", OnScreenText: []string{"Góc nhìn A"}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: []string{astAstronaut, astBlackHole},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -36,11 +36,15 @@ func TestParseFindingFixReply(t *testing.T) {
 		"missing shot_purpose":        strings.Replace(body, `"shot_purpose":"so sánh",`, ``, 1),
 		"missing composition":         `{"shot_purpose":"a","action_summary":"b","on_screen_text":[],"asset_refs":[]}`,
 		"missing action_summary":      strings.Replace(body, `"action_summary":"hai cảnh",`, ``, 1),
-		"missing on_screen_text":      strings.Replace(body, `"on_screen_text":["Góc nhìn A"],`, ``, 1),
+		"missing on_screen_text":      strings.Replace(body, `"on_screen_text":[{"text":"Góc nhìn A","target":"AST-BLACKHOLE-001","style":"sign"}],`, ``, 1),
 		"missing asset_refs":          strings.Replace(body, `,"asset_refs":["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]`, ``, 1),
 		"empty shot_purpose":          strings.Replace(body, `"so sánh"`, `" "`, 1),
 		"empty action_summary":        strings.Replace(body, `"hai cảnh"`, `""`, 1),
-		"empty text line":             strings.Replace(body, `"Góc nhìn A"`, `""`, 1),
+		"empty label text":            strings.Replace(body, `"Góc nhìn A"`, `""`, 1),
+		"label as a plain string":     strings.Replace(body, `[{"text":"Góc nhìn A","target":"AST-BLACKHOLE-001","style":"sign"}]`, `["Góc nhìn A"]`, 1),
+		"label target not in refs":    strings.Replace(body, `"target":"AST-BLACKHOLE-001"`, `"target":"AST-SPACE-001"`, 1),
+		"label style unknown":         strings.Replace(body, `"style":"sign"`, `"style":"banner"`, 1),
+		"label target not drawn":      findingFixBody(strings.Replace(findingFixComp, `"main_object":"AST-BLACKHOLE-001","main_object_position":"upper_right"`, `"main_object":"","main_object_position":""`, 1)),
 		"unapproved asset":            strings.Replace(body, `"AST-BLACKHOLE-001"]`, `"AST-BLACKHOLE-001","AST-GHOST-001"]`, 1),
 		"position outside vocabulary": findingFixBody(strings.Replace(findingFixComp, "lower_left", "bottom", 1)),
 		"camera outside vocabulary":   findingFixBody(strings.Replace(findingFixComp, "wide", "birdseye", 1)),
@@ -56,20 +60,20 @@ func TestApplyFindingFix(t *testing.T) {
 	stored := Shot{
 		ShotID: "SH-004", ScriptRefs: []string{"b2.1"}, ShotPurpose: "cũ",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "center", MainObject: astBlackHole, MainObjectPosition: "center", CameraView: "wide"},
-		ActionSummary: "hành động cũ", OnScreenText: []string{"cũ"}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hành động cũ", OnScreenText: []ShotLabel{{Text: "cũ", Target: astAstronaut, Style: LabelStylePrint}}, AssetRefs: []string{astAstronaut, astBlackHole},
 		Notes: []string{"tay"}, Status: UnitApproved,
 	}
 	fix := FindingFix{
 		ShotPurpose:   "mới",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"},
-		ActionSummary: "hành động mới", OnScreenText: []string{"mới"}, AssetRefs: []string{astBlackHole, astAstronaut},
+		ActionSummary: "hành động mới", OnScreenText: []ShotLabel{{Text: "mới", Target: astBlackHole, Style: LabelStyleCallout}}, AssetRefs: []string{astBlackHole, astAstronaut},
 	}
 
 	got, kept, err := ApplyFindingFix(stored, fix, nil)
 	if err != nil || len(kept) != 0 {
 		t.Fatalf("err %v kept %v", err, kept)
 	}
-	if got.ShotPurpose != "mới" || got.ActionSummary != "hành động mới" || !reflect.DeepEqual(got.OnScreenText, []string{"mới"}) ||
+	if got.ShotPurpose != "mới" || got.ActionSummary != "hành động mới" || !reflect.DeepEqual(got.OnScreenText, fix.OnScreenText) ||
 		got.Composition != fix.Composition || !reflect.DeepEqual(got.AssetRefs, fix.AssetRefs) {
 		t.Errorf("the five fields are not fixed: %+v", got)
 	}
@@ -88,7 +92,7 @@ func TestApplyFindingFix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ShotPurpose != "cũ" || !reflect.DeepEqual(got.OnScreenText, []string{"cũ"}) || got.ActionSummary != "hành động mới" {
+	if got.ShotPurpose != "cũ" || !reflect.DeepEqual(got.OnScreenText, stored.OnScreenText) || got.ActionSummary != "hành động mới" {
 		t.Errorf("Creator fields not kept: %+v", got)
 	}
 	if !reflect.DeepEqual(kept, []string{"SH-004.shot_purpose", "SH-004.on_screen_text"}) {
@@ -100,5 +104,12 @@ func TestApplyFindingFix(t *testing.T) {
 	narrow.AssetRefs = []string{astAstronaut}
 	if _, _, err := ApplyFindingFix(narrow, fix, []string{"SH-004.asset_refs"}); !errors.Is(err, ErrUnreadableReply) {
 		t.Errorf("want unusable fix, got %v", err)
+	}
+
+	// Creator's asset_refs lacks the target of the AI's label.
+	alone := fix
+	alone.Composition = ShotComposition{Subject: astAstronaut, SubjectPosition: "center", CameraView: "wide"}
+	if _, _, err := ApplyFindingFix(narrow, alone, []string{"SH-004.asset_refs"}); !errors.Is(err, ErrUnreadableReply) || !strings.Contains(err.Error(), astBlackHole) {
+		t.Errorf("a label whose target the kept asset_refs lacks makes the fix unusable, got %v", err)
 	}
 }

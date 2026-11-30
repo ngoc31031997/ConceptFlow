@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-125: Chữ trên hình thành nhãn gắn vật</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-125: Chữ trên hình thành nhãn gắn vật",
+  "summary": "on_screen_text không còn là dải chữ kiểu phụ đề ở đáy khung. Bước 10 đề xuất nhãn gọi tên vật khi hình dễ hiểu sai; bước 11 gắn mỗi nhãn vào một tài sản trong khung ({text, target, style}) và rendering vẽ nhãn lên vật theo một trong ba kiểu sign/print/callout.",
+  "branch": "feature/cr-125-object-labels",
+  "created": "2026-11-30",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "ADR-0055 và contract",
+      "service": "docs",
+      "goal": "ADR-0055 ghi quyết định nhãn gắn vật; storyboard-v1.md và visual-plan-v1.md mô tả đúng dạng mới.",
+      "steps": [
+        "Viết aidlc-docs/decisions/ADR-0055-on-screen-text-as-object-labels.md: bối cảnh (chữ hiện như phụ đề trùng lời thoại), quyết định (bước 10 giữ string[] nhãn; bước 11 dạng {text,target,style}, target ∈ asset_refs, style ∈ sign|print|callout; dữ liệu chuỗi cũ đọc thành []; nhãn vào hash spec; render vẽ theo hộp placement), hệ quả. Thêm dòng vào aidlc-docs/decisions/README.md.",
+        "storyboard-v1.md: dòng 79 ví dụ frame request on_screen_text thành [{text,min_px,target,style}]; dòng 165, 167, 190 mô tả dạng nhãn mới và lỗi 400/502 khi target ngoài asset_refs hoặc style lạ; dẫn ADR-0055.",
+        "visual-plan-v1.md dòng 57: «nhãn gọi tên một vật trong hình (không phải lời thoại)».",
+        "docs/contracts/README.md: thêm ADR-0055 vào dòng bước 11."
+      ],
+      "files": [
+        "aidlc-docs/decisions/ADR-0055-on-screen-text-as-object-labels.md",
+        "aidlc-docs/decisions/README.md",
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/visual-plan-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "ADR và contract nhất quán với dạng {text,target,style} và ba giá trị style",
+        "Không còn chỗ nào trong contract mô tả on_screen_text bước 11 là string[]"
+      ],
+      "depends_on": [],
+      "difficulty": 2,
+      "reason": "Viết tài liệu theo quyết định đã chốt, không có logic.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T2",
+      "title": "visual-service domain: kiểu ShotLabel",
+      "service": "visual-service",
+      "goal": "Shot.OnScreenText là []ShotLabel{Text,Target,Style}; đọc reply, check, finding-fix domain, document và frame spec/hash dùng dạng mới; dữ liệu chuỗi cũ đọc thành [].",
+      "steps": [
+        "storyboard.go: thêm type ShotLabel {Text string `json:\"text\"`; Target string `json:\"target\"`; Style string `json:\"style\"`} và hằng LabelSign/LabelPrint/LabelCallout; Shot.OnScreenText []ShotLabel; UnmarshalJSON khoan dung cho shot lưu cũ: mục là chuỗi thì bỏ (kết quả []), mục là object thì đọc bình thường. Normalize nil → [].",
+        "storyboard_reply.go: reply AI đọc chặt dạng object; text trống, target không thuộc asset_refs của shot, style ngoài ba giá trị → unreadable với thông điệp tiếng Việt rõ.",
+        "storyboard_checks.go: CheckShotText kiểm text không trống, target ∈ asset_refs, style hợp lệ; đổi nhãn check thành «Nhãn chữ gắn đúng vật trong khung».",
+        "storyboard_finding_fix.go (domain): OnScreenText *[]ShotLabel, kiểm như reply.",
+        "storyboard_document.go: kiểu mới.",
+        "storyboard_input.go: FrameText thêm Target, Style; spec lấy từ ShotLabel với MinPx từ typography labels; hash gồm text, target, style.",
+        "Sửa toàn bộ test domain bị ảnh hưởng và thêm test: đọc dữ liệu cũ dạng chuỗi → []; reply target sai → unreadable; style lạ → unreadable; hash đổi khi target/style đổi."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/storyboard.go",
+        "services/visual-service/internal/domain/storyboard_reply.go",
+        "services/visual-service/internal/domain/storyboard_checks.go",
+        "services/visual-service/internal/domain/storyboard_finding_fix.go",
+        "services/visual-service/internal/domain/storyboard_document.go",
+        "services/visual-service/internal/domain/storyboard_input.go",
+        "services/visual-service/internal/domain/*_test.go"
+      ],
+      "acceptance": [
+        "go build ./... và go test ./internal/domain/... trong visual-service xanh",
+        "Có test cho dữ liệu cũ, target sai, style lạ, hash",
+        "VisualPlanUnit.OnScreenText vẫn là []string"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Đổi kiểu dữ liệu cốt lõi, tương thích dữ liệu cũ đã lưu, ảnh hưởng hash và contract.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "target chỉ subject/main_object (Creator chọn)"
+    },
+    {
+      "id": "T3",
+      "title": "visual-service application và HTTP",
+      "service": "visual-service",
+      "goal": "Lớp application, HTTP sửa tay shot và gọi rendering dùng ShotLabel; dữ liệu đưa vào prompt in nhãn kèm vật và kiểu.",
+      "steps": [
+        "storyboard_prompt.go:437: in mỗi nhãn dạng «text» → target (style); không có thì «không có».",
+        "storyboard_finding_fix.go (application), storyboard_actions.go, storyboard_desk.go (PlannedText vẫn là nhãn kế hoạch string[]): sửa theo kiểu mới.",
+        "PUT /units/{vp}/shots/{sid}: on_screen_text sai dạng, target ngoài asset_refs hoặc style lạ → 400.",
+        "Adapter gọi rendering gửi target và style trong on_screen_text.",
+        "Sửa test application/http/rendering adapter; thêm test PUT 400 và prompt input có nhãn."
+      ],
+      "files": [
+        "services/visual-service/internal/application/*.go",
+        "services/visual-service/internal/adapters/**"
+      ],
+      "acceptance": [
+        "go vet ./... và go test ./... trong visual-service xanh",
+        "Test PUT 400 cho target sai"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 3,
+      "reason": "Nối kiểu mới qua các lớp trong một service theo mẫu có sẵn.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "test 400 ở tầng EditShot; mapping 400 HTTP có test sẵn"
+    },
+    {
+      "id": "T4",
+      "title": "Prompt seed bước 10 và 11",
+      "service": "visual-service",
+      "goal": "Năm prompt (chia unit, review kế hoạch hình, viết shot, review storyboard, AI sửa theo vấn đề) dùng đúng câu chữ đã duyệt trong aidlc-docs/plans/cr-125-object-labels/prompt-wording.md; mẫu JSON khớp bộ đọc của T2.",
+      "steps": [
+        "Chép ĐÚNG từng chữ từ prompt-wording.md vào plan_prompt_seeds.go và storyboard_prompt_seeds.go; không thêm ví dụ, không diễn đạt lại. Nếu thấy cần đổi chữ: DỪNG và báo, không tự sửa.",
+        "Sửa mẫu JSON viết shot và AI sửa theo vấn đề thành {text,target,style}.",
+        "Kiểm cơ chế seed (seeder upsert): xác nhận không có prompt Creator đang active đè lên seed của các vai này; nếu có thì báo trong report, không ghi đè.",
+        "Chạy test seed/prompt của visual-service."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/plan_prompt_seeds.go",
+        "services/visual-service/internal/domain/storyboard_prompt_seeds.go",
+        "services/visual-service/internal/domain/*prompt*_test.go"
+      ],
+      "acceptance": [
+        "Diff prompt khớp từng chữ với prompt-wording.md",
+        "Mẫu JSON viết shot parse được bởi bộ đọc reply của T2 (có test)",
+        "go test ./... xanh"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 3,
+      "reason": "Câu chữ đã duyệt sẵn; phần khó là khớp mẫu JSON với parser và kiểm seed active.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T5",
+      "title": "rendering: vẽ nhãn sign/print/callout",
+      "service": "rendering",
+      "goal": "Khung storyboard không còn dải chữ đáy; mỗi nhãn vẽ theo hộp placement có asset_id = target theo kiểu style.",
+      "steps": [
+        "adapters/http/storyboard.py: on_screen_text là list {text, min_px, target, style} có validate (style ∈ sign|print|callout); application/storyboard.py và illustration_previewer.py chuyển tiếp target, style.",
+        "host.tsx: bỏ khối TEXT_BAND; lưu hộp (cx, cy, halfW, halfH) của từng placement theo asset_id; sign = biển nền tương phản bo góc sát mép trên vật; print = chữ có bóng đổ ở giữa thân vật; callout = chữ đặt cạnh vật về phía có nhiều chỗ trống trong khung, có đường chỉ tới mép vật. Cỡ chữ không dưới min_px; chữ dài thì cho tràn mép vật, không thu nhỏ. target không có placement → lỗi rõ (throw), không bỏ qua im lặng.",
+        "Xem lại các hằng (TEXT_BAND) dùng cho bố trí vùng vẽ: nếu vùng vẽ đang chừa dải chữ đáy thì trả lại vùng đó.",
+        "Sửa tests/adapters/test_storyboard_frame.py, test_storyboard_http.py; thêm test request có target/style; dựng một khung mẫu bằng test có sẵn để kiểm ba kiểu."
+      ],
+      "files": [
+        "services/rendering/adapters/http/storyboard.py",
+        "services/rendering/application/storyboard.py",
+        "services/rendering/adapters/rendering/illustration_previewer.py",
+        "services/rendering/remotion_project/illustration_preview.mjs",
+        "services/rendering/remotion_project/src/illustration-preview/host.tsx",
+        "services/rendering/tests/adapters/*.py"
+      ],
+      "acceptance": [
+        "pytest tests/adapters xanh",
+        "Tsc/type-check remotion_project không lỗi",
+        "Ảnh khung mẫu cho thấy đủ ba kiểu nhãn, không còn dải chữ đáy; ảnh tạm đã xoá"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Bố trí hình học trong render (ba kiểu, chọn phía callout, tràn mép) cộng đổi contract giữa hai service.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "biển sign cách đầu ~60px do hộp đo; 11 test browser hỏng sẵn ở HEAD"
+    },
+    {
+      "id": "T6",
+      "title": "web-gui: bảng nhãn chữ–vật–kiểu",
+      "service": "web-gui",
+      "goal": "Creator xem và sửa nhãn của shot dạng bảng (chữ, vật chọn từ asset_refs, kiểu); bước 10 gọi field là nhãn.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và docs/code-standards-rules.md trước.",
+        "client.ts: type ShotLabel và Shot.on_screen_text: ShotLabel[] (VisualPlanUnit giữ string[]).",
+        "ShotDialog.tsx: thay textarea bằng bảng thêm/xoá dòng: ô chữ, select vật (từ asset_refs hiện tại của shot), select kiểu (Biển hiệu / Chữ in trên vật / Chú thích có đường chỉ); nhãn có target không còn trong asset_refs thì báo đỏ, không cho lưu.",
+        "StoryboardRunPreview.tsx: nhãn trường «Nhãn chữ trên vật», hiển thị text → vật (kiểu). StoryboardShotsTab.tsx: hiển thị «text» → mã vật.",
+        "PlanDialogs.tsx, PlanUnitCard.tsx: đổi nhãn giao diện thành «Nhãn gọi tên vật (mỗi dòng một nhãn)».",
+        "Sửa tests StoryboardStepPage.test.tsx, VisualPlanStepPage.test.tsx; thêm test lưu bảng nhãn."
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/components/storyboard/ShotDialog.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardRunPreview.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardShotsTab.tsx",
+        "services/web-gui/src/components/visualplan/PlanDialogs.tsx",
+        "services/web-gui/src/components/visualplan/PlanUnitCard.tsx",
+        "services/web-gui/tests/pages/*.test.tsx"
+      ],
+      "acceptance": [
+        "npm run typecheck/lint/test của web-gui xanh",
+        "ShotDialog gửi on_screen_text dạng [{text,target,style}]"
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "Một form UI và kiểu API trong một service, theo mẫu có sẵn.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "6 test tab Tài sản hỏng sẵn từ main (testid -open không còn trong src)"
+    },
+    {
+      "id": "T7",
+      "title": "Rebuild và kiểm trên stack",
+      "service": "visual-service, rendering, web-gui",
+      "goal": "Ba service rebuild và healthy; một shot thử có nhãn được vẽ đúng ba kiểu; dữ liệu thử đã xoá.",
+      "steps": [
+        "scripts/worktree.sh rebuild visual-service rendering web-gui từ worktree; xác nhận healthy.",
+        "Kiểm qua API: đọc storyboard của một project có sẵn → shot cũ có on_screen_text [] , không lỗi decode.",
+        "Không gọi AI thật (Hive/Ollama). Dùng PUT sửa tay trên một shot thử do test tạo (hoặc project thử riêng) với ba nhãn ba kiểu, kiểm khung vẽ ra; kiểm PUT target sai → 400.",
+        "Xoá mọi dữ liệu thử (project/shot/khung/ảnh) theo id của test; nếu không chắc là dữ liệu thử thì DỪNG và hỏi."
+      ],
+      "files": [],
+      "acceptance": [
+        "Ba container healthy",
+        "Ảnh khung thử có đủ sign/print/callout và không có dải chữ đáy",
+        "Báo rõ những gì đã dọn"
+      ],
+      "depends_on": [
+        "T3",
+        "T4",
+        "T5",
+        "T6"
+      ],
+      "difficulty": 3,
+      "reason": "Kiểm tích hợp nhiều service nhưng theo quy trình có sẵn, không viết code mới.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "PUT 400 trên visual-service không chạy live (không có shot thử)"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

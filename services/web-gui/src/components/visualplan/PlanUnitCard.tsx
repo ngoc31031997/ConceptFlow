@@ -130,7 +130,7 @@ export function PlanUnitCard({ projectId, beat, unit, next, plan, readOnly }: Pl
           </div>
           {unit.on_screen_text.length > 0 && (
             <>
-              <span className={styles.lbl}>Chữ trên hình</span>
+              <span className={styles.lbl}>Nhãn gọi tên vật</span>
               <div className={styles.tags}>
                 {unit.on_screen_text.map((t) => (
                   <span key={t} className={researchStyles.chip}>

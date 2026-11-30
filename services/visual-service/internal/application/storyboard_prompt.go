@@ -434,7 +434,7 @@ func reviewShotBlocks(data *storyboardData, unitIDs []string, wanted map[string]
 			fmt.Fprintf(&sb, "\n  khung: góc máy %s; chủ thể %s @ %s; vật chính %s @ %s", c.CameraView,
 				orNone(c.Subject), orNone(c.SubjectPosition), orNone(c.MainObject), orNone(c.MainObjectPosition))
 			fmt.Fprintf(&sb, "\n  hành động: %s", sh.ActionSummary)
-			fmt.Fprintf(&sb, "\n  chữ: %s", orNone(strings.Join(sh.OnScreenText, " | ")))
+			fmt.Fprintf(&sb, "\n  chữ: %s", orNone(domain.JoinLabels(sh.OnScreenText)))
 			fmt.Fprintf(&sb, "\n  tài sản: %s", orNone(strings.Join(sh.AssetRefs, ", ")))
 			for _, ref := range sh.ScriptRefs {
 				fmt.Fprintf(&sb, "\n  lời thoại %s: %s", ref, orNone(said[ref]))

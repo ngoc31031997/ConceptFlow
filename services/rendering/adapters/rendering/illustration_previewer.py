@@ -143,9 +143,10 @@ class IllustrationPreviewer:
             raise IllustrationPreviewError(str(reply.get("error", "lỗi không rõ")))
 
     def frame(self, spec: dict, output: str) -> None:
-        """Dựng một khung storyboard 1280x720 (nhiều hình + chữ) ra file `output` (PNG).
+        """Dựng một khung storyboard 1280x720 (nhiều hình + nhãn chữ gắn vào hình) ra file `output` (PNG).
 
-        `spec` mang kit, background, placements, camera_view, on_screen_text, text_color.
+        `spec` mang kit, background, placements (mỗi cái có `asset_id`), camera_view, text_color và
+        on_screen_text: mỗi nhãn `{text, min_px, target, style}`, `target` là `asset_id` của một placement.
         """
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:

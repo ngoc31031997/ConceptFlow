@@ -80,10 +80,9 @@ func CheckShot(sh Shot, ctx ShotContext) []ShotProblem {
 	for _, msg := range compositionProblems(sh.Composition) {
 		add(CheckShotEnum, "%s: %s", sh.ShotID, msg)
 	}
-	for i, t := range sh.OnScreenText {
-		if strings.TrimSpace(t) == "" {
-			add(CheckShotText, "%s: dòng chữ %d trống", sh.ShotID, i+1)
-			continue
+	for _, l := range sh.OnScreenText {
+		if p := l.Problem(sh.Composition, sh.AssetRefs); p != "" {
+			add(CheckShotText, "%s: %s", sh.ShotID, p)
 		}
 	}
 	switch {
@@ -254,7 +253,7 @@ func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
 		mk(CheckShotScript, "Shot chỉ phủ câu của unit và các shot phủ hết câu của unit"),
 		mk(CheckShotAssets, "Shot chỉ dùng tài sản đã duyệt"),
 		mk(CheckShotEnum, "Vị trí và góc máy thuộc danh sách cho phép"),
-		mk(CheckShotText, "Chữ trên màn hình theo luật chữ đã chốt"),
+		mk(CheckShotText, "Nhãn chữ gắn đúng vật trong khung"),
 		mk(CheckShotFrame, "Mỗi shot có ảnh khung và ảnh không cũ"),
 		warn(CheckAssetUnused, "Mỗi tài sản đã duyệt được ít nhất một shot dùng", unused, func(l []string) string {
 			return "chưa shot nào dùng: " + strings.Join(l, ", ")

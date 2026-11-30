@@ -248,7 +248,7 @@ export function PlanEditDialog({ open, onClose, unit, onSave }: EditDialogProps)
           </Button>
         </div>
       </div>
-      <FormField label="Chữ trên hình (mỗi dòng một cụm)">
+      <FormField label="Nhãn gọi tên vật (mỗi dòng một nhãn)">
         <TextArea value={text} onChange={(e) => setText(e.target.value)} rows={2} data-testid="plan-edit-text" />
       </FormField>
       {risks.length > 0 && (

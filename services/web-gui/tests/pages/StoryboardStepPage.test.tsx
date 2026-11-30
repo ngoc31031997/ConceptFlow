@@ -1222,7 +1222,9 @@ describe("StoryboardStepPage", () => {
       expect(screen.getByTestId("sb-shot-impact")).toHaveTextContent("Chưa duyệt");
       expect(screen.getByTestId("sb-shot-dialog-confirm")).toBeDisabled();
       fireEvent.change(screen.getByTestId("sb-shot-camera"), { target: { value: "close" } });
-      fireEvent.change(screen.getByTestId("sb-shot-text"), { target: { value: "Góc nhìn A\nGóc nhìn B" } });
+      fireEvent.click(screen.getByTestId("sb-shot-label-add"));
+      fireEvent.change(screen.getByTestId("sb-shot-label-0-text"), { target: { value: " Góc nhìn A " } });
+      fireEvent.change(screen.getByTestId("sb-shot-label-0-style"), { target: { value: "callout" } });
       fireEvent.click(screen.getByTestId("sb-shot-dialog-confirm"));
       await waitFor(() =>
         expect(edit).toHaveBeenCalledWith("p1", "VP-002", "SH-003", {
@@ -1233,9 +1235,30 @@ describe("StoryboardStepPage", () => {
             main_object_position: "",
             camera_view: "close",
           },
-          on_screen_text: ["Góc nhìn A", "Góc nhìn B"],
+          on_screen_text: [{ text: "Góc nhìn A", target: "AST-HERO-001", style: "callout" }],
         }),
       );
+    });
+
+    it("blocks saving a label without text or whose object is no longer drawn", async () => {
+      const edit = vi.spyOn(apiClient, "editStoryboardShot").mockResolvedValue(state);
+      renderPage();
+      await openShotsTab();
+      fireEvent.click(await screen.findByTestId("sb-shot-SH-003-edit"));
+      await screen.findByTestId("sb-shot-dialog");
+      fireEvent.click(screen.getByTestId("sb-shot-label-add"));
+      expect(screen.getByTestId("sb-shot-label-0-error")).toHaveTextContent("chưa có chữ");
+      expect(screen.getByTestId("sb-shot-dialog-confirm")).toBeDisabled();
+      fireEvent.change(screen.getByTestId("sb-shot-label-0-text"), { target: { value: "Vành" } });
+      expect(screen.queryByTestId("sb-shot-label-0-error")).not.toBeInTheDocument();
+      expect(screen.getByTestId("sb-shot-dialog-confirm")).toBeEnabled();
+      // Un-ticking the asset removes the object from the frame: the label points at nothing.
+      fireEvent.click(screen.getByTestId("sb-shot-ref-AST-HERO-001"));
+      expect(screen.getByTestId("sb-shot-label-0-error")).toHaveTextContent("không còn được vẽ");
+      expect(screen.getByTestId("sb-shot-dialog-confirm")).toBeDisabled();
+      fireEvent.click(screen.getByTestId("sb-shot-label-0-remove"));
+      expect(screen.queryByTestId("sb-shot-label-0-text")).not.toBeInTheDocument();
+      expect(edit).not.toHaveBeenCalled();
     });
 
     it("warns that editing an approved shot sends the unit back to review", async () => {

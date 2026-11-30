@@ -239,3 +239,16 @@ export function blockersSummary(blockers: readonly string[]): string {
 export function blockersTooltip(blockers: readonly string[]): string {
   return blockers.join("\n");
 }
+
+/** The Vietnamese name of each label style. */
+export const LABEL_STYLE_LABELS: Record<string, string> = {
+  sign: "Biển gắn trên vật",
+  print: "Chữ in trên vật",
+  callout: "Chú thích có đường chỉ",
+};
+
+/** One label as the Creator reads it: «text» → object (style). */
+export function labelText(label: { text?: unknown; target?: unknown; style?: unknown }): string {
+  const style = typeof label.style === "string" ? label.style : "";
+  return `«${String(label.text ?? "")}» → ${String(label.target ?? "")} (${LABEL_STYLE_LABELS[style] ?? style})`;
+}

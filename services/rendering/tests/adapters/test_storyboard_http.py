@@ -29,7 +29,8 @@ def frame_body(**over) -> dict:
         "placements": [
             {"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left"},
             {"asset_id": "AST-GERM-001", "role": "main", "position": "upper_right"}],
-        "camera_view": "wide", "on_screen_text": [{"text": "Vi khuẩn tấn công", "min_px": 44}],
+        "camera_view": "wide",
+        "on_screen_text": [{"text": "Vi khuẩn", "min_px": 44, "target": "AST-GERM-001", "style": "callout"}],
         "text_color": "#FFFFFF",
     }
     body.update(over)
@@ -78,6 +79,7 @@ async def test_frame_is_drawn_with_assets_codes_and_tiers_from_their_records(env
         ("Hero", "hero", "lower_left"), ("Germ", "support", "upper_right")]
     assert spec["background"] == {"color": "#0F1B3D", "backdrop": {"code": "CODE", "name": "Space"}}
     assert all("scale" not in p for p in spec["placements"]), "rendering alone decides sizes"
+    assert [p["asset_id"] for p in spec["placements"]] == ["AST-HERO-001", "AST-GERM-001"]
     assert not [p for p in (env.root / PROJECT / "storyboard").iterdir() if p.name.endswith(".tmp.png")]
     assert env.repo.shots[(PROJECT, "SH-001")].frame_path == "storyboard/SH-001.png"
 
@@ -113,13 +115,41 @@ async def test_missing_or_unapproved_assets_are_a_409_listing_them_and_nothing_i
     {"kit": None}, {"kit": {"nope": 1}},
     {"shot_id": "shot-1"}, {"spec_hash": ""}, {"size": {"w": 640, "h": 360}},
     {"background": {"color": "navy"}}, {"text_color": "white"},
-    {"on_screen_text": [{"text": "x", "min_px": 0}]}, {"on_screen_text": [{"text": "", "min_px": 30}]},
+    {"on_screen_text": [{"text": "x", "min_px": 0, "target": "AST-HERO-001", "style": "sign"}]},
+    {"on_screen_text": [{"text": "", "min_px": 30, "target": "AST-HERO-001", "style": "sign"}]},
 ])
 async def test_values_outside_the_closed_vocabularies_or_shape_are_a_400(env, change):
     env.seed_all()
     r = await env.client.post(f"{BASE}/frames", json=frame_body(**change))
     assert r.status_code == 400, r.text
     assert env.renderer.specs == []
+
+
+async def test_each_label_reaches_the_renderer_with_its_target_and_style(env):
+    env.seed_all()
+    labels = [
+        {"text": "Bạch cầu", "min_px": 30, "target": "AST-HERO-001", "style": "sign"},
+        {"text": "Vi khuẩn", "min_px": 28, "target": "AST-GERM-001", "style": "print"},
+        {"text": "Độc tố", "min_px": 24, "target": "AST-GERM-001", "style": "callout"},
+    ]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(on_screen_text=labels))
+    assert r.status_code == 200, r.text
+    assert env.renderer.specs[0]["on_screen_text"] == labels
+
+
+@pytest.mark.parametrize(("label", "reason"), [
+    ({"text": "x", "min_px": 30, "target": "AST-SPACE-001", "style": "sign"}, "target"),
+    ({"text": "x", "min_px": 30, "target": "AST-NOPE-001", "style": "sign"}, "target"),
+    ({"text": "x", "min_px": 30, "style": "sign"}, "target"),
+    ({"text": "x", "min_px": 30, "target": "AST-HERO-001", "style": "banner"}, "style"),
+    ({"text": "x", "min_px": 30, "target": "AST-HERO-001"}, "style"),
+])
+async def test_a_label_whose_target_is_not_a_placement_or_whose_style_is_unknown_is_a_400(env, label, reason):
+    env.seed_all()
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(on_screen_text=[label]))
+    assert r.status_code == 400, r.text
+    assert reason in r.json()["error"], f"the error should name the bad {reason}: {r.json()['error']}"
+    assert env.renderer.specs == [] and env.repo.shots == {}
 
 
 async def test_a_figure_asset_as_background_is_a_400(env):

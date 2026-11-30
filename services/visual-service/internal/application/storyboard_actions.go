@@ -272,7 +272,7 @@ func (d *StoryboardDesk) AddShot(ctx context.Context, projectID, unitID string, 
 		return nil, err
 	}
 	n := domain.NextShotSeq(data.units)
-	base := domain.Shot{ShotID: domain.ShotID(n), ScriptRefs: []string{}, OnScreenText: []string{}, AssetRefs: []string{}, Notes: []string{}, Status: domain.UnitPending}
+	base := domain.Shot{ShotID: domain.ShotID(n), ScriptRefs: []string{}, OnScreenText: []domain.ShotLabel{}, AssetRefs: []string{}, Notes: []string{}, Status: domain.UnitPending}
 	sh, names, err := readShot(base, fields)
 	if err != nil {
 		return nil, err
@@ -800,8 +800,11 @@ func (d *StoryboardDesk) applyToShot(ctx context.Context, data *storyboardData, 
 	if err != nil {
 		return err
 	}
-	sh, err := domain.DecodeShot(fixed)
+	sh, err := domain.DecodeShotShape(fixed)
 	if err != nil {
+		return domain.ErrFindingNotApplicable
+	}
+	if findingTouchesLabels(f.Field) && domain.LabelsProblem(sh.OnScreenText, sh.Composition, sh.AssetRefs) != "" {
 		return domain.ErrFindingNotApplicable
 	}
 	sh.ShotID, sh.Status = u.Shots[at].ShotID, domain.UnitPending
@@ -812,6 +815,14 @@ func (d *StoryboardDesk) applyToShot(ctx context.Context, data *storyboardData, 
 		return err
 	}
 	return d.drawFrames(ctx, data, projectID, unitID, sh.ShotID)
+}
+
+// findingTouchesLabels reports whether a fix to field can change what a label
+// needs: its text, the frame's subject and main object, or the drawn assets. Only
+// then are the fixed shot's labels checked; a fix to another field must not be
+// refused for a label problem the shot already had.
+func findingTouchesLabels(field string) bool {
+	return field == "on_screen_text" || field == "composition" || field == "asset_refs"
 }
 
 func (d *StoryboardDesk) applyToAsset(ctx context.Context, data *storyboardData, projectID string, cur ProjectAsset, f domain.Finding) error {
