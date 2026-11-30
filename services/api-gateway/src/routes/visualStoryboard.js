@@ -46,6 +46,7 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
   router.put(`${base}/units/:unit/shots/:shot`, ai);
   router.delete(`${base}/units/:unit/shots/:shot`, plain);
   router.post(`${base}/units/:unit/shots/:shot/frame`, ai);
+  router.post(`${base}/units/:unit/shots/:shot/fix`, ai);
   router.post(`${base}/units/:unit/shots/:shot/approve`, plain);
   router.post(`${base}/units/:unit/shots/:shot/unapprove`, plain);
   router.post(`${base}/approve-all`, plain);

@@ -66,6 +66,7 @@ describe('storyboard routing', () => {
     ['post', `${base}/units/VP-002/shots`],
     ['put', `${base}/units/VP-002/shots/SH-003`],
     ['post', `${base}/units/VP-002/shots/SH-003/frame`],
+    ['post', `${base}/units/VP-002/shots/SH-003/fix`],
     ['post', `${base}/review/b1`],
     ['post', `${runs}`],
     ['post', `${runs}/r1/reply`],
