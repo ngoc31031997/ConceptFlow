@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useReadOnly } from "../../context/ReadOnlyContext";
 import { ReadOnlyValue } from "./ReadOnlyValue";
 import styles from "./Dropdown.module.css";
@@ -47,6 +47,7 @@ export function Dropdown({
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const [place, setPlace] = useState<CSSProperties | null>(null);
   const listId = useId();
   const testId = rest["data-testid"];
   const selectedIndex = options.findIndex((o) => o.value === value);
@@ -59,6 +60,37 @@ export function Dropdown({
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  // The list is position: fixed so a scrolling parent (a dialog body, a card)
+  // cannot clip it; it opens upward when there is more room above the trigger.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlace(null);
+      return;
+    }
+    function measure() {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const gap = 6;
+      const margin = 8;
+      const below = window.innerHeight - rect.bottom - gap - margin;
+      const above = rect.top - gap - margin;
+      const up = below < 200 && above > below;
+      setPlace({
+        left: rect.left,
+        width: rect.width,
+        maxHeight: Math.max(120, Math.min(320, up ? above : below)),
+        ...(up ? { bottom: window.innerHeight - rect.top + gap } : { top: rect.bottom + gap }),
+      });
+    }
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -141,7 +173,7 @@ export function Dropdown({
       </button>
 
       {open && (
-        <ul ref={listRef} id={listId} role="listbox" className={styles.list} aria-label={rest["aria-label"]}>
+        <ul ref={listRef} id={listId} role="listbox" className={styles.list} style={place ?? { visibility: "hidden" }} aria-label={rest["aria-label"]}>
           {options.map((option, index) => {
             const isSelected = option.value === value;
             return (
