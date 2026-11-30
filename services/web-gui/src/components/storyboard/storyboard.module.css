@@ -56,6 +56,14 @@
   aspect-ratio: 1 / 1;
 }
 
+/* The preview in the asset detail dialog fits the viewport height. */
+.detailPreview {
+  display: block;
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+
 .thumbStale {
   outline: 3px dashed var(--warning);
   outline-offset: -3px;
@@ -372,6 +380,23 @@
 
 .tableScroll {
   overflow-x: auto;
+}
+
+.assetTable th,
+.assetTable td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.assetTable td:first-child {
+  min-width: 320px;
+}
+
+/* A row's actions stay on one line so each row is only as tall as its text. */
+.rowActions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
 }
 
 /* The beats of the review, each with its state and its own run. */

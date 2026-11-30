@@ -479,8 +479,6 @@ function StoryboardSections({
           state={state}
           storyboard={storyboard}
           readOnly={readOnly}
-          expanded={expanded}
-          onToggle={onToggle}
         />
       </StoryboardSection>
       <StoryboardSection

@@ -20,7 +20,6 @@ import { assetDrawRunPath, AssetDrawDialog, type AssetDrawKind } from "./Storybo
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { AssetDialog } from "./AssetDialog";
-import { Foldable } from "./Foldable";
 import { StoryboardAssetDetailCard } from "./StoryboardAssetDetailCard";
 import {
   ASSET_KIND_LABELS,
@@ -85,9 +84,8 @@ function AssetRow({ projectId, asset, storyboard, readOnly, onEdit, onDelete }: 
 
   return (
     <tr data-testid={`sb-asset-row-${id}`}>
-      <td className={styles.mono}>{id}</td>
       <td>
-        <b>{asset.name}</b>
+        <b>{asset.name}</b> <span className={styles.mono}>{id}</span>
         <div className={researchStyles.hint} data-testid={`${testId}-portrayal`}>
           {asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}
         </div>
@@ -118,7 +116,7 @@ function AssetRow({ projectId, asset, storyboard, readOnly, onEdit, onDelete }: 
         )}
       </td>
       <td>
-        <div className={styles.foot}>
+        <div className={styles.rowActions}>
           <Button
             variant="ghost"
             onClick={onEdit}
@@ -238,8 +236,7 @@ export function StoryboardAssetListSection({
             <table className={styles.assetTable} data-testid="sb-asset-list">
               <thead>
                 <tr>
-                  <th>Mã</th>
-                  <th>Tên · cảm giác</th>
+                  <th>Tên · mã · cảm giác</th>
                   <th>Loại · hạng</th>
                   <th>Unit</th>
                   <th>Hình gốc</th>
@@ -355,8 +352,6 @@ interface AssetCardProps {
   state: StoryboardState;
   storyboard: StoryboardControls;
   readOnly: boolean;
-  expanded: boolean;
-  onToggle: (open: boolean) => void;
   /** Opens the drawing dialog of this asset on one of its three turns. */
   onDraw: (kind: AssetDrawKind) => void;
 }
@@ -364,7 +359,7 @@ interface AssetCardProps {
 /**
  * One asset to draw: its preview, what it should look like, whether approving
  * puts it in the library and where, and the actions that draw, redraw or
- * approve it. An approved asset folds to one line.
+ * approve it.
  */
 function AssetCard({
   projectId,
@@ -375,8 +370,6 @@ function AssetCard({
   state,
   storyboard,
   readOnly,
-  expanded,
-  onToggle,
   onDraw,
 }: AssetCardProps) {
   const id = asset.asset_id;
@@ -395,21 +388,9 @@ function AssetCard({
   const folderValue = asset.library_folder_id === PROJECT_FOLDER_ID ? "" : asset.library_folder_id;
   const folderKnown = folderValue === "" || folderOptions.some((f) => f.id === folderValue);
 
-  const summary = (
-    <div id={testId} className={styles.folded} data-testid={testId}>
-      <span className={styles.mono}>{id}</span>
-      <span className={styles.summary}>
-        {asset.name} · {kindTier(asset)}
-      </span>
-      <AssetStatusChip status={asset.status} testId={`${testId}-status`} />
-      <Button variant="view" onClick={() => onToggle(true)} data-testid={`${testId}-open`}>
-        Mở
-      </Button>
-    </div>
-  );
 
   return (
-    <Foldable folded={approved && !expanded} summary={summary}>
+    <>
       <article id={testId} className={styles.card} data-testid={testId}>
         <div className={styles.cardHead}>
           <div>
@@ -476,10 +457,7 @@ function AssetCard({
               </Button>
               <Button
                 variant="primary"
-                onClick={() => {
-                  onToggle(false);
-                  void storyboard.approveAsset(id, projectName);
-                }}
+                onClick={() => void storyboard.approveAsset(id, projectName)}
                 disabled={disabled}
                 data-testid={`${testId}-approve`}
               >
@@ -488,26 +466,14 @@ function AssetCard({
             </>
           )}
           {approved && (
-            <>
-              <Button
-                variant="ghost"
-                onClick={() => onToggle(false)}
-                data-testid={`${testId}-fold`}
-              >
-                Thu gọn
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  onToggle(true);
-                  void storyboard.unapproveAsset(id);
-                }}
-                disabled={disabled}
-                data-testid={`${testId}-unapprove`}
-              >
-                Bỏ duyệt
-              </Button>
-            </>
+            <Button
+              variant="ghost"
+              onClick={() => void storyboard.unapproveAsset(id)}
+              disabled={disabled}
+              data-testid={`${testId}-unapprove`}
+            >
+              Bỏ duyệt
+            </Button>
           )}
         </div>
         {(["draw", "redraw", "fix"] as const).map((kind) => (
@@ -528,7 +494,7 @@ function AssetCard({
           open={detailOpen}
           onClose={() => setDetailOpen(false)}
           title={`${asset.name} · ${id}`}
-          size="lg"
+          size="full"
           testId={`${testId}-info-dialog`}
           footer={
             <Button variant="ghost" onClick={() => setDetailOpen(false)}>
@@ -538,7 +504,7 @@ function AssetCard({
         >
           {asset.preview_path !== "" && (
             <img
-              className={`${styles.thumb} ${styles.thumbSquare}`}
+              className={`${styles.thumb} ${styles.detailPreview}`}
               src={storyboardAssetPreviewUrl(projectId, id, asset.version)}
               alt={`Xem trước tài sản ${asset.name}`}
             />
@@ -607,7 +573,7 @@ function AssetCard({
             {approved && <span className={researchStyles.hint}>Bỏ duyệt để đổi thư viện.</span>}
           </div>
         </Dialog>
-    </Foldable>
+    </>
   );
 }
 
@@ -617,9 +583,6 @@ interface AssetDrawSectionProps {
   state: StoryboardState;
   storyboard: StoryboardControls;
   readOnly: boolean;
-  /** Asset ids the Creator opened; an approved asset folds unless its id is here. */
-  expanded: ReadonlySet<string>;
-  onToggle: (id: string, open: boolean) => void;
 }
 
 /** The drawing dialog that is open: one asset, one turn, and the assets the queue still has to draw after it. */
@@ -645,8 +608,6 @@ export function StoryboardAssetDrawSection({
   state,
   storyboard,
   readOnly,
-  expanded,
-  onToggle,
 }: AssetDrawSectionProps) {
   const ai = useAiRuns();
   const [folders, setFolders] = useState<IllustrationFolder[]>([]);
@@ -712,8 +673,6 @@ export function StoryboardAssetDrawSection({
             state={state}
             storyboard={storyboard}
             readOnly={readOnly}
-            expanded={expanded.has(a.asset_id)}
-            onToggle={(open) => onToggle(a.asset_id, open)}
             onDraw={(kind) => setSession({ assetId: a.asset_id, kind, rest: [] })}
           />
         ))}
@@ -723,10 +682,7 @@ export function StoryboardAssetDrawSection({
           <span className={researchStyles.grow} />
           <Button
             variant="primary"
-            onClick={() => {
-              drawn.forEach((a) => onToggle(a.asset_id, false));
-              void storyboard.approveAssets(projectName);
-            }}
+            onClick={() => void storyboard.approveAssets(projectName)}
             disabled={disabled}
             data-testid="sb-assets-approve-all"
           >
