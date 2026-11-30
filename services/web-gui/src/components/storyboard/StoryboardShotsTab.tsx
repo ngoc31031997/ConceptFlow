@@ -38,15 +38,17 @@ function placement(name: string, position: string): string {
 interface FrameImageProps {
   projectId: string;
   shot: StoryboardShot;
+  /** Bumped after each redraw: the frame keeps its URL, so this makes the browser fetch it again. */
+  drawCount?: number;
 }
 
 /**
  * The frame last drawn for a shot. A frame that is missing, failed to draw or
  * cannot be loaded says so in the box; nothing stands in for a picture.
  */
-function FrameImage({ projectId, shot }: FrameImageProps) {
+function FrameImage({ projectId, shot, drawCount = 0 }: FrameImageProps) {
   const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [shot.frame.path, shot.frame.stale]);
+  useEffect(() => setBroken(false), [shot.frame.path, shot.frame.stale, drawCount]);
   const testId = `sb-shot-${shot.shot_id}-frame`;
   const stale = shot.frame.stale ? styles.thumbStale : "";
   if (shot.frame.path === "" || broken) {
@@ -67,7 +69,7 @@ function FrameImage({ projectId, shot }: FrameImageProps) {
   return (
     <img
       className={`${styles.thumb} ${stale}`}
-      src={storyboardFrameUrl(projectId, shot.shot_id)}
+      src={drawCount > 0 ? `${storyboardFrameUrl(projectId, shot.shot_id)}?v=${drawCount}` : storyboardFrameUrl(projectId, shot.shot_id)}
       alt={`Khung ${shot.shot_id}`}
       onError={() => setBroken(true)}
       data-testid={testId}
@@ -95,6 +97,7 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [drawCount, setDrawCount] = useState(0);
   const id = shot.shot_id;
   const testId = `sb-shot-${id}`;
   const approved = shot.status === "approved";
@@ -137,7 +140,7 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
         id={testId}
         data-testid={testId}
       >
-        <FrameImage projectId={projectId} shot={shot} />
+        <FrameImage projectId={projectId} shot={shot} drawCount={drawCount} />
         <div className={styles.cardHead}>
           <h4>{id}</h4>
           <div className={styles.tags}>
@@ -245,9 +248,13 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
           </Button>
           <Button
             variant="run"
-            onClick={() => void storyboard.redrawFrame(unit.unit_id, id)}
+            onClick={() =>
+              void storyboard.redrawFrame(unit.unit_id, id).then((ok) => {
+                if (ok) setDrawCount((n) => n + 1);
+              })
+            }
             disabled={disabled || missing || state.kit.missing}
-            title={redrawBlocker}
+            title={redrawBlocker || "Ghép lại khung từ hình tài sản đã duyệt và bố cục hiện tại của shot (không dùng AI)"}
             data-testid={`${testId}-redraw`}
           >
             Vẽ lại khung

@@ -376,9 +376,9 @@
 
 /* The beats of the review, each with its state and its own run. */
 .reviewBeats {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.5rem 1.25rem;
   margin: 0;
   padding: 0;
   list-style: none;

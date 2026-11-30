@@ -13,7 +13,7 @@ import {
 } from "../../api/client";
 import type { StoryboardControls } from "../../hooks/useStoryboard";
 import researchStyles from "../research/research.module.css";
-import { Button, Select } from "../ui";
+import { Button, Dialog, Select } from "../ui";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
 import { assetDrawRunPath, AssetDrawDialog, type AssetDrawKind } from "./StoryboardAssetDrawDialog";
@@ -382,6 +382,7 @@ function AssetCard({
   const id = asset.asset_id;
   const testId = `sb-asset-${id}`;
   const approved = asset.status === "approved";
+  const [detailOpen, setDetailOpen] = useState(false);
   const busyOn = runningOn(storyboard, id);
   const disabled = readOnly || storyboard.busy || storyboard.running !== null;
   const editDisabled = readOnly || storyboard.busy || busyOn !== null;
@@ -395,7 +396,7 @@ function AssetCard({
   const folderKnown = folderValue === "" || folderOptions.some((f) => f.id === folderValue);
 
   const summary = (
-    <div className={styles.folded} data-testid={testId}>
+    <div id={testId} className={styles.folded} data-testid={testId}>
       <span className={styles.mono}>{id}</span>
       <span className={styles.summary}>
         {asset.name} · {kindTier(asset)}
@@ -409,7 +410,7 @@ function AssetCard({
 
   return (
     <Foldable folded={approved && !expanded} summary={summary}>
-      <article className={styles.card} data-testid={testId}>
+      <article id={testId} className={styles.card} data-testid={testId}>
         <div className={styles.cardHead}>
           <div>
             <h4>{asset.name}</h4>
@@ -435,61 +436,22 @@ function AssetCard({
         <dl className={styles.kv}>
           <dt>Loại · hạng</dt>
           <dd>{kindTier(asset)}</dd>
-          <dt>Cảm giác</dt>
-          <dd>{asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}</dd>
-          <dt>Không gợi ý</dt>
-          <dd>{asset.must_not_imply.length > 0 ? asset.must_not_imply.join("; ") : "—"}</dd>
-          <dt>Màu · biểu cảm</dt>
-          <dd data-testid={`${testId}-tokens`}>
-            {asset.palette_tokens.length > 0 ? asset.palette_tokens.join(", ") : "—"}
-            {asset.expressions.length > 0 ? ` · ${asset.expressions.join(", ")}` : ""}
-          </dd>
           <dt>Shot dùng</dt>
-          <dd>{inUse ? asset.used_by.join(", ") : "Chưa shot nào"}</dd>
+          <dd>{inUse ? `${asset.used_by.length} shot` : "Chưa shot nào"}</dd>
         </dl>
         {asset.warnings.length > 0 && (
-          <ul className={`${styles.notice} ${styles.noticeWarn} ${styles.noticeList}`}>
-            {asset.warnings.map((w) => (
-              <li key={`${w.line ?? ""}${w.message}`}>{w.message}</li>
-            ))}
-          </ul>
+          <p className={`${styles.notice} ${styles.noticeWarn}`} data-testid={`${testId}-warn-count`}>
+            {asset.warnings.length} cảnh báo · xem ở Chi tiết
+          </p>
         )}
-        <div className={styles.libRow} data-testid={`${testId}-library`}>
-          <label>
-            <input
-              type="checkbox"
-              checked={asset.to_library}
-              disabled={editDisabled || approved}
-              onChange={(e) => void storyboard.patchAsset(id, { to_library: e.target.checked })}
-              data-testid={`${testId}-to-library`}
-            />{" "}
-            Đưa vào thư viện khi duyệt, thư mục
-          </label>
-          <Select
-            aria-label="Thư mục thư viện"
-            value={folderKnown ? folderValue : asset.library_folder_id}
-            disabled={editDisabled || approved || !asset.to_library}
-            onChange={(e) => void storyboard.patchAsset(id, { library_folder_id: e.target.value })}
-            data-testid={`${testId}-folder`}
-          >
-            <option value={DEFAULT_LIBRARY_FOLDER}>Từ dự án</option>
-            {!folderKnown && (
-              <option value={asset.library_folder_id}>{asset.library_folder_id}</option>
-            )}
-            {folderOptions.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </Select>
-          {foldersError && (
-            <span className={researchStyles.hint} data-testid={`${testId}-folders-error`}>
-              {foldersError}
-            </span>
-          )}
-          {approved && <span className={researchStyles.hint}>Bỏ duyệt để đổi thư viện.</span>}
-        </div>
         <div className={styles.foot}>
+          <Button
+            variant="view"
+            onClick={() => setDetailOpen(true)}
+            data-testid={`${testId}-detail`}
+          >
+            Chi tiết
+          </Button>
           {asset.status === "planned" && (
             <Button
               variant="run"
@@ -562,6 +524,89 @@ function AssetCard({
           </p>
         )}
       </article>
+        <Dialog
+          open={detailOpen}
+          onClose={() => setDetailOpen(false)}
+          title={`${asset.name} · ${id}`}
+          size="lg"
+          testId={`${testId}-detail-dialog`}
+          footer={
+            <Button variant="ghost" onClick={() => setDetailOpen(false)}>
+              Đóng
+            </Button>
+          }
+        >
+          {asset.preview_path !== "" && (
+            <img
+              className={`${styles.thumb} ${styles.thumbSquare}`}
+              src={storyboardAssetPreviewUrl(projectId, id, asset.version)}
+              alt={`Xem trước tài sản ${asset.name}`}
+            />
+          )}
+          <dl className={styles.kv}>
+            <dt>Loại · hạng</dt>
+            <dd>{kindTier(asset)}</dd>
+            <dt>Trạng thái</dt>
+            <dd>
+              <AssetStatusChip status={asset.status} testId={`${testId}-detail-status`} />
+            </dd>
+          </dl>
+          <dl className={styles.kv}>
+            <dt>Cảm giác</dt>
+            <dd>{asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}</dd>
+            <dt>Không gợi ý</dt>
+            <dd>{asset.must_not_imply.length > 0 ? asset.must_not_imply.join("; ") : "—"}</dd>
+            <dt>Màu · biểu cảm</dt>
+            <dd data-testid={`${testId}-tokens`}>
+              {asset.palette_tokens.length > 0 ? asset.palette_tokens.join(", ") : "—"}
+              {asset.expressions.length > 0 ? ` · ${asset.expressions.join(", ")}` : ""}
+            </dd>
+            <dt>Shot dùng</dt>
+            <dd>{inUse ? asset.used_by.join(", ") : "Chưa shot nào"}</dd>
+          </dl>
+          {asset.warnings.length > 0 && (
+            <ul className={`${styles.notice} ${styles.noticeWarn} ${styles.noticeList}`}>
+              {asset.warnings.map((w) => (
+                <li key={`${w.line ?? ""}${w.message}`}>{w.message}</li>
+              ))}
+            </ul>
+          )}
+          <div className={styles.libRow} data-testid={`${testId}-library`}>
+            <label>
+              <input
+                type="checkbox"
+                checked={asset.to_library}
+                disabled={editDisabled || approved}
+                onChange={(e) => void storyboard.patchAsset(id, { to_library: e.target.checked })}
+                data-testid={`${testId}-to-library`}
+              />{" "}
+              Đưa vào thư viện khi duyệt, thư mục
+            </label>
+            <Select
+              aria-label="Thư mục thư viện"
+              value={folderKnown ? folderValue : asset.library_folder_id}
+              disabled={editDisabled || approved || !asset.to_library}
+              onChange={(e) => void storyboard.patchAsset(id, { library_folder_id: e.target.value })}
+              data-testid={`${testId}-folder`}
+            >
+              <option value={DEFAULT_LIBRARY_FOLDER}>Từ dự án</option>
+              {!folderKnown && (
+                <option value={asset.library_folder_id}>{asset.library_folder_id}</option>
+              )}
+              {folderOptions.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </Select>
+            {foldersError && (
+              <span className={researchStyles.hint} data-testid={`${testId}-folders-error`}>
+                {foldersError}
+              </span>
+            )}
+            {approved && <span className={researchStyles.hint}>Bỏ duyệt để đổi thư viện.</span>}
+          </div>
+        </Dialog>
     </Foldable>
   );
 }

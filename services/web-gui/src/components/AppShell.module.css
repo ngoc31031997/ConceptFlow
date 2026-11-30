@@ -41,7 +41,7 @@
 
 .topbar {
   box-sizing: border-box;
-  width: min(100%, 1680px);
+  width: 100%;
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -124,7 +124,7 @@
 }
 
 .mainColWide {
-  width: min(100%, 1680px);
+  width: 100%;
 }
 
 .heading h1 {

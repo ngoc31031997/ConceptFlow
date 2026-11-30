@@ -154,7 +154,7 @@ export function StoryboardReviewTab({
               AI chưa rà soát. Rà soát sau khi các unit đã có shot.
             </p>
           )}
-          <div className={lockStyles.findings}>
+          <div className={`${lockStyles.findings} ${lockStyles.findingsWide}`}>
             {failing.map((c) => (
               <div key={c.id} className={lockStyles.finding} data-testid={`sb-check-row-${c.id}`}>
                 <span className={lockStyles.eyebrow}>Máy kiểm</span>
