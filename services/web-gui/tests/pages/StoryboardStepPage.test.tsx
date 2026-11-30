@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { StoryboardStepPage } from "../../src/pages/StoryboardStepPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -509,8 +509,12 @@ describe("StoryboardStepPage", () => {
       expect(await screen.findByTestId("sb-asset-AST-HERO-001-open")).toBeInTheDocument();
       expect(screen.queryByTestId("sb-asset-AST-HERO-001-library")).toBeNull();
       fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-open"));
-      expect(screen.getByTestId("sb-asset-AST-HERO-001-library")).toBeInTheDocument();
-      expect(screen.getByTestId("sb-asset-AST-HERO-001-tokens")).toHaveTextContent("accent · trôi");
+      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-info"));
+      const info = await screen.findByTestId("sb-asset-AST-HERO-001-info-dialog");
+      expect(within(info).getByTestId("sb-asset-AST-HERO-001-library")).toBeInTheDocument();
+      expect(within(info).getByTestId("sb-asset-AST-HERO-001-tokens")).toHaveTextContent("accent · trôi");
+      fireEvent.click(within(info).getByText("Đóng"));
+      await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-HERO-001-info-dialog")).toBeNull());
       fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-fold"));
       await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-HERO-001-library")).toBeNull());
     });
@@ -831,6 +835,7 @@ describe("StoryboardStepPage", () => {
     it("puts an asset in the library by default, and lets the Creator untick it or pick a folder", async () => {
       const edit = vi.spyOn(apiClient, "editStoryboardAsset").mockResolvedValue(state);
       renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-AST-OBSERVER-001-info"));
       const box = await screen.findByTestId("sb-asset-AST-OBSERVER-001-to-library");
       expect(box).toBeChecked();
       const folder = screen.getByTestId("sb-asset-AST-OBSERVER-001-folder");

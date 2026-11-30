@@ -448,7 +448,7 @@ function AssetCard({
           <Button
             variant="view"
             onClick={() => setDetailOpen(true)}
-            data-testid={`${testId}-detail`}
+            data-testid={`${testId}-info`}
           >
             Chi tiết
           </Button>
@@ -529,7 +529,7 @@ function AssetCard({
           onClose={() => setDetailOpen(false)}
           title={`${asset.name} · ${id}`}
           size="lg"
-          testId={`${testId}-detail-dialog`}
+          testId={`${testId}-info-dialog`}
           footer={
             <Button variant="ghost" onClick={() => setDetailOpen(false)}>
               Đóng
