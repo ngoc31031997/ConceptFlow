@@ -37,12 +37,16 @@ def test_asset_id_is_the_uppercased_name_with_a_three_digit_number():
 
 
 @pytest.mark.parametrize("change", [
-    {"name": "bad name"}, {"concept_id": " "}, {"kind": "sprite"}, {"tier": "epic"},
+    {"name": "bad name"}, {"concept_id": " ", "kind": "figure"}, {"kind": "sprite"}, {"tier": "epic"},
     {"project_id": "../p"},
 ])
 def test_normalize_rejects_invalid_fields(change):
     with pytest.raises(IllustrationError):
         normalize_asset(asset(**change))
+
+
+def test_a_backdrop_may_have_no_concept():
+    assert normalize_asset(asset(concept_id=" ")).concept_id == ""
 
 
 def test_normalize_trims_and_dedupes_lists():

@@ -400,7 +400,7 @@ export function AiRunDialog({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} size="lg" hasInput testId={testId} footer={footer}>
+    <Dialog open={open} onClose={onClose} title={title} size="full" hasInput testId={testId} footer={footer}>
       {!showRun && starting && (
         <p className={styles.previewSub} role="status" data-testid={`${testId}-starting`}>
           Đang bắt đầu lượt chạy AI…

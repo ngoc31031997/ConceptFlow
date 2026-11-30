@@ -158,8 +158,10 @@
   gap: 8px;
 }
 
+/* The prompt and the reply grow with the window, as the dialog does; the
+   dialog's header, status, tabs and footer take about 340px of its height. */
 .prompt {
-  max-height: 320px;
+  max-height: max(240px, calc(100vh - 340px));
   margin: 0;
   overflow: auto;
   white-space: pre-wrap;
@@ -167,7 +169,7 @@
 }
 
 .reply {
-  min-height: 160px;
+  min-height: max(160px, calc(100vh - 380px));
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
 }

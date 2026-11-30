@@ -146,14 +146,17 @@ def _clean_list(values: list[str] | tuple[str, ...]) -> tuple[str, ...]:
 
 
 def normalize_asset(asset: ProjectAsset) -> ProjectAsset:
-    """Chuẩn hoá và kiểm các trường người dùng nhập; ném IllustrationError nêu trường sai."""
+    """Chuẩn hoá và kiểm các trường người dùng nhập; ném IllustrationError nêu trường sai.
+
+    Một figure luôn gắn một mục của quy tắc thể hiện (concept_id); một phông nền
+    có thể không gắn mục nào, khi đó concept_id để trống."""
     validate_project_id(asset.project_id)
     name = asset.name.strip()
     validate_illustration_name(name)
-    if not asset.concept_id.strip():
-        raise IllustrationError("concept_id là bắt buộc")
     if asset.kind not in KINDS:
         raise IllustrationError(f'kind "{asset.kind}" phải là figure hoặc backdrop')
+    if not asset.concept_id.strip() and asset.kind != IllustrationKind.BACKDROP.value:
+        raise IllustrationError("concept_id là bắt buộc với tài sản figure")
     if asset.tier not in TIERS:
         raise IllustrationError(f'tier "{asset.tier}" phải là hero, support hoặc background')
     return asset.with_(

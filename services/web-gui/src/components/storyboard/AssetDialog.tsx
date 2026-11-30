@@ -131,7 +131,7 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
       confirmVariant={resets ? "impact" : "primary"}
       confirmDisabled={
         name.trim() === "" ||
-        conceptId.trim() === "" ||
+        (conceptId.trim() === "" && kind !== "backdrop") ||
         (asset !== null && changed.length === 0)
       }
       onConfirm={save}
@@ -146,7 +146,13 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
             data-testid="sb-asset-name"
           />
         </FormField>
-        <FormField label="Khái niệm gắn (ví dụ characters.astronaut)">
+        <FormField
+          label={
+            kind === "backdrop"
+              ? "Khái niệm gắn (phông nền không gắn mục nào thì để trống)"
+              : "Khái niệm gắn (ví dụ characters.astronaut)"
+          }
+        >
           <TextInput
             value={conceptId}
             onChange={(e) => setConceptId(e.target.value)}
