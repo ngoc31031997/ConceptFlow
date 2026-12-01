@@ -41,9 +41,10 @@ func shotProblemsText(problems []domain.ShotProblem) string {
 }
 
 // shotFixVars are the variables of the prompt that fixes one shot's layout: the
-// shot, its last frame error, its check problems, the approved assets, the
-// closed vocabularies and the Creator's note. Nothing of the script, the other
-// units or the palette goes in.
+// shot, its last frame error, its check problems, the approved assets (in full
+// those of its unit and its own asset refs, the rest by name), the closed
+// vocabularies and the Creator's note. Nothing of the script, the other units or
+// the palette goes in.
 func shotFixVars(data *storyboardData, projectID, unitID string, sh domain.Shot, approved []domain.StoryboardAsset, note string) map[string]string {
 	st := data.checkState(projectID)
 	problems := domain.CheckShot(sh, st.ShotContextFor(data.in, unitID, sh))
@@ -51,7 +52,7 @@ func shotFixVars(data *storyboardData, projectID, unitID string, sh domain.Shot,
 		"shot":         shotsJSONText([]domain.Shot{sh}, none),
 		"frame_error":  orNone(data.units[unitID].Frames[sh.ShotID].Error),
 		"problems":     shotProblemsText(problems),
-		"assets":       assetsLinesText(approved),
+		"assets":       unitAssetsText(approved, unitID, shotsAssetRefs(sh)),
 		"positions":    positionsText(),
 		"camera_views": strings.Join(domain.ShotCameraViews, ", "),
 		"note":         orNone(note),

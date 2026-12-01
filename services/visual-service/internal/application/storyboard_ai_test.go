@@ -586,7 +586,7 @@ func TestStoryboardAI_TheDetailOfOneAssetIsWrittenFromSlimInputs(t *testing.T) {
 	if c.Role != domain.PromptRoleStoryboardAssetDetail || c.Step != StoryboardStep {
 		t.Errorf("call %+v", c)
 	}
-	for _, want := range []string{"AST-ASTRO-001", "Phi hành gia", "bộ đồ trắng", "siêu nhân", "navy", "VP-001", "VP-002", "dịu hơn", "Space · background"} {
+	for _, want := range []string{"AST-ASTRO-001", "Phi hành gia", "bộ đồ trắng", "siêu nhân", "navy", "VP-001", "VP-002", "dịu hơn", "Space · backdrop · background"} {
 		if !strings.Contains(c.System, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -594,6 +594,35 @@ func TestStoryboardAI_TheDetailOfOneAssetIsWrittenFromSlimInputs(t *testing.T) {
 	// VP-003 is not a unit of the asset: its plan line stays out.
 	if strings.Contains(c.System, "VP-003") {
 		t.Error("only the units the asset appears in belong in the prompt")
+	}
+}
+
+func TestStoryboardAI_ABackdropDetailReadsEachUnitAsItsVisualApproachOnly(t *testing.T) {
+	f := newSbFixture(t)
+	f.listedAssets()
+	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("phông", "navy"))
+	f.must(f.desk.GenerateAssetDetail(f.ctx, project, "AST-SPACE-001", ""))
+	prompt := f.llm.calls[0].System
+	if !strings.Contains(prompt, "VP-002 · b1 · cách thể hiện:") {
+		t.Errorf("a backdrop unit names its id, beat and visual approach:\n%s", prompt)
+	}
+	for _, unwanted := range []string{"VP-002 · b1 · thông tin hình bắt buộc", "b1.2 Có thể B", "b1.3 Rồi tới D"} {
+		if strings.Contains(prompt, unwanted) {
+			t.Errorf("a backdrop unit carries no essential info or script lines, found %q", unwanted)
+		}
+	}
+}
+
+func TestStoryboardAI_AFigureDetailReadsEachUnitWithItsPlanAndScriptLines(t *testing.T) {
+	f := newSbFixture(t)
+	f.listedAssets()
+	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("nhân vật", "ink"))
+	f.must(f.desk.GenerateAssetDetail(f.ctx, project, "AST-ASTRO-001", ""))
+	prompt := f.llm.calls[0].System
+	for _, want := range []string{"VP-002 · b1 · thông tin hình bắt buộc", "b1.2 Có thể B", "b1.3 Rồi tới D"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("a figure unit carries its plan line and script lines, missing %q", want)
+		}
 	}
 }
 
@@ -658,8 +687,12 @@ func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesB
 	if len(f.llm.calls) != 2 || !strings.Contains(f.llm.calls[0].System, "AST-ASTRO-001") || !strings.Contains(f.llm.calls[1].System, "AST-SPACE-001") {
 		t.Fatalf("one turn per asset in list order: %d calls", len(f.llm.calls))
 	}
-	if !strings.Contains(f.llm.calls[1].System, "Astro · hero · nhân vật") {
-		t.Error("the second asset reads the detail of the first")
+	second := f.llm.calls[1].System
+	if !strings.Contains(second, "Astro · figure · hero · màu: ink") {
+		t.Error("the second asset reads the colours of the first")
+	}
+	if strings.Contains(second, "nhân vật") {
+		t.Error("another asset's description stays out of the detail prompt")
 	}
 	// Nothing is left to write: no further turn runs.
 	f.llm.calls = nil

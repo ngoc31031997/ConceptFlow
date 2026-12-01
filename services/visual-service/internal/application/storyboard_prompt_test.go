@@ -35,3 +35,28 @@ func TestPlanIndexTextKeepsTheMethodNameOnly(t *testing.T) {
 		t.Fatal("the method description must not reach the asset list prompt")
 	}
 }
+
+func TestUnitAssetsTextWritesInFullOnlyTheAssetsTheUnitOrItsShotsUse(t *testing.T) {
+	approved := []domain.StoryboardAsset{
+		{AssetID: "AST-HAND-001", Name: "Hand", Kind: domain.AssetKindFigure, Tier: "hero", Portrayal: "bàn tay thăm dò", Units: []string{"VP-001", "VP-002"}},
+		{AssetID: "AST-LAB-001", Name: "Lab", Kind: domain.AssetKindBackdrop, Tier: "background", Portrayal: "bàn thí nghiệm", Units: []string{"VP-003"}},
+		{AssetID: "AST-LOCK-001", Name: "Lock", Kind: domain.AssetKindFigure, Tier: "support", Portrayal: "ổ khoá nứt", Units: []string{"VP-009"}},
+	}
+	got := unitAssetsText(approved, "VP-002", []string{"AST-LAB-001"})
+	for _, want := range []string{"AST-HAND-001 · Hand · figure · hero · bàn tay thăm dò", "AST-LAB-001 · Lab · backdrop · background · bàn thí nghiệm",
+		"Tài sản khác (chỉ dùng khi khung thật sự cần): AST-LOCK-001 · Lock · figure"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "ổ khoá nứt") {
+		t.Errorf("an asset the unit and its shots do not use is named without its description:\n%s", got)
+	}
+}
+
+func TestUnitAssetsTextHasNoOthersLineWhenTheUnitUsesEveryAsset(t *testing.T) {
+	approved := []domain.StoryboardAsset{{AssetID: "AST-HAND-001", Name: "Hand", Kind: domain.AssetKindFigure, Tier: "hero", Units: []string{"VP-001"}}}
+	if got := unitAssetsText(approved, "VP-001", nil); strings.Contains(got, "Tài sản khác") {
+		t.Errorf("no other assets, no closing line: %q", got)
+	}
+}

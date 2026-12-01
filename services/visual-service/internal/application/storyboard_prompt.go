@@ -3,6 +3,7 @@ package application
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"visual/internal/domain"
@@ -153,6 +154,44 @@ func assetsLinesText(assets []domain.StoryboardAsset) string {
 	return orNone(strings.Join(lines, "\n"))
 }
 
+// unitAssetsText lists the approved assets as the writer of one unit's frames
+// reads them. An asset the unit appears in, or one of the shot ids refs names,
+// is written in full, one a line. Every other asset is only named on one closing
+// line (id, name, kind), so the writer can still bring it in when a frame needs
+// it without reading the descriptions of assets the unit does not use.
+func unitAssetsText(approved []domain.StoryboardAsset, unitID string, refs []string) string {
+	wanted := idSet(refs)
+	var full []domain.StoryboardAsset
+	var others []string
+	for _, a := range approved {
+		if wanted[a.AssetID] || slices.Contains(a.Units, unitID) {
+			full = append(full, a)
+			continue
+		}
+		others = append(others, fmt.Sprintf("%s · %s · %s", a.AssetID, a.Name, a.Kind))
+	}
+	text := assetsLinesText(full)
+	if len(others) > 0 {
+		text += "\nTài sản khác (chỉ dùng khi khung thật sự cần): " + strings.Join(others, "; ")
+	}
+	return text
+}
+
+// shotsAssetRefs is every asset id the shots name, in order, each once.
+func shotsAssetRefs(shots ...domain.Shot) []string {
+	var refs []string
+	seen := map[string]bool{}
+	for _, sh := range shots {
+		for _, id := range sh.AssetRefs {
+			if !seen[id] {
+				seen[id] = true
+				refs = append(refs, id)
+			}
+		}
+	}
+	return refs
+}
+
 // assetsVars are the variables of the prompt that lists the video's assets.
 func assetsVars(data *storyboardData, library []LibraryDrawing, note string) map[string]string {
 	in := data.in
@@ -186,33 +225,39 @@ func currentDetailText(a domain.StoryboardAsset) string {
 	return string(raw)
 }
 
-// otherAssetsText lists the video's other assets: name, tier and, when written,
-// the description, so a detail does not repeat another asset's colours or role.
+// otherAssetsText lists the video's other assets: name, kind, tier and, when
+// written, their colours, so a detail does not repeat another asset's colours
+// or role. Their descriptions stay out: the colours and the tier are what the
+// detail has to stand apart from.
 func otherAssetsText(assets []ProjectAsset, exceptID string) string {
 	var lines []string
 	for _, a := range assets {
 		if a.AssetID == exceptID {
 			continue
 		}
-		line := fmt.Sprintf("%s · %s", a.Name, a.Tier)
-		if a.HasDetail() {
-			line += " · " + a.Portrayal
-			if len(a.PaletteTokens) > 0 {
-				line += " · màu: " + strings.Join(a.PaletteTokens, ", ")
-			}
+		line := fmt.Sprintf("%s · %s · %s", a.Name, a.Kind, a.Tier)
+		if a.HasDetail() && len(a.PaletteTokens) > 0 {
+			line += " · màu: " + strings.Join(a.PaletteTokens, ", ")
 		}
 		lines = append(lines, line)
 	}
 	return orNone(strings.Join(lines, "\n"))
 }
 
-// assetUnitsText lists the plan units an asset appears in, each with its plan
-// line and its script lines. A unit the plan does not have is left out.
-func assetUnitsText(in domain.StoryboardInput, unitIDs []string) string {
+// assetUnitsText lists the plan units an asset appears in. A figure's unit
+// carries its plan line and its script lines, which its expressions are drawn
+// from. A backdrop stands behind most units and has no expressions, so its unit
+// carries only its id, beat and visual approach: the scenes the backdrop has to
+// hold up. A unit the plan does not have is left out.
+func assetUnitsText(in domain.StoryboardInput, kind string, unitIDs []string) string {
 	var blocks []string
 	for _, id := range unitIDs {
 		ui, ok := in.Unit(id)
 		if !ok {
+			continue
+		}
+		if kind == domain.AssetKindBackdrop {
+			blocks = append(blocks, backdropUnitLine(ui.Unit))
 			continue
 		}
 		var sb strings.Builder
@@ -225,6 +270,12 @@ func assetUnitsText(in domain.StoryboardInput, unitIDs []string) string {
 	return orNone(strings.Join(blocks, "\n"))
 }
 
+// backdropUnitLine is one unit as a backdrop's detail reads it: id, beat and
+// visual approach.
+func backdropUnitLine(u domain.DocumentUnit) string {
+	return fmt.Sprintf("%s · %s · cách thể hiện: %s: %s", u.UnitID, u.BeatID, u.VisualApproach.Method, u.VisualApproach.Description)
+}
+
 // assetDetailVars are the variables of the prompt that writes one asset's detail.
 func assetDetailVars(data *storyboardData, a ProjectAsset, creatorFields []string, note string) map[string]string {
 	in := data.in
@@ -234,7 +285,7 @@ func assetDetailVars(data *storyboardData, a ProjectAsset, creatorFields []strin
 		"asset":          fmt.Sprintf("%s · khái niệm %s · %s · %s · %s · hình gốc: %s", a.AssetID, orNone(a.ConceptID), a.Name, a.Kind, a.Tier, orNone(base)),
 		"concept":        conceptEntryText(in.Seq.Concept.RepresentationRules.RepresentationRules, a.ConceptID),
 		"palette":        paletteText(in.Seq.Concept.ColorSystem),
-		"units":          assetUnitsText(in, a.Units),
+		"units":          assetUnitsText(in, a.Kind, a.Units),
 		"other_assets":   otherAssetsText(data.assets, a.AssetID),
 		"current":        currentDetailText(a.StoryboardAsset),
 		"creator_fields": creatorFieldsText(creatorFields),
@@ -315,7 +366,7 @@ func unitVars(data *storyboardData, unitID string, prev []domain.Shot, hasPrev b
 		"beat":              beatLine(ui.Beat.Beat),
 		"unit":              unitDetailText(in.Seq, ui.Unit),
 		"sequence_item":     string(rawItem),
-		"assets":            assetsLinesText(approved),
+		"assets":            unitAssetsText(approved, unitID, shotsAssetRefs(cur.Shots...)),
 		"positions":         positionsText(),
 		"camera_views":      strings.Join(domain.ShotCameraViews, ", "),
 		"prev_shots":        shotsJSONText(prev, prevMissing),

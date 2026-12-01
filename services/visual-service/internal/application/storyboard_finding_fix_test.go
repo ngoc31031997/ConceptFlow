@@ -288,7 +288,7 @@ func TestStoryboardFindingFix_TheShippedPromptAsksForEveryVariableTheCodeFills(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	vars := findingFixVars(data.units["VP-001"], 0, data.review.Findings[0], nil, "")
+	vars := findingFixVars(data.units["VP-001"], "VP-001", 0, data.review.Findings[0], nil, "")
 	out := renderTemplate(tpl, vars)
 	if strings.Contains(out, "{{") {
 		t.Errorf("a variable is left unfilled:\n%s", out)

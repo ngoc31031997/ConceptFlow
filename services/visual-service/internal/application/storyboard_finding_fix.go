@@ -91,13 +91,15 @@ func neighboursText(u domain.UnitShots, at int) string {
 
 // findingFixVars are the variables of the prompt that fixes a shot for one
 // finding: the shot, the finding, its neighbours in the unit, the approved
-// assets, the closed vocabularies and the Creator's note.
-func findingFixVars(u domain.UnitShots, at int, f domain.Finding, approved []domain.StoryboardAsset, note string) map[string]string {
+// assets (in full those of unitID and the ones the shot or its neighbours use,
+// the rest by name), the closed vocabularies and the Creator's note.
+func findingFixVars(u domain.UnitShots, unitID string, at int, f domain.Finding, approved []domain.StoryboardAsset, note string) map[string]string {
+	near := u.Shots[max(at-1, 0):min(at+2, len(u.Shots))]
 	return map[string]string{
 		"shot":         shotsJSONText([]domain.Shot{u.Shots[at]}, none),
 		"finding":      findingText(f),
 		"neighbours":   neighboursText(u, at),
-		"assets":       assetsLinesText(approved),
+		"assets":       unitAssetsText(approved, unitID, shotsAssetRefs(near...)),
 		"positions":    positionsText(),
 		"camera_views": strings.Join(domain.ShotCameraViews, ", "),
 		"note":         orNone(note),
@@ -143,7 +145,7 @@ func (d *StoryboardDesk) fixFinding(ctx context.Context, projectID string, data 
 			approved = append(approved, a.StoryboardAsset)
 		}
 	}
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardFindingFix, findingFixVars(u, at, finding, approved, note))
+	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardFindingFix, findingFixVars(u, unitID, at, finding, approved, note))
 	if err != nil {
 		return err
 	}
