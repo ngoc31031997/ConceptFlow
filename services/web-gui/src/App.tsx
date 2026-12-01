@@ -14,7 +14,6 @@ import { ResultPage } from "./pages/ResultPage";
 import { PublishPage } from "./pages/PublishPage";
 import { OAuthCallbackPage } from "./pages/OAuthCallbackPage";
 import { VideoListPage } from "./pages/VideoListPage";
-import { VideoArchetypeSettingsPage } from "./pages/VideoArchetypeSettingsPage";
 import { IllustrationLibraryPage } from "./pages/IllustrationLibraryPage";
 import { PromptSettingsPage } from "./pages/PromptSettingsPage";
 import { JournalPage } from "./pages/JournalPage";
@@ -89,7 +88,6 @@ export function App() {
                 the Creator wizard flow. */}
             <Route path="/settings/prompts" element={<PromptSettingsPage />} />
             <Route path="/settings/ai-model" element={<AiModelSettingsPage />} />
-            <Route path="/settings/video-archetypes" element={<VideoArchetypeSettingsPage />} />
             {/* The illustration library, folders of reviewed drawings. */}
             <Route path="/settings/illustrations" element={<IllustrationLibraryPage />} />
             <Route path="/settings/reference-styles" element={<ReferenceLibraryPage />} />

@@ -4,20 +4,11 @@ const express = require('express');
 const { proxyHandler } = require('../handlers/proxyHandler');
 
 /**
- * The prompt library and the default models belong to llm-service; the filled-in
- * prompts and the video-archetype table to authoring-service. All are proxied
- * straight through (no transformation at the Gateway boundary):
+ * The prompt library and the default models belong to llm-service; whether
+ * the "Chạy bằng AI" button can call anything is answered by authoring-service.
+ * All are proxied straight through (no transformation at the Gateway boundary):
  *
  * `GET /v1/prompts/:role` — the raw template for one pipeline role (llm-service).
- * `GET /v1/projects/:projectId/prompts/:role` — the same
- * template with every {{variable}} already substituted from that project.
- * This is what web-gui's Copy button uses: the browser does not do the
- * substitution, so the copy-out path and the server's own generate call
- * cannot drift apart on the same role.
- *
- * `POST /v1/prompt-renders` — the same substitution for what the
- * browser has not saved yet (draft topic, pasted script, unapplied subtitle
- * style). web-gui does not assemble any prompt text itself.
  *
  * The prompt library (a list of prompts per role, one active):
  * `GET /v1/admin/prompts[?role=]` — list. `POST /v1/admin/prompts` — create.
@@ -39,8 +30,6 @@ const { proxyHandler } = require('../handlers/proxyHandler');
 function promptsRouter(authoringClient, llmClient) {
   const router = express.Router();
   router.get('/v1/prompts/:role', proxyHandler(llmClient, 'llm-service'));
-  router.get('/v1/projects/:projectId/prompts/:role', proxyHandler(authoringClient, 'authoring-service'));
-  router.post('/v1/prompt-renders', proxyHandler(authoringClient, 'authoring-service'));
   // Nút "Chạy bằng AI" có gọi được gì không: web-gui hỏi
   // trước khi vẽ nút, để chỗ nào thiếu key thì giải thích chứ không hiện một
   // nút bấm vào là lỗi.
@@ -58,12 +47,6 @@ function promptsRouter(authoringClient, llmClient) {
   router.put('/v1/admin/prompts/:id', proxyHandler(llmClient, 'llm-service'));
   router.post('/v1/admin/prompts/:id/activate', proxyHandler(llmClient, 'llm-service'));
   router.delete('/v1/admin/prompts/:id', proxyHandler(llmClient, 'llm-service'));
-  // The table of video kinds the Story Architect chooses from.
-  router.get('/v1/video-archetypes', proxyHandler(authoringClient, 'authoring-service'));
-  router.post('/v1/admin/video-archetypes', proxyHandler(authoringClient, 'authoring-service'));
-  router.post('/v1/admin/video-archetypes/:id/copy', proxyHandler(authoringClient, 'authoring-service'));
-  router.put('/v1/admin/video-archetypes/:id', proxyHandler(authoringClient, 'authoring-service'));
-  router.delete('/v1/admin/video-archetypes/:id', proxyHandler(authoringClient, 'authoring-service'));
   return router;
 }
 

@@ -14,20 +14,11 @@ func seededText(t *testing.T, role PromptRole) string {
 	return tpl.TemplateText
 }
 
-func TestResearchRolesAreShippedAndNotGenericallyRendered(t *testing.T) {
+func TestResearchRolesAreShipped(t *testing.T) {
 	for _, role := range []PromptRole{RoleResearchQuestions, RoleResearchPrompt} {
-		if !ValidPromptRole(string(role)) {
-			t.Errorf("%q must be a known role", role)
-		}
-		if IsRenderablePromptRole(string(role)) {
-			t.Errorf("%q is filled by its own use case, not the generic renderer", role)
-		}
 		if strings.TrimSpace(seededText(t, role)) == "" {
 			t.Errorf("%q has an empty shipped prompt", role)
 		}
-	}
-	if !IsRenderablePromptRole(string(RoleStoryArchitect)) {
-		t.Error("the story architect prompt must stay renderable")
 	}
 }
 

@@ -34,7 +34,7 @@ func TestClient_GetDecodesProjectAndMapsNotFound(t *testing.T) {
 	}
 }
 
-func TestClient_StatusFormatAndCalibrationPaths(t *testing.T) {
+func TestClient_StatusPath(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.RequestURI())
@@ -52,13 +52,8 @@ func TestClient_StatusFormatAndCalibrationPaths(t *testing.T) {
 	if err != nil || status != domain.StatusDraft {
 		t.Fatalf("status = %q err=%v", status, err)
 	}
-	_, _ = c.GetVideoFormat(context.Background(), "essay", 3)
-	_, _ = c.GetVoiceCalibration(context.Background(), "vi-VN-HoaiMy")
-	want := []string{"/internal/v1/projects/p1/status", "/internal/v1/formats/essay?version=3", "/internal/v1/voices/vi-VN-HoaiMy/calibration"}
-	for i, w := range want {
-		if paths[i] != w {
-			t.Errorf("request %d = %q, want %q", i, paths[i], w)
-		}
+	if len(paths) != 1 || paths[0] != "/internal/v1/projects/p1/status" {
+		t.Errorf("requests = %q, want the status path only", paths)
 	}
 }
 

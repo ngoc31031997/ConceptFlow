@@ -118,9 +118,6 @@ func TestProjectIdeaPromptsCarryTheirPlaceholders(t *testing.T) {
 				t.Errorf("%s misses %s", role, v)
 			}
 		}
-		if !ValidPromptRole(string(role)) || IsRenderablePromptRole(string(role)) {
-			t.Errorf("%s must be a valid role that is not renderable", role)
-		}
 	}
 }
 

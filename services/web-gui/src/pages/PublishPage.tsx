@@ -222,7 +222,6 @@ export function PublishPage() {
                   <ThumbnailUpload
                     projectId={projectId}
                     onThumbnailPathChange={setThumbnailPath}
-                    contentLanguage={project.voice_language}
                   />
                   {errorBanner}
                   {/*

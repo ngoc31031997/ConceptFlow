@@ -60,11 +60,6 @@ func main() {
 
 	suggestPublishMetadata := application.NewSuggestPublishMetadataUseCase(projects, llmClient).WithModels(authoringRepo)
 
-	if err := authoringRepo.SeedVideoArchetypes(ctx); err != nil {
-		logger.Warn("could not seed system video archetypes", "error", err)
-	}
-	archetypes := application.NewVideoArchetypesUseCase(authoringRepo)
-
 	// Every authoring save shares the same lock check (the project
 	// must still be a draft, read from the orchestrator), and clears the steps
 	// built on the one it overwrote.
@@ -127,15 +122,8 @@ func main() {
 		Register(domain.UnitKindFact, research.FactUnitKind()).
 		Register(domain.UnitKindResearch, research.GateUnitKind())
 
-	renderContext := orchestrator.PromptRenderContext{Projects: projects, Authoring: authoringRepo}
-	// The renderer behind the Copy button.
-	renderPrompt := application.NewRenderPromptUseCase(llmClient, renderContext, projects, projects).
-		WithArchetypes(authoringRepo).
-		WithBrief(projectBrief)
 	router := httpadapter.NewRouter(suggestPublishMetadata, authoringRepo).
 		WithOperations(application.NewOperations()).
-		WithArchetypes(archetypes).
-		WithRenderPrompt(renderPrompt).
 		WithAuthoringStory(saveAuthoringStory).
 		WithAuthoringStoryboard(saveAuthoringStoryboard).
 		WithAuthoringCode(saveAuthoringCode).

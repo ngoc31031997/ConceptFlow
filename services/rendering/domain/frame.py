@@ -2,8 +2,8 @@
 
 Video dài dựng ở khung ngang 1920x1080; short dựng ở khung dọc 1080x1920, vùng
 an toàn chừa chỗ cho giao diện Shorts (tiêu đề, kênh ở đáy; cột nút ở mép phải).
-Cùng số với `FRAMES` của `remotion_project/src/conceptflow-mini/primitives.tsx`,
-`authoring-service/internal/domain/frame.go` và `llm-service/app/frame.py`;
+Cùng số với `FRAMES` của `remotion_project/src/conceptflow-mini/primitives.tsx`
+và `llm-service/app/frame.py`;
 test của module này đối chiếu với file TypeScript.
 """
 

@@ -542,18 +542,6 @@ export type PromptRole =
   // Rà soát và chốt: rà soát cả kịch bản, viết ghi chú bàn giao một beat.
   | "script_review"
   | "script_handoff"
-  | "story_architect"
-  | "visual_director"
-  | "remotion_engineer"
-  // Luồng "Chạy bằng AI" có prompt riêng (storyboard xuất JSON, code
-  // chỉ viết các hàm shot); luồng Copy giữ ba vai trò trên nguyên vẹn.
-  | "visual_director_ai"
-  | "remotion_engineer_ai"
-  // "Copy to an external AI" prompts, rendered by the server.
-  | "remotion_adjust"
-  | "thumbnail_design"
-  // Luật style hình minh hoạ mà AI vẽ hình phải theo; không render cho AI ngoài.
-  | "illustration_style"
   // Ngôn ngữ hình ảnh (visual-service): tám phần và rà soát; prompt đọc link YouTube
   // chép sang AI ngoài để tạo một dòng thư viện tham chiếu.
   | "visual_concept_creative_direction"
@@ -573,7 +561,7 @@ export type PromptRole =
  *
  * `is_system` là bản mặc định đi kèm hệ thống: chỉ xem và copy được, không
  * sửa/xóa. Mọi dòng khác do người dùng tạo. Không có version, không có ngôn
- * ngữ — ngôn ngữ lời thoại do `{{narration_language_rule}}` quyết định.
+ * ngữ: prompt cần lời thoại bằng ngôn ngữ nào thì tự ghi trong nội dung.
  */
 export interface Prompt {
   id: string;
@@ -589,46 +577,6 @@ export interface Prompt {
 /** Prompt đang chạy của một vai trò (wizard đọc lúc runtime, không hardcode). */
 export function getPromptTemplate(role: PromptRole): Promise<Prompt> {
   return apiFetch<Prompt>(`/v1/prompts/${role}`);
-}
-
-/**
- * What the caller has in hand but has not saved. Every field is
- * optional; the server fills a blank one with the placeholder the browser used
- * to show.
- */
-export interface PromptRenderInput {
-  role: PromptRole;
-  language: "vi" | "en";
-  topic?: string;
-  /** The Creator's existing code, for `remotion_adjust`. */
-  script?: string;
-  previous_output?: string;
-  subtitle_mode?: string;
-  subtitle_font_size?: string;
-  subtitle_position?: string;
-  format_id?: string;
-  format_version?: number;
-  voice_id?: string;
-  /** "long" | "short": which frame the frame variables describe. */
-  video_output_mode?: string;
-  /** The project whose approved creative brief fills `{{creative_brief}}` (story_architect). */
-  project_id?: string;
-}
-
-export interface RenderedPromptResult {
-  prompt: string;
-  prompt_id: string;
-  prompt_name: string;
-  is_system: boolean;
-}
-
-/** The prompt of one library role with every {{variable}} substituted by the server. */
-export function renderPrompt(input: PromptRenderInput): Promise<RenderedPromptResult> {
-  return apiFetch<RenderedPromptResult>("/v1/prompt-renders", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
 }
 
 /** Toàn bộ thư viện prompt (mọi vai trò) cho màn cài đặt. */
@@ -670,61 +618,6 @@ export function activatePrompt(id: string): Promise<Prompt> {
 /** Xóa prompt của người dùng. Xóa dòng đang bật thì vai trò quay về bản hệ thống. */
 export async function deletePrompt(id: string): Promise<void> {
   await apiFetch<undefined>(`/v1/admin/prompts/${id}`, { method: "DELETE" });
-}
-
-/** Một kiểu video mà prompt Biên kịch có thể được bảo dựng. */
-export interface VideoArchetype {
-  id: string;
-  /** Mã ngắn (A, B, ...) — Creator gõ "kiểu: B" vào chủ đề để ép kiểu. */
-  code: string;
-  name: string;
-  /** Chủ đề nào hợp — model chọn kiểu dựa vào đây. */
-  when_to_use: string;
-  /** Cách gán kiểu này vào các beat của format đang chọn. */
-  playbook: string;
-  /** Format hợp nhất với kiểu này — wizard gợi ý khi chọn kiểu. "" = không gợi ý. */
-  recommended_format_id: string;
-  is_system: boolean;
-}
-
-export interface VideoArchetypeInput {
-  /** Để trống khi tạo mới thì server lấy chữ cái còn trống kế tiếp. */
-  code: string;
-  name: string;
-  when_to_use: string;
-  playbook: string;
-  recommended_format_id?: string;
-}
-
-export async function listVideoArchetypes(): Promise<VideoArchetype[]> {
-  const result = await apiFetch<{ video_archetypes: VideoArchetype[] }>("/v1/video-archetypes");
-  return result.video_archetypes;
-}
-
-export function createVideoArchetype(input: VideoArchetypeInput): Promise<VideoArchetype> {
-  return apiFetch<VideoArchetype>("/v1/admin/video-archetypes", {
-    method: "POST",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(input),
-  });
-}
-
-/** Copy một dòng (kể cả dòng hệ thống) thành dòng của người dùng. */
-export function copyVideoArchetype(id: string): Promise<VideoArchetype> {
-  return apiFetch<VideoArchetype>(`/v1/admin/video-archetypes/${id}/copy`, { method: "POST" });
-}
-
-/** Dòng hệ thống trả 403. */
-export function updateVideoArchetype(id: string, input: VideoArchetypeInput): Promise<VideoArchetype> {
-  return apiFetch<VideoArchetype>(`/v1/admin/video-archetypes/${id}`, {
-    method: "PUT",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(input),
-  });
-}
-
-export async function deleteVideoArchetype(id: string): Promise<void> {
-  await apiFetch<undefined>(`/v1/admin/video-archetypes/${id}`, { method: "DELETE" });
 }
 
 /** Một ngăn của thư viện hình minh hoạ. */

@@ -1,9 +1,6 @@
 package domain
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // LanguageProfile carries everything that varies per content language.
 // Adding a language is a matter of adding a row here plus a
@@ -81,7 +78,7 @@ func countWords(text string) int {
 
 // SubtitleStyle is the Creator-chosen appearance of burned-in subtitles.
 // It is persisted on Project and passed through to Video
-// Assembly unchanged; the zero value is not meaningful, use DefaultSubtitleStyle.
+// Assembly unchanged.
 type SubtitleStyle struct {
 	// FontFamily is one of SubtitleFontFamilies. Empty on every row saved
 	// before the field existed; Video Assembly treats that as the font it
@@ -91,18 +88,6 @@ type SubtitleStyle struct {
 	TextColor         string  `json:"text_color"`         // hex, e.g. "#FFFFFF"
 	BackgroundOpacity float64 `json:"background_opacity"` // 0.0 (no box) .. 1.0
 	Position          string  `json:"position"`           // bottom | top
-}
-
-// DefaultSubtitleStyle is applied when subtitles are enabled but the Creator
-// never opened the style panel.
-func DefaultSubtitleStyle() SubtitleStyle {
-	return SubtitleStyle{
-		FontFamily:        "DejaVu Sans",
-		FontSize:          "medium",
-		TextColor:         "#FFFFFF",
-		BackgroundOpacity: 0.6,
-		Position:          "bottom",
-	}
 }
 
 // SubtitleFontFamilies are the fonts the Video Assembly image installs for
@@ -135,104 +120,6 @@ func ValidVideoFont(font string) bool {
 		}
 	}
 	return false
-}
-
-// subtitleBandPx is how tall a strip, measured from the frame edge, burned-in
-// subtitles can occupy (the same on either frame; the subtitle file is laid
-// out in the video's own pixels): Video Assembly's vertical margin
-// (60) + two wrapped lines at its font size (subtitle_file.py FONT_SIZES) +
-// the background box's padding.
-var subtitleBandPx = map[string]int{"small": 200, "medium": 240, "large": 280}
-
-// SubtitleZone renders {{subtitle_zone}} for the Remotion Engineer: which band
-// of the frame burned-in subtitles will cover, so the composition keeps its
-// own drawing out of it. Only burn-in paints over the frame; a caption track
-// is drawn by the player, off the video, and needs no room.
-func SubtitleZone(project *Project, language string) string {
-	mode, style := projectSubtitleSettings(project)
-	return SubtitleZoneIn(mode, style, FrameFor(project.VideoOutputMode), language)
-}
-
-// projectSubtitleSettings reads a project's subtitle mode and style, falling
-// back to the legacy on/off flag and the default style.
-func projectSubtitleSettings(project *Project) (SubtitleMode, SubtitleStyle) {
-	mode := project.SubtitleMode
-	if !mode.IsValid() {
-		mode = SubtitleModeFromLegacy(project.SubtitlesEnabled)
-	}
-	style := DefaultSubtitleStyle()
-	if project.SubtitleStyle != nil {
-		style = *project.SubtitleStyle
-	}
-	return mode, style
-}
-
-// SubtitleBand is the strip of the frame that burned-in subtitles cover: Px pixels measured from the Edge ("top" or "bottom") of the frame.
-type SubtitleBand struct {
-	Edge string
-	Px   int
-}
-
-// SubtitleBandFor is the strip burned-in subtitles cover, or false when
-// nothing is painted over the frame (off, or a caption track only). It is the
-// one source of the numbers both {{subtitle_zone}} (what the Remotion
-// Engineer is told) and the rendering layout check (what the drawn frame is
-// held to) use.
-//
-// On a portrait frame, subtitles at the top are laid out below the Shorts
-// player's own controls (Video Assembly's top margin there is the frame's top
-// safe inset), so the strip reaches that much further down.
-func SubtitleBandFor(mode SubtitleMode, style SubtitleStyle, frame Frame) (SubtitleBand, bool) {
-	if mode != SubtitleModeBurnIn && mode != SubtitleModeBoth {
-		return SubtitleBand{}, false
-	}
-	band, ok := subtitleBandPx[style.FontSize]
-	if !ok {
-		band = subtitleBandPx["medium"]
-	}
-	if style.Position == "top" {
-		if frame.Portrait() {
-			band += frame.Safe.Top
-		}
-		return SubtitleBand{Edge: "top", Px: band}, true
-	}
-	return SubtitleBand{Edge: "bottom", Px: band}, true
-}
-
-// ProjectSubtitleBand is SubtitleBandFor for a saved project on its own
-// frame, with the same legacy fallbacks SubtitleZone applies.
-func ProjectSubtitleBand(project *Project) (SubtitleBand, bool) {
-	mode, style := projectSubtitleSettings(project)
-	return SubtitleBandFor(mode, style, FrameFor(project.VideoOutputMode))
-}
-
-// SubtitleZoneFor is SubtitleZone for explicit settings on the landscape
-// frame — what the wizard has in its draft before anything is saved.
-func SubtitleZoneFor(mode SubtitleMode, style SubtitleStyle, language string) string {
-	return SubtitleZoneIn(mode, style, LandscapeFrame, language)
-}
-
-// SubtitleZoneIn is SubtitleZoneFor on the given frame.
-func SubtitleZoneIn(mode SubtitleMode, style SubtitleStyle, frame Frame, language string) string {
-	sb, burned := SubtitleBandFor(mode, style, frame)
-	if !burned {
-		if language == "vi" {
-			return "video này KHÔNG in phụ đề lên hình — được dùng toàn bộ vùng an toàn."
-		}
-		return "this video has NO burned-in subtitles — the whole safe area is yours."
-	}
-	band := sb.Px
-	if sb.Edge == "top" {
-		if language == "vi" {
-			return fmt.Sprintf("phụ đề được in ở MÉP TRÊN khung — dải y từ 0 đến %d px phải để TRỐNG hoàn toàn (không chữ, không vật có nghĩa). Vùng an toàn của bạn bắt đầu từ y = %d.", band, band+24)
-		}
-		return fmt.Sprintf("subtitles are burned in at the TOP of the frame — the strip from y = 0 to %d px must stay completely EMPTY (no text, no meaningful object). Your safe area starts at y = %d.", band, band+24)
-	}
-	h := frame.Height
-	if language == "vi" {
-		return fmt.Sprintf("phụ đề được in ở MÉP DƯỚI khung — dải y từ %d đến %d px phải để TRỐNG hoàn toàn (không chữ, không vật có nghĩa). Vùng an toàn của bạn kết thúc ở y = %d.", h-band, h, h-band-24)
-	}
-	return fmt.Sprintf("subtitles are burned in at the BOTTOM of the frame — the strip from y = %d to %d px must stay completely EMPTY (no text, no meaningful object). Your safe area ends at y = %d.", h-band, h, h-band-24)
 }
 
 // SubtitleMode is how subtitle_cues get delivered to the viewer (see

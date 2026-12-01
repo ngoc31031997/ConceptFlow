@@ -3,8 +3,8 @@
 A long video is 1920x1080; a short is built vertically at 1080x1920, its safe
 area keeping clear of the Shorts overlay (title and channel at the bottom, the
 button column on the right). The same numbers live in
-rendering/remotion_project/src/conceptflow-mini/primitives.tsx (FRAMES),
-rendering/domain/frame.py and authoring-service/internal/domain/frame.go;
+rendering/remotion_project/src/conceptflow-mini/primitives.tsx (FRAMES) and
+rendering/domain/frame.py;
 tests/test_frame.py compares against the TypeScript file.
 """
 

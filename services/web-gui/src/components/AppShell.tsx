@@ -155,8 +155,6 @@ export function AppShell({ currentStep, viewStep, title, subtitle, wide, headerA
           {/* Admin entry to edit the authoring pipeline's prompt wording. */}
           <NavLink to="/settings/prompts" className={navCls}>Cài đặt prompt</NavLink>
           <NavLink to="/settings/ai-model" className={navCls}>Model AI mặc định</NavLink>
-          {/* The table of video kinds the Story Architect chooses from. */}
-          <NavLink to="/settings/video-archetypes" className={navCls}>Kiểu video</NavLink>
           {/* The illustration library the Remotion Engineer draws from. */}
           <NavLink to="/settings/illustrations" className={navCls}>Thư viện hình</NavLink>
           {/* Text descriptions of a visual style the Ngôn ngữ hình ảnh step lets a video pick. */}

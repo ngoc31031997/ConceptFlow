@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 
 	"authoring/internal/application"
@@ -101,21 +100,6 @@ func (c *Client) GetStatus(ctx context.Context, projectID string) (domain.Projec
 	return out.Status, nil
 }
 
-// GetVideoFormat resolves a format at the version the project was created against.
-func (c *Client) GetVideoFormat(ctx context.Context, formatID string, version int) (domain.VideoFormat, error) {
-	var f domain.VideoFormat
-	err := c.do(ctx, http.MethodGet,
-		"/internal/v1/formats/"+url.PathEscape(formatID)+"?version="+strconv.Itoa(version), nil, &f)
-	return f, err
-}
-
-// GetVoiceCalibration returns what a voice has actually been measured doing.
-func (c *Client) GetVoiceCalibration(ctx context.Context, voiceID string) (domain.VoiceCalibration, error) {
-	var v domain.VoiceCalibration
-	err := c.do(ctx, http.MethodGet, "/internal/v1/voices/"+url.PathEscape(voiceID)+"/calibration", nil, &v)
-	return v, err
-}
-
 // DispatchDraftVoice asks the orchestrator to have the script lines that wait
 // to be read sent to the voice service.
 func (c *Client) DispatchDraftVoice(ctx context.Context, projectID string) error {
@@ -130,33 +114,4 @@ func (c *Client) AppendProjectError(ctx context.Context, projectID string, e app
 // AppendProjectEvent appends to the project's journey log.
 func (c *Client) AppendProjectEvent(ctx context.Context, e domain.ProjectEvent) error {
 	return c.do(ctx, http.MethodPost, "/internal/v1/projects/"+url.PathEscape(e.ProjectID)+"/events", e, nil)
-}
-
-// PromptRenderContext joins this client with the local authoring repository into
-// what RenderPromptUseCase reads: the project from the orchestrator, the
-// authoring artefacts from this service's own database.
-type PromptRenderContext struct {
-	Projects  *Client
-	Authoring interface {
-		GetAuthoringTopic(ctx context.Context, projectID string) (string, error)
-		GetAuthoringStory(ctx context.Context, projectID string) (string, error)
-		GetAuthoringStoryboard(ctx context.Context, projectID string) (string, error)
-		GetAuthoringCode(ctx context.Context, projectID string) (string, error)
-	}
-}
-
-func (c PromptRenderContext) Get(ctx context.Context, projectID string) (*domain.Project, error) {
-	return c.Projects.Get(ctx, projectID)
-}
-func (c PromptRenderContext) GetAuthoringTopic(ctx context.Context, id string) (string, error) {
-	return c.Authoring.GetAuthoringTopic(ctx, id)
-}
-func (c PromptRenderContext) GetAuthoringStory(ctx context.Context, id string) (string, error) {
-	return c.Authoring.GetAuthoringStory(ctx, id)
-}
-func (c PromptRenderContext) GetAuthoringStoryboard(ctx context.Context, id string) (string, error) {
-	return c.Authoring.GetAuthoringStoryboard(ctx, id)
-}
-func (c PromptRenderContext) GetAuthoringCode(ctx context.Context, id string) (string, error) {
-	return c.Authoring.GetAuthoringCode(ctx, id)
 }

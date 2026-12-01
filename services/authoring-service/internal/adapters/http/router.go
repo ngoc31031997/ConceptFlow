@@ -36,8 +36,6 @@ type Router struct {
 	aiRuns                  aiRunsDesk
 	handler                 http.Handler
 	suggestPublishMetadata  suggestPublishMetadataUseCase
-	archetypes              archetypesUseCase
-	renderPrompt            renderPromptUseCase
 	llmStatus               llmStatusSource
 	modelCatalog            application.ModelCatalogPort
 	stepDefaults            application.StepDefaultModelsPort
@@ -74,7 +72,6 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/v1/operations/{operation_id}/cancel", rt.handleCancelOperation)
 	r.Get("/v1/projects/{project_id}/operations", rt.handleListProjectOperations)
 	r.Post("/v1/projects/{project_id}/suggest-metadata", rt.handleSuggestMetadata)
-	r.Get("/v1/video-archetypes", rt.handleListArchetypes)
 	// The idea step's brief and the review units of every step. See ADR-0035.
 	rt.reviewUnitRoutes(r)
 	// The research step: questions, the prompt for an outside tool, pasted answers, facts.
@@ -87,19 +84,10 @@ func (rt *Router) Handler() http.Handler {
 	rt.scriptRoutes(r)
 	// The lock step: the review of the whole script, the handoff notes and the locked versions.
 	rt.scriptLockRoutes(r)
-	r.Post("/v1/admin/video-archetypes", rt.handleCreateArchetype)
-	r.Post("/v1/admin/video-archetypes/{id}/copy", rt.handleCopyArchetype)
-	r.Put("/v1/admin/video-archetypes/{id}", rt.handleUpdateArchetype)
-	r.Delete("/v1/admin/video-archetypes/{id}", rt.handleDeleteArchetype)
 	r.Post("/v1/projects/{project_id}/authoring/story", rt.handleSaveAuthoringStory)
 	r.Post("/v1/projects/{project_id}/authoring/storyboard", rt.handleSaveAuthoringStoryboard)
 	r.Post("/v1/projects/{project_id}/authoring/code", rt.handleSaveAuthoringCode)
 	r.Get("/v1/projects/{project_id}/authoring", rt.handleGetAuthoringState)
-	// The prompt with every {{variable}} already filled in.
-	r.Get("/v1/projects/{project_id}/prompts/{role}", rt.handleRenderPrompt)
-	// The same render for what the browser has in hand but has
-	// not saved (draft topic, pasted script, unapplied subtitle style).
-	r.Post("/v1/prompt-renders", rt.handlePromptRenders)
 	// Starter scripts and hook/end-screen snippets (static text).
 	// Run a step with the API, and tell the GUI whether that
 	// option exists at all before it draws the button.
@@ -221,13 +209,6 @@ type suggestPublishMetadataUseCase interface {
 	Execute(ctx context.Context, projectID string) (*application.SuggestPublishMetadataOutput, error)
 }
 
-// renderPromptUseCase backs GET
-// /v1/projects/{id}/prompts/{role} — the prompt fully substituted, so the
-// Copy button and the server's own generate call use the same text.
-type renderPromptUseCase interface {
-	Execute(ctx context.Context, projectID string, role domain.PromptRole) (application.RenderedPrompt, error)
-}
-
 // saveAuthoringModeUseCase backs PUT
 // /v1/projects/{id}/authoring/mode — the step-1 working mode, stored per
 // project so it survives a reload, another browser and a restart.
@@ -275,12 +256,6 @@ type getAuthoringStateUseCase interface {
 // WithLLMStatus enables GET /v1/llm/status: whether the AI path can be offered.
 func (rt *Router) WithLLMStatus(status llmStatusSource) *Router {
 	rt.llmStatus = status
-	return rt
-}
-
-// WithRenderPrompt enables server-side prompt rendering.
-func (rt *Router) WithRenderPrompt(renderPrompt renderPromptUseCase) *Router {
-	rt.renderPrompt = renderPrompt
 	return rt
 }
 
@@ -599,101 +574,6 @@ func (rt *Router) handleSaveAuthoringMode(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// handleRenderPrompt serves one role's prompt with every {{variable}}
-// already substituted.
-//
-// web-gui's Copy button moves to this endpoint. Before, the browser fetched
-// the raw template and did the substitution itself — which is why the server
-// could not produce a prompt at all, and why the two paths could have drifted
-// once the server started producing them too.
-func (rt *Router) handleRenderPrompt(w http.ResponseWriter, r *http.Request) {
-	if rt.renderPrompt == nil {
-		writeError(w, http.StatusNotFound, "prompt rendering is not enabled")
-		return
-	}
-	projectID := chi.URLParam(r, "project_id")
-	role := chi.URLParam(r, "role")
-	if !domain.ValidPromptRole(role) {
-		writeError(w, http.StatusBadRequest, "unknown role")
-		return
-	}
-	if !domain.IsRenderablePromptRole(role) {
-		writeError(w, http.StatusBadRequest, "role is not renderable")
-		return
-	}
-
-	rendered, err := rt.renderPrompt.Execute(r.Context(), projectID, domain.PromptRole(role))
-	if err != nil {
-		if errors.Is(err, domain.ErrProjectNotFound) {
-			writeError(w, http.StatusNotFound, "project not found")
-			return
-		}
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, rendered)
-}
-
-// promptRenderer is the stateless side of the prompt renderer.
-type promptRenderer interface {
-	Render(ctx context.Context, in application.RenderInput) (application.RenderedPrompt, error)
-}
-
-type promptRenderRequest struct {
-	Role             string `json:"role"`
-	Language         string `json:"language"`
-	Topic            string `json:"topic"`
-	Script           string `json:"script"`
-	PreviousOutput   string `json:"previous_output"`
-	SubtitleMode     string `json:"subtitle_mode"`
-	SubtitleFontSize string `json:"subtitle_font_size"`
-	SubtitlePosition string `json:"subtitle_position"`
-	FormatID         string `json:"format_id"`
-	FormatVersion    int    `json:"format_version"`
-	VoiceID          string `json:"voice_id"`
-	// "long" | "short": which frame {{frame}} and the other frame variables describe.
-	VideoOutputMode string `json:"video_output_mode"`
-	// The project whose approved creative brief fills {{creative_brief}}.
-	ProjectID string `json:"project_id"`
-}
-
-// handlePromptRenders serves POST /v1/prompt-renders: the
-// prompt for one library role with the caller's draft values substituted. It
-// replaces the string assembly web-gui did in the browser, so the text a
-// Creator copies and the text the server sends to the model come from one place.
-func (rt *Router) handlePromptRenders(w http.ResponseWriter, r *http.Request) {
-	renderer, ok := rt.renderPrompt.(promptRenderer)
-	if !ok {
-		writeError(w, http.StatusNotFound, "prompt rendering is not enabled")
-		return
-	}
-	var req promptRenderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	if !domain.ValidPromptRole(req.Role) {
-		writeError(w, http.StatusBadRequest, "unknown role")
-		return
-	}
-	if !domain.IsRenderablePromptRole(req.Role) {
-		writeError(w, http.StatusBadRequest, "role is not renderable")
-		return
-	}
-	rendered, err := renderer.Render(r.Context(), application.RenderInput{
-		Role: domain.PromptRole(req.Role), Language: req.Language, Topic: req.Topic, Script: req.Script,
-		PreviousOutput: req.PreviousOutput, SubtitleMode: req.SubtitleMode,
-		SubtitleFontSize: req.SubtitleFontSize, SubtitlePosition: req.SubtitlePosition,
-		FormatID: req.FormatID, FormatVersion: req.FormatVersion, VoiceID: req.VoiceID,
-		VideoOutputMode: req.VideoOutputMode, ProjectID: req.ProjectID,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, rendered)
 }
 
 // llmStatusResponse tells the GUI whether the "Chạy bằng AI" button has

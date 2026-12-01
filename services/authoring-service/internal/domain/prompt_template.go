@@ -2,8 +2,8 @@ package domain
 
 import "strings"
 
-// PromptRole identifies which stage of the authoring pipeline a
-// template drives: Story Architect → Visual Director → Remotion Engineer.
+// PromptRole identifies which step of the authoring pipeline a prompt
+// drives.
 //
 // Không có vai trò Script Reviewer. Cột review_content và những dòng prompt
 // cũ trong DB được giữ nguyên — không gì đọc chúng, và xoá dữ liệu của Creator
@@ -11,39 +11,21 @@ import "strings"
 type PromptRole string
 
 const (
-	RoleStoryArchitect PromptRole = "story_architect"
-	RoleVisualDirector PromptRole = "visual_director"
-	// The code step: turns the storyboard into a Remotion composition.
-	RoleRemotionEngineer PromptRole = "remotion_engineer"
-
-	// The AI flow ("Chạy bằng AI") has its own prompts; the manual
-	// (Copy) flow keeps the four above untouched. See prompt_template_seeds_ai.go.
-	RoleVisualDirectorAI   PromptRole = "visual_director_ai"
-	RoleRemotionEngineerAI PromptRole = "remotion_engineer_ai"
-
-	// Library roles rendered by POST /v1/prompt-renders. None of them is a step
-	// of the authoring pipeline; each is a "copy this to an external AI" prompt.
-	RoleRemotionAdjust  PromptRole = "remotion_adjust"  // fix an existing Remotion component
-	RoleThumbnailDesign PromptRole = "thumbnail_design" // write an image-generation prompt for the thumbnail
-
 	// The idea step's writer: turns a topic into the creative brief. Filled by
 	// the brief use case with the brief's own values (the Creator's note, the
-	// fields the Creator wrote), so it is not rendered by the generic renderer.
+	// fields the Creator wrote).
 	RoleCreativeBrief PromptRole = "creative_brief"
 
 	// The research step's question writer: turns the approved brief into the
-	// questions to research. Filled by the research use case, so it is not
-	// rendered by the generic renderer.
+	// questions to research. Filled by the research use case.
 	RoleResearchQuestions PromptRole = "research_questions"
 
 	// The text the Creator copies into an outside research tool. Filled by the
-	// research use case with the brief and the questions, so it is not rendered
-	// by the generic renderer.
+	// research use case with the brief and the questions.
 	RoleResearchPrompt PromptRole = "research_prompt"
 
 	// The story step's writer of the story structure. Filled by the story use
-	// case with the brief and the facts, so it is not rendered by the generic
-	// renderer.
+	// case with the brief and the facts.
 	RoleStoryFrame PromptRole = "story_frame"
 
 	// The beat sheet step's writer of the beats; filled by the beat use case
@@ -73,34 +55,6 @@ const (
 	RoleProjectBrief       PromptRole = "project_brief"
 	RoleProjectBriefReview PromptRole = "project_brief_review"
 )
-
-// ValidPromptRole reports whether role is one of the known pipeline roles.
-func ValidPromptRole(role string) bool {
-	switch PromptRole(role) {
-	case RoleStoryArchitect, RoleVisualDirector, RoleRemotionEngineer,
-		RoleVisualDirectorAI, RoleRemotionEngineerAI,
-		RoleRemotionAdjust, RoleThumbnailDesign,
-		RoleIdea, RoleCreativeBrief, RoleResearchQuestions, RoleResearchPrompt,
-		RoleStoryFrame, RoleBeatSheet, RoleScriptWriter, RoleScriptReview, RoleScriptHandoff,
-		RoleProjectIdea, RoleProjectIdeaReview, RoleProjectBrief, RoleProjectBriefReview:
-		return true
-	default:
-		return false
-	}
-}
-
-// IsRenderablePromptRole reports whether role is a known role whose prompt
-// can be rendered with a project's or the Creator's values: every role but
-// the idea and brief writers, the research roles, the story roles, the beat writer and the script writer, whose values come
-// from their own use cases.
-func IsRenderablePromptRole(role string) bool {
-	switch PromptRole(role) {
-	case RoleIdea, RoleCreativeBrief, RoleResearchQuestions, RoleResearchPrompt, RoleStoryFrame, RoleBeatSheet, RoleScriptWriter, RoleScriptReview, RoleScriptHandoff,
-		RoleProjectIdea, RoleProjectIdeaReview, RoleProjectBrief, RoleProjectBriefReview:
-		return false
-	}
-	return ValidPromptRole(role)
-}
 
 // PromptTemplate is one role/language's editable prompt text.
 //
@@ -138,8 +92,8 @@ func RenderPromptTemplate(templateText string, values map[string]string) string 
 // may edit, delete and activate it. There is no version: a Creator's copy is
 // theirs, and the shipped row is simply whatever this binary carries.
 //
-// No language either. Prompts are written in Vietnamese; the language of the
-// narration a video ends up with comes from {{narration_language_rule}}.
+// No language either. Prompts are written in Vietnamese, and a prompt that
+// needs the narration in another language says so in its own text.
 type Prompt struct {
 	ID           string     `json:"id"`
 	Role         PromptRole `json:"role"`

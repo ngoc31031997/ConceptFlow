@@ -39,20 +39,8 @@ CREATE INDEX IF NOT EXISTS project_authoring_topic_lang ON project_authoring (la
 -- Model calls are logged by llm-service in its own database.
 DROP TABLE IF EXISTS llm_usage;
 
--- Video archetypes the Story Architect can be told to make. System rows
--- ship in the binary (read-only); the Creator adds their own.
-CREATE TABLE IF NOT EXISTS video_archetypes (
-    id          TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    code        TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    when_to_use TEXT NOT NULL,
-    playbook    TEXT NOT NULL,
-    is_system   BOOLEAN NOT NULL DEFAULT false,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS video_archetypes_code_key ON video_archetypes (upper(code));
-ALTER TABLE video_archetypes ADD COLUMN IF NOT EXISTS recommended_format_id TEXT NOT NULL DEFAULT '';
+-- Video kinds are not part of this schema; drop the table where a database still has it.
+DROP TABLE IF EXISTS video_archetypes;
 
 -- The code step stored segment by segment, so a
 -- failed or interrupted run keeps what it already wrote. No FK, like

@@ -56,12 +56,6 @@ export interface ProjectDraft {
   backgroundMusicVolume: number;
   videoOutputMode: VideoOutputMode;
   /**
-   * The topic the Creator typed on the outline tab (1a) — kept in the draft
-   * (not local component state) so switching to another tab and back, or a
-   * reload, does not lose it. Never sent to the server on its own; it only
-   * exists to keep filling the story_architect prompt on that tab.
-   */
-  /**
    * copy-prompt-by-hand or call the API, for all four tabs of
    * step 1. See AuthoringMode. Defaults to "manual".
    */

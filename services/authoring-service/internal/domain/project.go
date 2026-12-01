@@ -532,8 +532,7 @@ type AuthoringStepModels struct {
 
 // ModelFor returns the chosen model for one authoring step ("brief", "research",
 // "story_frame", "beat_sheet", "story", "storyboard", "code" or "publish"), or "" for an unrecognised step —
-// callers already validate the step elsewhere (RoleFor), so this never has to
-// reject one.
+// callers validate the step before asking, so this never has to reject one.
 func (m AuthoringStepModels) ModelFor(step string) string {
 	switch step {
 	case "brief":

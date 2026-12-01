@@ -7,8 +7,8 @@ import * as apiClient from "../../src/api/client";
 
 function aPrompt(patch: Partial<apiClient.Prompt> = {}): apiClient.Prompt {
   return {
-    id: "system-story_architect",
-    role: "story_architect",
+    id: "system-idea",
+    role: "idea",
     name: "Mặc định của hệ thống",
     template_text: "PROMPT GỐC CỦA HỆ THỐNG",
     is_system: true,
@@ -73,7 +73,7 @@ describe("PromptSettingsPage — thư viện prompt", () => {
     list.mockResolvedValue([SYSTEM, MINE]);
     fireEvent.click(screen.getByTestId("prompt-copy-button"));
 
-    await waitFor(() => expect(copy).toHaveBeenCalledWith("system-story_architect"));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith("system-idea"));
     await waitFor(() =>
       expect(screen.getByTestId("prompt-template-textarea")).toHaveValue("BẢN CỦA TÔI"),
     );
@@ -137,7 +137,7 @@ describe("PromptSettingsPage — thư viện prompt", () => {
     fireEvent.click(screen.getByTestId("prompt-save-button"));
 
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith("story_architect", "Bản mới", "nội dung"),
+      expect(create).toHaveBeenCalledWith("idea", "Bản mới", "nội dung"),
     );
   });
 
@@ -154,7 +154,7 @@ describe("PromptSettingsPage — thư viện prompt", () => {
     renderPage();
 
     await waitFor(() =>
-      expect(screen.getByTestId("prompt-row-system-story_architect")).toBeInTheDocument(),
+      expect(screen.getByTestId("prompt-row-system-idea")).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByTestId("prompt-role-select"));
     for (const role of [
@@ -173,20 +173,20 @@ describe("PromptSettingsPage — thư viện prompt", () => {
   it("đổi vai trò thì chỉ hiện các dòng của vai trò đó", async () => {
     vi.spyOn(apiClient, "listPrompts").mockResolvedValue([
       SYSTEM,
-      aPrompt({ id: "system-visual_director", role: "visual_director", template_text: "ĐẠO DIỄN" }),
+      aPrompt({ id: "system-beat_sheet", role: "beat_sheet", template_text: "ĐẠO DIỄN" }),
     ]);
     renderPage();
 
     await waitFor(() =>
-      expect(screen.getByTestId("prompt-row-system-story_architect")).toBeInTheDocument(),
+      expect(screen.getByTestId("prompt-row-system-idea")).toBeInTheDocument(),
     );
-    expect(screen.queryByTestId("prompt-row-system-visual_director")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prompt-row-system-beat_sheet")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("prompt-role-select"));
-    fireEvent.click(screen.getByTestId("prompt-role-select-option-visual_director"));
+    fireEvent.click(screen.getByTestId("prompt-role-select-option-beat_sheet"));
     await waitFor(() =>
       expect(screen.getByTestId("prompt-template-textarea")).toHaveValue("ĐẠO DIỄN"),
     );
-    expect(screen.queryByTestId("prompt-row-system-story_architect")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prompt-row-system-idea")).not.toBeInTheDocument();
   });
 });

@@ -35,17 +35,6 @@ const ROLES: { value: PromptRole; label: string }[] = [
   { value: "visual_concept_feasibility", label: "8. Kiểm tra khả thi — AI đánh giá khả năng sản xuất (bước Ngôn ngữ hình ảnh)" },
   { value: "visual_concept_review", label: "Rà soát ngôn ngữ hình ảnh — AI đọc cả tám phần và nêu vấn đề (bước Ngôn ngữ hình ảnh)" },
   { value: "reference_style_youtube", label: "Đọc link YouTube thành mô tả tham chiếu — prompt chép sang AI ngoài (Thư viện tham chiếu)" },
-  { value: "story_architect", label: "1. Story Architect — dựng dàn ý" },
-  { value: "visual_director", label: "2. Visual Director — dựng storyboard" },
-  { value: "remotion_engineer", label: "3. Remotion Engineer — viết code Remotion" },
-  // Ba prompt của luồng "Chạy bằng AI" (không dùng cho nút Copy).
-  { value: "visual_director_ai", label: "AI 2. Visual Director — storyboard dạng JSON" },
-  { value: "remotion_engineer_ai", label: "AI 3. Remotion Engineer — chỉ viết các hàm shot" },
-  // Các prompt "chép sang AI ngoài", do server dựng.
-  { value: "remotion_adjust", label: "Phụ trợ — chuẩn hoá code Remotion có sẵn" },
-  { value: "thumbnail_design", label: "Phụ trợ — prompt sinh ảnh thumbnail" },
-  // Luật AI vẽ hình phải theo, và là luật trang Thư viện hình hiển thị.
-  { value: "illustration_style", label: "Thư viện hình — luật style hình minh hoạ (AI vẽ)" },
 ];
 
 const NEW_ROW = "new";
@@ -54,19 +43,7 @@ const NEW_ROW = "new";
 const PREVIEW_SAMPLE: Record<string, string> = {
   topic: "Vì sao bầu trời có màu xanh",
   url: "(đường link YouTube Creator dán ở Thư viện tham chiếu sẽ hiện ở đây)",
-  video_archetypes: "(danh sách kiểu video và playbook từng kiểu — lấy từ mục Kiểu video — sẽ hiện ở đây)",
-  format_beats: "(danh sách beat của format đã chọn sẽ hiện ở đây)",
-  narration_language_rule: "Toàn bộ lời thoại phải viết bằng TIẾNG VIỆT.",
-  previous_output: "(nội dung bước trước — dàn ý/storyboard/code — sẽ hiện ở đây)",
   script: "(code có sẵn Creator dán vào sẽ hiện ở đây)",
-  subtitle_zone: "(vùng phụ đề theo cấu hình của video sẽ hiện ở đây)",
-  frame: "1920×1080 (ngang)",
-  frame_width: "1920",
-  frame_height: "1080",
-  safe_area: "(96, 96) đến (1824, 984)",
-  frame_rules: "(luật khung dọc — chỉ có khi video là short dọc — sẽ hiện ở đây)",
-  narrate_example: "Nội dung lời thoại cho đoạn này",
-  creative_brief: "(ý tưởng và creative brief đã duyệt, kèm thời lượng mục tiêu, sẽ hiện ở đây)",
   idea: "(ý tưởng đã duyệt ở bước Ý tưởng sẽ hiện ở đây)",
   idea_language: "tiếng Việt",
   current_idea: "(ý tưởng hiện có, khi làm lại, sẽ hiện ở đây)",
@@ -87,7 +64,6 @@ const PREVIEW_SAMPLE: Record<string, string> = {
   answer_note: "(lời nhắc đánh mã tiếp, chỉ có ở prompt bổ sung, sẽ hiện ở đây)",
   facts: "(bảng dữ kiện: mã, loại, nội dung, sẽ hiện ở đây)",
   facts_rule: "(luật về dữ kiện: dùng bảng có sẵn hoặc tự liệt kê, sẽ hiện ở đây)",
-  archetypes: "(các kiểu video có trong bảng Kiểu video sẽ hiện ở đây)",
   approach: "(góc tiếp cận Creator đã chọn, kèm cách kể của kiểu đó, sẽ hiện ở đây)",
   current_frame: "(các ô của khung câu chuyện hiện có sẽ hiện ở đây)",
   fields_to_write: "(các ô AI cần viết lần này sẽ hiện ở đây)",
@@ -108,14 +84,14 @@ function renderPreview(templateText: string): string {
  *
  * Dòng "Hệ thống" đi kèm bản build: chỉ xem và copy, không sửa/xóa. Copy ra
  * thì được một dòng "Của bạn" — sửa, xóa, bật tuỳ ý. Không có version, không
- * có ngôn ngữ riêng: ngôn ngữ lời thoại do `{{narration_language_rule}}` quyết
- * định lúc render.
+ * có ngôn ngữ riêng: prompt cần lời thoại bằng ngôn ngữ nào thì tự ghi trong
+ * nội dung.
  *
  * Cố tình để ngoài luồng wizard của Creator (mục "Cài đặt" riêng) — đây là
  * công cụ cho người vận hành kênh, không phải bước đi qua mỗi lần tạo video.
  */
 export function PromptSettingsPage() {
-  const [role, setRole] = useState<PromptRole>("story_architect");
+  const [role, setRole] = useState<PromptRole>("idea");
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");

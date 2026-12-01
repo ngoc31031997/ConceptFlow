@@ -86,9 +86,6 @@ func TestCheckBeatSheetPassesAGoodSheet(t *testing.T) {
 }
 
 func TestBeatSheetRoleIsShippedAndTakesItsValues(t *testing.T) {
-	if !ValidPromptRole(string(RoleBeatSheet)) || IsRenderablePromptRole(string(RoleBeatSheet)) {
-		t.Fatal("beat_sheet must be a known role filled by its own use case")
-	}
 	out := RenderPromptTemplate(seededText(t, RoleBeatSheet), map[string]string{
 		"topic": "ĐỀ-TÀI", "brief_language": "tiếng Việt", "target": "4–5 phút", "brief": "BRIEF",
 		"story": "STORY", "facts": "FACTS", "current_beats": "b1 (B1)", "kept_beats": "- b1: goal", "redo_note": "GHI-CHÚ",

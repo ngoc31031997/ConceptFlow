@@ -115,14 +115,10 @@ func (p *briefProject) GetStatus(context.Context, string) (domain.ProjectStatus,
 	return p.status, nil
 }
 
-// briefPrompts serves the shipped prompts, plus a story prompt written by the
-// Creator when story is set (no story prompt ships).
-type briefPrompts struct{ story string }
+// briefPrompts serves the shipped prompts.
+type briefPrompts struct{}
 
-func (b briefPrompts) GetActive(_ context.Context, role domain.PromptRole) (domain.Prompt, error) {
-	if role == domain.RoleStoryArchitect && b.story != "" {
-		return domain.Prompt{Role: role, TemplateText: b.story}, nil
-	}
+func (briefPrompts) GetActive(_ context.Context, role domain.PromptRole) (domain.Prompt, error) {
 	for _, p := range domain.SystemPrompts() {
 		if p.Role == role {
 			return p, nil
