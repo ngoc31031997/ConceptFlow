@@ -32,7 +32,7 @@ import {FigureFrameProvider, GroundShadow, Shape} from './material';
 import {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig, isBlinking, rotateAbout, solveRig, type CycleSpec, type MechanismView, type Mood, type P2, type ReachSpec, type RigAction, type RigMotion} from './skeleton';
 import {currentKit} from './kits';
 
-export {GroundShadow};
+export {GroundShadow, Shape};
 
 // --- shared ------------------------------------------------------------------
 

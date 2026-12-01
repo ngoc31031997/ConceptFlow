@@ -1,12 +1,13 @@
-"""Bộ minh hoạ phẳng: code, tài liệu trong prompt và danh sách import
+"""Bộ minh hoạ phẳng: code, linh kiện mô tả cho bộ vẽ và danh sách import
 của Code Merger phải khớp nhau.
 
 Ba nơi cùng mô tả một bộ component:
-  - remotion_project/src/conceptflow-mini/illustration.tsx và scene.tsx — code thật;
-  - rendering/domain/illustration_kit_vi.txt — thứ Kỹ sư Remotion đọc;
+  - remotion_project/src/conceptflow-mini/*.tsx — code thật;
+  - rendering/domain/illustration_helpers/illustration_helpers_vi.txt — linh kiện bộ vẽ
+    đọc, chia nhóm theo module để model import đúng nơi;
   - llm-service/app/pipeline/merger.py ILLUSTRATION_KIT — thứ khung code import sẵn.
-Lệch một trong ba là: model gọi một component không tồn tại (build lỗi), hoặc có
-component mà không ai biết để dùng (vẽ tay lại thứ đã có).
+Lệch là: model import một tên từ module không xuất nó (tsc từ chối), hoặc gọi một
+component không tồn tại.
 """
 
 import re
@@ -22,12 +23,8 @@ SERVICES = RENDERING.parent
 KIT = RENDERING / "remotion_project" / "src" / "conceptflow-mini" / "illustration.tsx"
 SCENE = KIT.with_name("scene.tsx")
 BACKDROPS = KIT.with_name("backdrops.tsx")
-DOC = Path(__file__).resolve().parents[2] / "domain" / "illustration_kit_vi.txt"
+HELPERS_DOC = RENDERING / "domain" / "illustration_helpers" / "illustration_helpers_vi.txt"
 MERGER = SERVICES / "llm-service" / "app" / "pipeline" / "merger.py"
-
-# Tên thẻ JSX hợp lệ trong tài liệu mà không thuộc bộ minh hoạ.
-NOT_KIT_TAGS = {"AbsoluteFill"}
-
 
 # Linh kiện để vẽ hình mới, không phải hình để đặt lên khung.
 HELPERS = {"Figure", "HeldAt"}
@@ -84,14 +81,27 @@ def test_bo_minh_hoa_co_du_cac_hinh_toi_thieu():
     assert {"Backdrop", "Panel", "Person", "Tooth", "Germ", "Toothbrush", "Candy", "Bubble"} <= kit_exports()
 
 
-@pytest.mark.skipif(not DOC.exists(), reason="authoring-service không có trong cây này")
-def test_moi_component_deu_duoc_mo_ta_trong_prompt_va_nguoc_lai():
-    doc = DOC.read_text(encoding="utf-8")
-    exports = kit_exports()
-    exports |= scene_exports()[0] | backdrop_exports() | rig_exports() | kit_module_components()
-    documented = set(re.findall(r"<([A-Z]\w*)", doc)) - NOT_KIT_TAGS
-    assert exports - documented == set(), "component chưa có trong illustration_kit_vi.txt"
-    assert documented - exports == set(), "prompt nhắc tới component không tồn tại"
+def exported_names(module: str) -> set[str]:
+    """Mọi tên một module conceptflow-mini xuất ra, kể cả tên xuất lại bằng `export {..}`."""
+    text = KIT.with_name(f"{module}.tsx").read_text(encoding="utf-8")
+    names = set(re.findall(r"^export (?:function|const|type|interface) (\w+)", text, re.M))
+    for group in re.findall(r"^export (?:type )?\{([^}]*)\}", text, re.M):
+        names |= {n.strip().split(" as ")[-1] for n in group.split(",") if n.strip()}
+    return names
+
+
+def test_moi_linh_kien_cua_bo_ve_import_duoc_tu_module_ghi_o_nhom_cua_no():
+    groups = re.split(r"^Từ '\./conceptflow-mini/(\w+)':\n", HELPERS_DOC.read_text(encoding="utf-8"), flags=re.M)
+    assert len(groups) > 1, "illustration_helpers_vi.txt không còn chia nhóm theo module"
+    for module, body in zip(groups[1::2], groups[2::2]):
+        tags = set(re.findall(r"<([A-Z]\w*)", body))
+        assert tags, module
+        assert tags - exported_names(module) == set(), f"'{module}' không xuất các tên này"
+
+
+def test_illustration_xuat_lai_linh_kien_cua_material():
+    # Model hay viết `import {Shape} from './conceptflow-mini/illustration'`; tên đó phải dùng được.
+    assert {"Shape", "GroundShadow"} <= exported_names("illustration")
 
 
 @pytest.mark.skipif(not MERGER.exists(), reason="llm-service không có trong cây này")
