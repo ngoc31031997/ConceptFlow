@@ -1,10 +1,9 @@
-Linh kiện dùng chung, import từ './conceptflow-mini/illustration' (KHÔNG import gì khác ngoài 'react' và 'remotion'):
+Linh kiện của kit, chia theo module. Mỗi tên chỉ import từ đúng module ghi ở đầu nhóm của nó (KHÔNG import gì khác ngoài 'react', 'remotion' và các module này).
 
+Từ './conceptflow-mini/illustration':
 - <Figure {...fig} size={fig.size ?? <cỡ mặc định px>} vw={<rộng hộp>} vh={<cao hộp>}>...</Figure> — BẮT BUỘC bọc toàn bộ hình. Tự đặt hình theo x, y (tâm), size (cạnh dài), rotate, flip, scale, opacity. Toạ độ bên trong là toạ độ của hộp vw × vh.
 - type FigureProps — { x?, y?, size?, rotate?, flip?, scale?, opacity?, still? }. Component nhận ...fig: FigureProps và truyền nguyên cho Figure.
-- <Face mood={mood} blink={blink} talking={false} frame={frame} cx={..} cy={..} glasses={false} /> — khuôn mặt chuẩn của kênh (mắt chấm, lông mày, má hồng, miệng theo mood; mood 'pain'/'worried' có giọt mồ hôi). Mặt rộng khoảng 80 đơn vị, cao khoảng 50, tâm tại (cx, cy). CHỈ dùng cho vật được nhân hoá mà mô tả hình yêu cầu có mặt (luật S13); KHÔNG dùng cho con vật (tự vẽ mặt đúng loài, luật S15) và không gắn cho đồ vật, công trình, thiên nhiên.
 - type Mood — 'neutral' | 'happy' | 'sad' | 'worried' | 'surprised' | 'pain' | 'angry'.
-- <GroundShadow cx={..} cy={..} rx={..} /> — bóng đổ elip dưới vật đứng trên sàn.
 - useBlink(still: boolean, phase: number): boolean — true trong vài frame mỗi khoảng 3 giây (chớp mắt).
 - phaseOf(x, y): number — độ lệch pha theo vị trí, để hai hình cùng loại không chớp/nhún cùng lúc. Dùng: phaseOf(fig.x ?? 960, fig.y ?? 540).
 - shadeOf(hex, amount): string — màu tối hơn (amount âm, vd -0.12) hoặc sáng hơn (dương). Dùng cho mảng bóng.
@@ -17,4 +16,14 @@ Linh kiện dùng chung, import từ './conceptflow-mini/illustration' (KHÔNG i
   <ellipse cx={100} cy={100} rx={90} ry={90} fill={`url(#${glow})`} />
   <rect x={40} y={40} width={120} height={120} rx={36} fill={`url(#${shade})`} />
 - Hằng màu: INK (#3A1F4B, nét và mắt), WHITE, SHADE (đen dùng cho bóng với opacity thấp), BLUSH.
+
+Từ './conceptflow-mini/material':
+- <Shape material="…" color={…} d="…" | ellipse={{cx, cy, rx, ry}} | rect={{x, y, w, h}} | capsule={{x1, y1, x2, y2, r}} /> — khối chính của hình; kit tự tính bóng, viền sáng, điểm bóng, vân theo nguồn sáng của cảnh. material: matte, glossy, metal, glass, skin, fur, fabric, wood, stone, organic, leaf, liquid, emissive. Tuỳ chọn: depth (0 = mảnh phẳng, 1 = khối tròn đầy), glow (cho emissive), opacity.
+- <GroundShadow cx={..} cy={..} rx={..} /> — bóng đổ elip dưới vật đứng trên sàn.
+
+Từ './conceptflow-mini/skeleton':
+- <Rig skeleton="…" height={..} mood={..} still={..}> + <Bone name="…" pivot={[x, y]}> — bộ xương cho nhân vật và con vật: humanoid, quadruped, bird, fish, insect, worm; xương lồng nhau theo cây của bộ xương, thiếu xương bắt buộc là lỗi.
+- <Eyes cx cy gap />, <Brows cx cy gap />, <Mouth cx cy talking /> — mắt, lông mày, miệng chuẩn của kênh, biểu cảm theo mood, tự chớp mắt. Trong <Rig> chúng lấy mood của Rig; ngoài Rig thì truyền mood={mood} phase={phaseOf(...)} still={fig.still}. CHỈ dùng cho vật được nhân hoá mà mô tả hình yêu cầu có mặt (luật S13); KHÔNG dùng cho con vật (tự vẽ mặt đúng loài, luật S15) và không gắn cho đồ vật, công trình, thiên nhiên.
+- <Mechanism view> + <Part name pivot motion speed angle offset inside casing explode> — máy móc: motion 'rotate' | 'hinge' | 'slide' | 'none'.
+
 - Từ 'remotion' chỉ dùng: useCurrentFrame, interpolate, spring, Easing.
