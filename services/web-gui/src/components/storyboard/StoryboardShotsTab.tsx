@@ -400,6 +400,12 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
   const approvedShots = unit.shots.filter((s) => s.status === "approved").length;
   const hasApproved = approvedShots > 0;
 
+  /** Opens or folds the unit together with its shots, so one "Mở" shows the frames at once. */
+  function setUnitOpen(open: boolean) {
+    onToggle(unit.unit_id, open);
+    for (const s of unit.shots) onToggle(s.shot_id, open);
+  }
+
   const summary = (
     <div className={styles.unit}>
       <div className={styles.folded} data-testid={testId}>
@@ -408,7 +414,7 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
           {unit.communication_goal} · {unit.shots.length} shot
         </span>
         <span className={`${researchStyles.chip} ${researchStyles.chipOk}`}>Unit đã duyệt</span>
-        <Button variant="view" onClick={() => onToggle(unit.unit_id, true)} data-testid={`${testId}-open`}>
+        <Button variant="view" onClick={() => setUnitOpen(true)} data-testid={`${testId}-open`}>
           Mở
         </Button>
       </div>
@@ -467,7 +473,7 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
             {unit.approved && (
               <Button
                 variant="ghost"
-                onClick={() => onToggle(unit.unit_id, false)}
+                onClick={() => setUnitOpen(false)}
                 data-testid={`${testId}-fold`}
               >
                 Thu gọn

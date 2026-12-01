@@ -1106,12 +1106,20 @@ describe("StoryboardStepPage", () => {
       expect(screen.queryByTestId("sb-shot-SH-001")).toBeNull();
       expect(screen.getByTestId("sb-shot-SH-002-open")).toBeInTheDocument();
       expect(screen.getByTestId("sb-shot-SH-003")).toBeInTheDocument();
+      // One click on the unit shows its approved shots open, frames included.
       fireEvent.click(screen.getByTestId("sb-unit-VP-001-open"));
-      expect(screen.getByTestId("sb-shot-SH-001-open")).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId("sb-shot-SH-001-open"));
       expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
+      expect(screen.queryByTestId("sb-shot-SH-001-open")).toBeNull();
+      // A shot still folds on its own inside the open unit, and opens again on demand.
       fireEvent.click(screen.getByTestId("sb-shot-SH-001-fold"));
       await waitFor(() => expect(screen.queryByTestId("sb-shot-SH-001-frame")).toBeNull());
+      fireEvent.click(screen.getByTestId("sb-shot-SH-001-open"));
+      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
+      // Folding the unit folds its shots too, so the next open shows them open again.
+      fireEvent.click(screen.getByTestId("sb-unit-VP-001-fold"));
+      await waitFor(() => expect(screen.queryByTestId("sb-shot-SH-001-frame")).toBeNull());
+      fireEvent.click(screen.getByTestId("sb-unit-VP-001-open"));
+      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
     });
 
     it("folds a beat once every unit is approved", async () => {
