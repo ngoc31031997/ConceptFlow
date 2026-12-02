@@ -99,6 +99,31 @@ def test_moi_linh_kien_cua_bo_ve_import_duoc_tu_module_ghi_o_nhom_cua_no():
         assert tags - exported_names(module) == set(), f"'{module}' không xuất các tên này"
 
 
+def _string_union(source: str, type_name: str) -> set[str]:
+    """Giá trị của `export type <type_name> = 'a' | 'b' | ...;` trong source."""
+    found = re.search(rf"^export type {type_name} = ([^;]+);", source, re.M)
+    assert found, f"skeleton.tsx không còn khai báo {type_name}"
+    return set(re.findall(r"'([^']+)'", found.group(1)))
+
+
+def test_dong_mechanism_cua_bo_ve_ghi_dung_gia_tri_va_kieu_prop_cua_code():
+    # Dòng mô tả chỉ có tên prop thì model đoán giá trị (view="front", inside="…") và tsc từ chối.
+    source = KIT.with_name("skeleton.tsx").read_text(encoding="utf-8")
+    line = next(ln for ln in HELPERS_DOC.read_text(encoding="utf-8").splitlines() if ln.startswith("- <Mechanism"))
+    for type_name in ("MechanismView", "PartMotion"):
+        values = _string_union(source, type_name)
+        assert values, type_name
+        missing = {v for v in values if f'"{v}"' not in line}
+        assert missing == set(), f"dòng <Mechanism> thiếu giá trị {type_name}: {missing}"
+    part_props = re.search(r"^export function Part\(\{.*?\}: \{(.*?)\}\)", source, re.M | re.S)
+    assert part_props, "skeleton.tsx không còn khai báo props của Part"
+    flags = set(re.findall(r"(\w+)\?: boolean;", part_props.group(1)))
+    assert flags == {"inside", "casing"}, flags
+    said = re.search(r"([^.]*) là cờ đúng/sai", line)
+    assert said, "dòng <Mechanism> phải nói các prop boolean của Part là cờ đúng/sai"
+    assert {f for f in flags if f not in said.group(1)} == set(), said.group(1)
+
+
 def test_illustration_xuat_lai_linh_kien_cua_material():
     # Model hay viết `import {Shape} from './conceptflow-mini/illustration'`; tên đó phải dùng được.
     assert {"Shape", "GroundShadow"} <= exported_names("illustration")
