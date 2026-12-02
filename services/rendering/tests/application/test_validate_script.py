@@ -6,8 +6,12 @@ import dataclasses
 
 import pytest
 
-from application.validate_script import ScriptValidationError, ValidateScriptUseCase
+from pathlib import Path
+
+from adapters.rendering.material_table import MaterialTableError
+from application.validate_script import ScriptValidationError, ValidateScriptUseCase, ValueTables
 from domain.errors import UnsupportedEngineError
+from domain.kits import load_skeletons, load_vocabulary
 from domain.models import DryRunResult, ScriptRenderRequest
 from domain.ports import ScriptRendererPort
 
@@ -105,3 +109,45 @@ def test_khong_tim_thay_composition_la_loi_validate():
         )
 
     assert renderer.dry_runs == []
+
+
+class FakeMaterials:
+    def __init__(self, names=("matte", "glass"), error=None):
+        self.names, self.error = names, error
+
+    def current(self):
+        if self.error:
+            raise self.error
+        return [{"name": n} for n in self.names]
+
+
+def value_tables(materials=None):
+    project = Path(__file__).resolve().parents[2] / "remotion_project"
+    return ValueTables(load_vocabulary(project), load_skeletons(project), materials or FakeMaterials())
+
+
+WITH_RUN_POSE = VALID + '<Person x={960} y={600} size={420} pose="run" />\n'
+WITH_GOOD_POSE = VALID + '<Person x={960} y={600} size={420} pose="wave" />\n'
+
+
+def test_a_value_outside_the_kit_blocks_before_the_dry_pass_with_the_valid_values():
+    renderer = FakeRenderer()
+    use_case = ValidateScriptUseCase(renderer, values=value_tables())
+    with pytest.raises(ScriptValidationError) as caught:
+        use_case.validate(make_request(WITH_RUN_POSE))
+    assert renderer.dry_runs == []
+    [issue] = caught.value.issues
+    assert issue.message.startswith("[V1] <Person> pose \"run\"") and "wave" in issue.message
+    assert issue.line == 5
+
+
+def test_values_the_kit_has_pass_the_value_rule():
+    result = ValidateScriptUseCase(FakeRenderer(), values=value_tables()).validate(make_request(WITH_GOOD_POSE))
+    assert result.warnings == []
+
+
+def test_an_unreadable_material_table_is_a_warning_not_a_silent_pass():
+    tables = value_tables(FakeMaterials(error=MaterialTableError("database down")))
+    result = ValidateScriptUseCase(FakeRenderer(), values=tables).validate(make_request(WITH_GOOD_POSE))
+    [warning] = result.warnings
+    assert not warning.is_blocking and "KHÔNG kiểm tra được" in warning.message and "database down" in warning.message

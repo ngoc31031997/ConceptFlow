@@ -93,6 +93,7 @@ Sự kiện theo thứ tự thời gian. Mỗi dòng là một JSON có trườn
 ## Diagnostic của `rendering`
 `POST /v1/check/remotion` trả thêm `rule` cho mỗi diagnostic (chỉ thêm trường, bên gọi cũ bỏ qua được):
 - lỗi bố cục: tên luật, ví dụ `safe_area`, `subtitle_zone`, `text_overflow`;
+- lỗi giá trị: `V1` — một prop của kit nhận chữ không có trong danh sách của nó (material, mood, pose, skeleton, tên xương, view, motion...). `message` có dạng `[V1] <Person> pose "run" không có (có: stand, sit, ...)`, nghĩa là liệt kê các giá trị hợp lệ; `line` là dòng của prop. Kiểm này chạy trước tsc và dừng ở đó khi có lỗi. Bước kiểm trước TTS (`validate_script`) chạy cùng luật V1 và báo cùng câu; bảng vật liệu không đọc được thì chỉ kiểm tên vật liệu bị bỏ, kèm một cảnh báo nói rõ điều đó;
 - lỗi tsc: mã lỗi, ví dụ `TS2322`;
 - lỗi lint: `""`.
 

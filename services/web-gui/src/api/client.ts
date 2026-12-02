@@ -28,12 +28,15 @@ export class ApiError extends Error {
   readonly diagnostics?: CodeDiagnostic[];
   /** HTTP status of the refusal, when there was a response at all. */
   readonly status?: number;
+  /** Hình và tài sản còn dùng thứ bị xoá, khi máy chủ từ chối xoá vật liệu (409). */
+  readonly usedBy?: MaterialUsage[];
 
-  constructor(message: string, code?: string, diagnostics?: CodeDiagnostic[], status?: number) {
+  constructor(message: string, code?: string, diagnostics?: CodeDiagnostic[], status?: number, usedBy?: MaterialUsage[]) {
     super(message);
     this.code = code;
     this.diagnostics = diagnostics;
     this.status = status;
+    this.usedBy = usedBy;
   }
 }
 
@@ -162,12 +165,13 @@ export async function uploadMusic(projectId: string, file: File): Promise<MusicU
 
 async function parseError(
   response: Response,
-): Promise<{ message: string; code?: string; diagnostics?: CodeDiagnostic[] }> {
+): Promise<{ message: string; code?: string; diagnostics?: CodeDiagnostic[]; usedBy?: MaterialUsage[] }> {
   try {
     const body = await response.json();
     const code = typeof body?.code === "string" ? body.code : undefined;
     const diagnostics = Array.isArray(body?.diagnostics) ? (body.diagnostics as CodeDiagnostic[]) : undefined;
-    if (typeof body?.error === "string") return { message: body.error, code, diagnostics };
+    const usedBy = Array.isArray(body?.used_by) ? (body.used_by as MaterialUsage[]) : undefined;
+    if (typeof body?.error === "string") return { message: body.error, code, diagnostics, usedBy };
     return {
       message: body?.error?.message ?? body?.error_message ?? GENERIC_CONNECTION_ERROR,
       code,
@@ -197,8 +201,8 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     if (init?.signal?.aborted) throw new RequestCancelledError();
-    const { message, code, diagnostics } = await parseError(response);
-    throw new ApiError(message, code, diagnostics, response.status);
+    const { message, code, diagnostics, usedBy } = await parseError(response);
+    throw new ApiError(message, code, diagnostics, response.status, usedBy);
   }
   // 202 (a job accepted) carries no body either.
   if (response.status === 204 || response.status === 202) {
@@ -786,6 +790,118 @@ export function tryIllustration(name: string, code: string, refId: string): Prom
     headers: JSON_HEADERS,
     body: JSON.stringify({ name, code, ref_id: refId }),
   });
+}
+
+/**
+ * Dựng thử một hình mẫu cố định (không lưu) để xem một vật liệu trông ra sao.
+ * Code hỏng → ApiError có `diagnostics`.
+ */
+export function tryIllustrationSample(name: string, code: string, refId: string): Promise<IllustrationTry> {
+  return apiFetch<IllustrationTry>("/v1/illustration-tries", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ name, code, kind: "figure", detail_level: "rich", ref_id: refId }),
+  });
+}
+
+// --- Vật liệu và hướng dẫn bộ vẽ (rendering, docs/contracts/illustration-library-v1.md) ---
+
+export const MATERIAL_GROUPS = ["surface", "metal", "transparent", "living", "material", "nature", "light"] as const;
+export type MaterialGroup = (typeof MATERIAL_GROUPS)[number];
+export const SPECULAR_CHANNELS = ["none", "glossy", "metal", "glass"] as const;
+export type SpecularChannel = (typeof SPECULAR_CHANNELS)[number];
+export const TEXTURE_CHANNELS = ["none", "fur", "fabric", "wood", "stone", "organic", "leaf"] as const;
+export type TextureChannel = (typeof TEXTURE_CHANNELS)[number];
+
+/** Tên nhóm vật liệu hiện cho Creator, theo thứ tự cố định của bộ vẽ. */
+export const MATERIAL_GROUP_TITLES: Record<MaterialGroup, string> = {
+  surface: "bề mặt",
+  metal: "kim loại",
+  transparent: "trong suốt",
+  living: "sinh vật",
+  material: "vật liệu",
+  nature: "tự nhiên",
+  light: "phát sáng",
+};
+
+/** Hồ sơ một vật liệu của `<Shape material="…">`. */
+export interface Material {
+  name: string;
+  label: string;
+  group: MaterialGroup;
+  ai_description: string;
+  specular_channel: SpecularChannel;
+  specular_scale: number;
+  texture_channel: TextureChannel;
+  texture_scale: number;
+  grain_frequency: number;
+  thin: boolean;
+  emissive: boolean;
+  softness: number;
+  position: number;
+  is_system: boolean;
+  is_modified: boolean;
+}
+
+/** Phần Creator sửa được của một vật liệu; `PUT` thay cả hồ sơ nên luôn gửi đủ. */
+export type MaterialInput = Omit<Material, "position" | "is_system" | "is_modified"> & { position?: number };
+
+/** Một hình hoặc tài sản còn dùng vật liệu. */
+export interface MaterialUsage {
+  id: string;
+  name: string;
+}
+
+export async function listMaterials(): Promise<Material[]> {
+  return (await apiFetch<{ materials: Material[] }>("/v1/materials")).materials;
+}
+
+export function createMaterial(input: MaterialInput): Promise<Material> {
+  return apiFetch<Material>("/v1/admin/materials", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+}
+
+export function updateMaterial(name: string, input: MaterialInput): Promise<Material> {
+  return apiFetch<Material>(`/v1/admin/materials/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(input),
+  });
+}
+
+/** Xoá vật liệu của Creator; còn dùng → ApiError 409 có `usedBy`. */
+export async function deleteMaterial(name: string): Promise<void> {
+  await apiFetch<undefined>(`/v1/admin/materials/${encodeURIComponent(name)}`, { method: "DELETE" });
+}
+
+export function resetMaterial(name: string): Promise<Material> {
+  return apiFetch<Material>(`/v1/admin/materials/${encodeURIComponent(name)}/reset`, { method: "POST" });
+}
+
+export type DrawerGuideKind = "figure" | "backdrop";
+
+/** Câu chữ hướng dẫn linh kiện chèn vào `{{helpers}}` của prompt bộ vẽ. */
+export interface DrawerGuide {
+  kind: DrawerGuideKind;
+  template_text: string;
+  system_text: string;
+  is_default: boolean;
+  variables: string[];
+}
+
+export async function listDrawerGuides(): Promise<DrawerGuide[]> {
+  return (await apiFetch<{ guides: DrawerGuide[] }>("/v1/drawer-guides")).guides;
+}
+
+export function updateDrawerGuide(kind: DrawerGuideKind, templateText: string): Promise<DrawerGuide> {
+  return apiFetch<DrawerGuide>(`/v1/admin/drawer-guides/${kind}`, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ template_text: templateText }),
+  });
+}
+
+export function resetDrawerGuide(kind: DrawerGuideKind): Promise<DrawerGuide> {
+  return apiFetch<DrawerGuide>(`/v1/admin/drawer-guides/${kind}/reset`, { method: "POST" });
 }
 
 export function createIllustration(input: IllustrationInput): Promise<Illustration> {

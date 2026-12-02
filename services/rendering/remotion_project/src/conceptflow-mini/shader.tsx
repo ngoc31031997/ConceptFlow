@@ -11,8 +11,9 @@ import React from 'react';
 import {useCurrentFrame, useVideoConfig} from 'remotion';
 import {parseHex} from './film';
 import {useLayerBox} from './scene';
+import {SHADER_NAMES as SHADER_NAME_LIST} from './vocabulary';
 
-export type ShaderName = 'sky' | 'nebula' | 'water' | 'caustics' | 'fog' | 'godrays' | 'tissue' | 'aurora';
+export type ShaderName = (typeof SHADER_NAME_LIST)[number];
 
 const HEADER = `#version 300 es
 precision highp float;
@@ -129,7 +130,7 @@ export function shaderSource(name: ShaderName): string {
 }
 
 /** Names of the shaders this kit offers. */
-export const SHADER_NAMES = Object.keys(BODIES) as ShaderName[];
+export const SHADER_NAMES = SHADER_NAME_LIST;
 
 const VERTEX = `#version 300 es
 in vec2 a;

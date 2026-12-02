@@ -14,6 +14,7 @@ from adapters.storage.storyboard_files import StoryboardFiles
 from application.storyboard import Storyboard
 from domain.project_asset import AssetStatus, ProjectAsset
 from domain.storyboard import build_frame_request
+from tests.material_fixtures import StaticMaterialTable
 from tests.project_asset_fakes import FakeAssetRepo
 from tests.storyboard_fakes import FakeStoryboardRepo
 
@@ -62,7 +63,7 @@ def _png_size(path: Path) -> tuple[int, int]:
 
 @needs_browser
 def test_khung_ba_hinh_va_ba_kieu_nhan_ra_png_1280x720_va_tu_choi_gia_tri_la(tmp_path):
-    previewer = IllustrationPreviewer(PROJECT, timeout_seconds=240)
+    previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
     try:
         out = tmp_path / "frame.png"
         previewer.frame(_spec(), str(out))
@@ -88,7 +89,7 @@ async def test_use_case_draws_a_real_frame_from_approved_assets_and_caches_it(tm
         assets.rows[("p1", asset_id)] = ProjectAsset(
             project_id="p1", asset_id=asset_id, concept_id="C1", name=name, code=code, tier=tier, version=1,
             status=AssetStatus.APPROVED)
-    previewer = IllustrationPreviewer(PROJECT, timeout_seconds=240)
+    previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
     files = StoryboardFiles(tmp_path)
     storyboard = Storyboard(FakeStoryboardRepo(), assets, files, previewer, asyncio.Semaphore(1))
     request = build_frame_request(

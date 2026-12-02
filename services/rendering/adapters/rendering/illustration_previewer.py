@@ -3,6 +3,8 @@
 Giống TypeScriptChecker: một tiến trình Node sống lâu
 (`remotion_project/illustration_preview.mjs`) đóng gói host và mở trình duyệt
 MỘT lần, rồi mỗi yêu cầu chỉ tốn một lần dựng. Một yêu cầu một lúc.
+
+Mỗi yêu cầu mang `kit` và bộ vật liệu (`materials`), đọc lại từ bảng `materials` mỗi lần dựng.
 """
 
 from __future__ import annotations
@@ -19,7 +21,9 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from adapters.rendering.material_table import MaterialTableError
 from adapters.rendering.typescript_checker import _pump
+from application.illustration_ports import MaterialTablePort
 
 
 class IllustrationPreviewError(RuntimeError):
@@ -35,8 +39,12 @@ class PreviewResult:
 
 
 class IllustrationPreviewer:
-    def __init__(self, project_dir: str | Path, timeout_seconds: int = 180, node: str = "node") -> None:
+    def __init__(
+        self, project_dir: str | Path, materials: MaterialTablePort, timeout_seconds: int = 180,
+        node: str = "node",
+    ) -> None:
         self._dir = Path(project_dir)
+        self._materials = materials
         self._timeout = timeout_seconds
         self._node = node
         self._lock = threading.Lock()
@@ -96,16 +104,27 @@ class IllustrationPreviewer:
             if match(reply):
                 return reply
 
+    def materials(self) -> list[dict]:
+        """Bộ vật liệu mà lượt dựng tiếp theo dùng; không đọc được thì ném IllustrationPreviewError."""
+        try:
+            return self._materials.current()
+        except MaterialTableError as exc:
+            raise IllustrationPreviewError(str(exc)) from exc
+
     def preview(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure",
     ) -> PreviewResult:
+        materials = self.materials()
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
                 self._start()
             assert self._proc is not None and self._proc.stdin is not None
             rid = uuid.uuid4().hex
-            msg = {"id": rid, "kit": kit, "name": name, "props": props or {}, "gif": gif, "kind": kind}
+            msg = {
+                "id": rid, "kit": kit, "materials": materials, "name": name, "props": props or {}, "gif": gif,
+                "kind": kind,
+            }
             if code:
                 msg["code"] = code
             try:
@@ -120,16 +139,20 @@ class IllustrationPreviewer:
         return PreviewResult(False, error=str(reply.get("error", "lỗi không rõ")))
 
     def still(
-        self, kit: dict, composition: str, output: str, frame: int = 10, props: dict | None = None,
+        self, kit: dict, materials: list[dict], composition: str, output: str, frame: int = 10,
+        props: dict | None = None,
     ) -> None:
-        """Dựng một khung của composition mẫu `composition` ra file `output` (PNG)."""
+        """Dựng một khung của composition mẫu `composition` ra file `output` (PNG).
+
+        Bộ vật liệu do người gọi đưa (lấy từ `materials()`), để khoá cache của ảnh và ảnh dựng ra
+        dùng cùng một bộ."""
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
                 self._start()
             assert self._proc is not None and self._proc.stdin is not None
             rid = uuid.uuid4().hex
             msg = {
-                "id": rid, "op": "still", "kit": kit, "composition": composition,
+                "id": rid, "op": "still", "kit": kit, "materials": materials, "composition": composition,
                 "frame": frame, "props": props or {}, "output": output,
             }
             try:
@@ -147,13 +170,15 @@ class IllustrationPreviewer:
 
         `spec` mang kit, background, placements (mỗi cái có `asset_id`), camera_view, text_color và
         on_screen_text: mỗi nhãn `{text, min_px, target, style}`, `target` là `asset_id` của một placement.
+        Bộ vật liệu được đọc ở đây và gửi kèm.
         """
+        materials = self.materials()
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
                 self._start()
             assert self._proc is not None and self._proc.stdin is not None
             rid = uuid.uuid4().hex
-            msg = {**spec, "id": rid, "op": "frame", "output": output}
+            msg = {**spec, "materials": materials, "id": rid, "op": "frame", "output": output}
             try:
                 self._proc.stdin.write(json.dumps(msg) + "\n")
                 self._proc.stdin.flush()

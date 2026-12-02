@@ -1,0 +1,93 @@
+{
+  "MOODS": [
+    "neutral",
+    "happy",
+    "sad",
+    "worried",
+    "surprised",
+    "pain",
+    "angry"
+  ],
+  "MECHANISM_VIEWS": [
+    "outside",
+    "cutaway",
+    "exploded"
+  ],
+  "PART_MOTIONS": [
+    "rotate",
+    "hinge",
+    "slide",
+    "none"
+  ],
+  "PERSON_POSES": [
+    "stand",
+    "sit",
+    "wave",
+    "point",
+    "think",
+    "cheer",
+    "ouch",
+    "shrug",
+    "walk",
+    "hold",
+    "reach",
+    "crouch",
+    "jump",
+    "lookUp"
+  ],
+  "PERSON_AGES": [
+    "child",
+    "adult",
+    "elder"
+  ],
+  "PERSON_OUTFITS": [
+    "shirt",
+    "coat",
+    "dress"
+  ],
+  "HAIR_STYLES": [
+    "short",
+    "long",
+    "bald",
+    "bun"
+  ],
+  "PERSON_FRAMINGS": [
+    "full",
+    "bust"
+  ],
+  "CYCLE_NAMES": [
+    "walk",
+    "run",
+    "fly",
+    "swim",
+    "crawl"
+  ],
+  "HAND_POSES": [
+    "open",
+    "point",
+    "grip",
+    "pinch",
+    "count"
+  ],
+  "SHADER_NAMES": [
+    "sky",
+    "nebula",
+    "water",
+    "caustics",
+    "fog",
+    "godrays",
+    "tissue",
+    "aurora"
+  ],
+  "BACKDROP_LAYERS": [
+    "sky",
+    "far",
+    "mid",
+    "near"
+  ],
+  "DETAIL_LEVELS": [
+    "rich",
+    "medium",
+    "silhouette"
+  ]
+}

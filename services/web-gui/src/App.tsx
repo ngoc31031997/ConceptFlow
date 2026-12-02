@@ -14,6 +14,7 @@ import { ResultPage } from "./pages/ResultPage";
 import { PublishPage } from "./pages/PublishPage";
 import { OAuthCallbackPage } from "./pages/OAuthCallbackPage";
 import { VideoListPage } from "./pages/VideoListPage";
+import { MaterialSettingsPage } from "./pages/MaterialSettingsPage";
 import { IllustrationLibraryPage } from "./pages/IllustrationLibraryPage";
 import { PromptSettingsPage } from "./pages/PromptSettingsPage";
 import { JournalPage } from "./pages/JournalPage";
@@ -90,6 +91,7 @@ export function App() {
             <Route path="/settings/ai-model" element={<AiModelSettingsPage />} />
             {/* The illustration library, folders of reviewed drawings. */}
             <Route path="/settings/illustrations" element={<IllustrationLibraryPage />} />
+            <Route path="/settings/materials" element={<MaterialSettingsPage />} />
             <Route path="/settings/reference-styles" element={<ReferenceLibraryPage />} />
 
             {/* Bước 4 (chạy thử + duyệt dàn ý) và bước 5 (sản xuất)

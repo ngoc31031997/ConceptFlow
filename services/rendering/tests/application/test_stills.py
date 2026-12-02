@@ -8,16 +8,23 @@ import pytest
 from application.stills import StillsUseCase
 from domain.kit import InvalidKitError
 from tests.kit_fixtures import phatsang_kit
+from tests.material_fixtures import system_materials_prop
 
 
 class FakeRenderer:
-    """Writes a PNG-looking file where it is told to, and counts the renders."""
+    """Writes a PNG-looking file where it is told to, and counts the renders.
+
+    `table` is the material table it reports; a test edits it to stand for an edit in the database."""
 
     def __init__(self):
         self.calls = []
+        self.table = system_materials_prop()
 
-    def still(self, kit, composition, output, frame=10, props=None):
-        self.calls.append((kit, composition, frame, props))
+    def materials(self):
+        return [dict(m) for m in self.table]
+
+    def still(self, kit, materials, composition, output, frame=10, props=None):
+        self.calls.append((kit, materials, composition, frame, props))
         with open(output, "wb") as f:
             f.write(b"\x89PNG-" + composition.encode())
 
@@ -56,6 +63,17 @@ def test_a_kit_with_one_number_changed_never_reuses_an_old_still(tmp_path):
     assert len(renderer.calls) == 2
 
 
+def test_an_edited_material_profile_draws_a_new_still_with_the_edited_table(stills):
+    use_case, renderer, _ = stills
+    original = use_case.render("sample-fig-wide", phatsang_kit()).file
+    paper = next(m for m in renderer.table if m["name"] == "paper")
+    paper["texture_scale"] = 0.9
+    edited = use_case.render("sample-fig-wide", phatsang_kit())
+    assert edited.file != original and edited.cache_hit is False
+    drawn_with = next(m for m in renderer.calls[-1][1] if m["name"] == "paper")
+    assert drawn_with["texture_scale"] == 0.9
+
+
 def test_the_same_kit_content_hits_the_cache_whatever_the_key_order(stills):
     use_case, renderer, _ = stills
     kit = phatsang_kit()
@@ -74,7 +92,7 @@ def test_a_missing_or_invalid_kit_is_refused_before_anything_is_rendered(stills,
 
 def test_a_failed_render_leaves_no_half_written_file(tmp_path):
     class Broken(FakeRenderer):
-        def still(self, kit, composition, output, frame=10, props=None):
+        def still(self, kit, materials, composition, output, frame=10, props=None):
             with open(output, "wb") as f:
                 f.write(b"partial")
             raise RuntimeError("browser died")

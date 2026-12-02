@@ -39,3 +39,10 @@ def test_the_line_is_the_first_finding_that_has_one():
     err = draw_check_error(CODE, [CodeFinding("[S7] thiếu nhóm", None), CodeFinding("[S1] màu lạ", 3)])
     assert err.line == 3 and err.to_json() == {
         "kind": "kit", "message": err.message, "line": 3, "snippet": code_snippet(CODE, 3)}
+
+
+def test_a_value_outside_the_kit_lists_is_a_kit_error_with_its_own_lead():
+    err = draw_check_error(CODE, [CodeFinding('[V1] <Person> pose "run" không có (có: stand, sit)', 2)])
+    assert err.kind == DrawErrorKind.KIT and err.line == 2
+    assert err.message == (
+        'Code dùng giá trị không có trong kit — dòng 2: [V1] <Person> pose "run" không có (có: stand, sit).')

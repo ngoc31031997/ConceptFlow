@@ -11,6 +11,7 @@ import pytest
 from adapters.rendering.illustration_previewer import IllustrationPreviewer
 from application.stills import StillsUseCase
 from tests.kit_fixtures import PHATSANG_SAMPLE_FIG_WIDE_SHA256, phatsang_kit
+from tests.material_fixtures import StaticMaterialTable
 
 PROJECT = Path(__file__).parents[2] / "remotion_project"
 needs_browser = pytest.mark.skipif(
@@ -23,7 +24,7 @@ needs_browser = pytest.mark.skipif(
 
 @needs_browser
 def test_the_phatsang_kit_object_draws_the_same_still_as_the_old_kit_table(tmp_path):
-    previewer = IllustrationPreviewer(PROJECT, timeout_seconds=240)
+    previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
     try:
         # The old baseline was drawn with an extra, ignored prop to bypass the cache.
         out = StillsUseCase(previewer, tmp_path).render(

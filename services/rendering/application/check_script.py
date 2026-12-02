@@ -1,7 +1,11 @@
 """CheckScriptUseCase — the compile check the code-authoring pipeline runs before
 anything is saved.
 
-Lottie-id lint and the narration dry pass (the same gate the saga uses), plus a
+First the value rule (domain/vocabulary_rules.py): a kit prop given a literal that is
+not in its list (material from the `materials` table, mood, pose, skeleton, bone,
+view...) is a diagnostic with the line and the valid values, and the check stops
+there — tsc would only say the type does not match, and a material is a plain
+string to tsc. Then the Lottie-id lint and the narration dry pass (the same gate the saga uses), plus a
 real `tsc --noEmit`, then — once all of that passes — the layout check: every
 shot is drawn in headless Chromium at a dozen moments and the measured boxes
 are held to the layout rules (domain/layout_rules.py). Diagnostics carry a line
@@ -21,12 +25,15 @@ import time
 from dataclasses import dataclass, field
 
 from adapters.rendering.layout_checker import LayoutChecker, LayoutCheckError
+from adapters.rendering.material_table import MaterialTableError
 from adapters.rendering.typescript_checker import TypeScriptChecker
-from application.validate_script import ScriptValidationError, ValidateScriptUseCase
+from application.illustration_ports import MaterialTablePort
+from application.validate_script import ScriptValidationError, ValidateScriptUseCase, ValueTables
 from domain.errors import AnimationEngineError
 from domain.kit import validate_kit
 from domain.layout_rules import SubtitleBand, evaluate
 from domain.models import ScriptRenderRequest
+from domain.vocabulary_rules import KitValues, check_values
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +74,14 @@ class LayoutContext:
 class CheckScriptUseCase:
     def __init__(
         self, validate: ValidateScriptUseCase, typescript: TypeScriptChecker,
-        layout: LayoutChecker | None = None,
+        layout: LayoutChecker | None = None, values: ValueTables | None = None,
     ) -> None:
-        """`layout` None = the layout check is turned off (LAYOUT_CHECK_ENABLED=false)."""
+        """`layout` None = the layout check is turned off (LAYOUT_CHECK_ENABLED=false).
+        `values` None = the value rule does not run."""
         self._validate = validate
         self._ts = typescript
         self._layout = layout
+        self._values = values
 
     def _request(self, engine: str, code: str, scene_class_name: str) -> ScriptRenderRequest:
         return ScriptRenderRequest(
@@ -88,6 +97,9 @@ class CheckScriptUseCase:
         if not code.strip():
             raise ValueError("code is empty")
         validate_kit(layout.kit if layout else None)
+        value_diags, warnings = self._check_values(code)
+        if value_diags:
+            return CheckOutcome(ok=False, diagnostics=value_diags, warnings=warnings)
         diags: list[CheckDiagnostic] = []
         try:
             self._validate.validate(self._request(engine, code, scene_class_name))
@@ -99,15 +111,31 @@ class CheckScriptUseCase:
         except AnimationEngineError as exc:
             diags.append(CheckDiagnostic(str(exc)[:2000]))
 
-        warnings: list[str] = []
         diags += [
             CheckDiagnostic(f"{d.code}: {d.message}", d.line, rule=str(d.code)) for d in self._ts.check(code)
         ]
         if not diags:
             # Only a script that compiles is worth drawing.
-            layout_diags, warnings = self._check_layout(code, layout)
+            layout_diags, layout_warnings = self._check_layout(code, layout)
             diags += layout_diags
+            warnings += layout_warnings
         return CheckOutcome(ok=not diags, diagnostics=diags, warnings=warnings)
+
+    def _check_values(self, code: str) -> tuple[list[CheckDiagnostic], list[str]]:
+        """Value rule findings; an unreadable material table leaves materials unchecked, with a warning."""
+        if self._values is None:
+            return [], []
+        warnings: list[str] = []
+        try:
+            materials: list[str] | None = [m["name"] for m in self._values.materials.current()]
+        except MaterialTableError as exc:
+            logger.warning("value check could not read the material table: %s", exc)
+            materials = None
+            warnings.append(f"Vật liệu: KHÔNG kiểm tra được tên vật liệu — {exc}.")
+        values = KitValues(self._values.vocabulary, self._values.skeletons, materials)
+        findings = check_values(code, values)
+        diags = [CheckDiagnostic(f"[{f.rule}] {f.message}", f.line, rule=f.rule) for f in findings]
+        return diags, warnings
 
     def _check_layout(self, code: str, ctx: LayoutContext) -> tuple[list[CheckDiagnostic], list[str]]:
         if self._layout is None:

@@ -24,6 +24,7 @@ import React from 'react';
 import {useCurrentFrame, useVideoConfig} from 'remotion';
 import {currentKit} from './kits';
 import skeletonTable from './skeletons.json';
+import {CYCLE_NAMES, MECHANISM_VIEWS, MOODS, PART_MOTIONS} from './vocabulary';
 
 // --- skeletons ----------------------------------------------------------------
 
@@ -101,7 +102,7 @@ export function restPoseName(skeleton: SkeletonName): string {
 
 // --- cycles -----------------------------------------------------------------------
 
-export type CycleName = 'walk' | 'run' | 'fly' | 'swim' | 'crawl';
+export type CycleName = (typeof CYCLE_NAMES)[number];
 
 export interface CycleSpec {
   name: CycleName;
@@ -401,7 +402,7 @@ interface RigContextValue {
 
 const RigContext = React.createContext<RigContextValue | null>(null);
 
-export type Mood = 'neutral' | 'happy' | 'sad' | 'worried' | 'surprised' | 'pain' | 'angry';
+export type Mood = (typeof MOODS)[number];
 
 export interface RigProps extends Omit<RigMotion, 'duration'> {
   /** Shot length in frames, for `actions`. */
@@ -585,8 +586,8 @@ export function Mouth({cx, cy, width = 18, talking = false, mood}: FaceProps & {
 
 // --- machines ----------------------------------------------------------------------------------
 
-export type PartMotion = 'rotate' | 'hinge' | 'slide' | 'none';
-export type MechanismView = 'outside' | 'cutaway' | 'exploded';
+export type PartMotion = (typeof PART_MOTIONS)[number];
+export type MechanismView = (typeof MECHANISM_VIEWS)[number];
 
 interface MechanismContextValue {
   view: MechanismView;

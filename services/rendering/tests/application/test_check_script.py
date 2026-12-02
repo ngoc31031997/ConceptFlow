@@ -1,10 +1,14 @@
+from pathlib import Path
+
 import pytest
 
 from adapters.rendering.layout_checker import LayoutCheckError, LayoutScriptError
+from adapters.rendering.material_table import MaterialTableError
 from adapters.rendering.typescript_checker import TypeScriptCheckError
-from application.check_script import LAYOUT_DISABLED_WARNING, CheckScriptUseCase, LayoutContext
+from application.check_script import LAYOUT_DISABLED_WARNING, CheckScriptUseCase, LayoutContext, ValueTables
 from application.validate_script import ScriptValidationError
 from domain.errors import AnimationEngineError
+from domain.kits import load_skeletons, load_vocabulary
 from domain.layout_rules import SubtitleBand
 from domain.lint_issue import LintIssue
 from tests.kit_fixtures import phatsang_kit
@@ -180,3 +184,56 @@ def test_layout_is_not_measured_when_tsc_fails():
 def test_a_disabled_layout_check_says_so():
     out = make().check("remotion", "code", "creator", KIT)
     assert out.ok and out.warnings == [LAYOUT_DISABLED_WARNING]
+
+
+class FakeMaterials:
+    def __init__(self, names=("matte", "glass"), error=None):
+        self.names, self.error = names, error
+
+    def current(self):
+        if self.error:
+            raise self.error
+        return [{"name": n} for n in self.names]
+
+
+def value_tables(materials=None):
+    project = Path(__file__).resolve().parents[2] / "remotion_project"
+    return ValueTables(load_vocabulary(project), load_skeletons(project), materials or FakeMaterials())
+
+
+SHOT = """export const Shot1: React.FC = () => (
+  <AbsoluteFill>
+    <Person x={960} y={600} size={420} pose="run" />
+    <Shape material="paper" color={c} />
+  </AbsoluteFill>
+);"""
+
+
+def test_a_value_outside_the_kit_lists_stops_the_check_before_the_gate_and_tsc():
+    validate, ts = FakeValidate(), FakeTs()
+    out = CheckScriptUseCase(validate, ts, values=value_tables()).check("remotion", SHOT, "creator", KIT)
+    assert not out.ok and validate.requests == [] and ts.seen == []
+    assert [(d.line, d.rule, d.kind) for d in out.diagnostics] == [(3, "V1", "compile"), (4, "V1", "compile")]
+    assert out.diagnostics[0].message == (
+        '[V1] <Person> pose "run" không có (có: stand, sit, wave, point, think, cheer, ouch, shrug, walk, '
+        'hold, reach, crouch, jump, lookUp)')
+    assert out.diagnostics[1].message == '[V1] <Shape> material "paper" không có (có: matte, glass)'
+
+
+def test_a_material_the_table_has_passes_the_value_rule():
+    code = SHOT.replace('pose="run"', 'pose="walk"')
+    out = CheckScriptUseCase(
+        FakeValidate(), FakeTs(), values=value_tables(FakeMaterials(("matte", "paper")))).check(
+        "remotion", code, "creator", KIT)
+    assert out.ok and out.diagnostics == []
+
+
+def test_an_unreadable_material_table_checks_the_other_values_and_says_materials_were_not_checked():
+    tables = value_tables(FakeMaterials(error=MaterialTableError("database down")))
+    out = CheckScriptUseCase(FakeValidate(), FakeTs(), values=tables).check("remotion", SHOT, "creator", KIT)
+    assert [d.line for d in out.diagnostics] == [3]
+    assert out.warnings == ["Vật liệu: KHÔNG kiểm tra được tên vật liệu — database down."]
+    passing = CheckScriptUseCase(FakeValidate(), FakeTs(), values=tables).check(
+        "remotion", SHOT.replace('pose="run"', 'pose="walk"'), "creator", KIT)
+    assert passing.ok and passing.warnings == [
+        "Vật liệu: KHÔNG kiểm tra được tên vật liệu — database down.", LAYOUT_DISABLED_WARNING]

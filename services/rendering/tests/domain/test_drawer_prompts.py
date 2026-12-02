@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from domain import drawer_prompts as dp
 from domain.illustration import (
     BUILTIN_DETAIL,
@@ -14,6 +16,7 @@ from domain.illustration import (
     system_folders,
     tier_for_detail,
 )
+from domain.material import GROUPS, Material, MaterialProfile
 from tests.illustration_fakes import STYLE
 
 
@@ -41,8 +44,8 @@ def test_roles_variables_and_helpers_follow_the_kind():
     assert dp.role_for(IllustrationKind.BACKDROP) == "illustration_backdrop_drawer"
     assert "tier" in dp.variables_for(IllustrationKind.FIGURE)
     assert "tier" not in dp.variables_for(IllustrationKind.BACKDROP)
-    assert "<Figure" in dp.helpers_text(IllustrationKind.FIGURE)
-    assert dp.helpers_text(IllustrationKind.BACKDROP) != dp.helpers_text(IllustrationKind.FIGURE)
+    assert dp.guide_kind_for(IllustrationKind.FIGURE) == "figure"
+    assert dp.guide_kind_for(IllustrationKind.BACKDROP) == "backdrop"
 
 
 def test_the_tier_instruction_names_the_role_of_the_drawing():
@@ -126,3 +129,90 @@ def test_tier_for_detail_maps_every_level():
         "support",
         "support",
     ]
+
+
+# --- Hướng dẫn bộ vẽ ---
+
+
+def test_every_material_group_has_a_vietnamese_title_in_print_order():
+    assert tuple(dp.MATERIAL_GROUP_TITLES) == GROUPS
+
+
+def test_the_seed_guides_pass_their_own_rules():
+    texts = dp.system_guide_texts()
+    assert set(texts) == set(dp.GUIDE_KINDS)
+    for kind, text in texts.items():
+        assert dp.validate_guide_template(kind, text) == text
+    assert dp.placeholders(texts["figure"]) == set(dp.GUIDE_VARIABLES["figure"])
+    assert dp.placeholders(texts["backdrop"]) == set(), "the backdrop guide has no variables"
+    assert "<Figure" in texts["figure"] and "useLayerBox" in texts["backdrop"]
+
+
+def _material(name: str, group: str, description: str, position: int) -> Material:
+    return Material(
+        name=name, position=position,
+        profile=MaterialProfile(label=name, group=group, ai_description=description))
+
+
+def test_materials_are_printed_one_line_per_group_in_group_order_and_empty_groups_are_left_out():
+    text = dp.materials_text([
+        _material("fire", "light", "lửa", 0),
+        _material("matte", "surface", "mờ", 1),
+        _material("glossy", "surface", "bóng", 2),
+    ])
+    assert text == "  bề mặt: matte (mờ), glossy (bóng)\n  phát sáng: fire (lửa)"
+
+
+def test_a_material_in_an_unknown_group_or_an_empty_table_fails_in_vietnamese():
+    with pytest.raises(dp.DrawerGuideBuildError, match='nhóm lạ "kitchen"'):
+        dp.materials_text([_material("pan", "kitchen", "chảo", 0)])
+    with pytest.raises(dp.DrawerGuideBuildError, match="Bảng vật liệu trống"):
+        dp.materials_text([])
+
+
+def test_skeletons_mark_the_root_and_each_bones_parent_in_file_order():
+    text = dp.skeletons_text({"fish": {"body": None, "head": "body"}, "worm": {"seg1": None, "seg2": "seg1"}})
+    assert text == "  fish: body (gốc), head (gắn vào body)\n  worm: seg1 (gốc), seg2 (gắn vào seg1)"
+
+
+@pytest.mark.parametrize("skeletons, error", [
+    ({}, "trống"),
+    ({"fish": {}}, "không có xương"),
+    ({"fish": {"body": None, "fin": None}}, "đúng một xương gốc"),
+    ({"fish": {"body": None, "fin": "tail"}}, 'gắn vào "tail"'),
+])
+def test_a_broken_skeleton_table_fails_instead_of_printing_a_partial_list(skeletons, error):
+    with pytest.raises(dp.DrawerGuideBuildError, match=error):
+        dp.skeletons_text(skeletons)
+
+
+def test_vocabulary_variables_join_the_values_and_a_missing_list_fails():
+    assert dp.vocabulary_text({"MOODS": ["neutral", "happy"]}, "moods") == "neutral, happy"
+    with pytest.raises(dp.DrawerGuideBuildError, match="PART_MOTIONS"):
+        dp.vocabulary_text({"MOODS": ["neutral"]}, "part_motions")
+
+
+def test_template_rules_name_the_unknown_variable_and_the_allowed_list():
+    with pytest.raises(dp.InvalidDrawerGuideError) as exc:
+        dp.validate_guide_template("figure", "{{materials}} {{colors}}")
+    assert "{{colors}}" in str(exc.value)
+    for name in dp.GUIDE_VARIABLES["figure"]:
+        assert "{{" + name + "}}" in str(exc.value)
+    with pytest.raises(dp.InvalidDrawerGuideError, match="không có biến nào"):
+        dp.validate_guide_template("backdrop", "nền {{materials}}")
+    with pytest.raises(dp.InvalidDrawerGuideError, match=r"phải có \{\{materials\}\}"):
+        dp.validate_guide_template("figure", "chỉ có {{moods}}")
+    with pytest.raises(dp.InvalidDrawerGuideError, match="không rỗng"):
+        dp.validate_guide_template("figure", "   ")
+    with pytest.raises(dp.InvalidDrawerGuideError, match="dài quá"):
+        dp.validate_guide_template("figure", "{{materials}}" + "x" * dp.MAX_GUIDE_LENGTH)
+    # Ngoặc nhọn kép của JSX không phải biến.
+    assert dp.validate_guide_template("backdrop", "backdropProps={{color, ground}}")
+    with pytest.raises(dp.DrawerGuideNotFoundError, match="figure, backdrop"):
+        dp.validate_guide_kind("poster")
+
+
+def test_assembly_fills_every_variable_and_refuses_a_missing_value():
+    assert dp.assemble_guide("figure", "A {{materials}} {{x: 1}}", {"materials": "m"}) == "A m {{x: 1}}"
+    with pytest.raises(dp.DrawerGuideBuildError, match=r"\{\{moods\}\}"):
+        dp.assemble_guide("figure", "{{materials}} {{moods}}", {"materials": "m"})

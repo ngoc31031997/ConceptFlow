@@ -5,16 +5,19 @@
  * Bundles src/illustration-preview/host.tsx and opens the browser once, then
  * answers one JSON request per stdin line with one JSON reply per stdout line:
  *
- *   -> {"id", "kit": {drawing tokens}, "code"?: TSX source, "name": component, "props"?: {...}, "gif"?: bool, "kind"?: "figure" or "backdrop"}
+ *   -> {"id", "kit": {drawing tokens}, "materials": [material profiles], "code"?: TSX source, "name": component, "props"?: {...}, "gif"?: bool, "kind"?: "figure" or "backdrop"}
  *   <- {"id", "ok": true, "png": base64, "gif"?: base64}
- *   -> {"id", "op": "still", "kit": {drawing tokens}, "composition": id of a sample composition, "frame"?: n, "output": path}
+ *   -> {"id", "op": "still", "kit": {drawing tokens}, "materials", "composition": id of a sample composition, "frame"?: n, "output": path}
  *   <- {"id", "ok": true, "path": output}
- *   -> {"id", "op": "frame", "kit", "background": {color, backdrop?: {code, name, props}},
+ *   -> {"id", "op": "frame", "kit", "materials", "background": {color, backdrop?: {code, name, props}},
  *       "placements": [{asset_id, code?, name, props?, position, tier?}], "camera_view",
  *       "on_screen_text": [{text, min_px, target: asset_id of a placement, style: sign|print|callout}],
  *       "text_color", "output": path}   (1280x720 storyboard frame)
  *   <- {"id", "ok": true, "path": output}
  *   <- {"id", "ok": false, "error": "..."}
+ *
+ * Every request carries `kit` and `materials` (the material table rendering
+ * reads from its database); a request without either is refused.
  *
  * `code` absent means a built-in kit component. The TSX is compiled here with
  * esbuild (CommonJS, automatic JSX) and evaluated by the host inside the page.
@@ -35,12 +38,18 @@ const entry = fileURLToPath(new URL('./src/illustration-preview/host.tsx', impor
 const serveUrl = await bundle({entryPoint: entry});
 const browser = await openBrowser('chrome', {browserExecutable, chromiumOptions: {enableMultiProcessOnLinux: true, gl: 'swangle'}});
 const out = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
+
+/** A render needs the drawing tokens and the material table; without either nothing is drawn. */
+function requireDrawingProps(req) {
+  if (!req.kit) throw new Error('thiếu kit: lượt vẽ không nhận được bộ thông số vẽ');
+  if (!req.materials) throw new Error('thiếu materials: lượt vẽ không nhận được bộ vật liệu');
+}
 out({ready: true});
 
 /** One frame of a sample composition (the visual language's sample scenes), written to `req.output`. */
 async function handleStill(req) {
-  if (!req.kit) throw new Error('thiếu kit: lượt vẽ không nhận được bộ thông số vẽ');
-  const inputProps = {...(req.props ?? {}), kit: req.kit};
+  requireDrawingProps(req);
+  const inputProps = {...(req.props ?? {}), kit: req.kit, materials: req.materials};
   const composition = await selectComposition({serveUrl, id: req.composition, inputProps, puppeteerInstance: browser});
   await renderStill({composition, serveUrl, inputProps, frame: req.frame ?? 10, output: req.output, puppeteerInstance: browser});
   return {id: req.id, ok: true, path: req.output};
@@ -58,7 +67,7 @@ async function compile(code, name) {
 
 /** One storyboard frame (several drawings on a grid, each label drawn on its target drawing), written to `req.output`. */
 async function handleFrame(req) {
-  if (!req.kit) throw new Error('thiếu kit: lượt vẽ không nhận được bộ thông số vẽ');
+  requireDrawingProps(req);
   const placements = [];
   for (const pl of req.placements ?? []) {
     placements.push({asset_id: pl.asset_id, name: pl.name, props: pl.props ?? {}, position: pl.position, tier: pl.tier,
@@ -67,7 +76,7 @@ async function handleFrame(req) {
   const bd = req.background?.backdrop;
   const background = {color: req.background?.color ?? '#FFFFFF',
     backdrop: bd ? {js: await compile(bd.code, bd.name), name: bd.name, props: bd.props ?? {}} : null};
-  const inputProps = {kit: req.kit, background, placements, camera_view: req.camera_view,
+  const inputProps = {kit: req.kit, materials: req.materials, background, placements, camera_view: req.camera_view,
     on_screen_text: (req.on_screen_text ?? []).map((label) => ({text: label.text, min_px: label.min_px,
       target: label.target, style: label.style})),
     text_color: req.text_color ?? '#FFFFFF'};
@@ -79,7 +88,7 @@ async function handleFrame(req) {
 async function handle(req) {
   if (req.op === 'frame') return handleFrame(req);
   if (req.op === 'still') return handleStill(req);
-  if (!req.kit) throw new Error('thiếu kit: lượt vẽ không nhận được bộ thông số vẽ');
+  requireDrawingProps(req);
   let js = '';
   if (req.code) {
     try {
@@ -89,7 +98,7 @@ async function handle(req) {
       throw new Error(`syntax error: ${msgs.join('; ') || err.message}`);
     }
   }
-  const inputProps = {kit: req.kit, js, name: req.name, props: req.props ?? {}, background: req.background, kind: req.kind ?? 'figure'};
+  const inputProps = {kit: req.kit, materials: req.materials, js, name: req.name, props: req.props ?? {}, background: req.background, kind: req.kind ?? 'figure'};
   const composition = await selectComposition({serveUrl, id: 'asset', inputProps, puppeteerInstance: browser});
   const dir = mkdtempSync(join(tmpdir(), 'asset-'));
   try {

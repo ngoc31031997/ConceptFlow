@@ -3,7 +3,7 @@ Linh kiện của kit, chia theo module. Mỗi tên chỉ import từ đúng mod
 Từ './conceptflow-mini/illustration':
 - <Figure {...fig} size={fig.size ?? <cỡ mặc định px>} vw={<rộng hộp>} vh={<cao hộp>}>...</Figure> — BẮT BUỘC bọc toàn bộ hình. Tự đặt hình theo x, y (tâm), size (cạnh dài), rotate, flip, scale, opacity. Toạ độ bên trong là toạ độ của hộp vw × vh.
 - type FigureProps — { x?, y?, size?, rotate?, flip?, scale?, opacity?, still? }. Component nhận ...fig: FigureProps và truyền nguyên cho Figure.
-- type Mood — 'neutral' | 'happy' | 'sad' | 'worried' | 'surprised' | 'pain' | 'angry'.
+- type Mood — CHỈ một trong các giá trị: {{moods}}. Giá trị khác là lỗi dựng.
 - useBlink(still: boolean, phase: number): boolean — true trong vài frame mỗi khoảng 3 giây (chớp mắt).
 - phaseOf(x, y): number — độ lệch pha theo vị trí, để hai hình cùng loại không chớp/nhún cùng lúc. Dùng: phaseOf(fig.x ?? 960, fig.y ?? 540).
 - shadeOf(hex, amount): string — màu tối hơn (amount âm, vd -0.12) hoặc sáng hơn (dương). Dùng cho mảng bóng.
@@ -18,12 +18,15 @@ Từ './conceptflow-mini/illustration':
 - Hằng màu: INK (#3A1F4B, nét và mắt), WHITE, SHADE (đen dùng cho bóng với opacity thấp), BLUSH.
 
 Từ './conceptflow-mini/material':
-- <Shape material="…" color={…} d="…" | ellipse={{cx, cy, rx, ry}} | rect={{x, y, w, h}} | capsule={{x1, y1, x2, y2, r}} /> — khối chính của hình; kit tự tính bóng, viền sáng, điểm bóng, vân theo nguồn sáng của cảnh. material: matte, glossy, metal, glass, skin, fur, fabric, wood, stone, organic, leaf, liquid, emissive. Tuỳ chọn: depth (0 = mảnh phẳng, 1 = khối tròn đầy), glow (cho emissive), opacity.
+- <Shape material="…" color={…} d="…" | ellipse={{cx, cy, rx, ry}} | rect={{x, y, w, h}} | capsule={{x1, y1, x2, y2, r}} /> — khối chính của hình; kit tự tính bóng, viền sáng, điểm bóng, vân theo nguồn sáng của cảnh. material — CHỈ dùng đúng một tên trong danh sách dưới đây, tên khác (kể cả tên đồng nghĩa, tiếng Việt, tên tự đặt) là lỗi dựng. Chọn vật liệu gần nhất với vật; chất liệu cụ thể hơn được phân biệt bằng color, không bằng tên mới:
+{{materials}}
+Tuỳ chọn: depth (0 = mảnh phẳng, 1 = khối tròn đầy), glow (cho emissive), opacity.
 - <GroundShadow cx={..} cy={..} rx={..} /> — bóng đổ elip dưới vật đứng trên sàn.
 
 Từ './conceptflow-mini/skeleton':
-- <Rig skeleton="…" height={..} mood={..} still={..}> + <Bone name="…" pivot={[x, y]}> — bộ xương cho nhân vật và con vật: humanoid, quadruped, bird, fish, insect, worm; xương lồng nhau theo cây của bộ xương, thiếu xương bắt buộc là lỗi.
+- <Rig skeleton="…" height={..} mood={..} still={..}> + <Bone name="…" pivot={[x, y]}> — bộ xương cho nhân vật và con vật. skeleton CHỈ là một trong các bộ xương dưới đây; name của <Bone> CHỈ là tên xương của đúng bộ xương đó; xương lồng nhau đúng theo cây (xương con nằm trong xương cha ghi sau chữ "gắn vào"); thiếu xương bắt buộc, thừa xương hay sai tên là lỗi dựng:
+{{skeletons}}
 - <Eyes cx cy gap />, <Brows cx cy gap />, <Mouth cx cy talking /> — mắt, lông mày, miệng chuẩn của kênh, biểu cảm theo mood, tự chớp mắt. Trong <Rig> chúng lấy mood của Rig; ngoài Rig thì truyền mood={mood} phase={phaseOf(...)} still={fig.still}. CHỈ dùng cho vật được nhân hoá mà mô tả hình yêu cầu có mặt (luật S13); KHÔNG dùng cho con vật (tự vẽ mặt đúng loài, luật S15) và không gắn cho đồ vật, công trình, thiên nhiên.
-- <Mechanism view> + <Part name pivot motion speed angle offset inside casing explode> — máy móc: motion 'rotate' | 'hinge' | 'slide' | 'none'.
+- <Mechanism view="…"> + <Part name pivot motion speed angle offset inside casing explode> — máy móc. view CHỈ là một trong: {{mechanism_views}}. motion của <Part> CHỈ là một trong: {{part_motions}}. Góc nhìn (trước, ngang, trên) KHÔNG phải view: tự vẽ hình theo góc đó. inside và casing là cờ đúng/sai: viết trần `inside` hoặc inside={true}, KHÔNG viết inside="…".
 
 - Từ 'remotion' chỉ dùng: useCurrentFrame, interpolate, spring, Easing.

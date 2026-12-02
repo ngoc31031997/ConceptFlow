@@ -20,6 +20,7 @@ import pytest
 
 from adapters.rendering.layout_checker import LayoutChecker, LayoutCheckError, LayoutScriptError
 from tests.kit_fixtures import phatsang_kit
+from tests.material_fixtures import StaticMaterialTable
 
 PROBE = {"version": 1, "composition": {"width": 1920, "height": 1080, "fps": 30}, "shots": [],
          "font": {"family": "Be Vietnam Pro", "available": True}}
@@ -72,7 +73,7 @@ def project(tmp_path: Path, kind: str, timeout: int = 2) -> LayoutChecker:
     for dep in ("playwright-core", "@remotion/player", "esbuild", "typescript"):
         (tmp_path / "node_modules" / dep).mkdir(parents=True, exist_ok=True)
     (tmp_path / "layout_check.mjs").write_text(textwrap.dedent(STAND_IN[kind]))
-    return LayoutChecker(tmp_path, timeout_seconds=timeout, node=sys.executable)
+    return LayoutChecker(tmp_path, StaticMaterialTable(), timeout_seconds=timeout, node=sys.executable)
 
 
 def test_one_process_answers_many_checks_and_passes_the_font(tmp_path):
@@ -136,7 +137,8 @@ def test_warm_swallows_a_start_failure_that_the_first_check_then_reports(tmp_pat
 def test_missing_packages_are_reported(tmp_path):
     (tmp_path / "layout_check.mjs").write_text("")
     with pytest.raises(LayoutCheckError, match="thiếu gói"):
-        LayoutChecker(tmp_path, node=sys.executable).measure("const a = 1;", phatsang_kit())
+        checker = LayoutChecker(tmp_path, StaticMaterialTable(), node=sys.executable)
+        checker.measure("const a = 1;", phatsang_kit())
 
 
 # --- the real checker, end to end through the compile check ---------------------------
@@ -172,7 +174,7 @@ class PassingTsc:
 
 @pytest.fixture(scope="module")
 def real_checker():
-    lc = LayoutChecker(REAL, timeout_seconds=60)
+    lc = LayoutChecker(REAL, StaticMaterialTable(), timeout_seconds=60)
     yield lc
     lc.close()
 

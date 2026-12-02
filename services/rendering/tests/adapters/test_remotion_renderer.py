@@ -13,10 +13,12 @@ import time
 
 import pytest
 
+from adapters.rendering.material_table import MaterialTableError
 from adapters.rendering.remotion_renderer import RemotionScriptRenderer, _extract_narrations
 from domain.errors import AnimationEngineError
 from domain.models import NarrationSegment, ScriptRenderRequest
 from tests.kit_fixtures import phatsang_kit
+from tests.material_fixtures import StaticMaterialTable, system_materials_prop
 
 ENTRY_SCRIPT = """
 import {registerRoot, Composition} from 'remotion';
@@ -77,12 +79,12 @@ class TestExtractNarrations:
 
 class TestDryRun:
     def test_returns_narrations_in_order(self, tmp_path):
-        renderer = RemotionScriptRenderer(project_template_dir=str(tmp_path))
+        renderer = RemotionScriptRenderer(StaticMaterialTable(), project_template_dir=str(tmp_path))
         result = renderer.dry_run(make_request(tmp_path))
         assert result.narrations == ["dong mot", "dong hai"]
 
     def test_raises_when_no_narrations(self, tmp_path):
-        renderer = RemotionScriptRenderer(project_template_dir=str(tmp_path))
+        renderer = RemotionScriptRenderer(StaticMaterialTable(), project_template_dir=str(tmp_path))
         request = make_request(tmp_path, script_content="export default function() {}")
         with pytest.raises(AnimationEngineError, match="no narration"):
             renderer.dry_run(request)
@@ -139,6 +141,7 @@ class TestRender:
         monkeypatch.setattr("adapters.rendering.remotion_renderer.subprocess.run", _ffprobe("12.3"))
 
         renderer = RemotionScriptRenderer(
+            StaticMaterialTable(),
             project_template_dir=str(template_dir), cache_root=str(media_root)
         )
         output_path = str(tmp_path / "final.mp4")
@@ -169,6 +172,7 @@ class TestRender:
         # No font chosen → the key is absent and conceptflow-mini keeps its default.
         assert "videoFont" not in props
         assert props["kit"] == phatsang_kit()
+        assert props["materials"] == system_materials_prop()
 
     def test_render_passes_the_chosen_video_font(self, tmp_path, monkeypatch):
         template_dir = tmp_path / "remotion_project"
@@ -184,6 +188,7 @@ class TestRender:
         )
         monkeypatch.setattr("adapters.rendering.remotion_renderer.subprocess.run", _ffprobe("5.0"))
         renderer = RemotionScriptRenderer(
+            StaticMaterialTable(),
             project_template_dir=str(template_dir), cache_root=str(media_root)
         )
         renderer.render(make_request(tmp_path, video_font="Montserrat"), str(tmp_path / "out.mp4"))
@@ -199,6 +204,7 @@ class TestRender:
             _FakeNode(returncode=1, stderr="boom").factory,
         )
         renderer = RemotionScriptRenderer(
+            StaticMaterialTable(),
             project_template_dir=str(template_dir), cache_root=str(tmp_path / "media")
         )
         with pytest.raises(AnimationEngineError, match="boom"):
@@ -222,6 +228,7 @@ class TestRender:
 
         beats = []
         renderer = RemotionScriptRenderer(
+            StaticMaterialTable(),
             project_template_dir=str(template_dir), cache_root=str(tmp_path / "media")
         )
         renderer.set_heartbeat(
@@ -233,7 +240,7 @@ class TestRender:
         assert beats[-1] == (None, 57)
 
     def test_render_raises_with_no_segments(self, tmp_path):
-        renderer = RemotionScriptRenderer(project_template_dir=str(tmp_path))
+        renderer = RemotionScriptRenderer(StaticMaterialTable(), project_template_dir=str(tmp_path))
         request = make_request(tmp_path, narration_segments=[])
         with pytest.raises(AnimationEngineError, match="no narration_segments"):
             renderer.render(request, str(tmp_path / "out.mp4"))
@@ -248,8 +255,29 @@ class TestKit:
             "adapters.rendering.remotion_renderer.subprocess.Popen", lambda *a, **k: started.append(a)
         )
         renderer = RemotionScriptRenderer(
+            StaticMaterialTable(),
             project_template_dir=str(template_dir), cache_root=str(tmp_path / "media")
         )
         with pytest.raises(AnimationEngineError, match="thiếu kit"):
             renderer.render(make_request(tmp_path, kit=None), str(tmp_path / "out.mp4"))
+        assert started == []
+
+    def test_a_render_whose_material_table_cannot_be_read_fails_before_node_starts(
+        self, tmp_path, monkeypatch,
+    ):
+        template_dir = tmp_path / "remotion_project"
+        (template_dir / "src").mkdir(parents=True)
+        started = []
+        monkeypatch.setattr(
+            "adapters.rendering.remotion_renderer.subprocess.Popen", lambda *a, **k: started.append(a)
+        )
+
+        class Unreadable:
+            def current(self):
+                raise MaterialTableError("không đọc được bộ vật liệu: connection refused")
+
+        renderer = RemotionScriptRenderer(
+            Unreadable(), project_template_dir=str(template_dir), cache_root=str(tmp_path / "media"))
+        with pytest.raises(AnimationEngineError, match="không đọc được bộ vật liệu"):
+            renderer.render(make_request(tmp_path), str(tmp_path / "out.mp4"))
         assert started == []

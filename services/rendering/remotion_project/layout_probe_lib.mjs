@@ -223,7 +223,7 @@ const firstLine = (err) => String(err?.message ?? err).split('\n')[0].slice(0, 1
  * each script a fresh page so nothing a script leaves on `window` reaches the
  * next one). Returns the probe JSON (version 1, see the T6a findings, §7).
  *
- * opts: {duration, pcts, font, kit}
+ * opts: {duration, pcts, font, kit, materials}
  */
 export async function probe(page, logs, source, opts) {
   const t = {};
@@ -234,7 +234,8 @@ export async function probe(page, logs, source, opts) {
 
   t0 = performance.now();
   if (!opts.kit) throw new ProbeError('load', 'thiếu kit: lượt đo không nhận được bộ thông số vẽ');
-  const inputProps = {kit: opts.kit, ...(opts.font ? {videoFont: opts.font} : {})};
+  if (!opts.materials) throw new ProbeError('load', 'thiếu materials: lượt đo không nhận được bộ vật liệu');
+  const inputProps = {kit: opts.kit, materials: opts.materials, ...(opts.font ? {videoFont: opts.font} : {})};
   let info;
   try {
     info = await page.evaluate(([code, props]) => window.cfProbe.load(code, props), [js, inputProps]);

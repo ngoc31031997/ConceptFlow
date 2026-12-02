@@ -31,6 +31,7 @@ import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
 import {FigureFrameProvider, GroundShadow, Shape} from './material';
 import {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig, isBlinking, rotateAbout, solveRig, type CycleSpec, type MechanismView, type Mood, type P2, type ReachSpec, type RigAction, type RigMotion} from './skeleton';
 import {currentKit} from './kits';
+import {DETAIL_LEVELS, HAIR_STYLES, PERSON_AGES, PERSON_FRAMINGS, PERSON_OUTFITS, PERSON_POSES} from './vocabulary';
 
 export {GroundShadow, Shape};
 
@@ -240,21 +241,7 @@ export function Panel({
 
 // --- people -----------------------------------------------------------------
 
-export type PersonPose =
-  | 'stand'
-  | 'sit'
-  | 'wave'
-  | 'point'
-  | 'think'
-  | 'cheer'
-  | 'ouch'
-  | 'shrug'
-  | 'walk'
-  | 'hold'
-  | 'reach'
-  | 'crouch'
-  | 'jump'
-  | 'lookUp';
+export type PersonPose = (typeof PERSON_POSES)[number];
 export type {Mood};
 
 export interface PersonProps extends FigureProps {
@@ -263,13 +250,13 @@ export interface PersonProps extends FigureProps {
   toPose?: PersonPose;
   poseT?: number;
   /** `bust`: a close-up from the chest up, the head and shoulders filling the box. */
-  framing?: 'full' | 'bust';
+  framing?: (typeof PERSON_FRAMINGS)[number];
   /** What the person holds in the `hold` pose; its x/y are measured from the point between the hands. */
   children?: React.ReactNode;
   mood?: Mood;
-  age?: 'child' | 'adult' | 'elder';
-  outfit?: 'shirt' | 'coat' | 'dress';
-  hairStyle?: 'short' | 'long' | 'bald' | 'bun';
+  age?: (typeof PERSON_AGES)[number];
+  outfit?: (typeof PERSON_OUTFITS)[number];
+  hairStyle?: (typeof HAIR_STYLES)[number];
   /** Mouth moves as if speaking. */
   talking?: boolean;
   glasses?: boolean;
@@ -535,7 +522,7 @@ export function Person({
  * rim of light). The library records it so a figure is only reused where its
  * detail is enough for the role it plays in a video.
  */
-export type DetailLevel = 'rich' | 'medium' | 'silhouette';
+export type DetailLevel = (typeof DETAIL_LEVELS)[number];
 
 export const FIGURE_DETAIL: Record<string, DetailLevel> = {
   Person: 'rich',

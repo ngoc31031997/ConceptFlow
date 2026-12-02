@@ -18,20 +18,167 @@ export interface Look {
   grade: {warmth: number; contrast: number; saturation: number};
 }
 
-export type MaterialName =
-  | 'matte'
-  | 'glossy'
-  | 'metal'
-  | 'glass'
-  | 'skin'
-  | 'fur'
-  | 'fabric'
-  | 'wood'
-  | 'stone'
-  | 'organic'
-  | 'leaf'
-  | 'liquid'
-  | 'emissive';
+/**
+ * Name of a material in the material table (`<Shape material="…">`). The valid
+ * names arrive at render time in the `materials` input prop, so the type is an
+ * open string; `currentMaterials()` rejects a name that is not in the table.
+ */
+export type MaterialName = string;
+
+/** Channel of `kit.specular` a material borrows; `none` = no specular spot. */
+export const SPECULAR_CHANNELS = ['none', 'glossy', 'metal', 'glass'] as const;
+/** Channel of `kit.texture` a material borrows; `none` = no surface grain. */
+export const TEXTURE_CHANNELS = ['none', 'fur', 'fabric', 'wood', 'stone', 'organic', 'leaf'] as const;
+
+/**
+ * How one material is painted: which kit channels it borrows and by how much.
+ * A profile carries no effect of its own, so the kit schema stays the same for
+ * every material. See ADR-0056.
+ */
+export interface MaterialProfile {
+  name: MaterialName;
+  specular_channel: (typeof SPECULAR_CHANNELS)[number];
+  /** Multiplier of `kit.specular[specular_channel]`, 0..2. */
+  specular_scale: number;
+  texture_channel: (typeof TEXTURE_CHANNELS)[number];
+  /** Multiplier of `kit.texture[texture_channel]`, 0..2. */
+  texture_scale: number;
+  /** Base frequency of the grain noise for a drawing about 300 units across. */
+  grain_frequency: number;
+  /** Light bleeds through the thin edges of the form. */
+  thin: boolean;
+  /** The form glows instead of being lit. */
+  emissive: boolean;
+  /**
+   * 0..1. 0 = a hard-edged solid; above 0 the edges blur, the form turns
+   * translucent and its rim light and core shadow fade in proportion (smoke,
+   * cloud, mist).
+   */
+  softness: number;
+}
+
+/** The material table of a render, by name, in the order the table lists it. */
+export type MaterialTable = ReadonlyMap<MaterialName, MaterialProfile>;
+
+const SCALE_MAX = 2;
+const GRAIN_FREQUENCY_MIN = 0.005;
+const GRAIN_FREQUENCY_MAX = 2;
+const SOFTNESS_MAX = 1;
+
+function materialField(index: number, record: Record<string, unknown>, key: string): unknown {
+  if (!(key in record)) throw new Error(`materials[${index}] thiếu trường ${key}`);
+  return record[key];
+}
+
+function materialChoice<T extends string>(index: number, record: Record<string, unknown>, key: string, allowed: readonly T[]): T {
+  const value = materialField(index, record, key);
+  if (typeof value !== 'string' || !allowed.includes(value as T)) {
+    throw new Error(`materials[${index}].${key} phải là một trong ${allowed.join(', ')}, nhận ${JSON.stringify(value)}`);
+  }
+  return value as T;
+}
+
+function materialNumber(index: number, record: Record<string, unknown>, key: string, low: number, high: number): number {
+  const value = materialField(index, record, key);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) {
+    throw new Error(`materials[${index}].${key} phải là số trong khoảng ${low}..${high}, nhận ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function materialFlag(index: number, record: Record<string, unknown>, key: string): boolean {
+  const value = materialField(index, record, key);
+  if (typeof value !== 'boolean') throw new Error(`materials[${index}].${key} phải là true hoặc false, nhận ${JSON.stringify(value)}`);
+  return value;
+}
+
+function parseMaterial(index: number, value: unknown): MaterialProfile {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`materials[${index}] phải là object`);
+  const record = value as Record<string, unknown>;
+  const name = materialField(index, record, 'name');
+  if (typeof name !== 'string' || !name) throw new Error(`materials[${index}].name phải là chuỗi không rỗng, nhận ${JSON.stringify(name)}`);
+  return {
+    name,
+    specular_channel: materialChoice(index, record, 'specular_channel', SPECULAR_CHANNELS),
+    specular_scale: materialNumber(index, record, 'specular_scale', 0, SCALE_MAX),
+    texture_channel: materialChoice(index, record, 'texture_channel', TEXTURE_CHANNELS),
+    texture_scale: materialNumber(index, record, 'texture_scale', 0, SCALE_MAX),
+    grain_frequency: materialNumber(index, record, 'grain_frequency', GRAIN_FREQUENCY_MIN, GRAIN_FREQUENCY_MAX),
+    thin: materialFlag(index, record, 'thin'),
+    emissive: materialFlag(index, record, 'emissive'),
+    softness: materialNumber(index, record, 'softness', 0, SOFTNESS_MAX),
+  };
+}
+
+/**
+ * The material table from the `materials` input prop: a non-empty array of
+ * profiles with distinct names. Fields the painter does not read (label,
+ * group, position...) may come along and are ignored. Anything else is an
+ * error naming the entry and the field.
+ */
+export function parseMaterials(value: unknown): MaterialTable {
+  if (value === undefined || value === null) throw new Error('Thiếu materials: lượt vẽ không nhận được input prop `materials`');
+  if (!Array.isArray(value) || value.length === 0) throw new Error('materials phải là một mảng hồ sơ vật liệu không rỗng');
+  const table = new Map<MaterialName, MaterialProfile>();
+  value.forEach((item, index) => {
+    const profile = parseMaterial(index, item);
+    if (table.has(profile.name)) throw new Error(`materials có hai vật liệu cùng tên "${profile.name}"`);
+    table.set(profile.name, profile);
+  });
+  return table;
+}
+
+/** The profile of `name`; a name not in the table is an error listing the valid names. */
+export function materialProfile(table: MaterialTable, name: string): MaterialProfile {
+  const profile = table.get(name);
+  if (!profile) throw new Error(`Vật liệu "${name}" không có trong bộ vật liệu (có: ${[...table.keys()].join(', ')})`);
+  return profile;
+}
+
+/** What a material adds to a lit form, from its profile and the kit's channels. */
+export interface MaterialPaint {
+  /** Strength of the specular spot; 0 = none. */
+  specular: number;
+  /** Strength of the surface grain; 0 = none. */
+  grain: number;
+  /** Base frequency of the grain noise for a drawing about 300 units across. */
+  grainFrequency: number;
+  thin: boolean;
+  emissive: boolean;
+  /** 0..1, how far the form dissolves into the air; 0 = a hard-edged solid. */
+  softness: number;
+}
+
+/** How `profile` paints with `kit`: the borrowed kit channel times the profile's scale. */
+export function materialPaint(profile: MaterialProfile, kit: KitTokens): MaterialPaint {
+  return {
+    specular: profile.specular_channel === 'none' ? 0 : kit.specular[profile.specular_channel] * profile.specular_scale,
+    grain: profile.texture_channel === 'none' ? 0 : kit.texture[profile.texture_channel] * profile.texture_scale,
+    grainFrequency: profile.grain_frequency,
+    thin: profile.thin,
+    emissive: profile.emissive,
+    softness: profile.softness,
+  };
+}
+
+/**
+ * Material table passed as the `materials` input prop, which rendering reads
+ * from its database on every render. A missing or invalid table is an error:
+ * no form is painted with a guessed material.
+ */
+export function currentMaterials(): MaterialTable {
+  const raw = (getInputProps() as {materials?: unknown}).materials;
+  if (typeof raw === 'object' && raw !== null) {
+    const known = checkedMaterials.get(raw);
+    if (known) return known;
+  }
+  const table = parseMaterials(raw);
+  checkedMaterials.set(raw as object, table);
+  return table;
+}
+
+/** Material tables already validated, so every `Shape` does not re-check the table. */
+const checkedMaterials = new WeakMap<object, MaterialTable>();
 
 /**
  * A kit is a set of tokens that say HOW forms are painted (rim width, shadow

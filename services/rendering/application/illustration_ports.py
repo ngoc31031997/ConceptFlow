@@ -1,4 +1,4 @@
-"""Cổng của thư viện hình minh hoạ: nơi lưu hàng, nơi lưu ảnh, bộ dựng và nguồn bộ thông số vẽ."""
+"""Cổng của thư viện hình minh hoạ: nơi lưu hàng, nơi lưu ảnh, bộ dựng, nguồn bộ thông số vẽ, bộ vật liệu."""
 
 from __future__ import annotations
 
@@ -102,3 +102,14 @@ class PromptSourcePort(Protocol):
 
     async def step_default_model(self, step: str) -> str:
         """Model mặc định của bước, rỗng khi không đọc được."""
+
+
+class MaterialTablePort(Protocol):
+    """Bộ vật liệu mà mỗi lượt dựng đưa vào input prop `materials`, đọc lại từ database mỗi lần.
+
+    Gọi từ luồng làm việc của bộ dựng (không phải luồng event loop). Không đọc được thì ném
+    `MaterialTableError`; không bao giờ trả một bộ đoán.
+    """
+
+    def current(self) -> list[dict]:
+        """Mỗi vật liệu là `Material` của hợp đồng thư viện hình, bỏ `ai_description`, theo `position`."""

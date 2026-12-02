@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from typing import Protocol
 
 from application.illustration_library import IllustrationLibrary, normalize_illustration
 from application.illustration_ports import (
@@ -19,10 +20,12 @@ from application.illustration_ports import (
     RenderedIllustration,
 )
 from domain import drawer_prompts
+from domain.drawer_prompts import DrawerGuideError
 from domain.illustration import (
     EXEMPLAR_FOLDER_ID,
     MAX_EXEMPLARS,
     DrawCheckError,
+    DrawerPromptError,
     DrawErrorKind,
     Illustration,
     IllustrationError,
@@ -144,15 +147,22 @@ def parse_drawn_reply(text: str) -> DrawnReply:
         usage=fields["CÁCH GỌI"], code=body)
 
 
+class HelpersSourcePort(Protocol):
+    async def helpers(self, kind: IllustrationKind) -> str:
+        """Hướng dẫn linh kiện cho bộ vẽ của `kind`, đã điền biến; lỗi là `DrawerGuideError`."""
+        ...
+
+
 class IllustrationDrawer:
     def __init__(
         self, library: IllustrationLibrary, chat: ChatPort, prompts: PromptSourcePort,
-        references: ReferenceSourcePort, max_tokens: int,
+        references: ReferenceSourcePort, guides: HelpersSourcePort, max_tokens: int,
     ) -> None:
         self._library = library
         self._chat = chat
         self._prompts = prompts
         self._references = references
+        self._guides = guides
         self._max_tokens = max_tokens
 
     async def _reference_text(
@@ -195,7 +205,10 @@ class IllustrationDrawer:
                 f"prompt {role} có biến code không biết điền: {', '.join(sorted(unknown))}")
         values = drawer_prompts.style_values(style)
         values["tier"] = drawer_prompts.tier_instruction(tier)
-        values["helpers"] = drawer_prompts.helpers_text(kind)
+        try:
+            values["helpers"] = await self._guides.helpers(kind)
+        except DrawerGuideError as exc:
+            raise DrawerPromptError(f"Không dựng được hướng dẫn linh kiện cho bộ vẽ: {exc}") from exc
         references = await self._reference_text(folder_id, skip_id, kind, base)
         values["references"] = references or NO_REFERENCES_TEXT
         text = drawer_prompts.fill(template, values)

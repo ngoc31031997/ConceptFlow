@@ -18,7 +18,9 @@ import uvicorn
 
 from adapters.http.check_metrics import CheckMetrics
 from adapters.http.check_server import create_check_app
+from adapters.http.drawer_guides import create_drawer_guide_router
 from adapters.http.illustrations import create_illustration_router
+from adapters.http.materials import create_material_router
 from adapters.http.project_assets import create_project_asset_router
 from adapters.http.storyboard import create_storyboard_router
 from adapters.llm.client import LLMServiceClient, push_system_prompts_until_accepted
@@ -32,8 +34,10 @@ from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.messaging.progress import PROGRESS_EXCHANGE, ProgressPublisher
 from adapters.messaging.purge import PurgeProjectArtifactsCommandHandler
 from adapters.persistence.db import create_pool
+from adapters.persistence.drawer_guide_repository import DrawerGuideRepository
 from adapters.persistence.illustration_repository import IllustrationRepository
 from adapters.persistence.inbox import InboxRepository
+from adapters.persistence.material_repository import MaterialRepository
 from adapters.persistence.outbox import OutboxRepository
 from adapters.persistence.project_asset_repository import ProjectAssetRepository
 from adapters.persistence.relay import OutboxRelay
@@ -41,6 +45,7 @@ from adapters.persistence.storyboard_repository import StoryboardRepository
 from adapters.rendering.illustration_previewer import IllustrationPreviewer
 from adapters.rendering.layout_checker import LayoutChecker
 from adapters.rendering.library_renderer import InProcessIllustrationRenderer
+from adapters.rendering.material_table import DatabaseMaterialTable
 from adapters.rendering.remotion_renderer import (
     CACHE_ROOT,
     DEFAULT_RENDER_TIMEOUT_SECONDS,
@@ -53,18 +58,21 @@ from adapters.storage.project_asset_files import ProjectAssetFiles
 from adapters.storage.storyboard_files import StoryboardFiles
 from adapters.visual.client import VisualServiceClient
 from application.check_script import CheckScriptUseCase
+from application.drawer_guides import DrawerGuides
 from application.illustration_backup import IllustrationBackup
 from application.illustration_drawer import IllustrationDrawer
 from application.illustration_library import IllustrationLibrary
+from application.materials import Materials
 from application.preview_illustration import PreviewIllustrationUseCase
 from application.project_assets import ProjectAssets
 from application.render_script import RenderScriptUseCase
 from application.stills import StillsUseCase
 from application.storyboard import Storyboard
-from application.validate_script import ValidateScriptUseCase
+from application.validate_script import ValidateScriptUseCase, ValueTables
 from domain import lottie_catalog
 from domain.drawer_prompts import load_system_prompts
-from domain.kits import load_skeletons
+from domain.kits import load_skeletons, load_vocabulary
+from domain.vocabulary_rules import require_vocabulary
 
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
@@ -96,10 +104,25 @@ def approved_lottie_ids() -> set[str]:
 
 async def run() -> None:
     timeout_seconds = int(os.environ.get("RENDER_TIMEOUT_SECONDS", DEFAULT_RENDER_TIMEOUT_SECONDS))
-    renderer = RemotionScriptRenderer(timeout_seconds=timeout_seconds)
+    pool = await create_pool()
+    # Every Remotion render reads the material table for its `materials` input prop, so the system
+    # materials are seeded before the first command or check can arrive.
+    material_repo = MaterialRepository(pool)
+    await material_repo.seed()
+    # The drawer guides fill {{helpers}} of every AI draw: their system text is refreshed from the seed
+    # files on each start, while the Creator's edited template is kept.
+    guide_repo = DrawerGuideRepository(pool)
+    await guide_repo.seed()
+    material_table = DatabaseMaterialTable(material_repo, asyncio.get_running_loop())
+    renderer = RemotionScriptRenderer(material_table, timeout_seconds=timeout_seconds)
+    # The value rule reads these lists on every check and on the pre-TTS validation; a missing one is a
+    # packaging error, found now.
+    remotion_dir = Path(__file__).parent / "remotion_project"
+    skeletons, vocabulary = load_skeletons(remotion_dir), load_vocabulary(remotion_dir)
+    require_vocabulary(vocabulary)
+    value_tables = ValueTables(vocabulary, skeletons, material_table)
     use_case = RenderScriptUseCase(renderer)
 
-    pool = await create_pool()
     inbox = InboxRepository(pool)
     outbox = CancelAwareOutbox(OutboxRepository())
 
@@ -123,7 +146,7 @@ async def run() -> None:
         # Cổng kiểm tra chạy trước TTS: script sai bị chặn trước khi
         # tiêu quota giọng đọc.
         ValidateScriptCommandHandler(
-            ValidateScriptUseCase(renderer, approved_lottie_ids), pool, inbox, outbox
+            ValidateScriptUseCase(renderer, approved_lottie_ids, value_tables), pool, inbox, outbox
         ),
         RenderScriptCommandHandler(
             use_case, pool, inbox, outbox, ProgressPublisher(progress_exchange)
@@ -161,7 +184,7 @@ async def run() -> None:
     warm_layout = None
     if env_flag("LAYOUT_CHECK_ENABLED", True):
         layout = LayoutChecker(
-            Path(__file__).parent / "remotion_project",
+            Path(__file__).parent / "remotion_project", material_table,
             timeout_seconds=int(os.environ.get("LAYOUT_CHECK_TIMEOUT_SECONDS", "60")),
         )
         # Bundle the probe page and start the browser now, not on the first check.
@@ -169,15 +192,15 @@ async def run() -> None:
     else:
         logger.warning("LAYOUT_CHECK_ENABLED=false — code checks will not look at the layout")
     check_use_case = CheckScriptUseCase(
-        ValidateScriptUseCase(renderer, approved_lottie_ids), typescript, layout)
+        ValidateScriptUseCase(renderer, approved_lottie_ids, value_tables), typescript, layout,
+        value_tables)
     # Xem trước hình của thư viện minh hoạ (tiến trình Node khởi động lúc cần).
     previewer = IllustrationPreviewer(
-        Path(__file__).parent / "remotion_project",
+        Path(__file__).parent / "remotion_project", material_table,
         timeout_seconds=int(os.environ.get("ILLUSTRATION_PREVIEW_TIMEOUT_SECONDS", "180")),
     )
-    remotion_dir = Path(__file__).parent / "remotion_project"
     stills = StillsUseCase(previewer, os.environ.get("STILLS_DIR", "/shared/stills"))
-    preview = PreviewIllustrationUseCase(typescript, previewer, load_skeletons(remotion_dir))
+    preview = PreviewIllustrationUseCase(typescript, previewer, skeletons, vocabulary)
 
     # Thư viện hình minh hoạ và bộ vẽ AI. Hình vẽ theo bộ thông số của một phong cách tham chiếu
     # (visual-service); bộ vẽ gọi model qua llm-service và đọc prompt của nó ở đó.
@@ -191,8 +214,10 @@ async def run() -> None:
     preview_gate = asyncio.Semaphore(1)
     library = IllustrationLibrary(
         illustration_repo, illustration_files, InProcessIllustrationRenderer(preview, preview_gate), visual)
+    materials = Materials(material_repo)
+    guides = DrawerGuides(guide_repo, materials, remotion_dir)
     drawer = IllustrationDrawer(
-        library, llm, llm, visual, int(os.environ.get("ILLUSTRATION_MAX_OUTPUT_TOKENS", "128000")))
+        library, llm, llm, visual, guides, int(os.environ.get("ILLUSTRATION_MAX_OUTPUT_TOKENS", "128000")))
     library_router = create_illustration_router(
         library, drawer, IllustrationBackup(library, illustration_files.read), visual)
     library_router.include_router(create_project_asset_router(ProjectAssets(
@@ -200,6 +225,8 @@ async def run() -> None:
     library_router.include_router(create_storyboard_router(Storyboard(
         StoryboardRepository(pool), ProjectAssetRepository(pool), StoryboardFiles(), previewer,
         preview_gate)))
+    library_router.include_router(create_material_router(materials))
+    library_router.include_router(create_drawer_guide_router(guides))
     system_prompts, missing_prompts = load_system_prompts(Path(__file__).parent / "domain" / "system_prompts")
     if missing_prompts:
         logger.error(

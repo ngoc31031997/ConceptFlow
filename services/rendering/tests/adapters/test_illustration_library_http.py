@@ -24,6 +24,7 @@ from domain.illustration import (
     LLMError,
     builtin_illustrations,
 )
+from tests.drawer_guide_fakes import seeded_guides
 from tests.illustration_fakes import (
     BUS_CODE,
     REF,
@@ -50,7 +51,7 @@ class Env:
         self.library = IllustrationLibrary(self.repo, self.files, self.rend, self.refs)
         self.chat = ScriptedChat(replies or [reply("Motorbike", MOTO)])
         drawer = (
-            IllustrationDrawer(self.library, self.chat, FakePrompts(), self.refs, 1000)
+            IllustrationDrawer(self.library, self.chat, FakePrompts(), self.refs, seeded_guides()[0], 1000)
             if with_drawer
             else None
         )

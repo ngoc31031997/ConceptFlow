@@ -12,6 +12,7 @@ import pytest
 from adapters.rendering.layout_checker import LayoutChecker
 from tests.adapters.test_layout_checker import REAL, _browser_available
 from tests.kit_fixtures import phatsang_kit
+from tests.material_fixtures import StaticMaterialTable
 
 needs_real = pytest.mark.skipif(
     not (REAL / "node_modules" / "playwright-core").exists() or shutil.which("node") is None
@@ -101,7 +102,7 @@ registerRoot(() => (
 
 @pytest.fixture(scope="module")
 def probe():
-    checker = LayoutChecker(REAL, timeout_seconds=60)
+    checker = LayoutChecker(REAL, StaticMaterialTable(), timeout_seconds=60)
     try:
         yield checker.measure(SCRIPT, phatsang_kit())
     finally:
@@ -151,7 +152,7 @@ def test_a_stub_with_the_lines_prop_is_skipped():
         SCRIPT[SCRIPT.index("function Shot2_2"):SCRIPT.index("const SHOTS")],
         "function Shot2_2({duration, lines}: ShotProps) {\n  return null;\n}\n\n",
     )
-    checker = LayoutChecker(REAL, timeout_seconds=60)
+    checker = LayoutChecker(REAL, StaticMaterialTable(), timeout_seconds=60)
     try:
         by_id = {s["id"]: s for s in checker.measure(stubbed, phatsang_kit())["shots"]}
     finally:

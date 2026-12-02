@@ -202,6 +202,7 @@ class DrawErrorKind(StrEnum):
 #: Số dòng lấy mỗi bên dòng lỗi khi trích đoạn code.
 SNIPPET_RADIUS = 1
 _STYLE_RULE_RE = re.compile(r"^\[[A-Z]+\d*\]")
+_VALUE_RULE_RE = re.compile(r"^\[V\d+\]")
 _TS_SYNTAX_RE = re.compile(r"^TS1\d{3}:")
 
 
@@ -234,12 +235,15 @@ def draw_check_error(code: str, diagnostics: list[CodeFinding]) -> DrawCheckErro
     """Lỗi có cấu trúc từ chẩn đoán của bộ dựng.
 
     Bộ dựng dừng ở bước đầu tiên hỏng, nên mọi chẩn đoán của một lần dựng cùng một bước; loại lỗi lấy
-    theo dạng thông báo mà bước đó đặt: luật style của kit là `[S1] …`, lỗi tsc là `TS<mã>: …` (mã
+    theo dạng thông báo mà bước đó đặt: luật style của kit là `[S1] …` (`[V1] …` là giá trị prop
+    không có trong danh sách của kit, có câu dẫn riêng), lỗi tsc là `TS<mã>: …` (mã
     1xxx là lỗi cú pháp, còn lại là lỗi kiểu bộ dựng từ chối), luật tĩnh và lỗi khi dựng thành ảnh là
     lỗi dựng. Dòng của lỗi là dòng của chẩn đoán đầu tiên có số dòng.
     """
     first = diagnostics[0].message if diagnostics else ""
-    if _STYLE_RULE_RE.match(first):
+    if _VALUE_RULE_RE.match(first):
+        kind, lead = DrawErrorKind.KIT, "Code dùng giá trị không có trong kit"
+    elif _STYLE_RULE_RE.match(first):
         kind, lead = DrawErrorKind.KIT, "Code vi phạm luật vẽ của kit"
     elif _TS_SYNTAX_RE.match(first):
         kind, lead = DrawErrorKind.SYNTAX, "Code lỗi cú pháp"
@@ -454,9 +458,9 @@ def system_folders() -> list[IllustrationFolder]:
 _FIGURES = [
     ("Backdrop", "Nền màu phẳng", "boi-canh", "nền,sàn,phòng", "Nền màu phẳng phủ cả khung, tuỳ chọn một dải sàn.", "<Backdrop color floor floorY />",),
     ("Panel", "Mảng màu", "boi-canh", "chia đôi,mảng,cửa sổ", "Mảng màu chữ nhật: nửa khung, vạch ngăn, ô nhìn sang nơi khác. x, y là góc trên-trái.", "<Panel x y w h color radius>...</Panel>",),
-    ("Person", "Người", "con-nguoi", "người,trẻ em,người già,bác sĩ", "Người nhìn thẳng, 9 dáng, 7 nét mặt, 3 lứa tuổi, 3 kiểu áo, nói được.", "<Person pose mood age outfit hairStyle talking glasses shirt pants skin hair /> — 260×420",),
-    ("Tooth", "Chiếc răng", "co-the-suc-khoe", "răng,sâu răng,nha khoa", "Răng hàm có mặt, sâu dần theo decay 0→1.", "<Tooth decay mood shine face /> — 200×220",),
-    ("Germ", "Vi khuẩn", "co-the-suc-khoe", "vi khuẩn,vi trùng,virus,bệnh", "Vi khuẩn lúc nhúc có gai, mặt ác/vui/buồn.", "<Germ color mood variant /> — 1:1",),
+    ("Person", "Người", "con-nguoi", "người,trẻ em,người già,bác sĩ", "Người nhìn thẳng, nhiều dáng, nhiều nét mặt, ba lứa tuổi, nhiều kiểu áo và tóc, có cỡ gần mặt, nói được.", "<Person pose=\"stand\"|\"sit\"|\"wave\"|\"point\"|\"think\"|\"cheer\"|\"ouch\"|\"shrug\"|\"walk\"|\"hold\"|\"reach\"|\"crouch\"|\"jump\"|\"lookUp\" mood=\"neutral\"|\"happy\"|\"sad\"|\"worried\"|\"surprised\"|\"pain\"|\"angry\" age=\"child\"|\"adult\"|\"elder\" outfit=\"shirt\"|\"coat\"|\"dress\" hairStyle=\"short\"|\"long\"|\"bald\"|\"bun\" framing=\"full\"|\"bust\" talking glasses shirt pants skin hair /> — 260×420 (framing=\"bust\": 260×234)",),
+    ("Tooth", "Chiếc răng", "co-the-suc-khoe", "răng,sâu răng,nha khoa", "Răng hàm có mặt, sâu dần theo decay 0→1.", "<Tooth decay mood=\"neutral\"|\"happy\"|\"sad\"|\"worried\"|\"surprised\"|\"pain\"|\"angry\" shine face /> — 200×220",),
+    ("Germ", "Vi khuẩn", "co-the-suc-khoe", "vi khuẩn,vi trùng,virus,bệnh", "Vi khuẩn lúc nhúc có gai, mặt ác/vui/buồn.", "<Germ color mood=\"evil\"|\"happy\"|\"sad\" variant={0|1|2|3} /> — 1:1",),
     ("OpenMouth", "Miệng há", "co-the-suc-khoe", "miệng,răng,hàm", "Miệng há thấy hai hàm răng, chỉ định răng sâu.", "<OpenMouth decayed decay lips /> — 400×260",),
     ("Drop", "Giọt chất lỏng", "thien-nhien-thoi-tiet", "giọt,nước,axit,mồ hôi", "Giọt nước/axit/mồ hôi, tuỳ chọn có mặt.", "<Drop color face /> — 140×180",),
     ("Shield", "Khiên", "bieu-tuong", "bảo vệ,an toàn,miễn dịch", "Khiên bảo vệ có dấu tích.", "<Shield color check /> — 160×190",),

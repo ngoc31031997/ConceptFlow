@@ -34,6 +34,8 @@ import time
 from collections.abc import Callable
 
 from adapters.messaging.cancellation import REGISTRY
+from adapters.rendering.material_table import MaterialTableError
+from application.illustration_ports import MaterialTablePort
 from domain.errors import AnimationEngineError
 from domain.kit import InvalidKitError, validate_kit
 from domain.models import DryRunResult, ScriptRenderRequest, ScriptRenderResult
@@ -188,12 +190,17 @@ def _narrations_body(script_content: str) -> str | None:
 
 
 class RemotionScriptRenderer(ScriptRendererPort):
+    """Dựng video bằng Remotion. `materials` là bộ vật liệu, đọc lại mỗi lượt dựng thật và đưa vào
+    input prop `materials` cạnh `kit`; lượt dry không cần nó."""
+
     def __init__(
         self,
+        materials: MaterialTablePort,
         timeout_seconds: int = DEFAULT_RENDER_TIMEOUT_SECONDS,
         cache_root: str | None = CACHE_ROOT,
         project_template_dir: str = PROJECT_TEMPLATE_DIR,
     ) -> None:
+        self._materials = materials
         self._timeout_seconds = timeout_seconds
         self._cache_root = cache_root
         self._project_template_dir = project_template_dir
@@ -230,7 +237,11 @@ class RemotionScriptRenderer(ScriptRendererPort):
                     kit = validate_kit(request.kit)
                 except InvalidKitError as exc:
                     raise AnimationEngineError(f"render_scenes: {exc}") from exc
-                props: dict = {"segments": segments, "kit": kit}
+                try:
+                    materials = self._materials.current()
+                except MaterialTableError as exc:
+                    raise AnimationEngineError(f"render_scenes: {exc}") from exc
+                props: dict = {"segments": segments, "kit": kit, "materials": materials}
                 if request.video_font:
                     props["videoFont"] = request.video_font
                 json.dump(props, f)

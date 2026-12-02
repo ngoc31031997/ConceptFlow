@@ -10,6 +10,9 @@ Bộ lọc `fe*` và `<filter>` do kit lo (vật liệu, bóng, hạt, quầng s
 tự viết. Số hình con và số gradient tự viết giới hạn theo HẠNG của hình trong video
 này: chính (`hero`), phụ (`support`), phông (`background`).
 
+Giá trị của prop kit nằm ngoài danh sách (vật liệu, mood, dáng, bộ xương...) là lỗi [V1] của
+domain.vocabulary_rules, chạy cùng các luật này.
+
 Kiểm tra trên mã nguồn TSX, không trên ảnh: rẻ, tất định, và chỉ được đúng dòng.
 """
 
@@ -17,6 +20,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+
+from domain.vocabulary_rules import KitValues, check_values
 
 #: Thẻ trái luật S1 chỉ cảnh báo: Creator xem hình rồi tự quyết duyệt hay vẽ lại.
 WARN_TAGS = {"pattern": "S1", "image": "S1", "text": "S1", "foreignObject": "S1"}
@@ -60,12 +65,12 @@ BACKDROP = "backdrop"
 
 
 def check_style(
-    code: str, kind: str = "figure", tier: str = SUPPORT, skeletons: dict[str, dict[str, str | None]] | None = None,
+    code: str, kind: str = "figure", tier: str = SUPPORT, values: KitValues | None = None,
 ) -> tuple[list[StyleFinding], list[StyleFinding]]:
     """(lỗi, cảnh báo) của một hình (`kind` "figure") hay một nền ("backdrop").
 
-    `tier` là hạng của hình trong video này. `skeletons` là bảng bộ xương của kit
-    (domain.kits.load_skeletons); có thì kiểm rig thiếu xương (R1).
+    `tier` là hạng của hình trong video này. `values` là các giá trị hợp lệ của kit (vật liệu,
+    danh sách đóng, bộ xương); có thì kiểm giá trị của prop (V1) và rig thiếu xương (R1).
 
     Nền theo luật B..: vẽ kín khung theo `useLayerBox()`/`useVideoConfig()`
     thay vì bọc trong Figure, nhận prop `layer`, không có mặt người."""
@@ -143,8 +148,10 @@ def check_style(
         if tier == HERO and not re.search(r"<(Part|Bone|Rig|Mechanism)\b", code):
             warnings.append(StyleFinding(
                 "T1", "hình hạng chính nên chia bộ phận: <Part> trong <Mechanism>, hoặc <Bone> trong <Rig>"))
-        if skeletons is not None:
-            errors += _rig_errors(code, skeletons)
+        if values is not None:
+            errors += _rig_errors(code, values.skeletons)
+    if values is not None:
+        errors += [StyleFinding(f.rule, f.message, f.line) for f in check_values(code, values)]
     return errors, warnings
 
 
@@ -159,7 +166,9 @@ BONE_RE = re.compile(r"<Bone\b[^<>]*?\bname\s*=\s*(?:\"([^\"]+)\"|'([^']+)'|\{\s
 
 
 def _rig_errors(code: str, skeletons: dict[str, dict[str, str | None]]) -> list[StyleFinding]:
-    """R1: một <Rig> phải khai báo đủ xương của bộ xương nó chọn."""
+    """R1: một <Rig> phải khai báo đủ xương của bộ xương nó chọn.
+
+    Bộ xương không có trong bảng là lỗi giá trị [V1] (domain.vocabulary_rules), không lặp lại ở đây."""
     errors: list[StyleFinding] = []
     for m in RIG_RE.finditer(code):
         skeleton = _attr(m.group(1), "skeleton")
@@ -168,8 +177,6 @@ def _rig_errors(code: str, skeletons: dict[str, dict[str, str | None]]) -> list[
             errors.append(StyleFinding("R1", "<Rig> thiếu prop skeleton", line))
             continue
         if skeleton not in skeletons:
-            errors.append(StyleFinding(
-                "R1", f"bộ xương {skeleton!r} không có (có: {', '.join(sorted(skeletons))})", line))
             continue
         declared = {a or b or c for a, b, c in BONE_RE.findall(code)}
         missing = [bone for bone in skeletons[skeleton] if bone not in declared]

@@ -131,6 +131,41 @@ CREATE TABLE IF NOT EXISTS storyboard_versions (
     locked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, version)
 );
+
+-- Vật liệu của <Shape material="…">: mỗi hàng chọn kênh specular/texture có sẵn của kit cùng hệ số
+-- (ADR-0056).
+-- system_profile là hồ sơ gốc của vật liệu hệ thống (để khôi phục), NULL ở vật liệu của Creator.
+CREATE TABLE IF NOT EXISTS materials (
+    name TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    "group" TEXT NOT NULL,
+    ai_description TEXT NOT NULL,
+    specular_channel TEXT NOT NULL DEFAULT 'none',
+    specular_scale DOUBLE PRECISION NOT NULL DEFAULT 0,
+    texture_channel TEXT NOT NULL DEFAULT 'none',
+    texture_scale DOUBLE PRECISION NOT NULL DEFAULT 0,
+    grain_frequency DOUBLE PRECISION NOT NULL DEFAULT 0.3,
+    thin BOOLEAN NOT NULL DEFAULT false,
+    emissive BOOLEAN NOT NULL DEFAULT false,
+    position INTEGER NOT NULL DEFAULT 0,
+    is_system BOOLEAN NOT NULL DEFAULT false,
+    system_profile JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- softness: 0 = mép sắc; > 0 = mép nhoè, hình trong hơn (khói, mây, sương). Bảng tạo trước khi có cột này
+-- nhận 0 ở mọi hàng, tức cách vẽ cũ.
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS softness DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+-- Hướng dẫn bộ vẽ chèn vào chỗ {{helpers}} của prompt bộ vẽ (ADR-0056). template_text là bản Creator
+-- đang dùng, system_text là bản gốc của hệ thống, làm mới mỗi lần khởi động; template_text chưa sửa (bằng
+-- system_text cũ) theo bản gốc mới.
+CREATE TABLE IF NOT EXISTS drawer_guides (
+    kind TEXT PRIMARY KEY CHECK (kind IN ('figure', 'backdrop')),
+    template_text TEXT NOT NULL,
+    system_text TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 

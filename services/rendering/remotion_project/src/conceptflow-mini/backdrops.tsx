@@ -24,10 +24,11 @@ import {mix, withAlpha} from './film';
 import {Canopy, Cells, Clouds, Coral, Dunes, Grass, Hills, Particles, Ridges, Rocks, Stars, Waves} from './procedural';
 import {useLayerBox} from './scene';
 import {ShaderLayer} from './shader';
+import {BACKDROP_LAYERS} from './vocabulary';
 import {Shape} from './material';
 
 /** Which depth layer of a Scene a backdrop draws. */
-export type BackdropLayer = 'sky' | 'far' | 'mid' | 'near';
+export type BackdropLayer = (typeof BACKDROP_LAYERS)[number];
 
 /** What every backdrop takes. */
 export interface BackdropProps {

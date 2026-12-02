@@ -13,9 +13,10 @@ import {Easing, useCurrentFrame, useVideoConfig} from 'remotion';
 import {HeldAt, phaseOf, type Pt} from './illustration';
 import {FigureFrameProvider, Shape} from './material';
 import {elbowPosition} from './skeleton';
+import {HAND_POSES} from './vocabulary';
 export * from './skeleton';
 
-export type HandPose = 'open' | 'point' | 'grip' | 'pinch' | 'count';
+export type HandPose = (typeof HAND_POSES)[number];
 export type HandEdge = 'bottom' | 'left' | 'right' | 'top';
 
 export interface ReachingHandProps {

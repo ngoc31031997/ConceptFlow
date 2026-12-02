@@ -157,6 +157,8 @@ export function AppShell({ currentStep, viewStep, title, subtitle, wide, headerA
           <NavLink to="/settings/ai-model" className={navCls}>Model AI mặc định</NavLink>
           {/* The illustration library the Remotion Engineer draws from. */}
           <NavLink to="/settings/illustrations" className={navCls}>Thư viện hình</NavLink>
+          {/* Material profiles and the drawer's component guides. */}
+          <NavLink to="/settings/materials" className={navCls}>Vật liệu</NavLink>
           {/* Text descriptions of a visual style the Ngôn ngữ hình ảnh step lets a video pick. */}
           <NavLink to="/settings/reference-styles" className={navCls} data-testid="nav-reference-styles">
             Thư viện tham chiếu

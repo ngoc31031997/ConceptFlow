@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-127: Vật liệu và hướng dẫn bộ vẽ lưu trong database</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-127: Vật liệu và hướng dẫn bộ vẽ lưu trong database",
+  "summary": "Mở rộng bộ vật liệu từ 13 lên 32 và lưu hồ sơ vật liệu cùng câu chữ hướng dẫn linh kiện của bộ vẽ trong rendering-db, sửa được ở trang Cài đặt · Vật liệu. Mood, dáng, bộ xương, view, motion… giữ trong code nhưng hướng dẫn cho AI tự sinh từ một nguồn duy nhất, kèm luật kiểm tĩnh báo lỗi tiếng Việt có danh sách giá trị hợp lệ, cho cả code hình lẫn code shot.",
+  "branch": "feature/cr-127-material-catalog",
+  "created": "2026-12-02",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Thiết kế: yêu cầu, ADR-0056, hợp đồng API",
+      "service": "docs",
+      "goal": "Có tài liệu yêu cầu, ADR và hợp đồng HTTP chốt hình dạng dữ liệu và route để các task code làm theo, không task nào phải tự đoán.",
+      "steps": [
+        "Viết aidlc-docs/inception/requirements/cr-127-material-catalog.md: mục tiêu, phạm vi, ngoài phạm vi (vật liệu cần hiệu ứng vẽ mới vẫn phải sửa code; mood/dáng/xương không sửa được từ giao diện; không sửa dữ liệu hình hiện có), các quyết định đã chốt với Creator: trang riêng /settings/materials; câu chữ hướng dẫn ở bảng riêng của rendering-db; 32 vật liệu gốc sửa được và có Khôi phục mặc định; làm cả phía AI viết shot.",
+        "Viết aidlc-docs/decisions/ADR-0056-material-profiles-and-drawer-guides-in-rendering-db.md: hồ sơ vật liệu mượn kênh specular/texture có sẵn của kit (không đổi schema kit ở TS/Python/Go/web); rendering đọc DB và truyền bảng `materials` vào Remotion cạnh `kit` ở mọi lượt dựng nên bên gọi không đổi hợp đồng; `MaterialName` thành string và lỗi do luật kiểm tĩnh và <Shape> bắt (không lặng lẽ đổi sang matte); danh sách mood/dáng/xương/view/motion có một nguồn trong code; tên vật liệu không đổi được, xoá vật liệu đang được dùng bị chặn 409.",
+        "Hồ sơ vật liệu: name (slug a-z, 2–24 ký tự, khoá, không đổi), label (tiếng Việt), group (surface|metal|transparent|living|material|nature|light), ai_description (tiếng Việt, liệt kê vật thật dùng vật liệu này, đưa vào hướng dẫn cho AI), specular_channel (none|glossy|metal|glass) + specular_scale (0..2), texture_channel (none|fur|fabric|wood|stone|organic|leaf) + texture_scale (0..2), grain_frequency (0.005..2), thin (bool), emissive (bool), position (int), is_system (bool), system_profile (bản gốc để khôi phục, jsonb, chỉ dòng gốc), created_at, updated_at.",
+        "Hướng dẫn bộ vẽ: bảng drawer_guides(kind PK figure|backdrop, template_text, system_text, updated_at). Biến được phép trong template: {{materials}}, {{skeletons}}, {{moods}}, {{mechanism_views}}, {{part_motions}} (figure); backdrop chỉ được biến nào nó dùng. Biến lạ → 400; template figure thiếu {{materials}} → 400.",
+        "Route (rendering, gateway chuyển nguyên): GET /v1/materials → {materials:[…]}; POST /v1/admin/materials (201, 400, 409 tên trùng); PUT /v1/admin/materials/{name} (200, 400, 404); DELETE /v1/admin/materials/{name} (204; 403 vật liệu gốc; 404; 409 {error, used_by:[{id,name}]} khi code hình hay tài sản dự án còn dùng); POST /v1/admin/materials/{name}/reset (200, 403 không phải vật liệu gốc). GET /v1/drawer-guides → {guides:[{kind, template_text, system_text, is_default, variables:[…]}]}; PUT /v1/admin/drawer-guides/{kind} {template_text} (200, 400); POST /v1/admin/drawer-guides/{kind}/reset (200).",
+        "Cập nhật docs/contracts/illustration-library-v1.md (mục Vật liệu, Hướng dẫn bộ vẽ, bảng dữ liệu) và một dòng trong docs/contracts/README.md."
+      ],
+      "files": [
+        "aidlc-docs/inception/requirements/cr-127-material-catalog.md",
+        "aidlc-docs/decisions/ADR-0056-material-profiles-and-drawer-guides-in-rendering-db.md",
+        "docs/contracts/illustration-library-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "Ba tài liệu có đủ hình dạng JSON, mã lỗi và luật kiểm ở trên; không còn câu hỏi mở nào mà task T4–T10 phải tự quyết.",
+        "ADR nêu lý do không thêm trường vào schema kit và lý do rendering tự truyền bảng vật liệu."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Tài liệu thiết kế qua nhiều service nhưng các quyết định đã chốt trong cuộc trò chuyện; chỉ cần viết cho đủ và nhất quán.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "contract materials line format to be aligned with approved T2 wording in T6"
+    },
+    {
+      "id": "T2",
+      "title": "Soạn câu chữ prompt để Creator duyệt (không sửa seed)",
+      "service": "rendering",
+      "goal": "Có một file nháp chứa toàn bộ câu chữ mới mà AI sẽ đọc; Creator đã nói \"ok\" trên đúng câu chữ đó trước khi task nào đưa nó vào code.",
+      "steps": [
+        "Đọc services/rendering/domain/illustration_helpers/*.txt, services/rendering/domain/system_prompts/*.txt và bảng _FIGURES trong services/rendering/domain/illustration.py.",
+        "Soạn trong aidlc-docs/plans/cr-127-material-catalog/prompt-wording.md: (a) template hướng dẫn hình và nền, là bản hiện tại đổi các danh sách viết tay thành biến {{materials}}, {{skeletons}}, {{moods}}, {{mechanism_views}}, {{part_motions}}, và nêu rõ chỉ được dùng đúng tên trong danh sách; (b) cách mỗi biến được ghép thành chữ (ví dụ một dòng mẫu cho materials theo nhóm, cho skeletons: tên xương và xương cha); (c) label và ai_description tiếng Việt cho 32 vật liệu (13 cũ + paper, cardboard, plastic, rubber, leather, ceramic, clay, concrete, brick, sand, soil, snow, ice, crystal, smoke, fire, feather, scales, bone; ghi rõ vàng/đồng/thép/bạc là metal phân biệt bằng color); (d) câu thêm vào prompt hệ thống illustration_drawer và illustration_backdrop_drawer để dòng CÁCH GỌI ghi giá trị liệt kê của prop, dạng view=\"outside\"|\"cutaway\"|\"exploded\"; (e) chuỗi CÁCH GỌI mới cho các hình có sẵn có prop liệt kê (Person: pose, mood, age, outfit, hairStyle, framing; các hình khác có mood/variant/view…), lấy giá trị thật từ code TS, và sửa mô tả 'Person … 9 dáng' theo số dáng thật.",
+        "Không sửa file prompt, seed hay code nào. Không viết số cứng hay ví dụ theo chủ đề vào prompt (quy tắc của Creator).",
+        "Kết thúc bằng báo cáo: CHỜ CREATOR DUYỆT. Người điều phối (/run-tasks) cho Creator xem file này, chờ \"ok\" (hoặc sửa theo góp ý) rồi mới đánh dấu done."
+      ],
+      "files": [
+        "aidlc-docs/plans/cr-127-material-catalog/prompt-wording.md"
+      ],
+      "acceptance": [
+        "File nháp có đủ năm phần (a)–(e); mọi giá trị liệt kê khớp với code TS hiện có.",
+        "Creator đã duyệt câu chữ trong chat; chưa có file prompt hay seed nào bị sửa."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Câu chữ prompt cho AI cần cẩn thận và tra giá trị thật trong code, nhưng không đụng code.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Creator approved 2026-12-02 (Germ variant={0|1|2|3}, Person no numbers)"
+    },
+    {
+      "id": "T3",
+      "title": "Một nguồn duy nhất cho danh sách đóng của kit (mood, view, motion, pose…)",
+      "service": "rendering",
+      "goal": "Các danh sách giá trị mà AI viết vào code (Mood, MechanismView, PartMotion, PersonPose, age, outfit, hairStyle, framing, CycleName, HandPose, ShaderName, BackdropLayer, DetailLevel, tên bộ xương) có một nguồn trong TS, Python đọc được cùng danh sách, và lệch nhau là test đỏ.",
+      "steps": [
+        "Tạo services/rendering/remotion_project/src/conceptflow-mini/vocabulary.ts với các mảng `as const`; kiểu ở skeleton.tsx, illustration.tsx, rig.tsx, shader.tsx, backdrops.tsx lấy từ đó (`typeof X[number]`), không đổi giá trị nào, không đổi API công khai.",
+        "Sinh services/rendering/remotion_project/src/conceptflow-mini/vocabulary.json từ vocabulary.ts bằng một script npm (ví dụ `npm run vocabulary`); file JSON được commit; thêm kit test (thư mục kit_tests) đỏ khi JSON khác với TS. Tên bộ xương và cây xương vẫn lấy từ skeletons.json như hiện nay.",
+        "Thêm hàm đọc vào services/rendering/domain/kits.py (cạnh load_skeletons): load_vocabulary(project_dir) trả dict tên danh sách → list giá trị; file thiếu hoặc hỏng thì báo lỗi rõ, không có danh sách dự phòng.",
+        "Test Python cho load_vocabulary và test TS chống lệch."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/vocabulary.ts",
+        "services/rendering/remotion_project/src/conceptflow-mini/vocabulary.json",
+        "services/rendering/remotion_project/src/conceptflow-mini/skeleton.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/illustration.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/rig.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/shader.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/backdrops.tsx",
+        "services/rendering/remotion_project/package.json",
+        "services/rendering/remotion_project/kit_tests/",
+        "services/rendering/domain/kits.py",
+        "services/rendering/tests/domain/"
+      ],
+      "acceptance": [
+        "tsc của remotion_project sạch; kit tests và pytest của rendering xanh.",
+        "Sửa một giá trị trong vocabulary.ts mà không chạy script → kit test đỏ.",
+        "Không giá trị liệt kê nào đổi so với trước (so bằng test hoặc diff)."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Refactor kiểu trong một service theo mẫu skeletons.json/fonts.json đã có; cần cẩn thận để không đổi API của kit.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T4",
+      "title": "Bảng materials, seed 32 vật liệu, API quản lý ở rendering",
+      "service": "rendering",
+      "goal": "rendering-db có bảng materials với 32 vật liệu gốc; các route vật liệu trong hợp đồng T1 chạy đúng, kể cả chặn xoá vật liệu đang dùng và khôi phục mặc định.",
+      "steps": [
+        "Thêm CREATE TABLE IF NOT EXISTS materials vào services/rendering/adapters/persistence/db.py theo hình dạng ở T1.",
+        "Domain services/rendering/domain/material.py: dataclass hồ sơ, kiểm tên/khoảng giá trị/kênh, danh sách seed 32 vật liệu. 13 vật liệu cũ phải tái tạo ĐÚNG hằng số hiện tại trong conceptflow-mini/material.tsx (THIN_MATERIALS, GLOSSY_MATERIALS, TEXTURE_FREQUENCY, kênh texture/specular tương ứng, emissive, liquid không bóng không vân). 19 vật liệu mới dùng hồ sơ ước lượng theo bảng đã trình Creator (ví dụ paper: thin, vân fabric×0.5 tần số cao; ice: glass, thin; fire: emissive). label/ai_description lấy từ câu chữ T2 đã duyệt.",
+        "Seed lúc khởi động: thêm dòng gốc còn thiếu và luôn cập nhật system_profile; KHÔNG ghi đè hồ sơ Creator đã sửa.",
+        "Repository services/rendering/adapters/persistence/material_repository.py và use case services/rendering/application/materials.py: list, create, update (không đổi name), delete (403 vật liệu gốc; 409 kèm used_by khi code của illustrations hoặc project_assets còn dùng tên này, dò theo literal material=\"x\" / 'x' trong code), reset về system_profile.",
+        "Route HTTP mới services/rendering/adapters/http/materials.py, gắn vào library_router trong services/rendering/main.py.",
+        "Test unit cho domain + use case (repository giả), test HTTP; test không gọi AI."
+      ],
+      "files": [
+        "services/rendering/adapters/persistence/db.py",
+        "services/rendering/domain/material.py",
+        "services/rendering/adapters/persistence/material_repository.py",
+        "services/rendering/application/materials.py",
+        "services/rendering/adapters/http/materials.py",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "Khởi động trên DB trống → 32 dòng; khởi động lại sau khi Creator sửa một dòng → dòng đó giữ bản sửa, system_profile vẫn đúng.",
+        "Mọi mã lỗi trong hợp đồng T1 có test; xoá vật liệu đang dùng trả 409 với danh sách hình.",
+        "Hồ sơ 13 vật liệu cũ khớp từng hằng số của material.tsx hiện tại (có test so)."
+      ],
+      "depends_on": [
+        "T1",
+        "T2"
+      ],
+      "difficulty": 4,
+      "reason": "Bảng mới, seed không ghi đè dữ liệu Creator, chặn xoá theo dữ liệu thật: có rủi ro mất hoặc gãy dữ liệu.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "find_uses only matches material=\"x\"/'x'; T7 widens it with the shared literal extractor (ternary, {'x'})"
+    },
+    {
+      "id": "T5",
+      "title": "Remotion vẽ theo hồ sơ vật liệu truyền vào lượt dựng",
+      "service": "rendering",
+      "goal": "<Shape> vẽ theo hồ sơ vật liệu đọc từ input prop `materials` mà rendering truyền ở mọi lượt dựng; 13 vật liệu cũ ra ảnh y hệt trước; tên lạ báo lỗi tiếng Việt kèm danh sách.",
+      "steps": [
+        "Trong conceptflow-mini: thêm currentMaterials() (parse + kiểm như currentKit trong kits.ts, cache bằng WeakMap); MaterialName thành string nhưng giữ tên kiểu (llm-service/app/pipeline/merger.py import nó); material.tsx bỏ THIN_MATERIALS/GLOSSY_MATERIALS/TEXTURE_FREQUENCY và tính specular = kit.specular[channel]*scale, grain = kit.texture[channel]*scale, tần số = grain_frequency, thin, emissive theo hồ sơ; tên không có → throw Error('Vật liệu \"x\" không có trong bộ vật liệu (có: …)').",
+        "Python: một port đọc bảng vật liệu (từ T4) và thêm `materials` cạnh `kit` ở mọi chỗ dựng: adapters/rendering/layout_checker.py, remotion_renderer.py, illustration_previewer.py (cả preview và still), application/stills.py, application/storyboard.py, và các script .mjs đọc props (render.mjs, illustration_preview.mjs, layout_probe_lib.mjs, render_gallery.mjs, src/layout-probe/harness.tsx, segments.tsx nếu nó chuyển props). Đọc DB mỗi lượt (bảng nhỏ) để bản sửa có hiệu lực ngay.",
+        "Fixture vật liệu cho kit_tests và tests Python (sinh từ seed của T4, không chép tay).",
+        "Kiểm hồi quy: dựng ảnh các hình có sẵn trước và sau thay đổi với cùng kit, so điểm ảnh; báo kết quả."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/material.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/kits.ts",
+        "services/rendering/remotion_project/render.mjs",
+        "services/rendering/remotion_project/illustration_preview.mjs",
+        "services/rendering/remotion_project/layout_probe_lib.mjs",
+        "services/rendering/remotion_project/render_gallery.mjs",
+        "services/rendering/remotion_project/src/layout-probe/harness.tsx",
+        "services/rendering/remotion_project/kit_tests/",
+        "services/rendering/adapters/rendering/",
+        "services/rendering/application/stills.py",
+        "services/rendering/application/storyboard.py",
+        "services/rendering/application/illustration_ports.py",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "Ảnh của mọi hình có sẵn giống hệt trước thay đổi (so điểm ảnh, báo số hình đã so).",
+        "Một hình dùng material=\"paper\" dựng được; material=\"xyz\" báo đúng câu lỗi tiếng Việt kèm danh sách.",
+        "Sửa hồ sơ một vật liệu qua API → lượt dựng kế tiếp dùng hồ sơ mới, không cần khởi động lại.",
+        "tsc, kit tests, pytest rendering xanh."
+      ],
+      "depends_on": [
+        "T3",
+        "T4"
+      ],
+      "difficulty": 4,
+      "reason": "Đi qua Python và Node ở nhiều đường dựng (check, preview, still, storyboard, render video); sai một chỗ là gãy dựng.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "44/44 pixel-identical; 12 browser tests already broken on main (outside CR)"
+    },
+    {
+      "id": "T6",
+      "title": "Hướng dẫn bộ vẽ lưu trong DB, ghép biến lúc vẽ",
+      "service": "rendering",
+      "goal": "Câu chữ hướng dẫn hình/nền nằm trong bảng drawer_guides, sửa và khôi phục được qua API; mỗi lần vẽ, {{helpers}} là template trong DB đã ghép danh sách vật liệu từ DB và danh sách xương/mood/view/motion từ code.",
+      "steps": [
+        "Bảng drawer_guides trong db.py; seed system_text từ câu chữ T2 đã duyệt, luôn cập nhật system_text, chỉ đặt template_text khi chưa có.",
+        "Repository + use case + route theo hợp đồng T1 (GET /v1/drawer-guides, PUT /v1/admin/drawer-guides/{kind}, POST …/reset); biến lạ → 400; template figure thiếu {{materials}} → 400.",
+        "drawer_prompts.helpers_text(kind) thành hàm ghép: đọc template từ DB, điền {{materials}} (nhóm theo group, name — ai_description), {{skeletons}} (từ skeletons.json: mỗi bộ xương, tên xương và xương cha), {{moods}}, {{mechanism_views}}, {{part_motions}} (từ vocabulary của T3); application/illustration_drawer.py dùng hàm này.",
+        "Bỏ thư mục services/rendering/domain/illustration_helpers/ và sửa services/rendering/tests/domain/test_illustration_kit.py cho nguồn mới (giữ ý kiểm cũ: mỗi tên import được ở đúng module).",
+        "Test: ghép đủ biến, biến lạ bị từ chối, khôi phục mặc định."
+      ],
+      "files": [
+        "services/rendering/adapters/persistence/db.py",
+        "services/rendering/adapters/persistence/drawer_guide_repository.py",
+        "services/rendering/application/drawer_guides.py",
+        "services/rendering/adapters/http/drawer_guides.py",
+        "services/rendering/domain/drawer_prompts.py",
+        "services/rendering/domain/drawer_guide_seed.py",
+        "services/rendering/application/illustration_drawer.py",
+        "services/rendering/domain/illustration_helpers/",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "Prompt vẽ hình gửi cho AI (xem trong test bằng AI giả) chứa đủ 32 vật liệu, đủ tên xương của 6 bộ xương, mood, view, motion.",
+        "Creator sửa template rồi khởi động lại → bản sửa giữ nguyên; reset → về system_text.",
+        "pytest rendering xanh; không còn file illustration_helpers/*.txt."
+      ],
+      "depends_on": [
+        "T2",
+        "T3",
+        "T5"
+      ],
+      "difficulty": 4,
+      "reason": "Logic ghép prompt AI và seed không ghi đè; chạm main.py/db.py nên xếp sau T4, T5.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "kept .txt as seed; merged main 6288d6b Mechanism sentences; on merge rewrite test_dong_mechanism... to check assembled guide"
+    },
+    {
+      "id": "T7",
+      "title": "Luật kiểm tĩnh: giá trị liệt kê sai báo tiếng Việt kèm danh sách",
+      "service": "rendering",
+      "goal": "Trước tsc, code hình và code shot dùng giá trị không có (material, mood, skeleton, tên Bone, view, motion, pose, age, outfit, hairStyle, framing, cycle, hand pose, shader, layer) bị chặn với thông báo dạng: material \"xyz\" không có (có: …), kèm số dòng.",
+      "steps": [
+        "Thêm luật vào services/rendering/domain/illustration_style.py (code hình) và vào đường kiểm code shot của /v1/check (tìm bằng graphify: check_script / layout_rules / validate_script), dùng chung một hàm kiểm.",
+        "Kiểm literal: prop=\"x\", prop={'x'}, và các nhánh literal trong biểu thức ba ngôi; giá trị động (biến) thì bỏ qua cho tsc/runtime. Material lấy từ bảng DB (port của T4/T5); các danh sách khác từ vocabulary (T3) và skeletons.json; tên Bone kiểm theo bộ xương của <Rig> bao quanh.",
+        "Lỗi có mã luật riêng (ví dụ V1) để draw_check_error xếp loại; thông báo tiếng Việt.",
+        "Test cho từng loại giá trị, kể cả trường hợp ba ngôi và giá trị động bị bỏ qua."
+      ],
+      "files": [
+        "services/rendering/domain/illustration_style.py",
+        "services/rendering/domain/vocabulary_rules.py",
+        "services/rendering/domain/illustration.py",
+        "services/rendering/application/check_script.py",
+        "services/rendering/application/validate_script.py",
+        "services/rendering/domain/layout_rules.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "material=\"paper\" khi bảng chưa có paper → lỗi luật với danh sách; sau khi có → qua.",
+        "<Person pose=\"run\"> trong code shot → lỗi luật kèm 14 dáng thật.",
+        "pytest rendering xanh."
+      ],
+      "depends_on": [
+        "T3",
+        "T5",
+        "T6"
+      ],
+      "difficulty": 4,
+      "reason": "Phân tích code TSX bằng luật tĩnh cho cả hai đường kiểm, phải tránh báo nhầm giá trị động.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "649 passed; V1 on /v1/check + drawings; find_uses widened; pre-TTS gate + v2 contract moved to T8"
+    },
+    {
+      "id": "T8",
+      "title": "Phía AI viết shot: CÁCH GỌI ghi giá trị liệt kê",
+      "service": "rendering",
+      "goal": "AI viết shot thấy giá trị hợp lệ của mọi prop liệt kê: hình có sẵn ghi đúng giá trị trong CÁCH GỌI, và prompt vẽ yêu cầu AI ghi giá trị liệt kê cho hình mới.",
+      "steps": [
+        "Áp câu chữ T2 (đã duyệt) vào services/rendering/domain/system_prompts/illustration_drawer.txt và illustration_backdrop_drawer.txt.",
+        "Sửa chuỗi CÁCH GỌI và mô tả của _FIGURES trong services/rendering/domain/illustration.py theo T2; với giá trị lấy từ vocabulary (T3) thì ghép từ vocabulary thay vì chép tay để không lệch.",
+        "Test: CÁCH GỌI của Person chứa đủ dáng thật; test drawer_prompts vẫn xanh.",
+        "Kiểm trong llm-db không có bản prompt Creator đang kích hoạt đè lên illustration_drawer/illustration_backdrop_drawer; nếu có thì báo, không tự sửa."
+      ],
+      "files": [
+        "services/rendering/domain/system_prompts/illustration_drawer.txt",
+        "services/rendering/domain/system_prompts/illustration_backdrop_drawer.txt",
+        "services/rendering/domain/illustration.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "Câu chữ trong file prompt khớp đúng bản Creator đã duyệt ở T2.",
+        "CÁCH GỌI của hình có sẵn khớp vocabulary (có test).",
+        "Báo rõ có hay không bản prompt Creator đang đè."
+      ],
+      "depends_on": [
+        "T2",
+        "T3",
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Áp câu chữ đã duyệt và sửa bảng seed trong một service; xếp sau T7 vì cùng sửa domain/illustration.py.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "661 passed; no Creator prompt override; V1 in pre-TTS gate"
+    },
+    {
+      "id": "T9",
+      "title": "api-gateway chuyển tiếp route vật liệu và hướng dẫn",
+      "service": "api-gateway",
+      "goal": "web-gui gọi được mọi route vật liệu và hướng dẫn bộ vẽ qua api-gateway, chuyển nguyên request/response tới rendering.",
+      "steps": [
+        "Thêm route vào services/api-gateway/src/routes/illustrations.js theo hợp đồng T1, dùng client nhanh như các route admin khác.",
+        "Test route theo mẫu test sẵn có của illustrations."
+      ],
+      "files": [
+        "services/api-gateway/src/routes/illustrations.js",
+        "services/api-gateway/test/"
+      ],
+      "acceptance": [
+        "Mọi route của T1 có trong router và có test chuyển tiếp mã lỗi (403, 404, 409 kèm used_by).",
+        "Test api-gateway xanh."
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 2,
+      "reason": "Thêm dòng route theo mẫu sẵn có.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T10",
+      "title": "Trang Cài đặt · Vật liệu (vật liệu + hướng dẫn bộ vẽ)",
+      "service": "web-gui",
+      "goal": "Creator thêm, sửa, xoá, khôi phục vật liệu và sửa, khôi phục câu chữ hướng dẫn hình/nền ở /settings/materials, đúng docs/ux-ui-design-rules.md.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md trước. Route /settings/materials trong App.tsx, link trong menu Cài đặt của AppShell cạnh Thư viện hình và Prompt.",
+        "API trong services/web-gui/src/api/client.ts theo hợp đồng T1.",
+        "Khối 1 · Vật liệu: danh sách theo nhóm (tên, nhãn, mô tả, dấu 'gốc'/'đã sửa'); nút '+ Thêm vật liệu' mở modal md/lg (luật 4); 'Sửa' mở modal cùng form (name khoá khi sửa; dropdown kênh, ô số có khoảng); 'Khôi phục mặc định' cho vật liệu gốc đã sửa (modal xác nhận nêu ảnh hưởng: các hình dùng vật liệu này sẽ vẽ khác ở lần dựng sau); 'Xoá' màu đỏ có xác nhận (luật 5), 409 thì hiện danh sách hình đang dùng; 'Xem mẫu' dựng một hình mẫu dùng vật liệu đó bằng POST /v1/illustration-tries với phong cách tham chiếu Creator chọn.",
+        "Khối 2 · Hướng dẫn bộ vẽ: hai mục Hình và Nền, hiện template với CopyBox (luật 8), danh sách biến được phép; 'Sửa' mở modal xl; 'Khôi phục mặc định' có xác nhận.",
+        "Màu nút theo luật 6, hiệu ứng theo luật 3, trang rộng theo luật 7.",
+        "Test component theo mẫu test sẵn có của web-gui; build sạch."
+      ],
+      "files": [
+        "services/web-gui/src/pages/MaterialSettingsPage.tsx",
+        "services/web-gui/src/pages/MaterialSettingsPage.module.css",
+        "services/web-gui/src/components/materials/",
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/components/AppShell.tsx"
+      ],
+      "acceptance": [
+        "Làm đủ các thao tác trên trang với rendering thật sau khi rebuild (thêm, sửa, xoá bị chặn 409, xoá được, khôi phục, sửa hướng dẫn, biến lạ báo lỗi).",
+        "Đúng luật 1, 3, 4, 5, 6, 7, 8 của docs/ux-ui-design-rules.md.",
+        "Test và build web-gui xanh."
+      ],
+      "depends_on": [
+        "T9",
+        "T4",
+        "T6",
+        "T13"
+      ],
+      "difficulty": 3,
+      "reason": "Trang cài đặt mới theo mẫu PromptSettingsPage/IllustrationLibraryPage, có modal và xác nhận.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "8/8 new tests; 6 StoryboardStepPage failures also on HEAD (pre-existing)"
+    },
+    {
+      "id": "T11",
+      "title": "Bảng mẫu 32 vật liệu để Creator xem và chỉnh hồ sơ",
+      "service": "rendering",
+      "goal": "Creator có một ảnh mẫu 32 vật liệu (cùng một khối và cùng ánh sáng) để duyệt bằng mắt; hồ sơ mới nào rõ ràng sai thì đã chỉnh seed.",
+      "steps": [
+        "Dùng remotion_project/render_gallery.mjs (hoặc harness của kit_tests) trong worktree, với fixture vật liệu sinh từ seed của T4 và một kit mẫu, để dựng một bảng: mỗi ô một vật liệu (khối tròn và mảng phẳng), tên dưới ô. Không cần stack đang chạy.",
+        "Lưu ảnh vào aidlc-docs/plans/cr-127-material-catalog/material-sheet.png.",
+        "Nếu vật liệu mới nào trông sai rõ (ví dụ paper bóng như kính) thì chỉnh hồ sơ seed trong services/rendering/domain/material.py, dựng lại, ghi lại thay đổi trong báo cáo.",
+        "Xoá dữ liệu thử đã tạo."
+      ],
+      "files": [
+        "aidlc-docs/plans/cr-127-material-catalog/material-sheet.png",
+        "services/rendering/domain/material.py"
+      ],
+      "acceptance": [
+        "Ảnh mẫu có đủ 32 ô có tên.",
+        "Báo cáo liệt kê hồ sơ đã chỉnh (nếu có) và dữ liệu thử đã xoá."
+      ],
+      "depends_on": [
+        "T4",
+        "T5"
+      ],
+      "difficulty": 3,
+      "reason": "Dựng ảnh và chỉnh số liệu theo mắt, không đổi kiến trúc.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "sheet ok; sand tuned; smoke flat -> T13 softness; temp Remotion bundles in TMPDIR not removed (rm denied)"
+    },
+    {
+      "id": "T12",
+      "title": "Chạy toàn bộ test, rebuild service, kiểm thử trên stack, dọn dữ liệu",
+      "service": "rendering, api-gateway, web-gui",
+      "goal": "Mọi test xanh, rendering/api-gateway/web-gui đã rebuild và healthy, luồng chính chạy được trên stack thật, dữ liệu thử đã xoá.",
+      "steps": [
+        "Chạy pytest rendering, kit tests và tsc của remotion_project, test api-gateway, test và build web-gui; báo kết quả thật.",
+        "scripts/worktree.sh rebuild rendering api-gateway web-gui từ worktree; xác nhận healthy.",
+        "Trên stack: GET /v1/materials trả 32; tạo vật liệu thử 'cr127test' qua API, dựng thử một hình dùng nó qua /v1/illustration-tries, thử xoá vật liệu gốc (403), sửa rồi reset một vật liệu gốc, đọc /v1/drawer-guides; kiểm một hình có sẵn vẫn dựng được.",
+        "Kiểm prompt vẽ thực gửi đi (dựng prompt, không gọi model) chứa danh sách mới.",
+        "Xoá vật liệu thử và mọi dữ liệu thử; trả vật liệu gốc đã sửa về bản gốc; báo đã dọn gì."
+      ],
+      "files": [],
+      "acceptance": [
+        "Tất cả test xanh, hoặc test đỏ được báo kèm output.",
+        "Ba service healthy sau rebuild.",
+        "Không còn dữ liệu thử trong rendering-db; báo cáo ghi rõ đã dọn."
+      ],
+      "depends_on": [
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T13"
+      ],
+      "difficulty": 3,
+      "reason": "Chạy kiểm và rebuild theo quy trình sẵn có; không viết tính năng mới.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "tests green except pre-existing; rebuilt rendering/api-gateway/web-gui healthy; live API checks pass; test material deleted; UI not clicked live; llm-service tests not runnable (venv)"
+    },
+    {
+      "id": "T13",
+      "title": "Độ mềm (softness) cho vật liệu + hướng dẫn chưa sửa tự theo bản gốc mới",
+      "service": "rendering",
+      "goal": "Hồ sơ vật liệu có trường softness 0..1: mép nhoè, trong hơn, viền sáng yếu theo softness; smoke trông như khói; mọi vật liệu khác softness 0 và ra ảnh y hệt trước.",
+      "steps": [
+        "Cập nhật hợp đồng docs/contracts/illustration-library-v1.md (trường softness, 0..1, mặc định 0) và thêm một ý vào ADR-0056.",
+        "DB: ALTER TABLE materials ADD COLUMN IF NOT EXISTS softness DOUBLE PRECISION NOT NULL DEFAULT 0; domain/material.py: trường, kiểm khoảng, seed (smoke cao, ví dụ 0.8; các vật liệu khác 0), system_profile và is_modified/reset tính cả softness; repository, use case, route nhận/trả softness.",
+        "Prop materials mang softness; kits.ts parse/validate; material.tsx: softness > 0 thì làm mềm mép (blur theo kit/unit), giảm độ đục và viền sáng/lõi bóng theo softness; softness = 0 thì không đổi gì trong cây SVG.",
+        "Sinh lại tests/fixtures/materials.json; test Python + kit test cho softness; so ảnh 40 hình có sẵn + 4 mẫu trước/sau phải giống hệt; dựng lại ô smoke (và cập nhật material-sheet.png) để Creator xem.",
+        "Creator đã chọn: seed drawer_guides — hàng có template_text bằng system_text CŨ (chưa sửa) thì nhận system_text mới khi khởi động; hàng Creator đã sửa giữ nguyên. Sửa adapters/persistence/drawer_guide_repository.py, test (kể cả test repository với Postgres tạm nếu chạy), và câu tương ứng trong hợp đồng + ADR-0056.",
+        "Dọn file tạm và thư mục bundle Remotion mình tạo."
+      ],
+      "files": [
+        "docs/contracts/illustration-library-v1.md",
+        "aidlc-docs/decisions/ADR-0056-material-profiles-and-drawer-guides-in-rendering-db.md",
+        "services/rendering/adapters/persistence/db.py",
+        "services/rendering/domain/material.py",
+        "services/rendering/adapters/persistence/material_repository.py",
+        "services/rendering/application/materials.py",
+        "services/rendering/adapters/http/materials.py",
+        "services/rendering/adapters/rendering/material_table.py",
+        "services/rendering/remotion_project/src/conceptflow-mini/kits.ts",
+        "services/rendering/remotion_project/src/conceptflow-mini/material.tsx",
+        "services/rendering/remotion_project/kit_tests/",
+        "services/rendering/tests/",
+        "aidlc-docs/plans/cr-127-material-catalog/material-sheet.png",
+        "services/rendering/adapters/persistence/drawer_guide_repository.py"
+      ],
+      "acceptance": [
+        "44/44 ảnh hình có sẵn và mẫu giống hệt trước",
+        "smoke trên bảng mẫu mềm mép, trong, khác rõ matte",
+        "Vật liệu Creator đã sửa giữ nguyên khi khởi động lại; softness có trong API",
+        "pytest rendering, tsc, kit tests xanh",
+        "Hướng dẫn chưa sửa nhận câu chữ gốc mới khi khởi động; bản Creator đã sửa giữ nguyên (có test)"
+      ],
+      "depends_on": [
+        "T6",
+        "T11"
+      ],
+      "difficulty": 4,
+      "reason": "Thêm cột DB, đổi contract và code vẽ; phải giữ ảnh cũ y hệt.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "smoke 0.8 soft; 44/44 identical; PUT without softness resets to 0 (UI must send it); temp dirs in TMPDIR left (rm denied)"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

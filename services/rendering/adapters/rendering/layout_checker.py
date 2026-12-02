@@ -8,7 +8,8 @@ cầu một lúc (một trình duyệt, bộ nhớ phẳng).
 Nó chỉ trả số đo (JSON của layout probe). Luật nằm ở `domain/layout_rules.py`.
 Trình duyệt không mở được, tiến trình chết, quá giờ hay trả lời không đọc
 được → `LayoutCheckError`: người gọi báo "không kiểm tra được bố cục", KHÔNG
-bao giờ coi là đạt.
+bao giờ coi là đạt. Bộ vật liệu (input prop `materials`) đọc lại mỗi lần đo; không đọc
+được cũng là `LayoutCheckError`.
 """
 
 from __future__ import annotations
@@ -24,8 +25,10 @@ import uuid
 from collections import deque
 from pathlib import Path
 
+from adapters.rendering.material_table import MaterialTableError
 from adapters.rendering.remotion_renderer import _sanitize_script
 from adapters.rendering.typescript_checker import _pump
+from application.illustration_ports import MaterialTablePort
 
 
 class LayoutCheckError(RuntimeError):
@@ -38,8 +41,12 @@ class LayoutScriptError(LayoutCheckError):
 
 
 class LayoutChecker:
-    def __init__(self, project_dir: str | Path, timeout_seconds: int = 60, node: str = "node") -> None:
+    def __init__(
+        self, project_dir: str | Path, materials: MaterialTablePort, timeout_seconds: int = 60,
+        node: str = "node",
+    ) -> None:
         self._dir = Path(project_dir)
+        self._materials = materials
         self._timeout = timeout_seconds
         self._node = node
         self._lock = threading.Lock()
@@ -129,13 +136,17 @@ class LayoutChecker:
 
     def measure(self, script: str, kit: dict, font: str = "") -> dict:
         """Số đo của mọi shot (JSON của layout probe, version 1)."""
+        try:
+            materials = self._materials.current()
+        except MaterialTableError as exc:
+            raise LayoutCheckError(str(exc)) from exc
         with self._lock:
             deadline = time.monotonic() + self._timeout
             if self._proc is None or self._proc.poll() is not None:
                 self._start(deadline)
             assert self._proc is not None and self._proc.stdin is not None
             rid = uuid.uuid4().hex
-            msg: dict = {"id": rid, "code": _sanitize_script(script), "kit": kit}
+            msg: dict = {"id": rid, "code": _sanitize_script(script), "kit": kit, "materials": materials}
             if font:
                 msg["font"] = font
             try:

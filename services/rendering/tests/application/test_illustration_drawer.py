@@ -23,6 +23,7 @@ from domain.illustration import (
     PromptUnavailableError,
     RefStyleRequiredError,
 )
+from tests.drawer_guide_fakes import seeded_guides
 from tests.illustration_fakes import (
     BUS_CODE,
     REF,
@@ -42,7 +43,8 @@ def make(replies):
     repo, rend, refs, prompts = FakeRepo(), FakeRenderer(), FakeReferences(), FakePrompts()
     library = IllustrationLibrary(repo, FakeFiles(), rend, refs)
     chat = ScriptedChat(replies)
-    return IllustrationDrawer(library, chat, prompts, refs, 1000), library, repo, rend, chat, prompts
+    guides = seeded_guides()[0]
+    return IllustrationDrawer(library, chat, prompts, refs, guides, 1000), library, repo, rend, chat, prompts
 
 
 def draw_request(**kw) -> DrawRequest:

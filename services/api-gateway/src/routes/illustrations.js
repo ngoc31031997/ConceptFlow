@@ -56,6 +56,15 @@ function illustrationsRouter(renderingClient, renderingSlowClient, sharedDir) {
   // Hình mẫu: making one copies and renders the drawing; undoing is a database change.
   router.post('/v1/admin/illustrations/:id/exemplar', slow);
   router.delete('/v1/admin/illustrations/:id/exemplar', fast);
+  // Materials and drawer guides are small database rows; reads and edits are plain calls.
+  router.get('/v1/materials', fast);
+  router.post('/v1/admin/materials', fast);
+  router.put('/v1/admin/materials/:name', fast);
+  router.delete('/v1/admin/materials/:name', fast);
+  router.post('/v1/admin/materials/:name/reset', fast);
+  router.get('/v1/drawer-guides', fast);
+  router.put('/v1/admin/drawer-guides/:kind', fast);
+  router.post('/v1/admin/drawer-guides/:kind/reset', fast);
   // One frame of a sample composition drawn with a kit; the PNG is then fetched by name.
   router.post('/v1/stills', slow);
   router.get(

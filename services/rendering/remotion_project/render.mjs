@@ -10,7 +10,8 @@
  *
  * Args: --entry <path to the Creator's .tsx, already written to disk>
  *       --id <composition id, located by domain/script_locator.py>
- *       --props <path to a JSON file: {"segments": [{startFrame, durationInFrames}, ...]}>
+ *       --props <path to a JSON file: {"segments": [{startFrame, durationInFrames}, ...],
+ *                "kit": {drawing tokens}, "materials": [material profiles], "videoFont"?}>
  *       --out <path to write the .mp4>
  */
 import {bundle} from '@remotion/bundler';

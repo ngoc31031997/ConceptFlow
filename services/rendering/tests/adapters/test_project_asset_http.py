@@ -12,6 +12,7 @@ from application.illustration_drawer import IllustrationDrawer
 from application.illustration_library import IllustrationLibrary
 from application.project_assets import ProjectAssets
 from domain.illustration import CodeFinding
+from tests.drawer_guide_fakes import seeded_guides
 from tests.illustration_fakes import (
     REF,
     FakeFiles,
@@ -43,7 +44,8 @@ class Env:
         #: Luồng tài sản không gọi model: model giả không có câu trả lời nào và phải không bị gọi.
         self.chat = ScriptedChat([])
         self.prompts = FakePrompts()
-        drawer = IllustrationDrawer(self.library, self.chat, self.prompts, self.refs, 1000)
+        drawer = IllustrationDrawer(
+            self.library, self.chat, self.prompts, self.refs, seeded_guides()[0], 1000)
         self.repo, self.files = FakeAssetRepo(), FakeAssetFiles()
         app = FastAPI()
         use_case = ProjectAssets(self.repo, self.files, self.library, drawer)

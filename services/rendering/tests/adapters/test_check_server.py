@@ -4,6 +4,7 @@ from adapters.http.check_server import create_check_app
 from adapters.rendering.typescript_checker import TypeScriptCheckError
 from application.check_script import CheckDiagnostic, CheckOutcome
 from tests.kit_fixtures import phatsang_kit
+from tests.material_fixtures import system_materials_prop
 
 
 class Fake:
@@ -125,7 +126,10 @@ class StillWriter:
     def __init__(self):
         self.calls = []
 
-    def still(self, kit, composition, output, frame=10, props=None):
+    def materials(self):
+        return system_materials_prop()
+
+    def still(self, kit, materials, composition, output, frame=10, props=None):
         self.calls.append((kit, composition))
         with open(output, "wb") as f:
             f.write(b"png")

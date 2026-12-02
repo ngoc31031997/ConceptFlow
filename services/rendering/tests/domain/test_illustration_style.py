@@ -6,10 +6,13 @@ from pathlib import Path
 import pytest
 
 from domain.illustration_style import check_style
+from domain.kits import load_vocabulary
+from domain.material import system_materials
+from domain.vocabulary_rules import KitValues
 
-SKELETONS = json.loads(
-    (Path(__file__).resolve().parents[2] / "remotion_project/src/conceptflow-mini/skeletons.json").read_text()
-)
+PROJECT = Path(__file__).resolve().parents[2] / "remotion_project"
+SKELETONS = json.loads((PROJECT / "src/conceptflow-mini/skeletons.json").read_text())
+VALUES = KitValues(load_vocabulary(PROJECT), SKELETONS, [m.name for m in system_materials()])
 
 SHAPES = "\n".join(
     f"      <Shape material=\"matte\" color={{color}} rect={{{{x: {i * 8}, y: 40, w: 6, h: 20}}}} />"
@@ -114,19 +117,34 @@ def test_a_hero_without_parts_is_told_to_split_into_parts():
 
 
 def test_a_rig_must_declare_every_bone_of_its_skeleton():
-    errors, _ = rules(rig_code(HUMANOID_BONES), skeletons=SKELETONS)
+    errors, _ = rules(rig_code(HUMANOID_BONES), values=VALUES)
     assert errors == []
-    errors, _ = rules(rig_code(HUMANOID_BONES[:-2]), skeletons=SKELETONS)
+    errors, _ = rules(rig_code(HUMANOID_BONES[:-2]), values=VALUES)
     assert errors == ["R1"]
-    findings, _ = check_style(rig_code(HUMANOID_BONES[:-2]), skeletons=SKELETONS)
+    findings, _ = check_style(rig_code(HUMANOID_BONES[:-2]), values=VALUES)
     assert "thighR" in findings[0].message and "shinR" in findings[0].message
     assert "armL" not in findings[0].message
 
 
-def test_a_rig_with_an_unknown_skeleton_is_an_error():
+def test_a_rig_with_an_unknown_skeleton_is_one_value_error_listing_the_skeletons():
     code = CLEAN.replace("<g transform", '<Rig skeleton="dragon" height={200}></Rig><g transform', 1)
-    findings, _ = check_style(code, skeletons=SKELETONS)
-    assert findings and findings[0].rule == "R1" and "dragon" in findings[0].message
+    findings, _ = check_style(code, values=VALUES)
+    assert [f.rule for f in findings] == ["V1"]
+    assert findings[0].text() == (
+        '[V1] <Rig> skeleton "dragon" không có (có: humanoid, quadruped, bird, fish, insect, worm)')
+
+
+def test_a_material_missing_from_the_table_is_an_error_and_passes_once_the_table_has_it():
+    code = CLEAN.replace('material="matte"', 'material="velvet"', 1)
+    findings, _ = check_style(code, values=VALUES)
+    assert [f.rule for f in findings] == ["V1"] and findings[0].line == 12
+    assert findings[0].message.startswith('<Shape> material "velvet" không có (có: matte, glossy, ')
+    with_velvet = KitValues(VALUES.vocabulary, SKELETONS, [*VALUES.materials, "velvet"])
+    assert check_style(code, values=with_velvet)[0] == []
+
+
+def test_values_are_not_checked_without_the_kit_values():
+    assert rules(CLEAN.replace('material="matte"', 'material="velvet"', 1)) == ([], [])
 
 
 def test_an_unknown_tier_is_refused():

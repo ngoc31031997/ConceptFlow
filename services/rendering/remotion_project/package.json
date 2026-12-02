@@ -21,5 +21,9 @@
     "@types/react": "18.3.*",
     "@types/react-dom": "18.3.*",
     "typescript": "5.4.5"
+  },
+  "scripts": {
+    "vocabulary": "node generate_vocabulary.mjs",
+    "test:kit": "node --test kit_tests/"
   }
 }

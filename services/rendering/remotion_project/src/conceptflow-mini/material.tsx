@@ -7,7 +7,9 @@
  * to the shadow side, a core shadow, a rim of light on the edge facing the
  * source, a specular spot, surface grain, light bleeding through thin edges,
  * and the glow of emissive things. The same figure placed in another scene
- * lights itself differently.
+ * lights itself differently. What a material adds (specular spot, grain,
+ * thin edges, glow, soft edges) comes from its profile in the `materials`
+ * input prop.
  *
  * Directions are computed in the drawing's own coordinates: the vector from
  * the figure to the light source is un-rotated and un-mirrored by the box the
@@ -16,7 +18,7 @@
 import React from 'react';
 import {useVideoConfig} from 'remotion';
 import {darken, mix, useLook, withAlpha} from './film';
-import {currentKit, type MaterialName} from './kits';
+import {currentKit, currentMaterials, materialPaint, materialProfile, type MaterialName} from './kits';
 
 /** Where a figure sits in the frame; `Figure` provides it to the shapes inside. */
 export interface FigureFrameValue {
@@ -55,18 +57,14 @@ export function lightDirection(frame: {x: number; y: number; rotate: number; fli
 }
 
 const DEFAULT_DEPTH = 0.7;
-const THIN_MATERIALS: ReadonlySet<MaterialName> = new Set(['skin', 'leaf', 'organic']);
-const GLOSSY_MATERIALS: ReadonlySet<MaterialName> = new Set(['glossy', 'metal', 'glass']);
-const TEXTURE_FREQUENCY: Record<string, number> = {
-  fur: 0.7,
-  fabric: 0.9,
-  wood: 0.04,
-  stone: 0.25,
-  organic: 0.18,
-  leaf: 0.3,
-};
 /** Offset of the core shadow and the rim, as a multiple of the kit's widths. */
 const CORE_SHADOW_REACH = 6;
+/** Drawing size, in its own units, at which the grain has the profile's `grain_frequency`. */
+const GRAIN_REFERENCE_UNIT = 300;
+/** Edge blur of a fully soft form (softness 1), as a multiple of the kit's glow blur. */
+const SOFT_EDGE_BLUR = 0.25;
+/** Share of a form's opacity that full softness takes away. */
+const SOFT_FADE = 0.45;
 
 export type ShapeGeometry =
   | {d: string}
@@ -100,6 +98,28 @@ function geometryElement(g: ShapeGeometry, props: React.SVGProps<SVGElement>, ra
   );
 }
 
+/**
+ * Wraps a form in the look of its material's softness: above 0 the edges
+ * blur (by the kit's glow blur, scaled to the drawing) and the whole form
+ * fades; at 0 it is the plain group, so solid materials draw exactly as
+ * without softness.
+ */
+function Dissolve({id, softness, blur, opacity, children}: {
+  id: string; softness: number; blur: number; opacity: number; children: React.ReactNode;
+}) {
+  if (softness <= 0) return <g opacity={opacity}>{children}</g>;
+  return (
+    <g opacity={opacity * (1 - SOFT_FADE * softness)} filter={`url(#${id}-dissolve)`}>
+      <defs>
+        <filter id={`${id}-dissolve`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation={softness * blur * SOFT_EDGE_BLUR} />
+        </filter>
+      </defs>
+      {children}
+    </g>
+  );
+}
+
 /** Props of `Shape`: a geometry, a material and the base colour from the palette. */
 export type ShapeProps = ShapeGeometry & {
   material: MaterialName;
@@ -114,12 +134,17 @@ export type ShapeProps = ShapeGeometry & {
   opacity?: number;
 };
 
-/** A form lit by the scene's light according to its material. */
+/**
+ * A form lit by the scene's light according to its material. The material is
+ * looked up in the `materials` input prop; a name not in it throws an error
+ * listing the valid names.
+ */
 export function Shape(props: ShapeProps) {
   const {material, color, unit, opacity = 1, depth = DEFAULT_DEPTH, glow = 1} = props;
   const geometry = props as ShapeGeometry;
   const look = useLook();
   const kit = currentKit();
+  const paint = materialPaint(materialProfile(currentMaterials(), material), kit);
   const {width, height} = useVideoConfig();
   const placed = React.useContext(FigureFrame);
   const id = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -136,9 +161,13 @@ export function Shape(props: ShapeProps) {
   const toward: Vec = [dir[0] * reach, dir[1] * reach];
   const away: Vec = [-dir[0] * rim, -dir[1] * rim];
 
-  if (material === 'emissive') {
+  const dissolve = {id, softness: paint.softness, blur: kit.glowBlur * u, opacity};
+  // Rim light and core shadow fade as the form dissolves.
+  const edge = 1 - paint.softness;
+
+  if (paint.emissive) {
     return (
-      <g opacity={opacity}>
+      <Dissolve {...dissolve}>
         <defs>
           <filter id={`${id}-glow`} x="-60%" y="-60%" width="220%" height="220%">
             <feGaussianBlur stdDeviation={kit.glowBlur * u * 1.2} />
@@ -146,17 +175,15 @@ export function Shape(props: ShapeProps) {
         </defs>
         {geometryElement(geometry, {fill: color, filter: `url(#${id}-glow)`, opacity: kit.bloom * glow}, kit.radius)}
         {geometryElement(geometry, {fill: mix(color, '#FFFFFF', 0.22)}, kit.radius)}
-      </g>
+      </Dissolve>
     );
   }
 
   const gradient = {x1: 0.5 + dir[0] * 0.5, y1: 0.5 + dir[1] * 0.5, x2: 0.5 - dir[0] * 0.5, y2: 0.5 - dir[1] * 0.5};
-  const specular = GLOSSY_MATERIALS.has(material) ? kit.specular[material as 'glossy' | 'metal' | 'glass'] : 0;
-  const grain = kit.texture[material as keyof typeof kit.texture] ?? 0;
-  const thin = THIN_MATERIALS.has(material);
+  const {specular, grain, thin} = paint;
 
   return (
-    <g opacity={opacity}>
+    <Dissolve {...dissolve}>
       <defs>
         <linearGradient id={`${id}-base`} {...gradient}>
           <stop offset="0" stopColor={lit} />
@@ -182,7 +209,7 @@ export function Shape(props: ShapeProps) {
         </filter>
         {grain > 0 ? (
           <filter id={`${id}-grain`} x="0" y="0" width="100%" height="100%">
-            <feTurbulence type="fractalNoise" baseFrequency={(TEXTURE_FREQUENCY[material] ?? 0.3) / Math.max(1, u / 300)} numOctaves="2" seed="3" />
+            <feTurbulence type="fractalNoise" baseFrequency={paint.grainFrequency / Math.max(1, u / GRAIN_REFERENCE_UNIT)} numOctaves="2" seed="3" />
             <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.4 -0.3" />
           </filter>
         ) : null}
@@ -190,7 +217,7 @@ export function Shape(props: ShapeProps) {
       {geometryElement(geometry, {fill: `url(#${id}-base)`}, kit.radius)}
       <g clipPath={`url(#${id}-clip)`}>
         <g mask={`url(#${id}-core)`} filter={`url(#${id}-soft)`}>
-          {geometryElement(geometry, {fill: shadow, opacity: kit.shadowStrength * 1.6 * (0.4 + 0.6 * depth)}, kit.radius)}
+          {geometryElement(geometry, {fill: shadow, opacity: kit.shadowStrength * 1.6 * (0.4 + 0.6 * depth) * edge}, kit.radius)}
         </g>
         {grain > 0 ? (
           <rect x={-frame.vw} y={-frame.vh} width={frame.vw * 3} height={frame.vh * 3} filter={`url(#${id}-grain)`} opacity={grain * 0.6} fill="#000" />
@@ -202,7 +229,7 @@ export function Shape(props: ShapeProps) {
         ) : null}
       </g>
       <g mask={`url(#${id}-rim)`}>
-        {geometryElement(geometry, {fill: look.light.color, opacity: kit.rimStrength * intensity}, kit.radius)}
+        {geometryElement(geometry, {fill: look.light.color, opacity: kit.rimStrength * intensity * edge}, kit.radius)}
       </g>
       {specular > 0 ? (
         <g clipPath={`url(#${id}-clip)`}>
@@ -211,7 +238,7 @@ export function Shape(props: ShapeProps) {
           </g>
         </g>
       ) : null}
-    </g>
+    </Dissolve>
   );
 }
 

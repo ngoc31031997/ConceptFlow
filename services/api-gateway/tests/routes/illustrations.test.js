@@ -104,6 +104,66 @@ describe('illustration library routing', () => {
   });
 });
 
+// Materials and drawer guides: every route goes to rendering through the fast client, unchanged.
+describe('material and drawer-guide routing', () => {
+  test.each([
+    ['get', '/v1/materials'],
+    ['post', '/v1/admin/materials'],
+    ['put', '/v1/admin/materials/paper'],
+    ['delete', '/v1/admin/materials/my-stone'],
+    ['post', '/v1/admin/materials/paper/reset'],
+    ['get', '/v1/drawer-guides'],
+    ['put', '/v1/admin/drawer-guides/figure'],
+    ['post', '/v1/admin/drawer-guides/figure/reset'],
+  ])('%s %s -> fast client, path and body forwarded unchanged', async (method, path) => {
+    const fast = client({ status: 200, headers: new Map(), body: { ok: true } });
+    const slow = client();
+    const payload = { name: 'my-stone', label: 'Đá', template_text: 'x' };
+    const res = await request(buildApp(fast, slow))[method](path).send(payload);
+    expect(res.status).toBe(200);
+    expect(slow.request).not.toHaveBeenCalled();
+    expect(fast.request).toHaveBeenCalledTimes(1);
+    const sent = fast.request.mock.calls[0][0];
+    expect(sent.method).toBe(method.toUpperCase());
+    expect(sent.path).toBe(path);
+    if (method !== 'get' && method !== 'delete' && !path.endsWith('/reset')) {
+      expect(sent.body).toEqual(payload);
+    }
+  });
+
+  test.each([
+    ['put', '/v1/admin/materials/paper', 403, { error: 'Vật liệu hệ thống không sửa được' }],
+    ['delete', '/v1/admin/materials/paper', 403, { error: 'Vật liệu hệ thống không xóa được' }],
+    ['post', '/v1/admin/materials/paper/reset', 403, { error: 'Không phải vật liệu hệ thống' }],
+    ['put', '/v1/admin/materials/missing', 404, { error: 'Không tìm thấy vật liệu' }],
+    ['delete', '/v1/admin/materials/missing', 404, { error: 'Không tìm thấy vật liệu' }],
+    ['post', '/v1/admin/materials', 409, { error: 'Tên vật liệu đã có' }],
+    ['post', '/v1/admin/materials', 400, { error: 'Thiếu trường label' }],
+    ['put', '/v1/admin/drawer-guides/figure', 400, { error: 'Biến lạ: {{x}}' }],
+    ['put', '/v1/admin/drawer-guides/backdrop', 404, { error: 'Không có hướng dẫn này' }],
+  ])('%s %s: upstream %i is passed through', async (method, path, status, body) => {
+    const fast = client({ status, headers: new Map(), body });
+    const res = await request(buildApp(fast, client()))[method](path).send({});
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual(body);
+  });
+
+  test('a material still used by drawings is 409 with used_by preserved', async () => {
+    const body = {
+      error: 'Vật liệu đang được dùng',
+      used_by: [
+        { id: 'ill-1', name: 'Chiếc cốc' },
+        { id: 'asset-9', name: 'Tài sản bàn' },
+      ],
+    };
+    const fast = client({ status: 409, headers: new Map(), body });
+    const res = await request(buildApp(fast, client())).delete('/v1/admin/materials/my-stone');
+    expect(res.status).toBe(409);
+    expect(res.body.used_by).toEqual(body.used_by);
+    expect(res.body.error).toBe(body.error);
+  });
+});
+
 describe('GET /v1/stills/:file', () => {
   let dir;
   beforeEach(() => {

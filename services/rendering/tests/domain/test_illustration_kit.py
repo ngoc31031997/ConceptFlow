@@ -3,8 +3,8 @@ của Code Merger phải khớp nhau.
 
 Ba nơi cùng mô tả một bộ component:
   - remotion_project/src/conceptflow-mini/*.tsx — code thật;
-  - rendering/domain/illustration_helpers/illustration_helpers_vi.txt — linh kiện bộ vẽ
-    đọc, chia nhóm theo module để model import đúng nơi;
+  - rendering/domain/illustration_helpers/illustration_helpers_vi.txt — bản gốc của hướng dẫn
+    bộ vẽ hình (linh kiện bộ vẽ đọc), chia nhóm theo module để model import đúng nơi;
   - llm-service/app/pipeline/merger.py ILLUSTRATION_KIT — thứ khung code import sẵn.
 Lệch là: model import một tên từ module không xuất nó (tsc từ chối), hoặc gọi một
 component không tồn tại.
