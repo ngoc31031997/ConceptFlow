@@ -10,6 +10,7 @@ Lệch là: model import một tên từ module không xuất nó (tsc từ ch�
 component không tồn tại.
 """
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -97,6 +98,25 @@ def test_moi_linh_kien_cua_bo_ve_import_duoc_tu_module_ghi_o_nhom_cua_no():
         tags = set(re.findall(r"<([A-Z]\w*)", body))
         assert tags, module
         assert tags - exported_names(module) == set(), f"'{module}' không xuất các tên này"
+
+
+def test_dong_mechanism_cua_bo_ve_lay_gia_tri_tu_kit_va_noi_kieu_prop_cua_code():
+    # Dòng mô tả chỉ có tên prop thì model đoán giá trị (view="front", inside="…") và tsc từ chối.
+    # Danh sách giá trị do biến sinh từ vocabulary; phần nghĩa của view chỉ được nhắc tên có thật.
+    vocabulary = json.loads(
+        KIT.with_name("vocabulary.json").read_text(encoding="utf-8"))
+    source = KIT.with_name("skeleton.tsx").read_text(encoding="utf-8")
+    line = next(ln for ln in HELPERS_DOC.read_text(encoding="utf-8").splitlines() if ln.startswith("- <Mechanism"))
+    assert "{{mechanism_views}}" in line and "{{part_motions}}" in line
+    quoted = set(re.findall(r'"([a-z]+)"', line.split("Nghĩa:", 1)[1].split("motion của", 1)[0]))
+    assert quoted == set(vocabulary["MECHANISM_VIEWS"]), quoted
+    part_props = re.search(r"^export function Part\(\{.*?\}: \{(.*?)\}\)", source, re.M | re.S)
+    assert part_props, "skeleton.tsx không còn khai báo props của Part"
+    flags = set(re.findall(r"(\w+)\?: boolean;", part_props.group(1)))
+    assert flags == {"inside", "casing"}, flags
+    said = re.search(r"([^.]*) là cờ đúng/sai", line)
+    assert said, "dòng <Mechanism> phải nói các prop boolean của Part là cờ đúng/sai"
+    assert {f for f in flags if f not in said.group(1)} == set(), said.group(1)
 
 
 def test_illustration_xuat_lai_linh_kien_cua_material():
