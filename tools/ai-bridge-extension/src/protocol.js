@@ -35,6 +35,9 @@
     queue_bad_item: function () {
       return "Mục không hợp lệ nên không thêm được vào hàng đợi.";
     },
+    extension_reloaded: function () {
+      return "Extension vừa được tải lại nên trang này mất kết nối với nó. Tải lại trang (F5) rồi thử lại.";
+    },
   };
 
   /** Builds a message the extension posts to the page. */
