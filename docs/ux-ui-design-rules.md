@@ -147,3 +147,14 @@ Every place that asks the AI, in every step, uses the same pattern (ADR-0052, `d
 - Closing the modal never cancels the run. A pill next to the action's button (`AiRunPill`) shows where it stands and opens the modal again.
 - A batch run whose items read the previous item's stored result stores each item at once, says so on its card, and has no manual channel.
 - Do not build new AI dialogs with separate "Gửi cho AI", "Dùng AI ngoài" and "Thêm vào hàng đợi AI" buttons.
+
+## 11. An action never reloads or flashes the whole page
+
+Pressing a button changes only what that action touches. The page never reloads, never goes back to a full-page loading state, never jumps scroll, and the rest of the screen never blinks or locks.
+
+- Loading and disabled state belong to the action or the component it acts on: the pressed button shows its spinner/"Đang …" text and is disabled; at most its own card or row is locked. Other buttons, cards and sections stay usable. Do not drive every control from one page-wide `busy` flag.
+- Track pending work per item (e.g. a set of pending ids or one state per action) so two cards can be approved one after the other without waiting for each other. Block only actions that truly conflict (the same item, or a batch action that covers it).
+- Update only what changed: merge the server's answer into the state so untouched components keep their identity (stable `key`s, no remount, images not refetched). A full-page loading view is only for the first load of the page.
+- A quick toggle (approve, unapprove, select) may show its result at once and settle on the server's answer; when the server refuses, put the item back as it was and show the error beside that item, not across the page.
+- An error from an action is shown next to the component it came from.
+- A new action is checked for this before it is done: press it and confirm that nothing outside its component flickers, locks or scrolls.
