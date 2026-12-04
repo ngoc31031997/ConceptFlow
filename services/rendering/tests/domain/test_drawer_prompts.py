@@ -244,9 +244,12 @@ def test_a_material_in_an_unknown_group_or_an_empty_table_fails_in_vietnamese():
         dp.materials_text([])
 
 
-def test_skeletons_mark_the_root_and_each_bones_parent_in_file_order():
-    text = dp.skeletons_text({"fish": {"body": None, "head": "body"}, "worm": {"seg1": None, "seg2": "seg1"}})
-    assert text == "  fish: body (gốc), head (gắn vào body)\n  worm: seg1 (gốc), seg2 (gắn vào seg1)"
+def test_skeletons_print_an_indented_tree_with_each_child_right_under_its_parent():
+    text = dp.skeletons_text({
+        "biped": {"hips": None, "spine": "hips", "head": "spine", "arm": "spine", "thigh": "hips", "shin": "thigh"},
+        "worm": {"seg1": None, "seg2": "seg1"}})
+    assert text == ("  biped:\n    hips (gốc)\n      spine\n        head\n        arm\n      thigh\n        shin\n"
+                    "  worm:\n    seg1 (gốc)\n      seg2")
 
 
 @pytest.mark.parametrize("skeletons, error", [

@@ -19,6 +19,7 @@ from domain.drawer_prompts import (
     system_guide_texts,
 )
 from domain.illustration import DrawerPromptError, IllustrationKind
+from domain import drawer_prompts as dp
 from domain.kits import load_skeletons, load_vocabulary
 from domain.material import system_materials
 from tests.drawer_guide_fakes import REMOTION_DIR, seeded_guides
@@ -69,14 +70,11 @@ async def test_the_figure_prompt_sent_to_the_model_lists_every_material_bone_moo
     for material in system_materials():
         assert f"{material.name} ({material.profile.ai_description})" in system, material.name
     assert len(system_materials()) == 32
-    # Bộ xương: đủ sáu bộ, mỗi xương ghi gốc hoặc cha của nó, theo thứ tự trong file.
+    # Bộ xương: đủ sáu bộ, mỗi bộ in thành cây thụt lề đúng như skeletons_text dựng.
     skeletons = load_skeletons(REMOTION_DIR)
     assert list(skeletons) == ["humanoid", "quadruped", "bird", "fish", "insect", "worm"]
-    for name, bones in skeletons.items():
-        line = "  " + name + ": " + ", ".join(
-            f"{bone} (gốc)" if parent is None else f"{bone} (gắn vào {parent})"
-            for bone, parent in bones.items())
-        assert line in system, name
+    assert dp.skeletons_text(skeletons) in system
+    assert "      thighL\n        shinL\n" in system
     vocabulary = load_vocabulary(REMOTION_DIR)
     assert f"type Mood — CHỈ một trong các giá trị: {', '.join(vocabulary['MOODS'])}. " in system
     assert "neutral, happy, sad, worried, surprised, pain, angry" in system
@@ -108,7 +106,7 @@ async def test_the_creators_template_is_what_the_model_reads():
     guides, _, _ = seeded_guides()
     await guides.update("figure", {"template_text": "CHỈ: {{materials}}\nXƯƠNG:\n{{skeletons}}"})
     system = await drawn_system_prompt(guides)
-    assert "CHỈ:   bề mặt: matte (mờ)" in system and "\n  worm: seg1 (gốc)" in system
+    assert "CHỈ:   bề mặt: matte (mờ)" in system and "\n  worm:\n    seg1 (gốc)\n" in system
     assert "<Figure" not in system
 
 

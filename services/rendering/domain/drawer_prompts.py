@@ -291,8 +291,10 @@ def materials_text(materials: Sequence[Material]) -> str:
 
 
 def skeletons_text(skeletons: Mapping[str, Mapping[str, str | None]]) -> str:
-    """`{{skeletons}}`: mỗi bộ xương một dòng, xương theo thứ tự trong file; gốc ghi "gốc", xương khác
-    ghi "gắn vào <cha>". Bộ xương rỗng, không có đúng một gốc, hay có cha không thuộc bộ là lỗi."""
+    """`{{skeletons}}`: mỗi bộ xương một khối, tên bộ rồi cây xương thụt lề: gốc ghi "(gốc)", mỗi xương
+    con thụt sâu hơn cha một bậc và đứng ngay dưới cha, anh em theo thứ tự trong file. Cây thụt lề cho
+    model thấy xương nào đặt trực tiếp trong xương nào khi lồng <Bone>. Bộ xương rỗng, không có đúng một
+    gốc, hay có cha không thuộc bộ là lỗi."""
     if not isinstance(skeletons, Mapping) or not skeletons:
         raise DrawerGuideBuildError("Danh sách bộ xương trống hoặc sai dạng")
     lines = []
@@ -303,13 +305,19 @@ def skeletons_text(skeletons: Mapping[str, Mapping[str, str | None]]) -> str:
         if len(roots) != 1:
             raise DrawerGuideBuildError(
                 f"Bộ xương \"{name}\" phải có đúng một xương gốc, đang có {len(roots)}")
-        parts = []
+        children: dict[str, list[str]] = {bone: [] for bone in bones}
         for bone, parent in bones.items():
             if parent is not None and parent not in bones:
                 raise DrawerGuideBuildError(
                     f"Xương \"{bone}\" của bộ xương \"{name}\" gắn vào \"{parent}\" không có trong bộ")
-            parts.append(f"{bone} (gốc)" if parent is None else f"{bone} (gắn vào {parent})")
-        lines.append(f"{_LIST_INDENT}{name}: {', '.join(parts)}")
+            if parent is not None:
+                children[parent].append(bone)
+        lines.append(f"{_LIST_INDENT}{name}:")
+        stack = [(roots[0], 2)]
+        while stack:
+            bone, depth = stack.pop()
+            lines.append(f"{_LIST_INDENT * depth}{bone}" + (" (gốc)" if bone == roots[0] else ""))
+            stack.extend((child, depth + 1) for child in reversed(children[bone]))
     return "\n".join(lines)
 
 
