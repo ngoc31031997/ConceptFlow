@@ -102,10 +102,15 @@ interface PendingAdd {
  * "Hàng đợi"): adds items that the extension runs on DeepSeek, Gemini or Grok one after another,
  * even with this tab closed, follows how many are waiting, running or failed, and follows single
  * items (`watch`). `onItemDone` is called with the API path of every item that finished, so the
- * screen can load what the run stored. An extension without the queue never reports it, so
+ * screen can load what the run stored. `onItemCancelled` is called with the item id and API path of
+ * every item that left the queue unfinished (dropped or cleared in the popup, or cancelled by a page),
+ * so the screen can stop waiting for it. An extension without the queue never reports it, so
  * `available` stays false.
  */
-export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
+export function useAiQueue(
+  onItemDone?: (path: string) => void,
+  onItemCancelled?: (itemId: string, path: string) => void,
+): AiQueue {
   const [counts, setCounts] = useState<QueueCounts | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [defaultProvider, setDefaultProvider] = useState<AiBridgeProvider | null>(null);
@@ -116,6 +121,8 @@ export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
   const finished = useRef(new Set<string>());
   const done = useRef(onItemDone);
   done.current = onItemDone;
+  const cancelled = useRef(onItemCancelled);
+  cancelled.current = onItemCancelled;
 
   useEffect(() => {
     const adds = pending.current;
@@ -159,6 +166,7 @@ export function useAiQueue(onItemDone?: (path: string) => void): AiQueue {
           finished.current.add(itemId);
           if (status.path) done.current?.(status.path);
         }
+        if (status.state === "cancelled" && status.path) cancelled.current?.(itemId, status.path);
         return;
       }
       const add = msg.request_id ? adds.get(msg.request_id) : undefined;
