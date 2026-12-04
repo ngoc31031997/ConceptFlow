@@ -427,8 +427,10 @@ function AssetCard({
   const approved = asset.status === "approved";
   const [detailOpen, setDetailOpen] = useState(false);
   const busyOn = runningOn(storyboard, id);
-  const disabled = readOnly || storyboard.busy || storyboard.running !== null;
-  const editDisabled = readOnly || storyboard.busy || busyOn !== null;
+  const pendingKey = `asset:${id}`;
+  const itemPending = storyboard.isPending(pendingKey);
+  const disabled = readOnly || storyboard.busy || storyboard.running !== null || itemPending;
+  const editDisabled = readOnly || storyboard.busy || busyOn !== null || itemPending;
   const drawReason = drawBlocker(asset, state);
   const inUse = asset.used_by.length > 0;
   // The system folder "Từ dự án" is the default entry; the Hình mẫu folder only takes exemplars.
@@ -536,6 +538,11 @@ function AssetCard({
             testId={`${testId}-${kind}-run`}
           />
         ))}
+        {storyboard.errorFor(pendingKey) && (
+          <p className={researchStyles.error} role="alert" data-testid={`${testId}-error`}>
+            {storyboard.errorFor(pendingKey)}
+          </p>
+        )}
         {asset.status !== "approved" && drawReason !== "" && !state.kit.missing && (
           <p className={researchStyles.hint} data-testid={`${testId}-draw-reason`}>
             {drawReason}.

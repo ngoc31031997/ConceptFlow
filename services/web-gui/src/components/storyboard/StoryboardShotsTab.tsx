@@ -107,8 +107,10 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
     storyboard.running !== null &&
     "shot" in storyboard.running &&
     storyboard.running.shot === id;
-  const disabled = readOnly || storyboard.busy || storyboard.running !== null;
-  const editDisabled = readOnly || storyboard.busy || running;
+  const pendingKey = `shot:${id}`;
+  const itemPending = storyboard.isPending(pendingKey);
+  const disabled = readOnly || storyboard.busy || storyboard.running !== null || itemPending;
+  const editDisabled = readOnly || storyboard.busy || running || itemPending;
   const blockers = approveBlockers(shot);
   const missing = shot.missing_assets.length > 0;
   const last = unit.shots.length <= 1;
@@ -315,6 +317,11 @@ function ShotCard({ projectId, state, unit, shot, storyboard, readOnly, expanded
             Xoá
           </Button>
         </div>
+        {storyboard.errorFor(pendingKey) && (
+          <p className={researchStyles.error} role="alert" data-testid={`${testId}-error`}>
+            {storyboard.errorFor(pendingKey)}
+          </p>
+        )}
         <ShotDialog
           open={editing}
           onClose={() => setEditing(false)}

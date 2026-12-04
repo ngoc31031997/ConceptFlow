@@ -1972,10 +1972,30 @@ describe("StoryboardStepPage", () => {
     await waitFor(() => expect(screen.queryByTestId("sb-running")).toBeNull());
   });
 
-  it("shows the server's reason when an action fails", async () => {
+  it("shows the server's reason on the asset's own card and puts it back when approving fails", async () => {
     vi.spyOn(apiClient, "approveStoryboardAsset").mockRejectedValue(new apiClient.ApiError("Tài sản chưa vẽ", "x", undefined, 409));
     renderPage();
     fireEvent.click(await screen.findByTestId("sb-asset-AST-OBSERVER-001-approve"));
-    expect(await screen.findByTestId("sb-error")).toHaveTextContent("Tài sản chưa vẽ");
+    expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-error")).toHaveTextContent("Tài sản chưa vẽ");
+    expect(screen.queryByTestId("sb-error")).toBeNull();
+    expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-approve")).toBeEnabled();
+  });
+
+  it("approving one asset shows it approved at once and locks only that card", async () => {
+    let finish: (s: apiClient.StoryboardState) => void = () => {};
+    vi.spyOn(apiClient, "approveStoryboardAsset").mockImplementation(
+      () => new Promise((resolve) => { finish = resolve; }),
+    );
+    renderPage();
+    const others = (await screen.findAllByTestId(/^sb-asset-AST-.*-(approve|redraw|draw)$/)).filter(
+      (b) => !b.dataset.testid?.startsWith("sb-asset-AST-OBSERVER-001-"),
+    );
+    fireEvent.click(await screen.findByTestId("sb-asset-AST-OBSERVER-001-approve"));
+    expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-status")).toHaveTextContent("Đã duyệt");
+    expect(screen.getByTestId("sb-asset-AST-OBSERVER-001-unapprove")).toBeDisabled();
+    for (const b of others) {
+      if (!b.title) expect(b).toBeEnabled();
+    }
+    finish(await apiClient.getStoryboard("p"));
   });
 });

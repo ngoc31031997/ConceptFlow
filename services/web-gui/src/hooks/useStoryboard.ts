@@ -54,6 +54,26 @@ const NOT_OPEN: Record<string, Exclude<StoryboardNotOpen, null>> = {
   sequence_not_locked: "sequence",
 };
 
+/** The pending key of an action on the whole step. */
+const STEP_KEY = "step";
+
+/** The screen with one asset's status changed, as approving or unapproving it will store it. */
+function withAssetStatus(
+  s: StoryboardState,
+  assetId: string,
+  status: "approved" | "drawn",
+): StoryboardState {
+  const items = s.assets.items.map((a) => (a.asset_id === assetId ? { ...a, status } : a));
+  return {
+    ...s,
+    assets: {
+      ...s.assets,
+      items,
+      approved_count: items.filter((a) => a.status === "approved").length,
+    },
+  };
+}
+
 /** What the step 11 screen gets from useStoryboard. */
 export interface StoryboardControls {
   /** null until the server answers. */
@@ -62,8 +82,13 @@ export interface StoryboardControls {
   notOpen: StoryboardNotOpen;
   loadError: string | null;
   running: StoryboardRunning;
-  /** An action other than an AI run is in flight. */
+  /** An action on the whole step (list, model, approve all, lock) is in flight; item actions never set it. */
   busy: boolean;
+  /** Whether the action on one item (`asset:<id>`, `shot:<id>`, `finding:<id>`) is in flight. */
+  isPending: (key: string) => boolean;
+  /** Why the last action on one item failed; null when it did not. */
+  errorFor: (key: string) => string | null;
+  /** Why the last action on the whole step failed. */
   actionError: string | null;
   reload: () => Promise<void>;
   /** Stops the run in flight; the server drops the call when the connection closes. */
@@ -109,7 +134,8 @@ export function useStoryboard(projectId: string): StoryboardControls {
   const [notOpen, setNotOpen] = useState<StoryboardNotOpen>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [running, setRunning] = useState<StoryboardRunning>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const [itemErrors, setItemErrors] = useState<Readonly<Record<string, string>>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   // Only the newest load may land: an older answer must not overwrite a newer one.
@@ -143,20 +169,84 @@ export function useStoryboard(projectId: string): StoryboardControls {
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  const act = useCallback(async (call: () => Promise<StoryboardState>): Promise<boolean> => {
-    setBusy(true);
-    setActionError(null);
-    try {
-      loadSeq.current += 1;
-      setState(await call());
-      return true;
-    } catch (err) {
-      setActionError(visualErrorText(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+  const mark = useCallback((key: string, on: boolean) => {
+    setPending((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }, []);
+
+  /** An action on the whole step: it locks the step's controls until the answer lands. */
+  const act = useCallback(
+    async (call: () => Promise<StoryboardState>): Promise<boolean> => {
+      mark(STEP_KEY, true);
+      setActionError(null);
+      try {
+        loadSeq.current += 1;
+        setState(await call());
+        return true;
+      } catch (err) {
+        setActionError(visualErrorText(err));
+        return false;
+      } finally {
+        mark(STEP_KEY, false);
+      }
+    },
+    [mark],
+  );
+
+  // Item actions in flight, and whether another one overlapped them: each answer is the whole
+  // screen as the server saw it then, so after overlapping calls the screen is read once more.
+  const itemsInFlight = useRef(0);
+  const overlapped = useRef(false);
+
+  /**
+   * An action on one item: only that item is locked, and its error shows beside it.
+   * `optimistic` shows the expected result at once; a failure puts the item back.
+   */
+  const actItem = useCallback(
+    async (
+      key: string,
+      call: () => Promise<StoryboardState>,
+      optimistic?: (s: StoryboardState) => StoryboardState,
+    ): Promise<boolean> => {
+      mark(key, true);
+      setItemErrors(({ [key]: _drop, ...rest }) => rest);
+      if (itemsInFlight.current > 0) overlapped.current = true;
+      itemsInFlight.current += 1;
+      let before: StoryboardState | null = null;
+      if (optimistic) {
+        setState((s) => {
+          before = s;
+          return s ? optimistic(s) : s;
+        });
+      }
+      let ok = true;
+      try {
+        const next = await call();
+        loadSeq.current += 1;
+        setState(next);
+      } catch (err) {
+        ok = false;
+        setItemErrors((e) => ({ ...e, [key]: visualErrorText(err) }));
+        if (before !== null) {
+          const prev: StoryboardState = before;
+          setState(prev);
+        }
+      } finally {
+        itemsInFlight.current -= 1;
+        mark(key, false);
+      }
+      if (itemsInFlight.current === 0 && (overlapped.current || !ok)) {
+        overlapped.current = false;
+        await reload();
+      }
+      return ok;
+    },
+    [mark, reload],
+  );
 
   /** A change made from a form or a confirmation: the answer replaces the state, a failure is thrown to the dialog. */
   const change = useCallback(async (call: () => Promise<StoryboardState>): Promise<void> => {
@@ -195,7 +285,9 @@ export function useStoryboard(projectId: string): StoryboardControls {
     notOpen,
     loadError,
     running,
-    busy,
+    busy: pending.has(STEP_KEY),
+    isPending: (key) => pending.has(key),
+    errorFor: (key) => itemErrors[key] ?? null,
     actionError,
     reload,
     stop: () => abort.current?.abort(),
@@ -214,22 +306,36 @@ export function useStoryboard(projectId: string): StoryboardControls {
     addAsset: (fields) => change(() => addStoryboardAsset(projectId, fields)),
     editAsset: (assetId, fields) => change(() => editStoryboardAsset(projectId, assetId, fields)),
     deleteAsset: (assetId) => change(() => deleteStoryboardAsset(projectId, assetId)),
-    patchAsset: (assetId, fields) => act(() => editStoryboardAsset(projectId, assetId, fields)),
+    patchAsset: (assetId, fields) =>
+      actItem(`asset:${assetId}`, () => editStoryboardAsset(projectId, assetId, fields)),
     addShot: (unitId, fields) => change(() => addStoryboardShot(projectId, unitId, fields)),
     editShot: (unitId, shotId, fields) =>
       change(() => editStoryboardShot(projectId, unitId, shotId, fields)),
     deleteShot: (unitId, shotId) => change(() => deleteStoryboardShot(projectId, unitId, shotId)),
     approveAsset: (assetId, projectName) =>
-      act(() => approveStoryboardAsset(projectId, assetId, projectName)),
-    unapproveAsset: (assetId) => act(() => unapproveStoryboardAsset(projectId, assetId)),
+      actItem(
+        `asset:${assetId}`,
+        () => approveStoryboardAsset(projectId, assetId, projectName),
+        (s) => withAssetStatus(s, assetId, "approved"),
+      ),
+    unapproveAsset: (assetId) =>
+      actItem(
+        `asset:${assetId}`,
+        () => unapproveStoryboardAsset(projectId, assetId),
+        (s) => withAssetStatus(s, assetId, "drawn"),
+      ),
     approveAssets: (projectName) => act(() => approveDrawnStoryboardAssets(projectId, projectName)),
     approveAssetList: () => act(() => approveStoryboardAssetList(projectId)),
     unapproveAssetList: () => act(() => unapproveStoryboardAssetList(projectId)),
-    approveShot: (unitId, shotId) => act(() => approveStoryboardShot(projectId, unitId, shotId)),
-    unapproveShot: (unitId, shotId) => act(() => unapproveStoryboardShot(projectId, unitId, shotId)),
+    approveShot: (unitId, shotId) =>
+      actItem(`shot:${shotId}`, () => approveStoryboardShot(projectId, unitId, shotId)),
+    unapproveShot: (unitId, shotId) =>
+      actItem(`shot:${shotId}`, () => unapproveStoryboardShot(projectId, unitId, shotId)),
     approveAll: () => act(() => approveAllStoryboard(projectId)),
-    applyFix: (findingId) => act(() => applyStoryboardFinding(projectId, findingId)),
-    accept: (findingId, why) => act(() => acceptStoryboardFinding(projectId, findingId, why)),
+    applyFix: (findingId) =>
+      actItem(`finding:${findingId}`, () => applyStoryboardFinding(projectId, findingId)),
+    accept: (findingId, why) =>
+      actItem(`finding:${findingId}`, () => acceptStoryboardFinding(projectId, findingId, why)),
     lock: (note) => act(() => lockStoryboard(projectId, note)),
   };
 }

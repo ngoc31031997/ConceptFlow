@@ -171,7 +171,7 @@ export function StoryboardReviewTab({
                     <Button
                       variant="ghost"
                       onClick={() => void storyboard.accept(c.id, "")}
-                      disabled={disabled}
+                      disabled={disabled || storyboard.isPending(`finding:${c.id}`)}
                       data-testid={`sb-accept-${c.id}`}
                     >
                       Chấp nhận
@@ -181,6 +181,11 @@ export function StoryboardReviewTab({
                   <span className={researchStyles.hint}>
                     Phải sửa ở tab Tài sản hoặc Shot; không chấp nhận bỏ qua được.
                   </span>
+                )}
+                {storyboard.errorFor(`finding:${c.id}`) && (
+                  <p className={researchStyles.error} role="alert" data-testid={`sb-check-error-${c.id}`}>
+                    {storyboard.errorFor(`finding:${c.id}`)}
+                  </p>
                 )}
               </div>
             ))}
@@ -210,7 +215,7 @@ export function StoryboardReviewTab({
                           <Button
                             variant="primary"
                             onClick={() => void storyboard.applyFix(f.id)}
-                            disabled={disabled}
+                            disabled={disabled || storyboard.isPending(`finding:${f.id}`)}
                             data-testid={`sb-finding-apply-${f.id}`}
                           >
                             Áp dụng gợi ý
@@ -236,12 +241,17 @@ export function StoryboardReviewTab({
                         <Button
                           variant="ghost"
                           onClick={() => void storyboard.accept(f.id, "")}
-                          disabled={disabled}
+                          disabled={disabled || storyboard.isPending(`finding:${f.id}`)}
                           data-testid={`sb-finding-accept-${f.id}`}
                         >
                           Chấp nhận
                         </Button>
                       </div>
+                      {storyboard.errorFor(`finding:${f.id}`) && (
+                        <p className={researchStyles.error} role="alert" data-testid={`sb-finding-error-${f.id}`}>
+                          {storyboard.errorFor(`finding:${f.id}`)}
+                        </p>
+                      )}
                     </>
                   ) : (
                     <span className={lockStyles.chipOk} data-testid={`sb-finding-state-${f.id}`}>
