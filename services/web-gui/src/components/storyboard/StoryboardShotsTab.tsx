@@ -180,7 +180,11 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
   const comp = shot.composition;
   const fixable = needsLayoutFix(shot);
   const fixPath = `/v1/projects/${projectId}/storyboard/units/${unit.unit_id}/shots/${id}/fix`;
-  const redrawBlocker = missing
+  // An approved shot is kept as it is: its edits, frame and deletion wait until the approval is taken back.
+  const lockedByApproval = approved ? "Shot đã duyệt: bấm “Bỏ duyệt” trước khi sửa" : undefined;
+  const redrawBlocker = approved
+    ? lockedByApproval
+    : missing
     ? "Cần tài sản đã duyệt trước khi dựng khung"
     : state.kit.missing
       ? state.kit.message
@@ -288,7 +292,8 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
         <Button
           variant="ghost"
           onClick={() => setEditing(true)}
-          disabled={editDisabled}
+          disabled={editDisabled || approved}
+          title={lockedByApproval}
           data-testid={`${testId}-edit`}
         >
           Sửa
@@ -300,13 +305,8 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
               if (ok) setDrawCount((n) => n + 1);
             })
           }
-          disabled={disabled || missing || state.kit.missing}
-          title={
-            redrawBlocker ||
-            `Ghép lại khung từ hình tài sản đã duyệt và bố cục hiện tại của shot (không dùng AI).${
-              approved ? " Nếu khung ra khác, shot về “Chưa duyệt” để bạn xem lại." : ""
-            }`
-          }
+          disabled={disabled || approved || missing || state.kit.missing}
+          title={redrawBlocker || "Ghép lại khung từ hình tài sản đã duyệt và bố cục hiện tại của shot (không dùng AI)"}
           data-testid={`${testId}-redraw`}
         >
           Vẽ lại khung
@@ -316,7 +316,7 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
             <Button
               variant={approved ? "impact" : "run"}
               onClick={() => setFixing(true)}
-              disabled={disabled || missing || state.kit.missing}
+              disabled={disabled || approved || missing || state.kit.missing}
               title={redrawBlocker}
               data-testid={`${testId}-fix`}
             >
@@ -352,8 +352,8 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
         <Button
           variant="dangerGhost"
           onClick={() => setDeleting(true)}
-          disabled={editDisabled || last}
-          title={last ? "Không xoá được shot cuối của unit" : undefined}
+          disabled={editDisabled || approved || last}
+          title={lockedByApproval ?? (last ? "Không xoá được shot cuối của unit" : undefined)}
           data-testid={`${testId}-delete`}
         >
           Xoá

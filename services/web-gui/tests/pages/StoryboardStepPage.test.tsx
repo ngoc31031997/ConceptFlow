@@ -1598,12 +1598,16 @@ describe("StoryboardStepPage", () => {
       expect(edit).not.toHaveBeenCalled();
     });
 
-    it("warns that editing an approved shot sends the unit back to review", async () => {
+    it("locks editing, redrawing and deleting an approved shot until its approval is taken back", async () => {
       renderPage();
       await openShotsTab();
       await openShot("SH-002");
-      fireEvent.click(screen.getByTestId("sb-shot-SH-002-edit"));
-      expect(await screen.findByTestId("sb-shot-impact")).toHaveTextContent("unit VP-002 mất trạng thái đã duyệt");
+      for (const action of ["edit", "redraw", "delete"]) {
+        const button = screen.getByTestId(`sb-shot-SH-002-${action}`);
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("title", expect.stringContaining("bấm “Bỏ duyệt” trước"));
+      }
+      expect(screen.getByTestId("sb-shot-SH-002-unapprove")).toBeEnabled();
     });
 
     it("adds a shot at the end of a unit", async () => {
@@ -1641,21 +1645,6 @@ describe("StoryboardStepPage", () => {
       await waitFor(() => expect(del).toHaveBeenCalledWith("p1", "VP-002", "SH-003"));
     });
 
-    it("warns on an approved shot that a new frame sends it back to review", async () => {
-      renderPage();
-      await openShotsTab();
-      await openShot("SH-002");
-      expect(screen.getByTestId("sb-shot-SH-002-redraw")).toHaveAttribute(
-        "title",
-        expect.stringContaining("shot về “Chưa duyệt”"),
-      );
-      fireEvent.click(screen.getByTestId("sb-shot-modal-next"));
-      expect(await screen.findByTestId("sb-shot-SH-003-redraw")).not.toHaveAttribute(
-        "title",
-        expect.stringContaining("Chưa duyệt"),
-      );
-    });
-
     it("redraws every stale frame one shot after another, then lets the rest be approved", async () => {
       const redraw = vi.spyOn(apiClient, "redrawStoryboardFrame").mockResolvedValue(state);
       renderPage();
@@ -1669,6 +1658,24 @@ describe("StoryboardStepPage", () => {
       );
       expect(redraw).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("sb-shots-bulk-redraw")).toBeInTheDocument();
+    });
+
+    it("names the shot being drawn and says why approving waits for the stale frames", async () => {
+      let finish: (s: StoryboardState) => void = () => {};
+      vi.spyOn(apiClient, "redrawStoryboardFrame").mockImplementation(
+        () => new Promise<StoryboardState>((resolve) => (finish = resolve)),
+      );
+      renderPage();
+      await openShotsTab();
+      // SH-003 is stale and SH-002 approved: nothing waits for approval until the frame is drawn.
+      expect(await screen.findByTestId("sb-review-bulk-approve")).toHaveAttribute(
+        "title",
+        expect.stringContaining("bấm “Vẽ lại khung cũ” trước"),
+      );
+      fireEvent.click(screen.getByTestId("sb-review-bulk-redraw"));
+      expect(await screen.findByTestId("sb-review-bulk-progress")).toHaveTextContent("Đang vẽ SH-003 · xong 0/1");
+      finish(state);
+      await waitFor(() => expect(screen.queryByTestId("sb-review-bulk-progress")).toBeNull());
     });
 
     it("redraws a frame on the system's drawer", async () => {
@@ -1953,6 +1960,20 @@ describe("StoryboardStepPage", () => {
       expect(screen.getByTestId("sb-criteria")).toHaveTextContent("✘Mọi shot đã duyệt");
       expect(screen.getByTestId("sb-criteria")).toHaveTextContent("2 khung cần vẽ lại");
       expect(screen.getByTestId("sb-pending-units")).toHaveTextContent("VP-002, VP-003");
+    });
+
+    it("accepts every open finding after a confirmation, one after another", async () => {
+      const accept = vi.spyOn(apiClient, "acceptStoryboardFinding").mockResolvedValue(state);
+      renderPage();
+      await openReview();
+      const open = state.review.findings.filter((f) => f.state === "open").map((f) => f.id);
+      const button = await screen.findByTestId("sb-accept-all");
+      fireEvent.click(button);
+      expect(await screen.findByTestId("sb-accept-all-impact")).toHaveTextContent("không ghi lý do");
+      expect(accept).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("sb-accept-all-confirm"));
+      await waitFor(() => expect(accept).toHaveBeenCalledTimes(open.length));
+      for (const id of open) expect(accept).toHaveBeenCalledWith("p1", id, "");
     });
 
     it("goes to a pending unit by opening its first shot waiting for approval, in either view", async () => {

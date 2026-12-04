@@ -21,7 +21,7 @@ interface BulkShotActionsProps {
  * every shot that can be approved.
  */
 export function BulkShotActions({ state, storyboard, readOnly, testId }: BulkShotActionsProps) {
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; shotId: string } | null>(null);
   const stopRef = useRef(false);
   const stale = redrawableStaleShots(state);
   const ready = approvableShots(state);
@@ -32,12 +32,11 @@ export function BulkShotActions({ state, storyboard, readOnly, testId }: BulkSho
   async function redrawAll() {
     const queue = stale.map((s) => ({ unitId: s.unit_id, shotId: s.shot_id }));
     stopRef.current = false;
-    setProgress({ done: 0, total: queue.length });
     try {
       for (let i = 0; i < queue.length; i++) {
         if (stopRef.current) break;
+        setProgress({ done: i, total: queue.length, shotId: queue[i].shotId });
         if (!(await storyboard.redrawFrame(queue[i].unitId, queue[i].shotId))) break;
-        setProgress({ done: i + 1, total: queue.length });
       }
     } finally {
       setProgress(null);
@@ -49,8 +48,9 @@ export function BulkShotActions({ state, storyboard, readOnly, testId }: BulkSho
       {progress ? (
         <>
           <span className={`${researchStyles.chip} ${researchStyles.chipRun}`} data-testid={`${testId}-progress`}>
-            Đang vẽ lại khung {progress.done}/{progress.total}
+            Đang vẽ {progress.shotId} · xong {progress.done}/{progress.total}
           </span>
+          <span className={researchStyles.hint}>Một khung có thể mất tới vài chục giây.</span>
           <Button variant="ghost" onClick={() => (stopRef.current = true)} data-testid={`${testId}-stop`}>
             Dừng sau khung này
           </Button>
@@ -78,7 +78,9 @@ export function BulkShotActions({ state, storyboard, readOnly, testId }: BulkSho
         disabled={disabled || ready.length === 0}
         title={
           ready.length === 0
-            ? "Không còn shot nào duyệt được; shot có lỗi máy kiểm hoặc khung cũ ở lại"
+            ? stale.length > 0
+              ? `Chưa có shot nào chờ duyệt. ${stale.length} shot có khung cũ: bấm “Vẽ lại khung cũ” trước, các shot có khung mới về “Chưa duyệt” rồi duyệt ở đây.`
+              : "Không còn shot nào chờ duyệt"
             : "Duyệt mọi shot còn lại; shot có lỗi máy kiểm hoặc khung cũ ở lại"
         }
         data-testid={`${testId}-approve`}
