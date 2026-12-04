@@ -29,7 +29,18 @@ Request được phát lại ở bốn chế độ `ExternalAIRun` (`application
 | GET | `/{rid}` | | một lượt; `404` khi không có |
 | POST | `/{rid}/reply` | `{raw}` | câu trả lời (extension mục `kind: "prompt"`, hoặc ô dán, hoặc bản sửa). Chỉ khi `waiting`, `ready`, `unreadable`, `failed`; khác → `409 code ai_run_state`. Trả `200` với lượt `ready` (có `preview`) hoặc `unreadable` (có `error`). |
 | POST | `/{rid}/apply` | | chỉ khi `ready`. Phát lại ở `paste`; trả `{run, state}`, `state` là thân trả về của request bước. Bước từ chối → status, thân của bước; lượt về `unreadable`. |
-| POST | `/{rid}/cancel` | | bỏ lượt chưa áp dụng |
+| POST | `/{rid}/cancel` | | bỏ lượt chưa áp dụng. Ở visual-service, lượt đang chạy bị dừng thật: lệnh gọi model nền và mọi lệnh đang giữ cờ với cùng `run_id` bị huỷ; server chờ tối đa `RUN_CANCEL_WAIT` (mặc định 10 giây) cho lệnh nhả cờ. Trả lượt `cancelled` kèm `stopped: true\|false` (`false`: lệnh chưa nhả cờ trong thời gian chờ). Kết quả về sau lúc huỷ bị bỏ, không lưu. |
+
+## Lệnh đang chạy (visual-service)
+
+Mỗi phần việc AI có một cờ "đang chạy" trong bộ nhớ, khoá `{scope, key}` (`scope` ∈ `concept\|plan\|sequence\|storyboard`). Quyết định: [ADR-0058](../../aidlc-docs/decisions/ADR-0058-cancel-running-ai-work.md).
+
+| Method | Path | Body | Trả |
+|---|---|---|---|
+| GET | `/v1/projects/{id}/visual/running` | | `{running: [{scope, key, run_id, started_at}]}`; `run_id` rỗng khi lệnh không đi qua lượt chạy |
+| POST | `/v1/projects/{id}/visual/running/{scope}/{key}/cancel` | | dừng lệnh đang giữ cờ đó, chờ như `/{rid}/cancel`; `200 {stopped}`; không có lệnh nào → `404` mã `not_running` |
+
+Bước từ chối vì phần việc đang chạy trả `409 {"error":"AI đang viết phần này","code":"unit_running","running":{scope,key,run_id,started_at}}`. Lệnh đồng bộ bị huỷ giữa chừng trả `409` mã `run_cancelled`. Đóng hộp thoại không huỷ; không có huỷ tự động theo thời gian.
 
 Một lượt: `{id, project_id, label, channel, status, method, path, body, prompt, reply, preview, error, error_detail, created_at, updated_at}`. `error_detail` là `null` trừ khi bước trả lỗi có cấu trúc (xem "Vẽ tài sản bước 11"). `status`: `waiting`, `running`, `ready`, `unreadable`, `failed`, `applied`, `cancelled`. Lượt `running` khi service khởi động lại chuyển `failed`. Bảng `ai_runs` ở DB của mỗi service, xoá theo dự án.
 
