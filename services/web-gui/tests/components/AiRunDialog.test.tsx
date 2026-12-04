@@ -48,7 +48,9 @@ function setup(
   return start;
 }
 
-function dialog(extra: { autoChannel?: AiChannel; onSettled?: () => void } = {}) {
+function dialog(
+  extra: { autoChannel?: AiChannel; onSettled?: () => void; keepUnreadable?: boolean; onKeptUnreadable?: () => void } = {},
+) {
   const props = {
     open: true, onClose: vi.fn(), title: "T", runPath: PATH,
     describe: vi.fn().mockResolvedValue({ method: "POST", path: PATH, body: "" }),
@@ -213,6 +215,36 @@ describe("AiRunDialog auto apply", () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
     expect(h.cancel).toHaveBeenCalledTimes(1);
     expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unreadable run open and moves on when the action keeps them", async () => {
+    setup({ [PATH]: runWith("unreadable") }, {}, autoQueue);
+    const onKeptUnreadable = vi.fn();
+    const props = dialog({ keepUnreadable: true, onKeptUnreadable });
+    await waitFor(() => expect(onKeptUnreadable).toHaveBeenCalledTimes(1));
+    expect(h.cancel).not.toHaveBeenCalled();
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unreadable run open and waits for the Creator when nothing moves on", async () => {
+    setup({ [PATH]: runWith("unreadable") }, {}, autoQueue);
+    const props = dialog({ keepUnreadable: true });
+    expect(await screen.findByTestId("d")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.cancel).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("still drops a run that got no reply when the action keeps unreadable runs", async () => {
+    setup({ [PATH]: runWith("failed") }, {}, autoQueue);
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
+    const onSettled = vi.fn();
+    const onKeptUnreadable = vi.fn();
+    dialog({ onSettled, keepUnreadable: true, onKeptUnreadable });
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+    expect(onKeptUnreadable).not.toHaveBeenCalled();
   });
 
   it("drops a run the server refuses to apply and moves on to the next", async () => {

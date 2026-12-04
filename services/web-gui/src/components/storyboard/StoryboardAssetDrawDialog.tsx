@@ -230,6 +230,8 @@ export function AssetDrawDialog({
       runPath={assetDrawRunPath(projectId, id, kind)}
       describe={describe[kind]}
       noNote={kind !== "redraw"}
+      keepUnreadable
+      onKeptUnreadable={onSettled ? settle : undefined}
       impact={
         <>
           <p className={researchStyles.hint} data-testid={`${testId}-impact`}>

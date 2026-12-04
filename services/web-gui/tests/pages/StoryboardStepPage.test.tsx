@@ -16,6 +16,7 @@ import type { Project } from "../../src/types";
 
 const queueAdd = vi.fn();
 let queueAvailable = true;
+let queueAutoApply = false;
 
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
@@ -25,6 +26,7 @@ vi.mock("../../src/hooks/useAiQueue", () => ({
     counts: { waiting: 2, running: 1, done: 0, failed: 0, paused: false },
     add: queueAdd,
     items: {},
+    autoApply: queueAutoApply,
   }),
 }));
 
@@ -748,6 +750,74 @@ describe("StoryboardStepPage", () => {
         fireEvent.click(screen.getByTestId("sb-asset-AST-DISK-001-draw-dialog-drop-error"));
         await waitFor(() => expect(cancel).toHaveBeenCalledWith("visual", "p1", bad.id));
         await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-DISK-001-draw-dialog")).toBeNull());
+      });
+
+      it("names a kept refused drawing on its card and opens it from Xem lỗi", async () => {
+        const bad = drawRun("AST-DISK-001", "draw", {
+          status: "unreadable",
+          error: "x",
+          error_detail: { kind: "syntax", message: "Lỗi", line: 12, snippet: "12: > <g>" },
+        });
+        vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([bad]);
+        renderPage();
+        expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed")).toHaveTextContent("Lỗi vẽ · Lỗi cú pháp TSX · dòng 12");
+        expect(screen.queryByTestId("sb-asset-AST-OBSERVER-001-draw-failed")).toBeNull();
+        fireEvent.click(screen.getByTestId("sb-asset-AST-DISK-001-draw-failed-open"));
+        expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-dialog-fix")).toBeInTheDocument();
+      });
+
+      it("does not name a run that got no reply on the card", async () => {
+        const failed = drawRun("AST-DISK-001", "draw", { status: "failed", error: "Hết số dư API", error_detail: null });
+        vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([failed]);
+        renderPage();
+        await screen.findByTestId("sb-asset-AST-DISK-001-draw");
+        expect(screen.queryByTestId("sb-asset-AST-DISK-001-draw-failed")).toBeNull();
+      });
+
+      describe("with auto-apply on in the extension", () => {
+        beforeEach(() => {
+          queueAutoApply = true;
+        });
+        afterEach(() => {
+          queueAutoApply = false;
+        });
+
+        it("keeps a refused drawing open when the Creator opens it", async () => {
+          const bad = drawRun("AST-DISK-001", "draw", {
+            status: "unreadable",
+            error: "x",
+            error_detail: { kind: "syntax", message: "Lỗi", line: 1, snippet: "1: > x" },
+          });
+          vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([bad]);
+          const cancel = vi.spyOn(apiClient, "cancelAiRun").mockResolvedValue({ ...bad, status: "cancelled" });
+          renderPage();
+          fireEvent.click(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed-open"));
+          expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-dialog-fix")).toBeInTheDocument();
+          await new Promise((r) => setTimeout(r, 30));
+          expect(cancel).not.toHaveBeenCalled();
+          expect(screen.getByTestId("sb-asset-AST-DISK-001-draw-dialog")).toBeInTheDocument();
+        });
+
+        it("Vẽ tất cả keeps a refused drawing open and moves on to the next asset", async () => {
+          const second = asset("AST-MOON-001", { status: "planned", name: "Moon", preview_path: "", tier: "support" });
+          const items = [...state.assets.items, second];
+          state.assets = { ...state.assets, items, ...detailCounts(items) };
+          describeRequest("drawStoryboardAsset", `${base}/AST-DISK-001/draw`, "{}");
+          const bad = drawRun("AST-DISK-001", "draw", {
+            status: "unreadable",
+            error: "x",
+            error_detail: { kind: "syntax", message: "Lỗi", line: 1, snippet: "1: > x" },
+          });
+          const next = drawRun("AST-MOON-001", "draw", { status: "running" });
+          const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValueOnce(bad).mockResolvedValueOnce(next);
+          const cancel = vi.spyOn(apiClient, "cancelAiRun").mockResolvedValue({ ...bad, status: "cancelled" });
+          renderPage();
+          fireEvent.click(await screen.findByTestId("sb-assets-draw-all"));
+          await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+          expect(start).toHaveBeenLastCalledWith("visual", "p1", expect.objectContaining({ label: "Vẽ Moon" }));
+          expect(cancel).not.toHaveBeenCalled();
+          expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed")).toHaveTextContent("Lỗi cú pháp TSX");
+        });
       });
 
       it("shows an API failure as a plain error without the structured actions", async () => {
