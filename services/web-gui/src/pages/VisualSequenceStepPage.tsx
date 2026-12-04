@@ -27,6 +27,7 @@ import {
   visualConceptRoute,
   visualPlanRoute,
 } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
   "Với mỗi đơn vị hình của kế hoạch: vai trò trong mạch, nhịp, chuyển cảnh từ đơn vị trước và motif.";
@@ -127,10 +128,7 @@ export function VisualSequenceStepPage() {
   /** Shows the sequence tab and scrolls to `id` once it has rendered. */
   function scrollTo(id: string) {
     setTab("sequence");
-    window.setTimeout(
-      () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    revealElement(id);
   }
 
   /** Opens a unit, or the motif card for a motif. */

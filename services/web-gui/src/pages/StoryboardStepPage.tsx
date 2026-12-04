@@ -41,6 +41,7 @@ import {
   visualPlanRoute,
   visualSequenceRoute,
 } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
   "Tài sản dùng lại và các shot của từng unit: cái gì ở đâu trong khung, chữ trên màn hình, khung hình vẽ sẵn.";
@@ -256,13 +257,7 @@ export function StoryboardStepPage() {
     if (target === "asset") {
       openSection(SECTION_KEYS[1]);
       toggle(key, true);
-      window.setTimeout(
-        () =>
-          document
-            .getElementById(`sb-asset-${key}`)
-            ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-        50,
-      );
+      revealElement(`sb-asset-${key}`);
       return;
     }
     openSection(SECTION_KEYS[2]);
@@ -273,13 +268,7 @@ export function StoryboardStepPage() {
     const beat = state?.beats.find((b) => b.units.some((u) => u.unit_id === key));
     if (beat) toggle(beat.key, true);
     toggle(key, true);
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(`sb-unit-${key}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    revealElement(`sb-unit-${key}`);
   }
 
   return (

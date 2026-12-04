@@ -16,6 +16,7 @@ import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useVisualPlan } from "../hooks/useVisualPlan";
 import { VIEW_VISUAL_PLAN, lockRoute, readOnlyReason, visualConceptRoute, visualSequenceRoute } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE = "Chia kịch bản thành các đơn vị hình, mỗi đơn vị một mục tiêu truyền đạt, cách hiển thị và thời lượng.";
 
@@ -80,7 +81,7 @@ export function VisualPlanStepPage() {
   /** Shows the plan tab and scrolls to `id` once it has rendered. */
   function scrollToOnPlanTab(id: string) {
     setTab("plan");
-    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    revealElement(id);
   }
 
   return (
