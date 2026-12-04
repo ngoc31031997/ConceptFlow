@@ -9,49 +9,74 @@
 <body>
 <main>
   <h1>Cài đặt AI Bridge</h1>
-  <section aria-labelledby="default-heading">
-    <h2 id="default-heading">Nhà cung cấp mặc định</h2>
-    <p class="hint">Mục trong hàng đợi không chọn nhà cung cấp riêng sẽ chạy trên nhà cung cấp này. Đổi cho từng mục ở popup của extension.</p>
-    <label for="default-provider">Mặc định</label>
-    <select id="default-provider"></select>
-  </section>
-  <section aria-labelledby="bg-heading">
-    <h2 id="bg-heading">Tab chạy AI</h2>
-    <label><input type="checkbox" id="background-tab"> Mở AI trong cửa sổ riêng, không giành màn hình của tôi</label>
-    <p class="hint">Mặc định tab AI được đưa lên trước. Khi bật mục này, mỗi lượt chạy mở một cửa sổ Chrome mới nhưng không chuyển focus sang đó: bạn tiếp tục xem YouTube hay làm việc ở cửa sổ hiện tại. Đừng thu nhỏ cửa sổ AI và đừng che kín nó, vì Chrome làm chậm trang bị ẩn, có thể khiến lượt chạy treo. Đặt nó cạnh cửa sổ của bạn.</p>
-  </section>
-  <section aria-labelledby="auto-heading">
-    <h2 id="auto-heading">Áp dụng kết quả</h2>
-    <label><input type="checkbox" id="auto-apply"> Tự áp dụng kết quả AI (không cần bấm Áp dụng)</label>
-    <p class="hint">Khi bật, lượt chạy AI (Extension hoặc model của hệ thống) có kết quả dùng được sẽ được áp dụng ngay lúc hộp thoại chạy AI đang mở, rồi chuyển sang lượt kế tiếp. Lượt lỗi hoặc áp dụng không được thì bị bỏ qua, không lưu gì. Lượt Thủ công vẫn cần bấm.</p>
-  </section>
-  <section aria-labelledby="home-heading">
-    <h2 id="home-heading">Trang chủ</h2>
-    <p class="hint">Địa chỉ mà extension mở cho mỗi nhà cung cấp, ví dụ Kimi là https://www.kimi.ai/. Để trống dùng địa chỉ có sẵn. Với một tên miền mới, Chrome sẽ hỏi cấp quyền cho tên miền đó. Selector bên dưới vẫn là của nhà cung cấp đã chọn; nếu trang mới có giao diện khác, sửa selector cho khớp.</p>
-    <label for="home-provider">Nhà cung cấp</label>
-    <select id="home-provider"></select>
-    <label for="home-url">Trang chủ</label>
-    <input id="home-url" type="url" inputmode="url" autocomplete="off">
-    <div class="actions">
-      <button type="button" id="home-reset" class="ghost">Về mặc định</button>
-      <button type="button" id="home-save" class="primary">Lưu trang chủ</button>
+
+  <section class="card" aria-labelledby="general-heading">
+    <header class="card-head">
+      <h2 id="general-heading">Chung</h2>
+      <span class="tag">Tự lưu khi thay đổi</span>
+    </header>
+
+    <div class="row">
+      <div>
+        <label for="default-provider">Nhà cung cấp mặc định</label>
+        <p class="hint">Dùng cho mục trong hàng đợi không chọn nhà cung cấp riêng (đổi từng mục ở popup).</p>
+      </div>
+      <select id="default-provider"></select>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="auto-apply">Tự áp dụng kết quả AI</label>
+        <p class="hint">Kết quả dùng được được áp dụng ngay khi hộp thoại chạy AI đang mở, rồi chuyển sang lượt kế. Lượt lỗi bị bỏ qua; lượt Thủ công vẫn cần bấm.</p>
+      </div>
+      <input type="checkbox" id="auto-apply" class="switch">
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="background-tab">Mở AI trong cửa sổ riêng</label>
+        <p class="hint">Không giành màn hình của bạn: mỗi lượt chạy mở cửa sổ Chrome mới mà không chuyển focus.</p>
+        <details>
+          <summary>Lưu ý khi dùng cửa sổ riêng</summary>
+          <p class="hint">Đừng thu nhỏ hay che kín cửa sổ AI: Chrome làm chậm trang bị ẩn, lượt chạy có thể treo. Đặt nó cạnh cửa sổ của bạn.</p>
+        </details>
+      </div>
+      <input type="checkbox" id="background-tab" class="switch">
     </div>
   </section>
-  <section aria-labelledby="selectors-heading">
-    <h2 id="selectors-heading">Selector</h2>
-    <p class="hint">Khi một trang AI đổi giao diện, mở tab của nhà cung cấp đó, nhấn F12, chuột phải vào phần cần tìm → Inspect → chuột phải dòng HTML → Copy → Copy selector, rồi dán vào ô tương ứng. Ô để trống dùng giá trị mặc định (chữ mờ trong ô).</p>
-    <label for="provider">Selector của</label>
-    <select id="provider"></select>
-    <form id="form"></form>
+
+  <section class="card" aria-labelledby="provider-heading">
+    <header class="card-head">
+      <h2 id="provider-heading">Theo nhà cung cấp</h2>
+      <span class="tag">Bấm Lưu để áp dụng</span>
+    </header>
+    <div id="provider-tabs" class="tabs" role="tablist" aria-label="Nhà cung cấp"></div>
+
+    <label for="home-url">Trang chủ</label>
+    <p class="hint">Địa chỉ extension mở cho nhà cung cấp này. Để trống dùng địa chỉ có sẵn (chữ mờ). Tên miền mới cần cấp quyền.</p>
+    <input id="home-url" type="url" inputmode="url" autocomplete="off">
+
+    <details id="selectors-box" class="advanced">
+      <summary>Selector nâng cao <span id="selectors-count" class="count"></span></summary>
+      <details>
+        <summary>Cách lấy selector bằng F12</summary>
+        <p class="hint">Mở tab của nhà cung cấp, nhấn F12, chuột phải phần cần tìm → Inspect → chuột phải dòng HTML → Copy → Copy selector, rồi dán vào ô tương ứng. Ô để trống dùng giá trị mặc định (chữ mờ). Nếu trang chủ mới có giao diện khác, sửa selector cho khớp.</p>
+      </details>
+      <form id="form"></form>
+      <details id="result-box" hidden>
+        <summary>Kết quả kiểm tra chi tiết</summary>
+        <pre id="result"></pre>
+      </details>
+    </details>
+
     <div class="actions">
-      <button type="button" id="check">Kiểm tra trên tab của nhà cung cấp</button>
       <button type="button" id="reset" class="ghost">Về mặc định</button>
+      <button type="button" id="check">Kiểm tra trên tab</button>
       <button type="button" id="save" class="primary">Lưu</button>
     </div>
   </section>
-  <p id="status" role="status"></p>
-  <pre id="result" hidden></pre>
 </main>
+<p id="status" role="status" hidden></p>
 <script src="../providers.js"></script>
 <script src="../adapter/selector-kit.js"></script>
 <script src="../providers/deepseek/selectors.js"></script>
