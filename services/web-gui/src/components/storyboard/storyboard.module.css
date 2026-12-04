@@ -69,6 +69,28 @@
   outline-offset: -3px;
 }
 
+.previewWrap {
+  position: relative;
+}
+
+.previewOld {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+
+.previewOldTag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--warning);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .placeholder {
   display: grid;
   place-items: center;

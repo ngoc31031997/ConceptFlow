@@ -41,6 +41,7 @@ const STATUS_CHIP: Record<string, { label: string; className: string }> = {
   approved: { label: "✓ Đã duyệt", className: researchStyles.chipOk },
   drawn: { label: "Đã vẽ, chờ duyệt", className: researchStyles.chipRun },
   planned: { label: "Chưa vẽ", className: researchStyles.chipWait },
+  stale: { label: "Cần vẽ lại · chi tiết đã đổi", className: researchStyles.chipWait },
 };
 
 function AssetStatusChip({ status, testId }: { status: string; testId: string }) {
@@ -425,6 +426,9 @@ function AssetCard({
   const id = asset.asset_id;
   const testId = `sb-asset-${id}`;
   const approved = asset.status === "approved";
+  // A planned asset that still has a picture was drawn before its detail changed:
+  // the old picture stays as a reference until the redraw, and is never approvable.
+  const stale = asset.status === "planned" && asset.preview_path !== "";
   const [detailOpen, setDetailOpen] = useState(false);
   const busyOn = runningOn(storyboard, id);
   const pendingKey = `asset:${id}`;
@@ -449,15 +453,22 @@ function AssetCard({
             <h4>{asset.name}</h4>
             <span className={styles.mono}>{id}</span>
           </div>
-          <AssetStatusChip status={asset.status} testId={`${testId}-status`} />
+          <AssetStatusChip status={stale ? "stale" : asset.status} testId={`${testId}-status`} />
         </div>
         {asset.preview_path !== "" ? (
-          <img
-            className={previewShape(asset)}
-            src={storyboardAssetPreviewUrl(projectId, id, asset.version)}
-            alt={`Xem trước tài sản ${asset.name}`}
-            data-testid={`${testId}-preview`}
-          />
+          <div className={styles.previewWrap}>
+            <img
+              className={`${previewShape(asset)} ${stale ? styles.previewOld : ""}`}
+              src={storyboardAssetPreviewUrl(projectId, id, asset.version)}
+              alt={`Xem trước tài sản ${asset.name}`}
+              data-testid={`${testId}-preview`}
+            />
+            {stale && (
+              <span className={styles.previewOldTag} data-testid={`${testId}-preview-old`}>
+                Hình cũ
+              </span>
+            )}
+          </div>
         ) : (
           <div
             className={`${previewShape(asset)} ${styles.placeholder}`}
@@ -495,7 +506,7 @@ function AssetCard({
               title={drawReason || undefined}
               data-testid={`${testId}-draw`}
             >
-              Vẽ
+              {stale ? "Vẽ lại" : "Vẽ"}
             </Button>
           )}
           {asset.status === "drawn" && (
