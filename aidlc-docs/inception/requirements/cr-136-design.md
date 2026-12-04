@@ -44,3 +44,12 @@ Scope: web-gui only (`services/web-gui`). No API, contract, DB or prompt change.
 ## Out of scope
 
 Blocks 1, 2, 4 of step 11; any backend change.
+
+## Addendum (2026-12-04): redrawing a frame takes back the approval
+
+Asked by the Creator during review of CR-136. `POST /units/{vp}/shots/{sid}/frame` (visual-service `DrawFrame`) now sends an approved shot back to `pending` when the frame comes out different (a stale or failed frame drawn anew), since the Creator has not seen the new frame; the unit loses its approval with it. A frame already drawn from the shot as it is is not drawn again, so nothing changes and the approval stays. The "Vẽ lại khung" tooltip on an approved shot says so. Contract `docs/contracts/storyboard-v1.md` updated.
+
+## Addendum (2026-12-04): bulk actions and "Tới VP-…"
+
+- New `BulkShotActions`: "Vẽ lại khung cũ · n" (draws every stale frame whose assets are all approved, one shot after another through the existing per-shot endpoint, with progress and "Dừng sau khung này"; stops at the first failure) and "Duyệt tất cả shot còn lại · n". Shown in the shots block header and in a new "Dọn shot trước khi chốt" card at the top of block 4 (it used to sit below every finding, shown only while a unit was pending).
+- "Tới VP-…" in block 4 opens the unit's first shot still waiting for approval in the shot modal; a unit with none switches block 3 to "Theo beat" and scrolls to it. Before, it scrolled to the unit block, which the "Cả phim" view does not render.

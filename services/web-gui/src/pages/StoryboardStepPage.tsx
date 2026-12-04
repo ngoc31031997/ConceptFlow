@@ -219,8 +219,7 @@ export function StoryboardStepPage() {
   const projectId = params.id ?? draft.projectId;
   const storyboard = useStoryboard(projectId);
   const recent = useRecentProject(projectId);
-  // Ids of approved items the Creator opened (the rest fold to one line), and the
-  // sections that are not done which the Creator folded.
+  // The done sections the Creator opened, and the sections not done that the Creator folded.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focusShot, setFocusShot] = useState<string | null>(null);
   const onFocused = useCallback(() => setFocusShot(null), []);
@@ -261,14 +260,8 @@ export function StoryboardStepPage() {
       return;
     }
     openSection(SECTION_KEYS[2]);
-    if (target === "shot") {
-      setFocusShot(key);
-      return;
-    }
-    const beat = state?.beats.find((b) => b.units.some((u) => u.unit_id === key));
-    if (beat) toggle(beat.key, true);
-    toggle(key, true);
-    revealElement(`sb-unit-${key}`);
+    // The shots block opens a shot in its modal, or shows a unit in the "by beat" view.
+    setFocusShot(key);
   }
 
   return (
@@ -509,8 +502,6 @@ function StoryboardSections({
             state={state}
             storyboard={storyboard}
             readOnly={readOnly}
-            expanded={expanded}
-            onToggle={onToggle}
             focusShot={focusShot}
             onFocused={onFocused}
           />

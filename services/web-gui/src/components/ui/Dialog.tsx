@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type MouseEvent, type ReactNode, type RefObje
 import { createPortal } from "react-dom";
 import { usePresence } from "../../hooks/usePresence";
 import styles from "./Dialog.module.css";
+import { isTopDialog, pushDialog, removeDialog } from "./dialogStack";
 
 const FOCUSABLE =
   'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -80,7 +81,9 @@ export function Dialog({
       (footerButtons && footerButtons.length > 0 ? footerButtons[footerButtons.length - 1] : null);
     target?.focus();
 
+    pushDialog(dialogRef);
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isTopDialog(dialogRef)) return;
       if (e.key === "Escape") {
         onCloseRef.current();
         return;
@@ -106,6 +109,7 @@ export function Dialog({
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      removeDialog(dialogRef);
       document.body.style.overflow = previousOverflow;
       window.scrollTo?.(0, scrollY);
       if (opener && document.contains(opener)) opener.focus();
