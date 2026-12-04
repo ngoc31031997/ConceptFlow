@@ -1,0 +1,189 @@
+<title>Bước 11 Tài sản giàu thông tin</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono&display=swap">
+<style>
+/* VOICE work: product screen mockup in the app's Neubrutalism system
+   IDEA step 11 blocks 1-3 of ConceptFlow, now with type, parts and states before drawing
+   PICTURE the asset table, the drawn-asset card with its state grid, the shot dialog
+   COLOUR app tokens: cream ground, mustard accent, purple run, orange impact, blue view
+   TYPE Space Grotesk + Inter + Space Mono
+   LAYOUT one column of numbered blocks; modals centred */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f7f1df,#141310);--card:light-dark(#fff,#1c1b18);--ink:light-dark(#0a0a0a,#f5f0e6);--muted:light-dark(#5b564a,#b4ad9b);
+ --accent:#e1ad01;--accent-soft:light-dark(#f5e3a3,#3d3005);--run:#8b5cf6;--run-soft:light-dark(#e6dcff,#2d2350);
+ --impact:#f08a24;--impact-soft:light-dark(#fde3c8,#47290b);--info-soft:light-dark(#dbe9ff,#1c2a40);
+ --ok:#1f9d55;--ok-soft:light-dark(#d6f1e0,#16331f);--warn-soft:light-dark(#fbe3c5,#4a3510);--lock-soft:light-dark(#ece8dc,#26241f);
+ --frame:#1b2142;--border:2px solid var(--ink);--shadow:4px 4px 0 var(--ink);--shadow-sm:2px 2px 0 var(--ink);
+ --fd:"Space Grotesk",system-ui,sans-serif;--fb:"Inter",system-ui,sans-serif;--fm:"Space Mono",ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--fb);overflow-x:clip;padding-block:24px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--fd);margin:0;line-height:1.15}h1{font-size:32px;letter-spacing:-.02em}h2{font-size:18px}h3{font-size:15px}
+p{margin:0}.muted{color:var(--muted)}.mono{font-family:var(--fm);font-size:12px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}
+button{font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:var(--border);box-shadow:var(--shadow-sm);border-radius:4px;padding:6px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+button.primary{background:var(--accent);color:#0a0a0a}button.run{background:var(--run);color:#fff}button.impact{background:var(--impact);color:#0a0a0a}button.view{background:var(--info-soft)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:var(--border);border-radius:99px;padding:1px 8px;background:var(--card);white-space:nowrap}
+.chip.ok{background:var(--ok-soft)}.chip.warn{background:var(--warn-soft)}.chip.acc{background:var(--accent-soft)}.chip.imp{background:var(--impact-soft)}.chip.new{background:var(--run-soft)}
+.sec{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.sec.cur{outline:3px solid var(--accent);outline-offset:-1px}
+.sec-h{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.sec-h .txt{flex:1 1 320px}.sec-h .txt p{font-size:13px;color:var(--muted)}
+.num{flex:none;width:34px;height:34px;border:var(--border);border-radius:50%;display:grid;place-items:center;font:700 15px var(--fd);background:var(--accent);color:#0a0a0a}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;border-bottom:1px solid var(--muted);padding:8px;vertical-align:top}
+th{font:600 12px var(--fd);color:var(--muted)}
+.tags{display:flex;gap:4px;flex-wrap:wrap}.tags span{font-size:12px;border:1px solid var(--ink);border-radius:3px;padding:0 6px;background:var(--bg);font-family:var(--fm)}
+.find{font-size:12px;border-left:4px solid var(--impact);padding:4px 8px;background:var(--impact-soft)}
+.hint{font-size:12px;border-left:4px solid var(--run);padding:4px 8px;background:var(--run-soft)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;border-top:1px dashed var(--muted);padding-top:12px}
+.split{display:grid;gap:16px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:860px){.split{grid-template-columns:minmax(0,1fr)}}
+.sheet{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.cell{border:var(--border);border-radius:4px;background:var(--bg);display:flex;flex-direction:column}
+.cell svg{width:100%;aspect-ratio:4/3;display:block}
+.cell span{font:12px var(--fm);border-top:1px solid var(--ink);padding:2px 6px;background:var(--card)}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}.checks li{display:flex;gap:8px}
+.frame{width:100%;aspect-ratio:16/9;border:var(--border);border-radius:4px;background:var(--frame);display:block}
+.note{font-size:12px;color:var(--muted);border-top:1px dashed var(--muted);padding-top:8px}
+dialog{border:var(--border);box-shadow:var(--shadow);border-radius:4px;background:var(--card);color:var(--ink);padding:0;width:min(1200px,calc(100vw - 32px))}
+dialog.lg{width:min(900px,calc(100vw - 32px))}
+dialog::backdrop{background:rgb(0 0 0/.45)}dialog[open]{animation:rise .2s ease-out}@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+.dh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:var(--border)}
+.db{padding:16px;display:flex;flex-direction:column;gap:14px;max-height:72vh;overflow:auto}
+.df{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:var(--border)}
+.form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+input,select,textarea{font:16px var(--fb);border:var(--border);border-radius:4px;padding:6px 8px;background:var(--card);color:var(--ink);width:100%}
+textarea{font:13px/1.5 var(--fm);min-height:70px}
+.rows{display:flex;flex-direction:column;gap:6px}.rows .r{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;align-items:center}
+.rows .r button{padding:4px 8px}
+fieldset{border:var(--border);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}legend{font:600 13px var(--fd);padding:0 4px}
+.impact{border:2px solid var(--impact);border-radius:4px;padding:10px 12px;background:var(--impact-soft);font-size:13px}
+.pick{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+</style>
+
+<div class="wrap">
+ <header class="row between" style="align-items:flex-start">
+  <div style="flex:1 1 420px"><h1>Bước 11 · Storyboard</h1>
+   <p class="muted">Mockup phần tài sản kiểu mới: loại, bộ phận cử động và trạng thái được chốt trước khi vẽ. Khối 3 chỉ vẽ phần shot chọn trạng thái.</p></div>
+  <span class="chip acc">Đang làm tài sản</span>
+ </header>
+
+ <section class="sec cur">
+  <div class="sec-h"><span class="num">1</span><div class="txt"><h2>Danh sách tài sản cần vẽ</h2>
+   <p>AI lập khung (nhóm, loại, tài sản cha, hạng, cỡ cảnh, thao tác, góc nhìn), rồi viết chi tiết từng tài sản: quy tắc áp dụng, bộ phận cử động, trạng thái. Duyệt từng tài sản trước khi vẽ.</p></div>
+   <span class="chip acc">5/8 đã duyệt</span></div>
+  <div class="scroll"><table>
+   <thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận cử động · điểm xoay</th><th>Trạng thái</th><th>Shot sẽ dùng</th><th></th></tr></thead>
+   <tbody id="tb"></tbody></table></div>
+  <div class="actions"><button class="run">▶ Lập lại danh sách (Extension)</button><button class="run" aria-label="Chọn kênh khác" style="padding:6px 8px">▾</button><button>+ Thêm tài sản</button><button class="primary">Duyệt danh sách</button></div>
+ </section>
+
+ <section class="sec">
+  <div class="sec-h"><span class="num">2</span><div class="txt"><h2>Vẽ tài sản</h2>
+   <p>Bộ vẽ nhận loại, bộ phận và trạng thái. Ảnh xem trước là lưới trạng thái ở góc nhìn chính. Máy kiểm tra code có đủ bộ phận và đủ nhánh trạng thái.</p></div>
+   <span class="chip acc">Ví dụ một tài sản</span></div>
+  <div class="split">
+   <div class="sheet" id="sheet"></div>
+   <div style="display:flex;flex-direction:column;gap:10px">
+    <div class="row between"><b>PRNGMachine</b><span class="chip acc">Chờ duyệt hình</span></div>
+    <span class="mono">AST-PRNGMACHINE-003 · device · kind prop · v2</span>
+    <h3>Máy kiểm tra code</h3>
+    <ul class="checks">
+     <li><span class="chip ok">✓</span>6/6 bộ phận có &lt;Part name&gt; đúng tên</li>
+     <li><span class="chip ok">✓</span>5/5 trạng thái có nhánh trong prop <span class="mono">state</span></li>
+     <li><span class="chip ok">✓</span>Loại device: có ít nhất một bộ phận chạy (gears)</li></ul>
+    <div class="row" style="margin-top:auto"><button>Sửa mô tả</button><button class="run">Vẽ lại kèm ghi chú</button><button class="primary">Duyệt hình</button></div>
+   </div>
+  </div>
+ </section>
+
+ <section class="sec">
+  <div class="sec-h"><span class="num">3</span><div class="txt"><h2>Shot theo từng unit</h2>
+   <p>Mỗi tài sản trong khung được đặt kèm trạng thái của nó. Ảnh khung dựng đúng trạng thái đó.</p></div></div>
+  <div class="split">
+   <svg class="frame" viewBox="0 0 160 90" role="img" aria-label="Khung SH-013"><rect x="20" y="30" width="50" height="40" rx="3" fill="#93A3B1"/><circle cx="45" cy="50" r="9" fill="none" stroke="#2E3440" stroke-width="2"/><rect x="38" y="24" width="14" height="6" fill="#D8A43C"/><rect x="100" y="40" width="34" height="8" rx="2" fill="#D8A43C"/><text x="80" y="84" fill="#f5f0e6" font-size="7" text-anchor="middle">Seed khởi động máy</text></svg>
+   <div style="display:flex;flex-direction:column;gap:8px">
+    <div class="row between"><b class="mono">SH-013</b><span class="chip acc">Chờ duyệt</span></div>
+    <p style="font-size:13px">Chìa seed cắm vào ổ, máy bắt đầu chạy.</p>
+    <div class="tags"><span>PRNGMachine · seed_inserted</span><span>SeedKey · inserted</span></div>
+    <p class="hint">Ghi chú AI: shot cần SeedKey «đang xoay nửa vòng», tài sản chưa có trạng thái này; đang dùng «inserted».</p>
+    <div class="row"><button data-open="dShot">Sửa</button><button class="run">Vẽ lại khung</button><button class="primary">Duyệt</button></div>
+   </div>
+  </div>
+ </section>
+
+ <p class="note">Dữ liệu theo dự án PRNG chỉ để minh hoạ; dự án cũ không có loại và trạng thái vẫn hiện như hiện nay. Nút Sửa ở khối 1 và khối 3 mở modal có vẽ trong mockup.</p>
+</div>
+
+<dialog id="dAsset" aria-labelledby="dAssetT">
+ <div class="dh"><h2 id="dAssetT">Sửa tài sản PRNGMachine</h2><button data-close>×</button></div>
+ <div class="db">
+  <div class="form">
+   <label>Tên<input id="fName" value="PRNGMachine"></label>
+   <label>Nhóm<select id="fGroup"><option>Nhân vật</option><option selected>Đạo cụ</option><option>Bối cảnh</option><option>Tự nhiên &amp; khoa học</option><option>Khái niệm</option><option>Đồ hoạ thông tin</option><option>Giao diện</option><option>Dẫn hướng</option><option>Hiệu ứng</option></select></label>
+   <label>Loại<select id="fType"><option selected>device · máy, thiết bị có cơ chế</option><option>component · bộ phận gắn vào tài sản khác</option><option>tool · vật cầm tay</option><option>everyday_object · vật thường ngày</option><option>container · vật chứa</option><option>vehicle · phương tiện</option><option>metaphor_object · vật làm ẩn dụ</option></select></label>
+   <label>Gắn vào tài sản<select id="fParent"><option selected>— không —</option><option>TRNGTube</option></select></label>
+   <label>Hạng<select id="fTier"><option selected>hero</option><option>support</option><option>background</option></select></label>
+   <label>Cỡ cảnh gần nhất<select id="fView"><option selected>close</option><option>medium</option></select></label>
+  </div>
+  <p class="hint">Loại device: cần ít nhất một bộ phận chạy và một trạng thái "đang chạy". kind tự suy ra: prop.</p>
+  <label>Quy tắc áp dụng (mục của Ngôn ngữ hình ảnh)<textarea id="fRefs">representation_rules.objects.prng
+color_system
+visual_language.shape_rules</textarea></label>
+  <fieldset><legend>Bộ phận cử động</legend><div class="rows" id="parts"></div><div><button>+ Thêm bộ phận</button></div></fieldset>
+  <fieldset><legend>Trạng thái (mã ngắn · mô tả)</legend><div class="rows" id="states"></div><div><button>+ Thêm trạng thái</button></div></fieldset>
+  <div class="impact">Tài sản đã vẽ (v2). Lưu bản sửa thì hình quay về "chờ vẽ" và 5 shot dùng tài sản này (SH-012, SH-013, SH-014, SH-019, SH-031) phải dựng lại khung sau khi hình mới được duyệt.</div>
+ </div>
+ <div class="df"><button data-close>Huỷ</button><button class="impact" data-close>Lưu và vẽ lại</button></div>
+</dialog>
+
+<dialog id="dShot" class="lg" aria-labelledby="dShotT">
+ <div class="dh"><h2 id="dShotT">Sửa shot SH-013</h2><button data-close>×</button></div>
+ <div class="db">
+  <label>Mục đích<input id="sPurpose" value="Seed khởi động máy"></label>
+  <fieldset><legend>Tài sản trong khung</legend><div class="pick">
+   <label>PRNGMachine · trạng thái<select id="sA1"><option>idle_empty</option><option selected>seed_inserted</option><option>panel_open</option><option>running</option><option>detached</option></select></label>
+   <label>SeedKey · trạng thái<select id="sA2"><option>lying</option><option selected>inserted</option><option>turned</option><option>lifted</option></select></label></div>
+   <div><button>+ Thêm tài sản vào khung</button></div></fieldset>
+  <p class="muted" style="font-size:13px">Cần trạng thái chưa có? Thêm ở tài sản (khối 1); tài sản sẽ được vẽ lại.</p>
+ </div>
+ <div class="df"><button data-close>Huỷ</button><button class="primary" data-close>Lưu</button></div>
+</dialog>
+
+<script>
+{
+const A=[
+ {n:"PRNGMachine",id:"AST-PRNGMACHINE-003",g:"Đạo cụ",t:"device",tier:"hero",parts:["gears · tâm cụm","front_panel · bản lề trái","output_slot · mép dưới"],st:["idle_empty","seed_inserted","panel_open","running","detached"],shots:5,ok:true},
+ {n:"StateBox",id:"AST-STATEBOX-001",g:"Đạo cụ",t:"component",parent:"PRNGMachine",tier:"support",parts:["value · tâm ô"],st:["blank","value_a","value_b"],shots:2,ok:true},
+ {n:"SeedKey",id:"AST-SEEDKEY-001",g:"Đạo cụ",t:"metaphor_object",tier:"hero",parts:["blade · đầu chìa"],st:["lying","inserted","turned","lifted"],shots:4,ok:true},
+ {n:"AttackHand",id:"AST-ATTACKHAND-001",g:"Nhân vật",t:"hand",tier:"support",parts:["thumb · gốc ngón cái","index · gốc ngón trỏ"],st:["reach","grip","pinch","withdraw"],shots:3,ok:true},
+ {n:"EntropyGauge",id:"AST-ENTROPYGAUGE-003",g:"Đồ hoạ thông tin",t:"gauge",tier:"support",parts:[],st:["full","low"],shots:2,ok:false,find:"Loại gauge cần một lớp chạy (kim hoặc mức): chưa khai bộ phận nào."},
+ {n:"ReproArrow",id:"AST-REPROARROW-001",g:"Dẫn hướng",t:"arrow",tier:"support",parts:["path · đuôi mũi tên"],st:["drawing","closed"],shots:3,ok:false},
+ {n:"CrackFx",id:"AST-CRACKFX-001",g:"Hiệu ứng",t:"impact_fx",tier:"support",parts:["crack · điểm khởi"],st:["start","spread"],shots:2,ok:false},
+ {n:"LaboratoryBackdrop",id:"AST-LABORATORYBACKDROP-001",g:"Bối cảnh",t:"backdrop",tier:"background",parts:[],st:[],shots:67,ok:true}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const tags=a=>a.length?`<div class="tags">${a.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:'<span class="muted">—</span>';
+document.getElementById("tb").innerHTML=A.map(a=>`<tr>
+ <td><b>${esc(a.n)}</b><br><span class="mono">${esc(a.id)}</span>${a.parent?`<br><span class="muted" style="font-size:12px">gắn vào ${esc(a.parent)}</span>`:""}</td>
+ <td><div class="row"><span class="chip">${esc(a.g)}</span><span class="chip acc">${a.t}</span></div><span class="muted" style="font-size:12px">${a.tier}</span></td>
+ <td>${tags(a.parts)}${a.find?`<p class="find" style="margin-top:6px">${esc(a.find)}</p>`:""}</td>
+ <td>${tags(a.st)}</td><td>${a.shots}</td>
+ <td><div class="row">${a.ok?'<span class="chip ok">Đã duyệt</span>':'<span class="chip acc">Chờ duyệt</span>'}<button data-open="dAsset">Sửa</button></div></td></tr>`).join("");
+const ST=[["idle_empty",0,0],["seed_inserted",1,0],["panel_open",1,1],["running",1,2],["detached",0,1]];
+document.getElementById("sheet").innerHTML=ST.map(([n,key,open])=>`<div class="cell"><svg viewBox="0 0 80 60" aria-hidden="true">
+ <rect x="16" y="18" width="48" height="34" rx="3" fill="#93A3B1" stroke="#2E3440" stroke-width="1.5"/>
+ ${open?`<rect x="10" y="18" width="6" height="34" fill="#C2CDD4" stroke="#2E3440" stroke-width="1"/><circle cx="40" cy="35" r="9" fill="none" stroke="#2E3440" stroke-width="2" stroke-dasharray="${open>1?"3 2":"0"}"/><rect x="36" y="31" width="8" height="8" fill="#D8A43C"/>`:`<circle cx="40" cy="35" r="3" fill="#2E3440"/>`}
+ <rect x="35" y="14" width="10" height="4" fill="#2E3440"/>${key?`<rect x="38" y="4" width="4" height="12" fill="#D8A43C"/>`:""}</svg><span>${n}</span></div>`).join("");
+const row=(a,b)=>`<div class="r"><input value="${esc(a)}" aria-label="Mã"><input value="${esc(b)}" aria-label="Mô tả"><button aria-label="Xoá dòng">×</button></div>`;
+document.getElementById("parts").innerHTML=[["gears","tâm cụm bánh răng"],["front_panel","bản lề trái"],["output_slot","mép dưới cửa ra"]].map(p=>row(...p)).join("");
+document.getElementById("states").innerHTML=[["idle_empty","đứng yên, ổ khoá trống, cửa ra đóng"],["seed_inserted","chìa cắm trong ổ, máy chưa chạy"],["panel_open","mặt trước mở, lộ bánh răng và ô trạng thái"],["running","bánh răng quay, cửa ra nhả số"],["detached","chìa bị nhấc, bánh răng đứng yên"]].map(p=>row(...p)).join("");
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.open)document.getElementById(b.dataset.open).showModal();
+ if(b.hasAttribute("data-close"))b.closest("dialog").close();});
+}
+</script>
