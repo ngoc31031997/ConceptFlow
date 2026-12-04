@@ -16,7 +16,7 @@ import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import visualStyles from "../visual/visual.module.css";
-import { ACCEPTABLE_CHECKS, allShots, blockersTooltip, keyTarget, storyboardCriteria } from "./storyboardModel";
+import { ACCEPTABLE_CHECKS, allShots, approvableShots, blockersTooltip, keyTarget, storyboardCriteria } from "./storyboardModel";
 import styles from "./storyboard.module.css";
 
 const STATE_LABEL: Record<string, string> = {
@@ -67,6 +67,7 @@ export function StoryboardReviewTab({
   const locked = state.locked_version > 0;
   const upToDate = locked && state.draft.length === 0;
   const criteria = storyboardCriteria(state);
+  const approvable = approvableShots(state).length;
   const written = allShots(state).length > 0;
   const lockBlockers = state.can_lock ? [] : state.blockers;
   const versions = Array.from({ length: state.locked_version }, (_, i) => i + 1);
@@ -305,6 +306,15 @@ export function StoryboardReviewTab({
                 data-testid="sb-go-pending"
               >
                 Tới {state.pending_units[0]}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => void storyboard.approveAll()}
+                disabled={disabled || approvable === 0}
+                title="Duyệt mọi shot còn lại; shot có lỗi máy kiểm hoặc khung cũ ở lại"
+                data-testid="sb-review-approve-all"
+              >
+                Duyệt tất cả shot còn lại{approvable > 0 ? ` · ${approvable}` : ""}
               </Button>
             </div>
           )}

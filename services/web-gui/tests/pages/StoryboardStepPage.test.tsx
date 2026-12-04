@@ -1878,6 +1878,24 @@ describe("StoryboardStepPage", () => {
       expect(screen.getByTestId("sb-pending-units")).toHaveTextContent("VP-002, VP-003");
     });
 
+    it("approves the remaining shots from the lock block, leaving those that cannot be approved", async () => {
+      const all = vi.spyOn(apiClient, "approveAllStoryboard").mockResolvedValue(state);
+      renderPage();
+      await openReview();
+      // SH-003 has a stale frame and SH-004 misses an asset: nothing can be approved.
+      expect(await screen.findByTestId("sb-review-approve-all")).toBeDisabled();
+      cleanup();
+      state = baseState();
+      const vp2 = state.beats.flatMap((b) => b.units).find((u) => u.unit_id === "VP-002")!;
+      vp2.shots = vp2.shots.map((s) => ({ ...s, frame: { ...s.frame, stale: false } }));
+      renderPage();
+      await openReview();
+      const button = await screen.findByTestId("sb-review-approve-all");
+      expect(button).toHaveTextContent("Duyệt tất cả shot còn lại · 1");
+      fireEvent.click(button);
+      await waitFor(() => expect(all).toHaveBeenCalledWith("p1"));
+    });
+
     it("accepts a machine warning in one click but not a blocking check", async () => {
       const accept = vi.spyOn(apiClient, "acceptStoryboardFinding").mockResolvedValue(state);
       renderPage();
