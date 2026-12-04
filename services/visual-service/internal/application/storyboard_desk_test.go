@@ -356,3 +356,47 @@ func TestDeleteProject_AsksRenderingToRemoveTheStoryboardAndLogsItsFailure(t *te
 		t.Errorf("when the rows are not deleted rendering is left alone: err %v purged %v", err, rend2.purged)
 	}
 }
+
+func TestStoryboardDesk_RedrawingAChangedFrameOfAnApprovedShotSendsItBackToReview(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	f.writeUnit1()
+	f.must(f.desk.ApproveShot(f.ctx, project, "VP-001", "SH-001"))
+	f.must(f.desk.ApproveAssets(f.ctx, project))
+	f.must(f.desk.RedrawAsset(f.ctx, project, "AST-ASTRO-001", ""))
+	f.must(f.desk.ApproveAsset(f.ctx, project, "AST-ASTRO-001", "Hố đen"))
+	st := f.must(f.desk.State(f.ctx, project))
+	if sh := unitOf(st, "VP-001").Shots[0]; sh.Status != domain.UnitApproved || !sh.Frame.Stale {
+		t.Fatalf("the shot must start approved with a stale frame: %+v", sh)
+	}
+	drawn := len(f.rendering.frames)
+	st = f.must(f.desk.DrawFrame(f.ctx, project, "VP-001", "SH-001"))
+	u := unitOf(st, "VP-001")
+	if len(f.rendering.frames) != drawn+1 || u.Shots[0].Frame.Stale {
+		t.Fatalf("the stale frame must be drawn anew: %+v", u.Shots[0].Frame)
+	}
+	if u.Shots[0].Status != domain.UnitPending {
+		t.Errorf("a shot with a new frame must wait for review again: %s", u.Shots[0].Status)
+	}
+	if u.Approved {
+		t.Error("the unit must lose its approval with the shot")
+	}
+	if _, err := f.desk.ApproveShot(f.ctx, project, "VP-001", "SH-001"); err != nil {
+		t.Errorf("the redrawn shot can be approved again: %v", err)
+	}
+}
+
+func TestStoryboardDesk_RedrawingAnUpToDateFrameKeepsTheApproval(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	f.writeUnit1()
+	f.must(f.desk.ApproveShot(f.ctx, project, "VP-001", "SH-001"))
+	drawn := len(f.rendering.frames)
+	st := f.must(f.desk.DrawFrame(f.ctx, project, "VP-001", "SH-001"))
+	if len(f.rendering.frames) != drawn {
+		t.Error("a frame already drawn from the shot as it is must not be drawn again")
+	}
+	if sh := unitOf(st, "VP-001").Shots[0]; sh.Status != domain.UnitApproved {
+		t.Errorf("an unchanged frame keeps the approval: %s", sh.Status)
+	}
+}

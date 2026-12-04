@@ -137,7 +137,7 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
                       {f.fix && f.field && (
                         <Button
                           variant="primary"
-                          onClick={() => void plan.applyFix(f.id)}
+                          onClick={() => void plan.applyFix(f.id).then((ok) => ok && onOpenUnit(f.unit_key))}
                           disabled={disabled}
                           data-testid={`plan-finding-apply-${f.id}`}
                         >

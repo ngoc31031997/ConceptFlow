@@ -14,6 +14,7 @@ import researchStyles from "../research/research.module.css";
 import { Button, Card, CopyBox, Dialog, FormField, TextInput } from "../ui";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
+import { BulkShotActions } from "./BulkShotActions";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import visualStyles from "../visual/visual.module.css";
 import { ACCEPTABLE_CHECKS, allShots, blockersTooltip, keyTarget, storyboardCriteria } from "./storyboardModel";
@@ -64,6 +65,26 @@ export function StoryboardReviewTab({
   const [viewError, setViewError] = useState<string | null>(null);
   const disabled = readOnly || storyboard.busy || storyboard.running !== null;
   const failing = state.checks.filter((c) => !c.ok);
+  // What "Chấp nhận tất cả" accepts: the open AI findings and the failing checks that may be waived.
+  const acceptable = [
+    ...failing.filter((c) => !c.accepted && ACCEPTABLE_CHECKS.has(c.id)).map((c) => c.id),
+    ...state.review.findings.filter((f) => f.state === "open").map((f) => f.id),
+  ];
+  const [acceptAllOpen, setAcceptAllOpen] = useState(false);
+  const [acceptingAll, setAcceptingAll] = useState(false);
+
+  /** Accepts every open item one after another, so each answer builds on the last; stops at the first failure. */
+  async function acceptAll() {
+    setAcceptAllOpen(false);
+    setAcceptingAll(true);
+    try {
+      for (const id of acceptable) {
+        if (!(await storyboard.accept(id, ""))) break;
+      }
+    } finally {
+      setAcceptingAll(false);
+    }
+  }
   const locked = state.locked_version > 0;
   const upToDate = locked && state.draft.length === 0;
   const criteria = storyboardCriteria(state);
@@ -112,6 +133,19 @@ export function StoryboardReviewTab({
 
   return (
     <>
+      <Card data-testid="sb-bulk">
+        <div className={researchStyles.body}>
+          <div className={researchStyles.head}>
+            <h3>Dọn shot trước khi chốt</h3>
+            <span className={researchStyles.hint}>
+              Vẽ lại mọi khung cũ rồi duyệt các shot còn lại; shot có lỗi máy kiểm hoặc thiếu tài sản ở lại.
+            </span>
+            <span className={researchStyles.grow} />
+            <BulkShotActions state={state} storyboard={storyboard} readOnly={readOnly} testId="sb-review-bulk" />
+          </div>
+        </div>
+      </Card>
+
       <Card data-testid="sb-review">
         <div className={researchStyles.body}>
           <div className={researchStyles.head}>
@@ -153,6 +187,43 @@ export function StoryboardReviewTab({
               ))}
             </ul>
           )}
+          {acceptable.length > 0 && (
+            <div className={researchStyles.actions}>
+              <span className={researchStyles.hint}>
+                {acceptable.length} vấn đề đang mở có thể chấp nhận bỏ qua.
+              </span>
+              <Button
+                variant="ghost"
+                onClick={() => setAcceptAllOpen(true)}
+                disabled={disabled || acceptingAll}
+                data-testid="sb-accept-all"
+              >
+                {acceptingAll ? "Đang chấp nhận…" : `Chấp nhận tất cả · ${acceptable.length}`}
+              </Button>
+            </div>
+          )}
+          <Dialog
+            open={acceptAllOpen}
+            onClose={() => setAcceptAllOpen(false)}
+            title={`Chấp nhận ${acceptable.length} vấn đề?`}
+            size="sm"
+            testId="sb-accept-all-dialog"
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setAcceptAllOpen(false)}>
+                  Huỷ
+                </Button>
+                <Button variant="primary" onClick={() => void acceptAll()} data-testid="sb-accept-all-confirm">
+                  Chấp nhận tất cả
+                </Button>
+              </>
+            }
+          >
+            <p data-testid="sb-accept-all-impact">
+              Mọi vấn đề đang mở của AI và các mục máy kiểm được phép bỏ qua sẽ được ghi là đã chấp nhận, không ghi
+              lý do. Shot và tài sản giữ nguyên. Mục máy kiểm bắt buộc (như khung cũ, tài sản chưa duyệt) vẫn phải sửa.
+            </p>
+          </Dialog>
           {state.review.rounds === 0 && failing.length === 0 && (
             <p className={researchStyles.hint} data-testid="sb-review-none">
               AI chưa rà soát. Rà soát sau khi các unit đã có shot.
@@ -214,7 +285,9 @@ export function StoryboardReviewTab({
                         {f.fix && f.field && (target === "shot" || target === "asset") && (
                           <Button
                             variant="primary"
-                            onClick={() => void storyboard.applyFix(f.id)}
+                            onClick={() =>
+                              void storyboard.applyFix(f.id).then((ok) => ok && onOpen(f.unit_key))
+                            }
                             disabled={disabled || storyboard.isPending(`finding:${f.id}`)}
                             data-testid={`sb-finding-apply-${f.id}`}
                           >

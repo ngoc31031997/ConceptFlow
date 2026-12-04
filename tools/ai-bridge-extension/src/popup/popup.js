@@ -120,10 +120,22 @@
     const row = document.createElement("div");
     row.className = "row";
     if (item.status === "failed") row.append(button("Thử lại", function () { send({ kind: "queue_retry", id: item.id }); }));
+    if (item.status === "failed" && item.reply) row.append(copyButton(item.reply));
     if (item.status === "running") row.append(button("Huỷ", function () { send({ kind: "queue_cancel", id: item.id }); }));
     else row.append(button("Bỏ", function () { send({ kind: "queue_drop", id: item.id }); }));
     li.append(row);
     return li;
+  }
+
+  // Copies the failed reply so the Creator can paste it elsewhere; the label reports the outcome briefly.
+  function copyButton(text) {
+    const b = button("Copy", function () {
+      navigator.clipboard.writeText(text).then(
+        function () { b.textContent = "Đã copy"; },
+        function () { b.textContent = "Copy lỗi"; }
+      ).then(function () { setTimeout(function () { b.textContent = "Copy"; }, 1500); });
+    });
+    return b;
   }
 
   function render() {

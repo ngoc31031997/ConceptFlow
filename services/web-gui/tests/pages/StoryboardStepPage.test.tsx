@@ -16,6 +16,7 @@ import type { Project } from "../../src/types";
 
 const queueAdd = vi.fn();
 let queueAvailable = true;
+let queueAutoApply = false;
 
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
@@ -25,6 +26,7 @@ vi.mock("../../src/hooks/useAiQueue", () => ({
     counts: { waiting: 2, running: 1, done: 0, failed: 0, paused: false },
     add: queueAdd,
     items: {},
+    autoApply: queueAutoApply,
   }),
 }));
 
@@ -274,6 +276,12 @@ function renderPage() {
 
 async function openShotsTab() {
   await screen.findByTestId("sb-section-shots");
+}
+
+/** Opens a shot's modal from its tile in the grid. */
+async function openShot(shotId: string) {
+  fireEvent.click(await screen.findByTestId(`sb-tile-${shotId}`));
+  await screen.findByTestId(`sb-shot-${shotId}`);
 }
 
 describe("StoryboardStepPage", () => {
@@ -748,6 +756,74 @@ describe("StoryboardStepPage", () => {
         fireEvent.click(screen.getByTestId("sb-asset-AST-DISK-001-draw-dialog-drop-error"));
         await waitFor(() => expect(cancel).toHaveBeenCalledWith("visual", "p1", bad.id));
         await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-DISK-001-draw-dialog")).toBeNull());
+      });
+
+      it("names a kept refused drawing on its card and opens it from Xem lỗi", async () => {
+        const bad = drawRun("AST-DISK-001", "draw", {
+          status: "unreadable",
+          error: "x",
+          error_detail: { kind: "syntax", message: "Lỗi", line: 12, snippet: "12: > <g>" },
+        });
+        vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([bad]);
+        renderPage();
+        expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed")).toHaveTextContent("Lỗi vẽ · Lỗi cú pháp TSX · dòng 12");
+        expect(screen.queryByTestId("sb-asset-AST-OBSERVER-001-draw-failed")).toBeNull();
+        fireEvent.click(screen.getByTestId("sb-asset-AST-DISK-001-draw-failed-open"));
+        expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-dialog-fix")).toBeInTheDocument();
+      });
+
+      it("does not name a run that got no reply on the card", async () => {
+        const failed = drawRun("AST-DISK-001", "draw", { status: "failed", error: "Hết số dư API", error_detail: null });
+        vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([failed]);
+        renderPage();
+        await screen.findByTestId("sb-asset-AST-DISK-001-draw");
+        expect(screen.queryByTestId("sb-asset-AST-DISK-001-draw-failed")).toBeNull();
+      });
+
+      describe("with auto-apply on in the extension", () => {
+        beforeEach(() => {
+          queueAutoApply = true;
+        });
+        afterEach(() => {
+          queueAutoApply = false;
+        });
+
+        it("keeps a refused drawing open when the Creator opens it", async () => {
+          const bad = drawRun("AST-DISK-001", "draw", {
+            status: "unreadable",
+            error: "x",
+            error_detail: { kind: "syntax", message: "Lỗi", line: 1, snippet: "1: > x" },
+          });
+          vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([bad]);
+          const cancel = vi.spyOn(apiClient, "cancelAiRun").mockResolvedValue({ ...bad, status: "cancelled" });
+          renderPage();
+          fireEvent.click(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed-open"));
+          expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-dialog-fix")).toBeInTheDocument();
+          await new Promise((r) => setTimeout(r, 30));
+          expect(cancel).not.toHaveBeenCalled();
+          expect(screen.getByTestId("sb-asset-AST-DISK-001-draw-dialog")).toBeInTheDocument();
+        });
+
+        it("Vẽ tất cả keeps a refused drawing open and moves on to the next asset", async () => {
+          const second = asset("AST-MOON-001", { status: "planned", name: "Moon", preview_path: "", tier: "support" });
+          const items = [...state.assets.items, second];
+          state.assets = { ...state.assets, items, ...detailCounts(items) };
+          describeRequest("drawStoryboardAsset", `${base}/AST-DISK-001/draw`, "{}");
+          const bad = drawRun("AST-DISK-001", "draw", {
+            status: "unreadable",
+            error: "x",
+            error_detail: { kind: "syntax", message: "Lỗi", line: 1, snippet: "1: > x" },
+          });
+          const next = drawRun("AST-MOON-001", "draw", { status: "running" });
+          const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValueOnce(bad).mockResolvedValueOnce(next);
+          const cancel = vi.spyOn(apiClient, "cancelAiRun").mockResolvedValue({ ...bad, status: "cancelled" });
+          renderPage();
+          fireEvent.click(await screen.findByTestId("sb-assets-draw-all"));
+          await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+          expect(start).toHaveBeenLastCalledWith("visual", "p1", expect.objectContaining({ label: "Vẽ Moon" }));
+          expect(cancel).not.toHaveBeenCalled();
+          expect(await screen.findByTestId("sb-asset-AST-DISK-001-draw-failed")).toHaveTextContent("Lỗi cú pháp TSX");
+        });
       });
 
       it("shows an API failure as a plain error without the structured actions", async () => {
@@ -1255,51 +1331,22 @@ describe("StoryboardStepPage", () => {
   });
 
   describe("tab Shot", () => {
-    it("folds approved shots, units and beats and opens them on demand", async () => {
-      state = baseState();
-      state.beats[0].units[0] = { ...state.beats[0].units[0] };
+    it("shows every shot as a tile grouped by beat and unit, with nothing folded", async () => {
       renderPage();
       await openShotsTab();
-      // VP-001 holds only an approved shot: the unit folds; VP-002 is half approved: its approved shot folds.
-      expect(await screen.findByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
+      // VP-001 holds only an approved shot and VP-002 is half approved: every tile shows all the same.
+      expect(await screen.findByTestId("sb-tile-SH-001")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-tile-SH-001-frame")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-tile-SH-002")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-tile-SH-003-stale")).toHaveTextContent("Khung cũ");
+      expect(screen.getByTestId("sb-tile-SH-004-missing")).toHaveTextContent("Thiếu tài sản");
+      expect(screen.getByTestId("sb-unit-VP-001-status")).toHaveTextContent("Unit đã duyệt");
+      expect(screen.getByTestId("sb-view-beat")).toHaveAttribute("aria-pressed", "true");
+      // No shot detail on the page: it lives in the modal.
       expect(screen.queryByTestId("sb-shot-SH-001")).toBeNull();
-      expect(screen.getByTestId("sb-shot-SH-002-open")).toBeInTheDocument();
-      expect(screen.getByTestId("sb-shot-SH-003")).toBeInTheDocument();
-      // One click on the unit shows its approved shots open, frames included.
-      fireEvent.click(screen.getByTestId("sb-unit-VP-001-open"));
-      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
-      expect(screen.queryByTestId("sb-shot-SH-001-open")).toBeNull();
-      // A shot still folds on its own inside the open unit, and opens again on demand.
-      fireEvent.click(screen.getByTestId("sb-shot-SH-001-fold"));
-      await waitFor(() => expect(screen.queryByTestId("sb-shot-SH-001-frame")).toBeNull());
-      fireEvent.click(screen.getByTestId("sb-shot-SH-001-open"));
-      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
-      // Folding the unit folds its shots too, so the next open shows them open again.
-      fireEvent.click(screen.getByTestId("sb-unit-VP-001-fold"));
-      await waitFor(() => expect(screen.queryByTestId("sb-shot-SH-001-frame")).toBeNull());
-      fireEvent.click(screen.getByTestId("sb-unit-VP-001-open"));
-      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
     });
 
-    it("folds a beat once every unit is approved", async () => {
-      const done = baseState();
-      for (const u of done.beats[0].units) {
-        u.shots = u.shots.map((s) => ({ ...s, status: "approved" as const, frame: { ...s.frame, stale: false }, missing_assets: [], problems: [] }));
-        u.approved = true;
-      }
-      done.beats[0].approved = true;
-      state = done;
-      renderPage();
-      await openShotsTab();
-      expect(await screen.findByTestId("sb-beat-b1-open")).toHaveTextContent("Mở");
-      expect(screen.queryByTestId("sb-unit-VP-001")).toBeNull();
-      fireEvent.click(screen.getByTestId("sb-beat-b1-open"));
-      expect(screen.getByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId("sb-beat-b1-fold"));
-      expect(screen.getByTestId("sb-beat-b1-open")).toBeInTheDocument();
-    });
-
-    it("takes back every approved shot of a folded beat from its one-line row", async () => {
+    it("shows an approved beat as approved and takes it back from its header", async () => {
       const done = baseState();
       for (const u of done.beats[0].units) {
         u.shots = u.shots.map((s) => ({ ...s, status: "approved" as const, frame: { ...s.frame, stale: false }, missing_assets: [], problems: [] }));
@@ -1310,7 +1357,9 @@ describe("StoryboardStepPage", () => {
       const unapprove = vi.spyOn(apiClient, "unapproveStoryboardShot").mockResolvedValue(done);
       renderPage();
       await openShotsTab();
-      fireEvent.click(await screen.findByTestId("sb-beat-b1-unapprove"));
+      expect(await screen.findByTestId("sb-beat-b1-status")).toHaveTextContent("Beat đã duyệt");
+      expect(screen.getByTestId("sb-tile-SH-001")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("sb-beat-b1-unapprove"));
       const shots = done.beats[0].units.flatMap((u) => u.shots.map((s) => [u.unit_id, s.shot_id]));
       await waitFor(() => expect(unapprove).toHaveBeenCalledTimes(shots.length));
       for (const [unitId, shotId] of shots) {
@@ -1318,7 +1367,7 @@ describe("StoryboardStepPage", () => {
       }
     });
 
-    it("takes back a folded unit's approved shots and rewrites it from its one-line row", async () => {
+    it("takes back an approved unit's shots from its header", async () => {
       const unapprove = vi.spyOn(apiClient, "unapproveStoryboardShot").mockResolvedValue(state);
       renderPage();
       await openShotsTab();
@@ -1327,11 +1376,11 @@ describe("StoryboardStepPage", () => {
       expect(unapprove).toHaveBeenCalledTimes(1);
     });
 
-    it("opens the AI rewrite of a folded unit from its one-line row", async () => {
+    it("opens the AI rewrite of an approved unit from its header", async () => {
       state = baseState({ assets: allApprovedAssets() });
       renderPage();
       await openShotsTab();
-      const rewrite = await screen.findByTestId("sb-unit-VP-001-folded-ai");
+      const rewrite = await screen.findByTestId("sb-unit-VP-001-ai");
       expect(rewrite).toBeEnabled();
       fireEvent.click(rewrite);
       expect(await screen.findByTestId("sb-unit-VP-001-ai-dialog-run-more")).toBeInTheDocument();
@@ -1341,11 +1390,74 @@ describe("StoryboardStepPage", () => {
       renderPage();
       await openShotsTab();
       expect(await screen.findByTestId("sb-section-shots-toggle")).toHaveTextContent("Thu gọn");
-      expect(screen.getByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-tile-SH-001")).toBeInTheDocument();
       fireEvent.click(screen.getByTestId("sb-section-shots-toggle"));
-      await waitFor(() => expect(screen.queryByTestId("sb-unit-VP-001-open")).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId("sb-tile-SH-001")).toBeNull());
       fireEvent.click(screen.getByTestId("sb-section-shots-toggle"));
-      expect(await screen.findByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
+      expect(await screen.findByTestId("sb-tile-SH-001")).toBeInTheDocument();
+    });
+
+    it("opens a shot from its tile in a modal and moves between shots with the buttons and arrow keys", async () => {
+      renderPage();
+      await openShotsTab();
+      await openShot("SH-002");
+      expect(screen.getByTestId("sb-shot-modal-where")).toHaveTextContent("VP-002");
+      expect(screen.getByTestId("sb-shot-modal-pos")).toHaveTextContent("2/4");
+      fireEvent.click(screen.getByTestId("sb-shot-modal-next"));
+      expect(await screen.findByTestId("sb-shot-SH-003")).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "ArrowRight" });
+      expect(await screen.findByTestId("sb-shot-SH-004")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-shot-modal-next")).toBeDisabled();
+      fireEvent.keyDown(document, { key: "ArrowLeft" });
+      expect(await screen.findByTestId("sb-shot-SH-003")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("sb-shot-modal-done"));
+      await waitFor(() => expect(screen.queryByTestId("sb-shot-modal")).toBeNull());
+    });
+
+    it("closes only the edit form on Esc and keeps the shot modal open", async () => {
+      renderPage();
+      await openShotsTab();
+      await openShot("SH-003");
+      fireEvent.click(screen.getByTestId("sb-shot-SH-003-edit"));
+      await screen.findByTestId("sb-shot-dialog");
+      // The arrow keys move the caret in the form, not the shot behind it.
+      fireEvent.keyDown(document, { key: "ArrowRight" });
+      expect(screen.getByTestId("sb-shot-SH-003")).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByTestId("sb-shot-dialog")).toBeNull());
+      expect(screen.getByTestId("sb-shot-modal")).toBeInTheDocument();
+    });
+
+    it("moves to the next shot waiting for approval once a shot is approved", async () => {
+      const ready = baseState();
+      const vp2 = ready.beats[0].units[1];
+      vp2.shots[1] = { ...vp2.shots[1], frame: { drawn: true, stale: false, path: "storyboard/SH-003.png", error: "" } };
+      state = ready;
+      vi.spyOn(apiClient, "approveStoryboardShot").mockResolvedValue(ready);
+      renderPage();
+      await openShotsTab();
+      await openShot("SH-003");
+      fireEvent.click(screen.getByTestId("sb-shot-SH-003-approve"));
+      expect(await screen.findByTestId("sb-shot-SH-004")).toBeInTheDocument();
+    });
+
+    it("shows the whole film in one grid, remembers the choice per project, and opens a shot from it", async () => {
+      const { unmount } = renderPage();
+      await openShotsTab();
+      fireEvent.click(await screen.findByTestId("sb-view-film"));
+      expect(screen.getByTestId("sb-film")).toBeInTheDocument();
+      expect(screen.queryByTestId("sb-beats")).toBeNull();
+      expect(screen.getByTestId("sb-tile-SH-003")).toHaveTextContent("VP-002 · SH-003");
+      expect(window.localStorage.getItem("storyboard.shotsView.p1")).toBe("film");
+      unmount();
+      renderPage();
+      expect(await screen.findByTestId("sb-film")).toBeInTheDocument();
+      await openShot("SH-001");
+      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("sb-shot-modal-done"));
+      fireEvent.click(screen.getByTestId("sb-view-beat"));
+      expect(await screen.findByTestId("sb-beats")).toBeInTheDocument();
+      expect(window.localStorage.getItem("storyboard.shotsView.p1")).toBe("beat");
     });
 
     it("shows a stale frame, missing assets and a frame error on the shot", async () => {
@@ -1357,12 +1469,14 @@ describe("StoryboardStepPage", () => {
       state = failing;
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       expect(await screen.findByTestId("sb-shot-SH-003-stale")).toHaveTextContent("Khung cũ");
       expect(screen.getByTestId("sb-shot-SH-003-frame")).toHaveAttribute(
         "src",
         expect.stringContaining("/v1/projects/p1/storyboard/frames/SH-003"),
       );
-      expect(screen.getByTestId("sb-shot-SH-004-missing")).toHaveTextContent("AST-DISK-001");
+      fireEvent.click(screen.getByTestId("sb-shot-modal-next"));
+      expect(await screen.findByTestId("sb-shot-SH-004-missing")).toHaveTextContent("AST-DISK-001");
       expect(screen.getByTestId("sb-shot-SH-004-missing-chip")).toHaveTextContent("Thiếu tài sản");
       expect(screen.getByTestId("sb-shot-SH-004-frame-error")).toHaveTextContent("Bộ dựng không chạy được");
       expect(screen.getByTestId("sb-shot-SH-004-frame-empty")).toHaveTextContent("Dựng khung lỗi");
@@ -1373,6 +1487,7 @@ describe("StoryboardStepPage", () => {
     it("says so when the frame image cannot be loaded", async () => {
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       fireEvent.error(await screen.findByTestId("sb-shot-SH-003-frame"));
       expect(screen.getByTestId("sb-shot-SH-003-frame-empty")).toHaveTextContent("Không tải được ảnh khung");
     });
@@ -1384,6 +1499,7 @@ describe("StoryboardStepPage", () => {
       state = clean;
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       fireEvent.click(await screen.findByTestId("sb-shot-SH-003-approve"));
       await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", "VP-002", "SH-003"));
     });
@@ -1391,12 +1507,13 @@ describe("StoryboardStepPage", () => {
     it("explains why a shot with a stale frame cannot be approved yet", async () => {
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       const approve = await screen.findByTestId("sb-shot-SH-003-approve");
       expect(approve).toBeDisabled();
       expect(approve).toHaveAttribute("title", expect.stringContaining("Khung đã cũ"));
     });
 
-    it("takes an approval back and keeps the shot open to edit", async () => {
+    it("takes an approval back and keeps the shot open in the modal", async () => {
       const unapprove = vi.spyOn(apiClient, "unapproveStoryboardShot").mockResolvedValue(
         (() => {
           const next = baseState();
@@ -1406,7 +1523,7 @@ describe("StoryboardStepPage", () => {
       );
       renderPage();
       await openShotsTab();
-      fireEvent.click(await screen.findByTestId("sb-shot-SH-002-open"));
+      await openShot("SH-002");
       fireEvent.click(screen.getByTestId("sb-shot-SH-002-unapprove"));
       await waitFor(() => expect(unapprove).toHaveBeenCalledWith("p1", "VP-002", "SH-002"));
       expect(await screen.findByTestId("sb-shot-SH-002-approve")).toBeInTheDocument();
@@ -1417,7 +1534,7 @@ describe("StoryboardStepPage", () => {
       renderPage();
       await openShotsTab();
       // SH-003 has a stale frame and SH-004 misses an asset: nothing can be approved.
-      expect(await screen.findByTestId("sb-approve-all")).toBeDisabled();
+      expect(await screen.findByTestId("sb-shots-bulk-approve")).toBeDisabled();
       expect(all).not.toHaveBeenCalled();
     });
 
@@ -1425,6 +1542,7 @@ describe("StoryboardStepPage", () => {
       const edit = vi.spyOn(apiClient, "editStoryboardShot").mockResolvedValue(state);
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       fireEvent.click(await screen.findByTestId("sb-shot-SH-003-edit"));
       await screen.findByTestId("sb-shot-dialog");
       const positions = Array.from(
@@ -1462,6 +1580,7 @@ describe("StoryboardStepPage", () => {
       const edit = vi.spyOn(apiClient, "editStoryboardShot").mockResolvedValue(state);
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       fireEvent.click(await screen.findByTestId("sb-shot-SH-003-edit"));
       await screen.findByTestId("sb-shot-dialog");
       fireEvent.click(screen.getByTestId("sb-shot-label-add"));
@@ -1479,12 +1598,16 @@ describe("StoryboardStepPage", () => {
       expect(edit).not.toHaveBeenCalled();
     });
 
-    it("warns that editing an approved shot sends the unit back to review", async () => {
+    it("locks editing, redrawing and deleting an approved shot until its approval is taken back", async () => {
       renderPage();
       await openShotsTab();
-      fireEvent.click(await screen.findByTestId("sb-shot-SH-002-open"));
-      fireEvent.click(screen.getByTestId("sb-shot-SH-002-edit"));
-      expect(await screen.findByTestId("sb-shot-impact")).toHaveTextContent("unit VP-002 mất trạng thái đã duyệt");
+      await openShot("SH-002");
+      for (const action of ["edit", "redraw", "delete"]) {
+        const button = screen.getByTestId(`sb-shot-SH-002-${action}`);
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("title", expect.stringContaining("bấm “Bỏ duyệt” trước"));
+      }
+      expect(screen.getByTestId("sb-shot-SH-002-unapprove")).toBeEnabled();
     });
 
     it("adds a shot at the end of a unit", async () => {
@@ -1512,18 +1635,54 @@ describe("StoryboardStepPage", () => {
       const del = vi.spyOn(apiClient, "deleteStoryboardShot").mockResolvedValue(state);
       renderPage();
       await openShotsTab();
+      await openShot("SH-004");
       expect(await screen.findByTestId("sb-shot-SH-004-delete")).toBeDisabled();
-      fireEvent.click(screen.getByTestId("sb-shot-SH-003-delete"));
+      fireEvent.click(screen.getByTestId("sb-shot-modal-prev"));
+      fireEvent.click(await screen.findByTestId("sb-shot-SH-003-delete"));
       expect(await screen.findByTestId("sb-shot-SH-003-delete-impact")).toHaveTextContent("Xoá shot SH-003");
       expect(del).not.toHaveBeenCalled();
       fireEvent.click(screen.getByTestId("sb-shot-SH-003-delete-dialog-confirm"));
       await waitFor(() => expect(del).toHaveBeenCalledWith("p1", "VP-002", "SH-003"));
     });
 
+    it("redraws every stale frame one shot after another, then lets the rest be approved", async () => {
+      const redraw = vi.spyOn(apiClient, "redrawStoryboardFrame").mockResolvedValue(state);
+      renderPage();
+      await openShotsTab();
+      // SH-003 is stale with every asset approved; SH-004 misses an asset and waits.
+      const button = await screen.findByTestId("sb-review-bulk-redraw");
+      expect(button).toHaveTextContent("Vẽ lại khung cũ · 1");
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(redraw).toHaveBeenCalledWith("p1", "VP-002", "SH-003", expect.objectContaining({ id: expect.any(String) })),
+      );
+      expect(redraw).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("sb-shots-bulk-redraw")).toBeInTheDocument();
+    });
+
+    it("names the shot being drawn and says why approving waits for the stale frames", async () => {
+      let finish: (s: StoryboardState) => void = () => {};
+      vi.spyOn(apiClient, "redrawStoryboardFrame").mockImplementation(
+        () => new Promise<StoryboardState>((resolve) => (finish = resolve)),
+      );
+      renderPage();
+      await openShotsTab();
+      // SH-003 is stale and SH-002 approved: nothing waits for approval until the frame is drawn.
+      expect(await screen.findByTestId("sb-review-bulk-approve")).toHaveAttribute(
+        "title",
+        expect.stringContaining("bấm “Vẽ lại khung cũ” trước"),
+      );
+      fireEvent.click(screen.getByTestId("sb-review-bulk-redraw"));
+      expect(await screen.findByTestId("sb-review-bulk-progress")).toHaveTextContent("Đang vẽ SH-003 · xong 0/1");
+      finish(state);
+      await waitFor(() => expect(screen.queryByTestId("sb-review-bulk-progress")).toBeNull());
+    });
+
     it("redraws a frame on the system's drawer", async () => {
       const redraw = vi.spyOn(apiClient, "redrawStoryboardFrame").mockResolvedValue(state);
       renderPage();
       await openShotsTab();
+      await openShot("SH-003");
       fireEvent.click(await screen.findByTestId("sb-shot-SH-003-redraw"));
       await waitFor(() =>
         expect(redraw).toHaveBeenCalledWith("p1", "VP-002", "SH-003", expect.objectContaining({ id: expect.any(String) })),
@@ -1543,6 +1702,7 @@ describe("StoryboardStepPage", () => {
       it("is hidden for a shot with a drawn frame and no problems, even a stale one", async () => {
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         await screen.findByTestId("sb-shot-SH-003");
         expect(screen.queryByTestId("sb-shot-SH-003-fix")).toBeNull();
         expect(screen.queryByTestId("sb-shot-SH-003-fix-hint")).toBeNull();
@@ -1554,6 +1714,7 @@ describe("StoryboardStepPage", () => {
         withShot003({ frame: failedFrame });
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         expect(await screen.findByTestId("sb-shot-SH-003-fix")).toHaveTextContent("AI sửa bố cục");
         expect(screen.getByTestId("sb-shot-SH-003-fix")).toBeEnabled();
         expect(screen.getByTestId("sb-shot-SH-003-fix-hint")).toHaveTextContent("AI sửa bố cục");
@@ -1566,6 +1727,7 @@ describe("StoryboardStepPage", () => {
         });
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         expect(await screen.findByTestId("sb-shot-SH-003-fix")).toBeEnabled();
       });
 
@@ -1574,6 +1736,7 @@ describe("StoryboardStepPage", () => {
         withShot003({ problems: [{ check: "m-asset-closest-view", detail }] });
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         const problems = await screen.findByTestId("sb-shot-SH-003-problems");
         expect(problems).toHaveAttribute("role", "status");
         expect(problems).toHaveTextContent(detail);
@@ -1584,6 +1747,7 @@ describe("StoryboardStepPage", () => {
         withShot003({ frame: failedFrame, missing_assets: ["AST-DISK-001"] });
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         expect(await screen.findByTestId("sb-shot-SH-003-fix")).toBeDisabled();
         expect(screen.getByTestId("sb-shot-SH-003-redraw")).toBeDisabled();
       });
@@ -1615,6 +1779,7 @@ describe("StoryboardStepPage", () => {
           .mockResolvedValue({ run: aiRun({ channel: "manual", status: "applied", path: fixPath }), state });
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix"));
         fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-run-more"));
         fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-run-manual"));
@@ -1655,6 +1820,7 @@ describe("StoryboardStepPage", () => {
         );
         renderPage();
         await openShotsTab();
+        await openShot("SH-003");
         fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix"));
         fireEvent.click(await screen.findByTestId("sb-shot-SH-003-fix-dialog-run-more"));
         fireEvent.click(screen.getByTestId("sb-shot-SH-003-fix-dialog-run-manual"));
@@ -1756,18 +1922,6 @@ describe("StoryboardStepPage", () => {
       fireEvent.click(await screen.findByTestId("sb-unit-VP-002-ai"));
       expect(await screen.findByTestId("sb-unit-VP-002-ai-impact")).toHaveTextContent("1 shot đã duyệt của unit về “Chưa duyệt”");
     });
-
-    it("shows the whole film as a grid, read only, and opens a shot from its frame", async () => {
-      renderPage();
-      await openShotsTab();
-      fireEvent.click(await screen.findByTestId("sb-view-toggle"));
-      expect(screen.getByTestId("sb-view-chip")).toHaveTextContent("Xem dạng lưới");
-      expect(screen.getByTestId("sb-sheet")).toBeInTheDocument();
-      expect(screen.queryByTestId("sb-beats")).toBeNull();
-      fireEvent.click(screen.getByTestId("sb-sheet-SH-001"));
-      expect(screen.queryByTestId("sb-sheet")).toBeNull();
-      expect(screen.getByTestId("sb-shot-SH-001-frame")).toBeInTheDocument();
-    });
   });
 
   describe("many lock blockers", () => {
@@ -1806,6 +1960,47 @@ describe("StoryboardStepPage", () => {
       expect(screen.getByTestId("sb-criteria")).toHaveTextContent("✘Mọi shot đã duyệt");
       expect(screen.getByTestId("sb-criteria")).toHaveTextContent("2 khung cần vẽ lại");
       expect(screen.getByTestId("sb-pending-units")).toHaveTextContent("VP-002, VP-003");
+    });
+
+    it("accepts every open finding after a confirmation, one after another", async () => {
+      const accept = vi.spyOn(apiClient, "acceptStoryboardFinding").mockResolvedValue(state);
+      renderPage();
+      await openReview();
+      const open = state.review.findings.filter((f) => f.state === "open").map((f) => f.id);
+      const button = await screen.findByTestId("sb-accept-all");
+      fireEvent.click(button);
+      expect(await screen.findByTestId("sb-accept-all-impact")).toHaveTextContent("không ghi lý do");
+      expect(accept).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("sb-accept-all-confirm"));
+      await waitFor(() => expect(accept).toHaveBeenCalledTimes(open.length));
+      for (const id of open) expect(accept).toHaveBeenCalledWith("p1", id, "");
+    });
+
+    it("goes to a pending unit by opening its first shot waiting for approval, in either view", async () => {
+      window.localStorage.setItem("storyboard.shotsView.p1", "film");
+      renderPage();
+      await openReview();
+      fireEvent.click(await screen.findByTestId("sb-go-pending"));
+      expect(await screen.findByTestId("sb-shot-SH-003")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-shot-modal-where")).toHaveTextContent("VP-002");
+    });
+
+    it("approves the remaining shots from the lock block, leaving those that cannot be approved", async () => {
+      const all = vi.spyOn(apiClient, "approveAllStoryboard").mockResolvedValue(state);
+      renderPage();
+      await openReview();
+      // SH-003 has a stale frame and SH-004 misses an asset: nothing can be approved.
+      expect(await screen.findByTestId("sb-review-bulk-approve")).toBeDisabled();
+      cleanup();
+      state = baseState();
+      const vp2 = state.beats.flatMap((b) => b.units).find((u) => u.unit_id === "VP-002")!;
+      vp2.shots = vp2.shots.map((s) => ({ ...s, frame: { ...s.frame, stale: false } }));
+      renderPage();
+      await openReview();
+      const button = await screen.findByTestId("sb-review-bulk-approve");
+      expect(button).toHaveTextContent("Duyệt tất cả shot còn lại · 1");
+      fireEvent.click(button);
+      await waitFor(() => expect(all).toHaveBeenCalledWith("p1"));
     });
 
     it("accepts a machine warning in one click but not a blocking check", async () => {
@@ -2014,6 +2209,7 @@ describe("StoryboardStepPage", () => {
         }),
     );
     renderPage();
+    await openShot("SH-003");
     fireEvent.click(await screen.findByTestId("sb-shot-SH-003-redraw"));
     expect(await screen.findByTestId("sb-running")).toHaveTextContent("Đang dựng lại khung của shot. (SH-003)");
     fireEvent.click(screen.getByTestId("sb-stop"));

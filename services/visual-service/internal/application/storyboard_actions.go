@@ -171,19 +171,37 @@ func (d *StoryboardDesk) drawFrames(ctx context.Context, data *storyboardData, p
 	return nil
 }
 
-// DrawFrame draws the frame of one shot again, from the shot as it is now.
+// DrawFrame draws the frame of one shot again, from the shot as it is now. When
+// the frame comes out different (a stale or failed frame drawn anew), the
+// Creator has not seen it yet, so an approved shot goes back to review and its
+// unit with it. A frame that is already up to date is kept, and so is the approval.
 func (d *StoryboardDesk) DrawFrame(ctx context.Context, projectID, unitID, shotID string) (*StoryboardScreen, error) {
 	data, err := d.load(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	if i := data.units[unitID].Index(shotID); i < 0 {
+	u := data.units[unitID]
+	i := u.Index(shotID)
+	if i < 0 {
 		return nil, domain.ErrUnknownShot
 	}
 	if err := data.needKit(); err != nil {
 		return nil, err
 	}
-	if err := d.drawFrames(ctx, data, projectID, unitID, shotID); err != nil {
+	prev := u.Frames[shotID]
+	frame := d.frameOf(ctx, data, projectID, unitID, u.Shots[i], prev)
+	frames := map[string]domain.DrawnFrame{}
+	for k, v := range u.Frames {
+		frames[k] = v
+	}
+	frames[shotID] = frame
+	u.Frames = frames
+	if frame != prev && u.Shots[i].Status != domain.UnitPending {
+		shots := append([]domain.Shot{}, u.Shots...)
+		shots[i].Status = domain.UnitPending
+		u.Shots = shots
+	}
+	if err := d.saveUnit(ctx, data, projectID, unitID, u, data.rows[unitID].CreatorFields, false); err != nil {
 		return nil, err
 	}
 	return d.State(ctx, projectID)

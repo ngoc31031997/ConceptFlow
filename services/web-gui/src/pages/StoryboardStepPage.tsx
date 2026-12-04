@@ -41,6 +41,7 @@ import {
   visualPlanRoute,
   visualSequenceRoute,
 } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
   "Tài sản dùng lại và các shot của từng unit: cái gì ở đâu trong khung, chữ trên màn hình, khung hình vẽ sẵn.";
@@ -218,8 +219,7 @@ export function StoryboardStepPage() {
   const projectId = params.id ?? draft.projectId;
   const storyboard = useStoryboard(projectId);
   const recent = useRecentProject(projectId);
-  // Ids of approved items the Creator opened (the rest fold to one line), and the
-  // sections that are not done which the Creator folded.
+  // The done sections the Creator opened, and the sections not done that the Creator folded.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focusShot, setFocusShot] = useState<string | null>(null);
   const onFocused = useCallback(() => setFocusShot(null), []);
@@ -256,30 +256,12 @@ export function StoryboardStepPage() {
     if (target === "asset") {
       openSection(SECTION_KEYS[1]);
       toggle(key, true);
-      window.setTimeout(
-        () =>
-          document
-            .getElementById(`sb-asset-${key}`)
-            ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-        50,
-      );
+      revealElement(`sb-asset-${key}`);
       return;
     }
     openSection(SECTION_KEYS[2]);
-    if (target === "shot") {
-      setFocusShot(key);
-      return;
-    }
-    const beat = state?.beats.find((b) => b.units.some((u) => u.unit_id === key));
-    if (beat) toggle(beat.key, true);
-    toggle(key, true);
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(`sb-unit-${key}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    // The shots block opens a shot in its modal, or shows a unit in the "by beat" view.
+    setFocusShot(key);
   }
 
   return (
@@ -520,8 +502,6 @@ function StoryboardSections({
             state={state}
             storyboard={storyboard}
             readOnly={readOnly}
-            expanded={expanded}
-            onToggle={onToggle}
             focusShot={focusShot}
             onFocused={onFocused}
           />

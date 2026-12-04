@@ -198,6 +198,15 @@ interface AiRunDialogProps {
    * queue can open the next run. Closing the dialog without either does not call it.
    */
   onSettled?: () => void;
+  /**
+   * Under auto-apply, a run whose reply could not be read is kept open instead of dropped, so its
+   * error can be acted on later; the dialog then calls `onKeptUnreadable` when given (a queue moves
+   * on) and otherwise shows the error and waits for the Creator. A run that got no reply is still
+   * dropped.
+   */
+  keepUnreadable?: boolean;
+  /** Called under auto-apply once a run that could not be read was kept open (see `keepUnreadable`). */
+  onKeptUnreadable?: () => void;
   testId: string;
 }
 
@@ -232,6 +241,8 @@ export function AiRunDialog({
   renderError,
   autoChannel,
   onSettled,
+  keepUnreadable = false,
+  onKeptUnreadable,
   testId,
 }: AiRunDialogProps) {
   const ai = useAiRuns();
@@ -301,13 +312,17 @@ export function AiRunDialog({
 
   // With "Tự áp dụng kết quả AI" on in the extension, a finished run of the system's model or the
   // extension is applied without the Creator pressing the button; a run that failed, cannot be read
-  // or cannot be applied is dropped without storing anything. Either way the dialog moves on.
+  // or cannot be applied is dropped without storing anything. Either way the dialog moves on. With
+  // keepUnreadable, a run that cannot be read stays open: a queue moves on, a lone dialog shows it.
   useEffect(() => {
     if (!open || !ai.queue.autoApply || composing || busy || !current || current.channel === "manual") return;
     if (autoHandled.current.has(current.id)) return;
     if (current.status === "ready") {
       autoHandled.current.add(current.id);
       void apply(true);
+    } else if (current.status === "unreadable" && keepUnreadable) {
+      autoHandled.current.add(current.id);
+      onKeptUnreadable?.();
     } else if (current.status === "unreadable" || current.status === "failed") {
       autoHandled.current.add(current.id);
       void skip();

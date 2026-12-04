@@ -16,6 +16,7 @@ import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useVisualConcept } from "../hooks/useVisualConcept";
 import { VIEW_VISUAL_CONCEPT, lockRoute, readOnlyReason, visualPlanRoute } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
   "Đặt quy tắc hình chung cho cả video trước khi quyết định cách minh hoạ từng đoạn.";
@@ -87,13 +88,7 @@ export function VisualConceptStepPage() {
   function openUnit(key: VisualConceptUnitKey) {
     setOpened(key);
     setTab("rules");
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(`concept-unit-${key}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    revealElement(`concept-unit-${key}`);
   }
 
   return (

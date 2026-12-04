@@ -126,4 +126,23 @@ describe("Dialog", () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 480);
     scrollTo.mockRestore();
   });
+
+  it("closes only the top dialog on Esc when one is open over another", async () => {
+    const outerClose = vi.fn();
+    const innerClose = vi.fn();
+    render(
+      <>
+        <Dialog open onClose={outerClose} title="Ngoài" footer={<Button>Đóng</Button>} testId="outer">
+          <p>Chi tiết</p>
+        </Dialog>
+        <Dialog open onClose={innerClose} title="Trong" footer={<Button>Lưu</Button>} testId="inner">
+          <p>Sửa</p>
+        </Dialog>
+      </>,
+    );
+    await screen.findByTestId("inner");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(innerClose).toHaveBeenCalledTimes(1);
+    expect(outerClose).not.toHaveBeenCalled();
+  });
 });

@@ -19,7 +19,7 @@ import { Button, Dialog, Select } from "../ui";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
 import { assetDrawRunPath, AssetDrawDialog, type AssetDrawKind } from "./StoryboardAssetDrawDialog";
-import { StoryboardRunPreview } from "./StoryboardRunPreview";
+import { DRAW_ERROR_LABEL, StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { AssetDialog } from "./AssetDialog";
 import { StoryboardAssetDetailCard } from "./StoryboardAssetDetailCard";
@@ -412,6 +412,9 @@ interface AssetCardProps {
  * puts it in the library and where, and the actions that draw, redraw or
  * approve it.
  */
+/** The drawing turns of an asset, in the order the card looks for one whose code was refused. */
+const DRAW_KINDS: AssetDrawKind[] = ["fix", "redraw", "draw"];
+
 function AssetCard({
   projectId,
   projectName,
@@ -436,6 +439,11 @@ function AssetCard({
   const disabled = readOnly || storyboard.busy || storyboard.running !== null || itemPending;
   const editDisabled = readOnly || storyboard.busy || busyOn !== null || itemPending;
   const drawReason = drawBlocker(asset, state);
+  const ai = useAiRuns();
+  // A drawing turn whose code could not be read stays open until the Creator resends it with its
+  // error, redraws it or drops it; the card names the error and opens that turn.
+  const failedKind = DRAW_KINDS.find((k) => ai.runs[assetDrawRunPath(projectId, id, k)]?.status === "unreadable");
+  const failedError = failedKind ? ai.runs[assetDrawRunPath(projectId, id, failedKind)].error_detail : undefined;
   const inUse = asset.used_by.length > 0;
   // The system folder "Từ dự án" is the default entry; the Hình mẫu folder only takes exemplars.
   const folderOptions = folders.filter(
@@ -489,6 +497,26 @@ function AssetCard({
           <p className={`${styles.notice} ${styles.noticeWarn}`} data-testid={`${testId}-warn-count`}>
             {asset.warnings.length} cảnh báo · xem ở Chi tiết
           </p>
+        )}
+        {failedKind && (
+          <div className={`${styles.notice} ${styles.noticeBad}`} role="alert" data-testid={`${testId}-draw-failed`}>
+            <span>
+              Lỗi vẽ
+              {failedError
+                ? ` · ${DRAW_ERROR_LABEL[failedError.kind] ?? failedError.kind}${failedError.line !== null ? ` · dòng ${failedError.line}` : ""}`
+                : ""}
+            </span>
+            <span>
+              <Button
+                variant="view"
+                onClick={() => onDraw(failedKind)}
+                disabled={readOnly}
+                data-testid={`${testId}-draw-failed-open`}
+              >
+                Xem lỗi
+              </Button>
+            </span>
+          </div>
         )}
         <div className={styles.foot}>
           <Button

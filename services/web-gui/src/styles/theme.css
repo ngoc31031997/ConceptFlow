@@ -470,3 +470,10 @@ kbd {
   border-radius: 2px;
   padding: 0 4px;
 }
+
+/* The item a "Mo ..." / "Ap dung goi y" button lands on glows like a selected choice for a moment
+   (docs/ux-ui-design-rules.md rule 12). Applied per id by utils/revealElement.ts. */
+@keyframes reveal-flash {
+  0%, 85% { outline-color: var(--accent); box-shadow: 0 0 0 6px var(--accent-soft), var(--shadow); background-color: var(--accent-soft); }
+  100% { outline-color: transparent; }
+}

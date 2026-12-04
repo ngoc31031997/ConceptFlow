@@ -467,7 +467,8 @@ func (d *StoryboardDesk) state(ctx context.Context, projectID string, data *stor
 			return nil, fmt.Errorf("đọc bản chốt v%d: %w", latest.Version, err)
 		}
 	}
-	sc.Blockers = domain.StoryboardLockBlockers(in, st)
+	// Always a list, never null: the screen reads its length.
+	sc.Blockers = append([]string{}, domain.StoryboardLockBlockers(in, st)...)
 	if len(sc.Blockers) == 0 {
 		doc, err := domain.BuildStoryboardDocument(projectID, sc.NextVersion, d.now().UTC(), in, st)
 		if err != nil {

@@ -445,6 +445,9 @@ func TestStoryboardAI_LockNeedsEverythingApprovedDrawnAndReviewedThenSendsTheDoc
 		t.Fatalf("approved %d", st.ShotsApproved)
 	}
 	st = f.must(f.desk.State(f.ctx, project))
+	if st.Blockers == nil {
+		t.Error("a storyboard ready to lock must list no blockers as [], not null: the screen reads its length")
+	}
 	if !st.CanLock || st.NextVersion != 1 {
 		t.Fatalf("blockers %v", st.Blockers)
 	}

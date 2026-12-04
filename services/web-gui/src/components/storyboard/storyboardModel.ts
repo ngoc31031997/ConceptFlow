@@ -116,6 +116,11 @@ export function needsLayoutFix(shot: StoryboardShot): boolean {
 }
 
 /** Pending shots that can be approved now. */
+/** The shots whose frame is stale and can be drawn again now: every asset they use is approved. */
+export function redrawableStaleShots(state: StoryboardState): StoryboardShot[] {
+  return allShots(state).filter((s) => s.frame.stale && s.missing_assets.length === 0);
+}
+
 export function approvableShots(state: StoryboardState): StoryboardShot[] {
   return allShots(state).filter((s) => s.status === "pending" && approveBlockers(s).length === 0);
 }

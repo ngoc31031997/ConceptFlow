@@ -7,6 +7,7 @@ import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
 import { UnitStatusChip } from "../units/UnitStatusChip";
 import { PlanRunPreview } from "./PlanRunPreview";
 import { PlanUnitCard } from "./PlanUnitCard";
+import { revealElement } from "../../utils/revealElement";
 import {
   FILTER_LABELS,
   beatOfLine,
@@ -26,10 +27,7 @@ interface PlanBeatsCardProps {
 
 /** Scrolls to the beat that holds a line, after the screen has settled. */
 function goToBeat(key: string) {
-  window.setTimeout(
-    () => document.getElementById(`plan-beat-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    50,
-  );
+  revealElement(`plan-beat-${key}`);
 }
 
 interface PlanBeatProps {
