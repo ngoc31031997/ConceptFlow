@@ -22,6 +22,9 @@
   /** chrome.storage.local key holding true when runs open their tab in the background instead of bringing it to the front. */
   const BACKGROUND_KEY = "backgroundTab";
 
+  /** chrome.storage.local key holding true when a finished run is applied on the page without the Creator pressing "Áp dụng". */
+  const AUTO_APPLY_KEY = "autoApply";
+
   /** chrome.storage.local key holding the Creator's own homepage per provider id ({ id: url }). */
   const HOME_KEY = "providerHomes";
 
@@ -88,7 +91,7 @@
     return home ? Object.assign({}, base, home, { custom: home.match !== base.match }) : Object.assign({}, base, { matches: [base.match], custom: false });
   }
 
-  const api = { DEFAULT_KEY, BACKGROUND_KEY, HOME_KEY, parseHome, resolve, LIST, IDS, FALLBACK_ID, isId, find, readDefault, nameOf };
+  const api = { DEFAULT_KEY, BACKGROUND_KEY, AUTO_APPLY_KEY, HOME_KEY, parseHome, resolve, LIST, IDS, FALLBACK_ID, isId, find, readDefault, nameOf };
   root.AiBridgeProviders = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

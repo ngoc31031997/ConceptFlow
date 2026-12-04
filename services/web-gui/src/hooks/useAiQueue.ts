@@ -78,6 +78,8 @@ export interface AiQueue {
   defaultProvider: AiBridgeProvider | null;
   /** The providers the installed extension can run an item on, once it has said. */
   providers: AiBridgeProvider[];
+  /** The Creator turned on "Tự áp dụng kết quả AI" in the extension's settings: a run dialog applies a finished run itself. */
+  autoApply: boolean;
   /**
    * Adds one item; resolves when the extension answers, never rejects. With `watch`, the item is
    * followed from the moment it is queued, so `items[itemId]` holds its status.
@@ -115,6 +117,7 @@ export function useAiQueue(
   const [outdated, setOutdated] = useState(false);
   const [defaultProvider, setDefaultProvider] = useState<AiBridgeProvider | null>(null);
   const [providers, setProviders] = useState<AiBridgeProvider[]>([]);
+  const [autoApply, setAutoApply] = useState(false);
   const [items, setItems] = useState<Record<string, QueueItemStatus>>({});
   const pending = useRef(new Map<string, PendingAdd>());
   const watched = useRef(new Set<string>());
@@ -137,6 +140,7 @@ export function useAiQueue(
         setOutdated(false);
         setDefaultProvider(msg.default_provider ?? null);
         setProviders(msg.providers ?? []);
+        setAutoApply(msg.auto_apply === true);
         return;
       }
       if (msg.type === "queue_state") {
@@ -217,5 +221,5 @@ export function useAiQueue(
     post({ type: "cancel", item_id: itemId });
   }, []);
 
-  return { available: counts !== null, outdated, counts, defaultProvider, providers, add, watch, items, cancel };
+  return { available: counts !== null, outdated, counts, defaultProvider, providers, autoApply, add, watch, items, cancel };
 }

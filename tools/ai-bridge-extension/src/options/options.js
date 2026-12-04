@@ -232,6 +232,20 @@
     });
   });
 
+  const autoApply = document.getElementById("auto-apply");
+  chrome.storage.local.get(PR.AUTO_APPLY_KEY).then(function (stored) {
+    autoApply.checked = stored[PR.AUTO_APPLY_KEY] === true;
+  }, function (err) {
+    say("Không đọc được cài đặt tự áp dụng: " + err.message, "bad");
+  });
+  autoApply.addEventListener("change", function () {
+    chrome.storage.local.set({ [PR.AUTO_APPLY_KEY]: autoApply.checked }).then(function () {
+      say(autoApply.checked ? "Kết quả AI sẽ được tự áp dụng." : "Kết quả AI chờ bạn bấm Áp dụng.", "ok");
+    }, function (err) {
+      say("Không lưu được: " + err.message, "bad");
+    });
+  });
+
   fillProviders(homeSelect);
   void showHome();
   fillProviders(providerSelect);

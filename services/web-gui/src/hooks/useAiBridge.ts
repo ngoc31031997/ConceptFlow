@@ -61,6 +61,8 @@ export interface ExtensionMessage {
   paused?: boolean;
   providers?: AiBridgeProvider[];
   default_provider?: AiBridgeProvider;
+  /** The extension's "Tự áp dụng kết quả AI" setting (extension ≥ 2.7.0; missing means off). */
+  auto_apply?: boolean;
   message?: string;
 }
 

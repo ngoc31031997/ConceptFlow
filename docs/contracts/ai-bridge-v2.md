@@ -40,7 +40,7 @@ Nhà cung cấp mặc định do Creator chọn ở Cài đặt của extension 
 | Hướng | `type` | Trường thêm | Ý nghĩa |
 |---|---|---|---|
 | trang → ext | `ping` | | Hỏi có extension không. Trang gửi khi mở màn hình. |
-| ext → trang | `pong` | `providers: string[]`, `default_provider`, `version` | Extension có mặt. Cũng tự gửi một lần khi được nạp vào trang. Ngay sau đó là một `queue_state`. |
+| ext → trang | `pong` | `providers: string[]`, `default_provider`, `auto_apply`, `version` | Extension có mặt. Cũng tự gửi một lần khi được nạp vào trang và mỗi khi `defaultProvider` hoặc `autoApply` đổi. `auto_apply` (≥ 2.7.0, thiếu là `false`): trang tự áp dụng lượt AI có kết quả khi hộp thoại chạy AI đang mở. Ngay sau đó là một `queue_state`. |
 | trang → ext | `queue_add` | `request_id`, `item` (xem dưới) | Thêm một mục. |
 | ext → trang | `queue_added` | `request_id`, `item_id`, `added` | Đã nhận. `added: false` khi một mục cùng loại, cùng request (và cùng prompt với `kind: "prompt"`) đang chờ, chạy hoặc lỗi; `item_id` là mục đó. |
 | ext → trang | `error` | `request_id`, `code: "queue_bad_item"` hoặc `"bad_request"`, `message` | Mục không hợp lệ, không thêm. |

@@ -249,6 +249,8 @@ export function AiRunDialog({
   const [provider, setProvider] = useState<string>(DEFAULT_PROVIDER);
   const [starting, setStarting] = useState(autoChannel !== undefined);
   const autoStarted = useRef(false);
+  /** Runs this dialog already applied or skipped on its own, so each is handled once. */
+  const autoHandled = useRef(new Set<string>());
 
   // Opening shows the open run if there is one, else the note form.
   useEffect(() => {
@@ -297,6 +299,29 @@ export function AiRunDialog({
     if (current?.error_detail) setError(null);
   }, [current?.error_detail]);
 
+  // With "Tự áp dụng kết quả AI" on in the extension, a finished run of the system's model or the
+  // extension is applied without the Creator pressing the button; a run that failed, cannot be read
+  // or cannot be applied is dropped without storing anything. Either way the dialog moves on.
+  useEffect(() => {
+    if (!open || !ai.queue.autoApply || composing || busy || !current || current.channel === "manual") return;
+    if (autoHandled.current.has(current.id)) return;
+    if (current.status === "ready") {
+      autoHandled.current.add(current.id);
+      void apply(true);
+    } else if (current.status === "unreadable" || current.status === "failed") {
+      autoHandled.current.add(current.id);
+      void skip();
+    }
+    // apply and skip read the current run when they are called.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ai.queue.autoApply, composing, busy, current?.id, current?.status, current?.channel]);
+
+  /** Moves on after a run was applied or dropped: the queue opens the next run, or the dialog closes. */
+  function settle() {
+    if (onSettled) onSettled();
+    else onClose();
+  }
+
   async function run(channel: AiChannel) {
     setBusy(true);
     setError(null);
@@ -330,7 +355,8 @@ export function AiRunDialog({
     }
   }
 
-  async function apply() {
+  /** Applies the run; on its own (`auto`) a refused apply drops the run and moves on instead of stopping. */
+  async function apply(auto = false) {
     if (!current) return;
     setBusy(true);
     setError(null);
@@ -338,14 +364,35 @@ export function AiRunDialog({
       const out = await applyAiRun(ai.service, ai.projectId, current.id);
       ai.put(out.run);
       await onApplied(out.state);
-      if (onSettled) onSettled();
-      else onClose();
+      settle();
     } catch (err) {
+      if (auto) {
+        await skip(true);
+        return;
+      }
       setError(reasonOf(err));
       await ai.refresh().catch(() => undefined);
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Drops a run the dialog cannot use on its own and moves on, storing nothing. A drop the server
+   * refuses still moves on: the run stays as it is and the Creator can open it from its pill.
+   */
+  async function skip(holdingBusy = false) {
+    if (!current) return;
+    if (!holdingBusy) setBusy(true);
+    try {
+      ai.put(await cancelAiRun(ai.service, ai.projectId, current.id));
+      onDropped?.();
+    } catch {
+      await ai.refresh().catch(() => undefined);
+    } finally {
+      if (!holdingBusy) setBusy(false);
+    }
+    settle();
   }
 
   async function drop() {

@@ -178,6 +178,69 @@ describe("AiRunDialog auto channel and settling", () => {
   });
 });
 
+describe("AiRunDialog auto apply", () => {
+  const autoQueue = { items: {}, available: true, providers: ["deepseek"], defaultProvider: "deepseek", autoApply: true };
+
+  beforeEach(() => {
+    h.apply.mockReset();
+    h.cancel.mockReset();
+  });
+
+  it("applies a finished run on its own and moves on", async () => {
+    setup({ [PATH]: runWith("ready") }, {}, autoQueue);
+    h.apply.mockResolvedValue({ run: runWith("applied"), state: { ok: 1 } });
+    const onSettled = vi.fn();
+    const props = dialog({ onSettled });
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(h.apply).toHaveBeenCalledTimes(1);
+    expect(props.onApplied).toHaveBeenCalledWith({ ok: 1 });
+    expect(h.cancel).not.toHaveBeenCalled();
+  });
+
+  it("applies an extension run too", async () => {
+    setup({ [PATH]: { ...runWith("ready"), channel: "extension" } }, { r1: "q1" }, autoQueue);
+    h.apply.mockResolvedValue({ run: runWith("applied"), state: {} });
+    const props = dialog();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+    expect(h.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops an unreadable run without applying it and moves on", async () => {
+    setup({ [PATH]: runWith("unreadable") }, {}, autoQueue);
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
+    const onSettled = vi.fn();
+    dialog({ onSettled });
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it("drops a run the server refuses to apply and moves on to the next", async () => {
+    setup({ [PATH]: runWith("ready") }, {}, autoQueue);
+    h.apply.mockRejectedValue(new ApiError("Bước đã đổi", "conflict"));
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
+    const onSettled = vi.fn();
+    const props = dialog({ onSettled });
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+    expect(props.onApplied).not.toHaveBeenCalled();
+  });
+
+  it("waits for the Creator when the setting is off", async () => {
+    setup({ [PATH]: runWith("ready") }, {}, { ...autoQueue, autoApply: false });
+    dialog();
+    expect(await screen.findByTestId("d-apply")).toBeEnabled();
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it("never applies a manual run on its own", async () => {
+    setup({ [PATH]: { ...runWith("ready"), channel: "manual" } }, {}, autoQueue);
+    dialog();
+    expect(await screen.findByTestId("d-apply")).toBeEnabled();
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+});
+
 describe("AiRunDialog stopping a running AI command", () => {
   const holder: RunningWork = { scope: "storyboard", key: "A-001", run_id: "r9", started_at: "2026-12-04T09:30:00Z" };
   const busy = (work: RunningWork) =>

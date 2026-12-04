@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ConceptFlow AI Bridge",
-  "version": "2.6.3",
+  "version": "2.7.0",
   "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini, Grok, Copilot, Kimi, Qwen hoặc ChatGPT (web), chờ câu trả lời rồi đưa về ConceptFlow.",
   "minimum_chrome_version": "111",
   "permissions": [
