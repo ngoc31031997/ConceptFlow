@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CR-136 · Shot dạng lưới + modal (mockup)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono&display=swap">
+<style>
+:root{
+  --bg:#f7f1df; --card:#ffffff; --ink:#0a0a0a; --muted:#5b564a;
+  --accent:#e1ad01; --accent-soft:#f5e3a3; --run:#8b5cf6; --run-soft:#e6dcff; --info-soft:#dbe9ff;
+  --ok:#1f9d55; --ok-soft:#d6f1e0; --warn:#f59e0b; --warn-soft:#fbe3c5; --bad:#e0301f; --bad-soft:#ffd9d3; --lock-soft:#ece8dc;
+  --frame-bg:#1b2142;
+  --border:2px solid var(--ink); --shadow:4px 4px 0 var(--ink); --shadow-sm:2px 2px 0 var(--ink);
+  --font-display:"Space Grotesk",system-ui,sans-serif; --font-body:"Inter",system-ui,sans-serif; --font-mono:"Space Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#141310; --card:#1c1b18; --ink:#f5f0e6; --muted:#b4ad9b; --accent-soft:#3d3005; --run-soft:#2d2350; --info-soft:#1c2a40;
+  --ok-soft:#16331f; --warn-soft:#4a3510; --bad-soft:#4a1a14; --lock-soft:#26241f; color-scheme:dark;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.5;padding:24px 16px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3,h4{font-family:var(--font-display);margin:0;text-wrap:balance}
+h1{font-size:24px} h2{font-size:18px} h3{font-size:15px} h4{font-size:14px}
+p{margin:0}
+.muted{color:var(--muted)} .mono{font-family:var(--font-mono);font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+button{font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:var(--border);box-shadow:var(--shadow-sm);border-radius:4px;padding:6px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+button.primary{background:var(--accent);color:#0a0a0a} button.run{background:var(--run);color:#fff} button.view{background:var(--info-soft)}
+button.ghost{box-shadow:none} button.danger{box-shadow:none;color:var(--bad);border-color:var(--bad)}
+button[disabled]{opacity:.45;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:var(--border);border-radius:99px;padding:1px 8px;background:var(--card);white-space:nowrap}
+.chip.ok{background:var(--ok-soft)} .chip.warn{background:var(--warn-soft)} .chip.bad{background:var(--bad-soft)} .chip.acc{background:var(--accent-soft)}
+.demo{border:2px dashed var(--muted);border-radius:4px;padding:8px 12px;font-size:13px}
+.demo button{padding:2px 10px;font-size:13px} .demo button[aria-pressed="true"]{background:var(--accent)}
+.note{border-left:4px solid var(--run);background:var(--run-soft);padding:8px 12px;font-size:13px;border-radius:0 4px 4px 0}
+
+.sec{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px;outline:3px solid var(--accent);outline-offset:-1px}
+.sec-h{display:flex;gap:12px;align-items:flex-start}
+.num{flex:none;width:34px;height:34px;border:var(--border);border-radius:50%;display:grid;place-items:center;font-family:var(--font-display);font-weight:700;background:var(--accent);color:#0a0a0a}
+.sec-h .txt{flex:1;min-width:0} .sec-h .txt p{font-size:13px;color:var(--muted)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:var(--border);border-radius:4px;background:var(--bg)}
+
+.beat{border:var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.beat-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.unit{border-top:2px dashed var(--muted);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.unit-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.unit-h .goal{color:var(--muted);font-size:13px;flex:1;min-width:200px}
+.unit-h button{padding:3px 10px;font-size:13px}
+
+.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.tile{all:unset;box-sizing:border-box;cursor:pointer;border:var(--border);border-radius:4px;background:var(--card);padding:6px;display:flex;flex-direction:column;gap:5px;position:relative;transition:transform .08s}
+.tile:hover{transform:translate(-2px,-2px);box-shadow:var(--shadow)}
+.tile:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+.tile.stale{outline:3px dashed var(--warn);outline-offset:-3px}
+.tile.approved{opacity:.92}
+.tile .meta{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:12px}
+.tile .meta .id{font-family:var(--font-mono);font-weight:700}
+.tile .purpose{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile .badge{position:absolute;top:10px;right:10px}
+.tile.add{align-items:center;justify-content:center;border-style:dashed;min-height:120px;color:var(--muted);font-weight:600}
+.frame{display:block;width:100%;aspect-ratio:16/9;border:var(--border);border-radius:3px;background:var(--frame-bg)}
+
+/* list view (as today) */
+.card{border:var(--border);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;margin:0;font-size:13px}
+.kv dt{font-weight:600;color:var(--muted)} .kv dd{margin:0}
+.tag{font-family:var(--font-mono);font-size:11px;border:1px solid var(--ink);border-radius:3px;padding:0 5px;margin-right:4px}
+.tag.bad{background:var(--bad-soft)}
+.notice{padding:6px 10px;border-radius:4px;font-size:13px;border:2px solid var(--warn);background:var(--warn-soft)}
+.notice.bad{border-color:var(--bad);background:var(--bad-soft)}
+.foot{display:flex;gap:6px;flex-wrap:wrap}
+.foot button{padding:4px 10px;font-size:13px}
+
+/* modal */
+.scrim{position:fixed;inset:0;background:rgb(0 0 0 / .55);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.scrim.open{display:flex}
+.modal{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;width:min(980px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column}
+.modal-h{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:var(--border)}
+.modal-h .crumb{font-size:12px;color:var(--muted)}
+.modal-b{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;padding:16px;overflow:auto}
+@media (max-width:760px){.modal-b{grid-template-columns:1fr}}
+.modal-f{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:12px 16px;border-top:var(--border)}
+.modal-f button{padding:5px 12px}
+.nav{padding:4px 10px}
+.pos{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>CR-136 · Khối 3 “Shot theo từng unit”: lưới mặc định, bấm mở modal</h1>
+    <p class="muted">Mockup v2 · hai chế độ lưới: theo beat và cả phim; bỏ dạng danh sách · dữ liệu giả để hình dung. Bấm một khung hình để mở modal; dùng ‹ › hoặc phím ← → để chuyển shot.</p>
+  </div>
+
+  <div class="demo row">
+    <strong>Demo:</strong>
+    <span>Trạng thái hàng chạy AI:</span>
+    <button id="d-idle" aria-pressed="true">Đang rảnh</button>
+    <button id="d-run" aria-pressed="false">Đang chạy</button>
+  </div>
+
+  <section class="sec">
+    <div class="sec-h">
+      <div class="num">3</div>
+      <div class="txt">
+        <h2>Shot theo từng unit</h2>
+        <p>Mỗi unit của chuỗi hình thành 1 hoặc vài shot, viết lần lượt từ unit đầu; AI đọc shot của unit liền trước để giữ nhất quán. Khung hình ghép từ tài sản ở khối 2, không vẽ bằng AI.</p>
+      </div>
+      <span class="chip acc">5/9 đã duyệt</span>
+    </div>
+
+    <div class="bar">
+      <h3>Shot theo beat và unit</h3>
+      <span class="grow"></span>
+      <span class="row" role="group" aria-label="Cách xem" style="gap:0">
+        <button class="view" id="mBeat" aria-pressed="true" style="border-radius:4px 0 0 4px">Theo beat</button>
+        <button id="mFlat" aria-pressed="false" style="border-radius:0 4px 4px 0;margin-left:-2px">Cả phim</button>
+      </span>
+      <button class="primary">Duyệt tất cả còn lại · 3</button>
+    </div>
+    <p class="muted" style="font-size:13px" id="hint">Bấm một khung để xem chi tiết, sửa, vẽ lại hay duyệt shot. Viền vàng đứt = khung cũ, cần vẽ lại.</p>
+    <div class="note" id="runNote" hidden>Hàng chạy AI đang chạy: khối này giữ chế độ “Theo beat” (nút “Cả phim” tạm khoá) để thấy unit nào đang chạy; xong thì chọn lại được.</div>
+
+    <div id="view"></div>
+  </section>
+
+  <div class="note">
+    <strong>Đã chốt ở v1:</strong> hai chế độ lưới (theo beat / cả phim), bỏ dạng danh sách, nội dung modal giữ nguyên. Mặc định mở “Theo beat”; lựa chọn được nhớ theo dự án.
+  </div>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="modal">
+    <div class="modal-h">
+      <button class="nav ghost" id="prev" aria-label="Shot trước">‹</button>
+      <div>
+        <h3 id="mTitle"></h3>
+        <div class="crumb" id="mCrumb"></div>
+      </div>
+      <span id="mChips" class="row"></span>
+      <span class="grow"></span>
+      <span class="pos" id="mPos"></span>
+      <button class="nav ghost" id="next" aria-label="Shot sau">›</button>
+      <button class="ghost" id="close" aria-label="Đóng">✕</button>
+    </div>
+    <div class="modal-b">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div id="mFrame"></div>
+        <div id="mNotices" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+      <dl class="kv" id="mKv"></dl>
+    </div>
+    <div class="modal-f" id="mFoot"></div>
+  </div>
+</div>
+
+<script>
+const palette=["#e1ad01","#8b5cf6","#1f9d55","#ff8a3d","#3b82f6","#e0301f"];
+function frame(seed){
+  const c1=palette[seed%6],c2=palette[(seed+2)%6],x=30+(seed*37)%120,y=20+(seed*23)%40;
+  return `<svg class="frame" viewBox="0 0 160 90" role="img" aria-label="Khung hình"><rect width="160" height="90" fill="#1b2142"/><rect x="0" y="68" width="160" height="22" fill="#262d57"/><circle cx="${x}" cy="${y+18}" r="14" fill="${c1}"/><rect x="${(x+60)%130}" y="${y}" width="26" height="40" rx="4" fill="${c2}"/><text x="8" y="84" font-size="8" fill="#f5f0e6" font-family="monospace">${seed}</text></svg>`;
+}
+const beats=[
+  {id:"B1",title:"Mở đầu: vấn đề",approved:true,units:[
+    {id:"U1",goal:"Đặt câu hỏi: số ngẫu nhiên trong máy tính có thật sự ngẫu nhiên?",shots:[
+      {id:"S1",st:"approved",purpose:"Giới thiệu nhân vật nhìn vào xúc xắc",cam:"Trung cảnh",act:"Nhân vật tung xúc xắc, xúc xắc dừng ở 6",assets:["char_host","dice"]},
+      {id:"S2",st:"approved",purpose:"Cận cảnh mặt xúc xắc",cam:"Cận cảnh",act:"Xúc xắc xoay chậm",assets:["dice"]}]},
+    {id:"U2",goal:"Máy tính chỉ làm theo lệnh",shots:[
+      {id:"S3",st:"approved",purpose:"Máy tính chạy dòng lệnh",cam:"Toàn cảnh",act:"Màn hình in ra dãy số",assets:["computer","code_panel"]}]}]},
+  {id:"B2",title:"Cơ chế PRNG",approved:false,units:[
+    {id:"U3",goal:"Seed đi vào công thức, ra số tiếp theo",shots:[
+      {id:"S4",st:"approved",purpose:"Seed rơi vào hộp công thức",cam:"Trung cảnh",act:"Viên seed rơi vào phễu",assets:["seed","formula_box"]},
+      {id:"S5",st:"pending",stale:true,purpose:"Số mới ra khỏi hộp, quay lại làm seed",cam:"Trung cảnh",act:"Mũi tên vòng lại",assets:["formula_box","arrow_loop"],problems:["Nhãn “x₁” chồng lên mũi tên"]},
+      {id:"S6",st:"pending",purpose:"Dãy số dài dần",cam:"Toàn cảnh",act:"Các ô số nối tiếp nhau",assets:["number_tile"]}]},
+    {id:"U4",goal:"Cùng seed → cùng dãy",shots:[
+      {id:"S7",st:"approved",purpose:"Hai máy cùng seed",cam:"Toàn cảnh",act:"Hai màn hình in cùng dãy",assets:["computer","seed"]},
+      {id:"S8",st:"error",purpose:"So sánh hai dãy song song",cam:"Cận cảnh",act:"Hai dãy sáng lên từng cặp",assets:["number_tile","lens"],missing:["lens"],error:"Thiếu hình tài sản lens đã duyệt"}]}]},
+  {id:"B3",title:"Kết",approved:false,units:[
+    {id:"U5",goal:"Giả ngẫu nhiên là đủ cho đa số việc",shots:[
+      {id:"S9",st:"pending",purpose:"Nhân vật gật đầu, xúc xắc biến thành dãy số",cam:"Trung cảnh",act:"Xúc xắc tan thành ô số",assets:["char_host","dice","number_tile"]}]},
+    {id:"U6",goal:"Câu hỏi mở cho tập sau",shots:[]}]}
+];
+const flat=[];beats.forEach(b=>b.units.forEach(u=>u.shots.forEach(s=>flat.push({b,u,s}))));
+const stChip=s=>s.st==="approved"?'<span class="chip ok">Đã duyệt</span>':s.st==="error"?'<span class="chip bad">Lỗi khung</span>':'<span class="chip warn">Chưa duyệt</span>';
+let flatMode=false,running=false,cur=-1;
+
+function render(){
+  const flatView=flatMode&&!running;
+  const mb=document.getElementById("mBeat"),mf=document.getElementById("mFlat");
+  mb.setAttribute("aria-pressed",!flatView);mf.setAttribute("aria-pressed",flatView);
+  mb.className=flatView?"":"view";mf.className=flatView?"view":"";mf.disabled=running;
+  document.getElementById("runNote").hidden=!running;
+  const v=document.getElementById("view");
+  if(flatView){v.innerHTML=`<div class="tiles">${flat.map(({u,s},i)=>tile(u,s,i,true)).join("")}</div>`;
+    v.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>openModal(+el.dataset.i));return;}
+  v.innerHTML=`<div style="display:flex;flex-direction:column;gap:12px">${beats.map(b=>{
+    const done=b.units.flatMap(u=>u.shots).filter(s=>s.st==="approved").length,tot=b.units.flatMap(u=>u.shots).length;
+    return `<div class="beat"><div class="beat-h"><h3>${b.id} · ${b.title}</h3>${b.approved?'<span class="chip ok">Beat đã duyệt</span>':`<span class="chip">${done}/${tot} shot đã duyệt</span>`}</div>
+    ${b.units.map(u=>`<div class="unit"><div class="unit-h"><h4 class="mono">${u.id}</h4><span class="goal">${u.goal}</span>
+      ${u.shots.length===0?'<span class="chip warn">Chưa có shot</span>':u.shots.every(s=>s.st==="approved")?'<span class="chip ok">Unit đã duyệt</span>':''}
+      <button class="run">${u.shots.length?"AI viết lại unit":"Viết shot unit này"}</button></div>
+      ${tiles(u)}</div>`).join("")}</div>`}).join("")}</div>`;
+  v.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>openModal(+el.dataset.i));
+}
+function tiles(u){
+  if(!u.shots.length) return `<div class="tiles"><button class="tile add">+ Thêm shot tay</button></div>`;
+  return `<div class="tiles">${u.shots.map(s=>tile(u,s,flat.findIndex(f=>f.s===s),false)).join("")}
+    <button class="tile add">+ Thêm shot</button></div>`;
+}
+function tile(u,s,i,showUnit){
+    return `<button class="tile ${s.stale?"stale":""} ${s.st}" data-i="${i}" aria-label="Mở shot ${s.id}">${frame(i+1)}
+    <div class="meta"><span class="id">${showUnit?u.id+" · ":""}${s.id}</span><span class="muted">· ${s.cam}</span><span class="grow"></span>${stChip(s)}</div>
+    <div class="purpose">${s.purpose}</div>
+    ${s.stale?'<span class="badge chip warn">Khung cũ</span>':s.missing?'<span class="badge chip bad">Thiếu tài sản</span>':s.problems?'<span class="badge chip warn">⚠ '+s.problems.length+'</span>':''}</button>`;
+}
+function kv(s){return `<dl class="kv"><dt>Mục đích</dt><dd>${s.purpose}</dd><dt>Bố cục</dt><dd><span class="mono">subject: trái · object: phải</span> · góc <span class="mono">${s.cam}</span></dd><dt>Hành động</dt><dd>${s.act}</dd><dt>Nhãn chữ</dt><dd>—</dd><dt>Tài sản</dt><dd>${s.assets.map(a=>`<span class="tag ${(s.missing||[]).includes(a)?"bad":""}">${a}</span>`).join("")}</dd></dl>`}
+function actions(s){
+  const ap=s.st==="approved";
+  return `<button class="ghost">Sửa</button><button class="run" ${s.missing?"disabled":""}>Vẽ lại khung</button>${s.st==="error"||s.problems?'<button class="run">AI sửa bố cục</button>':''}${ap?'<button class="ghost">Bỏ duyệt</button>':`<button class="primary" ${s.st==="error"?"disabled":""}>Duyệt</button>`}<button class="danger">Xoá</button>`;
+}
+function openModal(i){
+  cur=i;const {b,u,s}=flat[i];
+  document.getElementById("mTitle").textContent=`Shot ${s.id}`;
+  document.getElementById("mCrumb").textContent=`${b.id} · ${b.title} › ${u.id}`;
+  document.getElementById("mChips").innerHTML=stChip(s)+(s.stale?'<span class="chip warn">Khung cũ</span>':'');
+  document.getElementById("mPos").textContent=`${i+1}/${flat.length}`;
+  document.getElementById("mFrame").innerHTML=frame(i+1);
+  document.getElementById("mNotices").innerHTML=(s.missing?`<div class="notice">Cần tài sản đã duyệt trước khi dựng khung: ${s.missing.join(", ")}.</div>`:"")+(s.error?`<div class="notice bad">Dựng khung lỗi: ${s.error}</div>`:"")+(s.problems?`<div class="notice">${s.problems.join("<br>")}</div>`:"");
+  document.getElementById("mKv").innerHTML=kv(s).replace(/^<dl class="kv">|<\/dl>$/g,"");
+  document.getElementById("mFoot").innerHTML=actions(s)+'<span class="grow"></span><span class="muted" style="font-size:12px">Duyệt xong tự sang shot chưa duyệt kế tiếp</span>';
+  document.getElementById("prev").disabled=i===0;document.getElementById("next").disabled=i===flat.length-1;
+  document.getElementById("scrim").classList.add("open");document.getElementById("close").focus();
+}
+function closeModal(){document.getElementById("scrim").classList.remove("open");cur=-1}
+document.getElementById("close").onclick=closeModal;
+document.getElementById("scrim").onclick=e=>{if(e.target.id==="scrim")closeModal()};
+document.getElementById("prev").onclick=()=>openModal(cur-1);
+document.getElementById("next").onclick=()=>openModal(cur+1);
+document.addEventListener("keydown",e=>{if(cur<0)return;if(e.key==="Escape")closeModal();if(e.key==="ArrowLeft"&&cur>0)openModal(cur-1);if(e.key==="ArrowRight"&&cur<flat.length-1)openModal(cur+1)});
+document.getElementById("mBeat").onclick=()=>{flatMode=false;render()};document.getElementById("mFlat").onclick=()=>{flatMode=true;render()};
+const setRun=r=>{running=r;document.getElementById("d-idle").setAttribute("aria-pressed",!r);document.getElementById("d-run").setAttribute("aria-pressed",r);render()};
+document.getElementById("d-idle").onclick=()=>setRun(false);document.getElementById("d-run").onclick=()=>setRun(true);
+render();
+</script>
+</body>
+</html>
