@@ -15,8 +15,8 @@ func breakdownAssetJSON(sameAs, name, kind, tier, closest, interactions string, 
 	if kind == domain.AssetKindBackdrop {
 		concept = ""
 	}
-	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"kind":%q,"tier":%q,"closest_view":%q,"interactions":%s,"views":["%s"],"base_illustration_id":"","units":[]}`,
-		sameAs, concept, name, kind, tier, closest, interactions, strings.Join(views, `","`))
+	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"type":%q,"parent":"","tier":%q,"closest_view":%q,"interactions":%s,"views":["%s"],"base_illustration_id":"","units":[]}`,
+		sameAs, concept, name, typeOfKind(kind), tier, closest, interactions, strings.Join(views, `","`))
 }
 
 func TestStoryboardBreakdown_APhaseOneReplyReachesRenderingWithTargetsTurnedIntoIds(t *testing.T) {
@@ -136,7 +136,7 @@ func TestStoryboardBreakdown_ACreatorAssetGetsTheDefaultsAndABadBreakdownIs400(t
 func TestStoryboardBreakdown_APhaseTwoReplyWritesTheArticulationAndKeepsTheCreators(t *testing.T) {
 	f := newSbFixture(t)
 	f.listedAssets()
-	reply := `{"detail":{"portrayal":"bàn tay","must_not_imply":[],"palette_tokens":["ink"],"expressions":["nắm"],"articulation":[{"part":"thumb","pivot":"gốc ngón cái"}]}}`
+	reply := `{"detail":{"portrayal":"bàn tay","must_not_imply":[],"palette_tokens":["ink"],"visual_rule_refs":[],"states":[{"state_id":"idle","description":"nắm"}],"articulation":[{"part":"thumb","pivot":"gốc ngón cái"}]}}`
 	f.queue(domain.PromptRoleStoryboardAssetDetail, reply)
 	st := f.must(f.desk.GenerateAssetDetail(f.ctx, project, "AST-ASTRO-001", ""))
 	if got := st.Assets.Items[0].Articulation; len(got) != 1 || got[0].Part != "thumb" || got[0].Pivot != "gốc ngón cái" {
@@ -164,7 +164,7 @@ func TestStoryboardBreakdown_ThePromptsCarryTheBreakdown(t *testing.T) {
 	data := &storyboardData{assets: []ProjectAsset{hand, cup}}
 	data.in = domain.StoryboardInput{}
 	vars := assetDetailVars(data, hand, nil, "")
-	want := "AST-HAND-001 · khái niệm hand · Hand · character · hero · cỡ gần nhất: extreme_close · thao tác: grip Cup bằng thumb; point bằng index · góc: front, side · hình gốc: (không có)"
+	want := "AST-HAND-001 · khái niệm hand · Hand · nhóm: (không có) · type: (không có) · kind: character · cha: (không có) · hero · cỡ gần nhất: extreme_close · thao tác: grip Cup bằng thumb; point bằng index · góc: front, side · hình gốc: (không có)"
 	if vars["asset"] != want {
 		t.Errorf("asset line:\n got %s\nwant %s", vars["asset"], want)
 	}

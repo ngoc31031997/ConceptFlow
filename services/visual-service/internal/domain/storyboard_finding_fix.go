@@ -13,7 +13,7 @@ type FindingFix struct {
 	Composition   ShotComposition
 	ActionSummary string
 	OnScreenText  []ShotLabel
-	AssetRefs     []string
+	AssetRefs     []AssetRef
 }
 
 // findingFixReply is the reply as the AI writes it. Every key is a pointer so a
@@ -23,7 +23,7 @@ type findingFixReply struct {
 	Composition   *ShotComposition `json:"composition"`
 	ActionSummary *string          `json:"action_summary"`
 	OnScreenText  *[]ShotLabel     `json:"on_screen_text"`
-	AssetRefs     *[]string        `json:"asset_refs"`
+	AssetRefs     *[]AssetRef      `json:"asset_refs"`
 }
 
 // ParseFindingFixReply reads the AI's fix of one shot. The reply is unusable
@@ -63,7 +63,7 @@ func ParseFindingFixReply(raw []byte, approvedAssets map[string]StoryboardAsset)
 	}
 	return FindingFix{
 		ShotPurpose: *r.ShotPurpose, Composition: comp, ActionSummary: *r.ActionSummary,
-		OnScreenText: nonNilLabels(*r.OnScreenText), AssetRefs: nonNil(*r.AssetRefs),
+		OnScreenText: nonNilLabels(*r.OnScreenText), AssetRefs: nonNilRefs(*r.AssetRefs),
 	}, nil
 }
 

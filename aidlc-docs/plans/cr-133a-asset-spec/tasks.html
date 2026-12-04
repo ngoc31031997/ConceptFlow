@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-133a: làm giàu tài sản ở bước 11 trước khi vẽ</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-133a: làm giàu tài sản ở bước 11 trước khi vẽ",
+  "summary": "Mỗi tài sản của bước 11 có nhóm/loại (38 loại, kind suy ra từ loại), tài sản cha, quy tắc áp dụng, bộ phận cử động bắt buộc theo loại và trạng thái (states thay cho expressions) trước khi vẽ. Bộ vẽ dựng prop state với một nhánh cho mỗi trạng thái và được kiểm tra. Shot chọn trạng thái cho từng tài sản trong khung. Dự án cũ giữ cách cũ. Yêu cầu: aidlc-docs/inception/requirements/cr-133-asset-design.md (phần vòng 3).",
+  "branch": "feature/cr-133a-asset-spec",
+  "created": "2026-12-04",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Soạn câu chữ prompt cho Creator duyệt",
+      "service": "visual-service, rendering",
+      "goal": "File aidlc-docs/construction/plans/cr-133a-prompts-draft.md chứa câu chữ đầy đủ, mới và cũ đặt cạnh nhau, của các prompt storyboard_assets, storyboard_asset_detail, storyboard_unit, cùng các đoạn mới của prompt vẽ (TRẠNG THÁI, yêu cầu theo loại). File ghi rõ 'Trạng thái: chờ Creator duyệt'.",
+      "steps": [
+        "Đọc prompt hiện tại trong services/visual-service/internal/domain/storyboard_prompt_seeds.go và services/rendering/domain/drawer_prompts.py",
+        "storyboard_assets: thay kind bằng group/type (bảng 38 loại lấy từ requirements), thêm parent (tên tài sản cha trong cùng danh sách)",
+        "storyboard_asset_detail: thêm visual_rule_refs (mục của visual concept), states [{state_id, description}] thay expressions, articulation bắt buộc theo yêu cầu mặc định của loại",
+        "storyboard_unit: asset_refs thành [{asset_id, state}], state lấy trong states của tài sản; thiếu trạng thái thì dùng trạng thái gần nhất và ghi notes",
+        "Prompt vẽ: đoạn TRẠNG THÁI (prop state, một nhánh mỗi state_id, mặc định state đầu) và đoạn yêu cầu theo loại",
+        "Không hard-code số hay ca theo chủ đề; không sửa file seed"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-133a-prompts-draft.md"
+      ],
+      "acceptance": [
+        "Có đủ 4 prompt, đặt câu chữ cũ và mới cạnh nhau",
+        "Không file code nào bị sửa",
+        "Đầu file ghi trạng thái chờ duyệt"
+      ],
+      "depends_on": [],
+      "difficulty": 4,
+      "reason": "Viết prompt AI quyết định chất lượng cả bước 11; cần cân nhắc kỹ câu chữ",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done"
+    },
+    {
+      "id": "T2",
+      "title": "rendering: bộ loại tài sản, GET /v1/asset-types, cột mới của project_assets",
+      "service": "rendering",
+      "goal": "rendering có bộ 9 nhóm / 38 loại (mỗi loại: group, kind, nhãn tiếng Việt, yêu cầu mặc định: cần bộ phận chạy hay không, cần trạng thái hay không, gợi ý lớp), phục vụ qua GET /v1/asset-types. ProjectAsset có group, type, parent_asset_id, visual_rule_refs, states; kind suy ra từ type; tài sản cũ không có type vẫn đọc, ghi và vẽ như trước.",
+      "steps": [
+        "Thêm domain/asset_types.py với bộ loại (nguồn: bảng trong requirements)",
+        "Mở rộng domain/project_asset.py: trường mới, kiểm tra state_id (ascii snake_case, không trùng), type phải có trong bộ loại, kind = kind của type khi type có giá trị",
+        "Thêm ALTER TABLE ... ADD COLUMN IF NOT EXISTS trong adapters/persistence/db.py, repository đọc và ghi",
+        "API project_assets nhận và trả các trường mới; sửa mô tả đưa tài sản đã vẽ về planned như hiện nay",
+        "Thêm route GET /v1/asset-types",
+        "Unit test domain, repository, http"
+      ],
+      "files": [
+        "services/rendering/domain/asset_types.py",
+        "services/rendering/domain/project_asset.py",
+        "services/rendering/adapters/persistence/db.py",
+        "services/rendering/adapters/persistence/project_asset_repository.py",
+        "services/rendering/adapters/http/project_assets.py",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "pytest rendering xanh",
+        "GET /v1/asset-types trả 38 loại trong 9 nhóm",
+        "Tài sản không có type (dữ liệu cũ) vẫn qua mọi test cũ"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Mở rộng schema và domain trong một service, theo mẫu fonts và articulation có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "39 loại (bảng requirements có 39 dòng), chờ Creator xác nhận"
+    },
+    {
+      "id": "T3",
+      "title": "rendering: bộ vẽ dựng prop state, kiểm tra trạng thái và yêu cầu theo loại, ảnh lưới trạng thái",
+      "service": "rendering",
+      "goal": "Tài sản có states thì prompt vẽ yêu cầu prop state với một nhánh cho mỗi state_id; check_style báo lỗi khi thiếu nhánh trạng thái, thiếu <Part> của articulation hoặc thiếu yêu cầu bắt buộc của loại; ảnh xem trước là lưới mỗi trạng thái một ô ở góc nhìn chính. Tài sản không có states vẽ như cũ.",
+      "steps": [
+        "Chỉ làm sau khi Creator đã duyệt câu chữ T1 (đầu file draft ghi 'đã duyệt'); chưa duyệt thì DỪNG và báo",
+        "drawer_prompts.py: DrawingBuild có states và type, thêm đoạn TRẠNG THÁI và đoạn yêu cầu theo loại theo câu chữ đã duyệt",
+        "illustration_style.check_style: kiểm tra nhánh state giống cách kiểm tra angle",
+        "preview: render lưới trạng thái (illustration_previewer.py, remotion_project/src/illustration-preview/host.tsx)",
+        "Unit test và test lưới preview"
+      ],
+      "files": [
+        "services/rendering/domain/drawer_prompts.py",
+        "services/rendering/domain/illustration_style.py",
+        "services/rendering/application/preview_illustration.py",
+        "services/rendering/application/project_assets.py",
+        "services/rendering/adapters/rendering/illustration_previewer.py",
+        "services/rendering/remotion_project/src/illustration-preview/host.tsx",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "pytest rendering xanh",
+        "Code thiếu một state_id thì check_style báo lỗi nêu tên trạng thái thiếu",
+        "Tài sản không có states vẫn tạo prompt và preview giống hệt trước"
+      ],
+      "depends_on": [
+        "T1",
+        "T2"
+      ],
+      "difficulty": 4,
+      "reason": "Đụng prompt AI, bộ kiểm code và Remotion preview cùng lúc",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done"
+    },
+    {
+      "id": "T4",
+      "title": "rendering: khung storyboard nhận Placement.state",
+      "service": "rendering",
+      "goal": "Yêu cầu dựng khung có state cho mỗi placement; state phải thuộc states của tài sản (rỗng thì lấy state đầu, tài sản không có states thì bỏ qua); component nhận prop state như prop angle.",
+      "steps": [
+        "domain/storyboard.py: Placement.state, parse và kiểm tra",
+        "application/storyboard.py: placement_state() giống placement_angle(), đưa state vào _preview_spec",
+        "Unit test"
+      ],
+      "files": [
+        "services/rendering/domain/storyboard.py",
+        "services/rendering/application/storyboard.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "pytest rendering xanh",
+        "State không có trong tài sản thì yêu cầu bị từ chối và thông báo nêu các trạng thái hợp lệ"
+      ],
+      "depends_on": [
+        "T2",
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "Theo đúng mẫu placement_angle; file khác T3 nhưng cùng service nên chạy sau",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    },
+    {
+      "id": "T5",
+      "title": "visual-service: tài sản giàu thông tin, asset_refs có trạng thái, seed prompt",
+      "service": "visual-service",
+      "goal": "visual-service đọc GET /v1/asset-types, dựng prompt và đọc reply theo câu chữ T1 đã duyệt, lưu group/type/parent/visual_rule_refs/states/articulation sang rendering, shot có asset_refs [{asset_id, state}], gửi state trong placement, rà soát có phát hiện khi type không khớp kind, parent không tồn tại, ref quy tắc không tồn tại, shot dùng state không có. StoryboardDocument nâng schema_version. Dự án cũ (asset_refs dạng chuỗi, tài sản không có states) vẫn đọc được.",
+      "steps": [
+        "Chỉ làm sau khi Creator đã duyệt câu chữ T1; chưa duyệt thì DỪNG và báo",
+        "adapters/rendering/client.go: AssetTypes()",
+        "domain: storyboard.go, storyboard_document.go, storyboard_reply.go, storyboard_checks.go, storyboard_input.go",
+        "application: storyboard_asset_input.go, storyboard_prompt.go, storyboard_writer.go, storyboard_actions.go",
+        "domain/storyboard_prompt_seeds.go: thay bằng câu chữ đã duyệt; seeder upsert sang llm-service",
+        "Đọc asset_refs cũ dạng chuỗi thành {asset_id, state:''}",
+        "Unit test (AI giả, không gọi model thật)"
+      ],
+      "files": [
+        "services/visual-service/internal/adapters/rendering/",
+        "services/visual-service/internal/domain/storyboard*.go",
+        "services/visual-service/internal/application/storyboard*.go"
+      ],
+      "acceptance": [
+        "go test ./... xanh trong visual-service",
+        "Một storyboard cũ đã chốt vẫn đọc và hiển thị được",
+        "Reply thiếu state hoặc type sai được báo lỗi đọc rõ ràng, không lưu"
+      ],
+      "depends_on": [
+        "T1",
+        "T2",
+        "T4"
+      ],
+      "difficulty": 4,
+      "reason": "Cắt qua prompt, reply parser, review checks và hợp đồng với rendering",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done"
+    },
+    {
+      "id": "T6",
+      "title": "Cập nhật hợp đồng",
+      "service": "docs",
+      "goal": "docs/contracts mô tả GET /v1/asset-types, các trường mới của tài sản, asset_refs có state, Placement.state và schema_version mới của storyboard; README chỉ mục có dòng cho asset-types.",
+      "steps": [
+        "Sửa storyboard-v1.md (hoặc thêm v2 nếu phá tương thích) và visual-service-v1.md",
+        "Thêm asset-types-v1.md",
+        "Cập nhật README.md"
+      ],
+      "files": [
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/visual-service-v1.md",
+        "docs/contracts/asset-types-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "Mọi trường mới trong code T2–T5 đều có trong hợp đồng",
+        "Không ghi số CR trong mô tả trường"
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "difficulty": 2,
+      "reason": "Viết tài liệu theo code đã có",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T7",
+      "title": "web-gui bước 11: khối tài sản, modal sửa tài sản, modal sửa shot",
+      "service": "web-gui",
+      "goal": "Bước 11 hiển thị và sửa được nhóm/loại, tài sản cha, quy tắc, bộ phận cử động, trạng thái của tài sản; ShotDialog chọn trạng thái cho từng tài sản trong khung; xem trước khi chạy AI hiện các trường mới; ảnh lưới trạng thái hiển thị đúng. Theo đúng mockup bước 11 đã chốt và docs/ux-ui-design-rules.md.",
+      "steps": [
+        "Chỉ làm khi mockup bước 11 khối 1 đã được Creator chốt; chưa chốt thì DỪNG và báo",
+        "api/client.ts: kiểu dữ liệu mới, gọi GET asset-types qua gateway",
+        "StoryboardAssetSections.tsx, StoryboardAssetDetailCard.tsx, AssetDialog.tsx, ShotDialog.tsx, StoryboardShotsTab.tsx, StoryboardRunPreview.tsx",
+        "Tài sản cũ không có type hay states hiển thị như trước",
+        "Vitest cho các component đổi"
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/components/storyboard/",
+        "services/web-gui/tests/",
+        "services/api-gateway/ (nếu cần route asset-types)"
+      ],
+      "acceptance": [
+        "npm test web-gui xanh, tsc không lỗi",
+        "Kiểm tra quy tắc 4, 6, 9, 11 của ux-ui-design-rules"
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "difficulty": 4,
+      "reason": "Nhiều component lớn (AssetDialog, ShotDialog) và trạng thái phức tạp",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "ShotDialog giữ list checkbox + chọn state; chưa có danh sách máy kiểm code (cần trường backend)"
+    },
+    {
+      "id": "T8",
+      "title": "Kiểm tra xuyên service, rebuild, dọn dữ liệu test",
+      "service": "rendering, visual-service, web-gui, api-gateway",
+      "goal": "Ba service (và api-gateway nếu T7 đổi) được rebuild bằng scripts/worktree.sh rebuild và healthy; luồng bước 11 chạy được với AI giả: lập tài sản có type/states, vẽ có prop state, khung shot dựng đúng state; mọi dữ liệu test đã xoá.",
+      "steps": [
+        "scripts/worktree.sh rebuild rendering visual-service web-gui (thêm api-gateway nếu đổi)",
+        "Smoke test bằng AI giả trên một project test có marker riêng",
+        "Xoá đúng dữ liệu của project test (rows, file /shared, review_units)",
+        "Báo cáo: đã dọn gì, test nào không chạy"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi container healthy",
+        "Không còn dữ liệu của project test",
+        "Dự án PRNG không bị đổi"
+      ],
+      "depends_on": [
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Thao tác vận hành nhiều service, cần cẩn thận dọn dữ liệu",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "done"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

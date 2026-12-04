@@ -47,6 +47,8 @@ func (d *StoryboardDesk) WithAI(llm LLMPort, prompts PromptLibraryPort, models M
 // storyboardData is everything one request works on.
 type storyboardData struct {
 	in domain.StoryboardInput
+	// catalog is the asset types rendering offers.
+	catalog domain.AssetCatalog
 	// assets are the video's assets at rendering, oldest first.
 	assets []ProjectAsset
 	// listRow holds the approval of the asset list; list its content.
@@ -102,6 +104,9 @@ func (d *StoryboardDesk) load(ctx context.Context, projectID string) (*storyboar
 		return nil, err
 	}
 	data := &storyboardData{in: in, rows: map[string]domain.ReviewUnit{}, units: map[string]domain.UnitShots{}}
+	if data.catalog, err = d.rendering.AssetTypes(ctx); err != nil {
+		return nil, err
+	}
 	if data.assets, err = d.rendering.ListAssets(ctx, projectID); err != nil {
 		return nil, err
 	}
@@ -206,7 +211,7 @@ func (data *storyboardData) checkState(projectID string) domain.StoryboardState 
 		}
 	}
 	return domain.StoryboardState{ProjectID: projectID, Assets: data.domainAssets(), Units: data.units, Frames: frames,
-		Kit: data.kit, Review: data.review}
+		Kit: data.kit, Review: data.review, AssetTypes: data.catalog}
 }
 
 // shotUnit returns the plan unit that holds shot id and its position in it.
@@ -224,8 +229,8 @@ func (data *storyboardData) assetUsers() map[string][]string {
 	out := map[string][]string{}
 	for _, u := range data.in.UnitIDs() {
 		for _, sh := range data.units[u].Shots {
-			for _, id := range sh.AssetRefs {
-				out[id] = append(out[id], sh.ShotID)
+			for _, ref := range sh.AssetRefs {
+				out[ref.AssetID] = append(out[ref.AssetID], sh.ShotID)
 			}
 		}
 	}
@@ -567,9 +572,9 @@ func (data *storyboardData) unitView(u domain.DocumentUnit, st domain.Storyboard
 		if sv.Problems == nil {
 			sv.Problems = []domain.ShotProblem{}
 		}
-		for _, id := range sh.AssetRefs {
-			if a, ok := assets[id]; !ok || a.Status != domain.AssetApproved {
-				sv.MissingAssets = append(sv.MissingAssets, id)
+		for _, ref := range sh.AssetRefs {
+			if a, ok := assets[ref.AssetID]; !ok || a.Status != domain.AssetApproved {
+				sv.MissingAssets = append(sv.MissingAssets, ref.AssetID)
 			}
 		}
 		fr := stored.Frames[sh.ShotID]

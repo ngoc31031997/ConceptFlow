@@ -267,3 +267,36 @@ def test_a_backdrop_with_a_fixed_frame_size_is_an_error():
 def test_a_backdrop_with_a_face_is_an_error():
     errors, _ = rules(BACKDROP.replace("return <svg", "return <Eyes /> || <svg"), kind="backdrop")
     assert errors == ["B5"]
+
+
+#: CLEAN nhận prop state và vẽ một nhánh cho mỗi trạng thái closed, open.
+STATED = CLEAN.replace(
+    "{color = '#FF9F43', ...fig}: FigureProps & {color?: string}",
+    "{color = '#FF9F43', state = 'closed', ...fig}: "
+    "FigureProps & {color?: string; state?: 'closed' | 'open'}",
+).replace("<g transform", "{state === 'open' ? <g /> : null}<g transform", 1)
+
+
+def test_a_drawing_with_several_states_takes_a_state_prop_with_a_branch_per_state():
+    assert rules(STATED, states=("closed", "open"))[0] == []
+    findings, _ = check_style(CLEAN, states=("closed", "open"))
+    assert [f.rule for f in findings] == ["G2"] and "prop state" in findings[0].message
+    findings, _ = check_style(STATED, states=("closed", "open", "jammed", "broken"))
+    assert [f.rule for f in findings] == ["G2"]
+    assert findings[0].message.startswith("prop state chưa xử lý trạng thái: jammed, broken")
+
+
+def test_without_states_or_with_one_state_no_state_prop_is_needed():
+    assert rules(CLEAN)[0] == [] and rules(CLEAN, states=("closed",))[0] == []
+
+
+def test_a_type_that_needs_moving_parts_needs_at_least_one_part_in_the_code():
+    findings, _ = check_style(CLEAN, type_id="device")
+    assert [f.rule for f in findings] == ["P2"] and "device" in findings[0].message
+    assert check_style(with_parts(CLEAN, "lid"), type_id="device")[0] == []
+    assert check_style(CLEAN, type_id="tool")[0] == [] and check_style(CLEAN, type_id="")[0] == []
+
+
+def test_a_backdrop_is_not_checked_for_states_or_type():
+    errors, _ = rules(BACKDROP, kind="backdrop", states=("closed", "open"), type_id="device")
+    assert "G2" not in errors and "P2" not in errors

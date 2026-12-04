@@ -101,7 +101,7 @@ function layoutView(side: unknown): LayoutView {
     subject: placed(c.subject, c.subject_position),
     main: placed(c.main_object, c.main_object_position),
     camera: CAMERA_LABELS[camera] ?? camera,
-    assets: text(v.asset_refs) || "(không có)",
+    assets: refsText(v.asset_refs) || "(không có)",
   };
 }
 
@@ -187,6 +187,7 @@ function fieldText(field: string, side: unknown): string {
       `Góc máy: ${CAMERA_LABELS[camera] ?? (camera || "(không có)")}`,
     ].join("; ");
   }
+  if (field === "asset_refs") return refsText(v.asset_refs) || "(trống)";
   if (field === "on_screen_text") {
     const labels = list(v.on_screen_text).map(labelText);
     return labels.length > 0 ? labels.join("; ") : "(trống)";
@@ -255,6 +256,34 @@ function text(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
+/**
+ * The assets a shot uses as one line: each asset id, then its state in brackets when it names one.
+ * Reads the object form `{asset_id, state}` and a plain asset id.
+ */
+function refsText(v: unknown): string {
+  if (!Array.isArray(v)) return "";
+  return v
+    .map((r) => {
+      if (typeof r === "string") return r;
+      if (r && typeof r === "object") {
+        const ref = r as Row;
+        const id = text(ref.asset_id);
+        const state = text(ref.state);
+        return state === "" ? id : `${id} [${state}]`;
+      }
+      return "";
+    })
+    .filter((x) => x !== "")
+    .join(", ");
+}
+
+/** The states of an asset as "id: description" separated by semicolons. */
+function statesText(v: unknown): string {
+  return list(v)
+    .map((st) => `${text(st.state_id)}: ${text(st.description)}`)
+    .join("; ");
+}
+
 /** The Vietnamese name of a closed-list value of an AI reply; the value itself when it is outside the list. */
 function named(labels: Record<string, string>, v: unknown): string {
   const value = text(v);
@@ -309,7 +338,7 @@ export function StoryboardRunPreview({
             <li key={String(s.shot_id)}>
               <b>{String(s.shot_id)}</b> · {text(s.shot_purpose) || "(chưa có mục đích)"}
               {text(s.action_summary) && <div className={styles.previewSub}>{text(s.action_summary)}</div>}
-              {text(s.asset_refs) && <div className={styles.previewSub}>Tài sản: {text(s.asset_refs)}</div>}
+              {refsText(s.asset_refs) && <div className={styles.previewSub}>Tài sản: {refsText(s.asset_refs)}</div>}
             </li>
           ))}
         </ol>
@@ -328,6 +357,12 @@ export function StoryboardRunPreview({
             <li key={`${String(a.name)}-${i}`}>
               <b>{String(a.name)}</b> · {kindName(a.kind)} · {tierName(a.kind, a.tier)} · {closestName(a.closest_view)}
               {text(a.same_as) && <span className={styles.previewSub}> (giữ {text(a.same_as)})</span>}
+              {text(a.type) && (
+                <div className={styles.previewSub} data-testid="ai-run-preview-type">
+                  Loại: {[text(a.group), text(a.type)].filter((x) => x !== "").join(" · ")}
+                  {text(a.parent) && ` · gắn vào ${text(a.parent)}`}
+                </div>
+              )}
               {text(a.views) && <div className={styles.previewSub}>Góc: {viewNames(a.views)}</div>}
               {list(a.interactions).map((i, n) => (
                 <div key={n} className={styles.previewSub}>
@@ -352,8 +387,10 @@ export function StoryboardRunPreview({
         <dd>{text(d.palette_tokens) || "(không có)"}</dd>
         <dt>Không được gợi</dt>
         <dd>{text(d.must_not_imply) || "(không có)"}</dd>
-        <dt>Biểu cảm</dt>
-        <dd>{text(d.expressions) || "(không có)"}</dd>
+        <dt>Quy tắc áp dụng</dt>
+        <dd data-testid="ai-run-preview-rules">{text(d.visual_rule_refs) || "(không có)"}</dd>
+        <dt>Trạng thái</dt>
+        <dd data-testid="ai-run-preview-states">{statesText(d.states) || "(không có)"}</dd>
         <dt>Bộ phận cử động</dt>
         <dd data-testid="ai-run-preview-articulation">
           {list(d.articulation).length > 0

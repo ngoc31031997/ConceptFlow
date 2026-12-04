@@ -11,6 +11,7 @@ from domain.project_asset import (
     AssetArticulation,
     AssetInteraction,
     AssetNotFoundError,
+    AssetState,
     AssetStatus,
     ProjectAsset,
     format_asset_id,
@@ -20,7 +21,7 @@ from domain.project_asset import (
 COLUMNS = """project_id, asset_id, concept_id, name, kind, tier, closest_view, interactions, views, portrayal,
     must_not_imply, palette_tokens, expressions, articulation, base_illustration_id, units, code, version,
     preview_path, status, to_library, library_folder_id, library_illustration_id, warnings, created_at,
-    updated_at"""
+    updated_at, "group", type, parent_asset_id, visual_rule_refs, states"""
 
 
 def _json_list(value: object) -> list[dict]:
@@ -31,10 +32,16 @@ def _json_list(value: object) -> list[dict]:
 def _to_asset(row: asyncpg.Record) -> ProjectAsset:
     (project_id, asset_id, concept_id, name, kind, tier, closest_view, interactions, views, portrayal,
      must_not_imply, palette_tokens, expressions, articulation, base_id, units, code, version, preview_path,
-     status, to_library, folder_id, library_id, warnings, created, updated) = tuple(row)
+     status, to_library, folder_id, library_id, warnings, created, updated, group, type_id, parent_id,
+     rule_refs, states) = tuple(row)
     return ProjectAsset(
-        project_id=project_id, asset_id=asset_id, concept_id=concept_id, name=name, kind=kind, tier=tier,
-        closest_view=closest_view,
+        project_id=project_id, asset_id=asset_id, concept_id=concept_id, name=name, kind=kind,
+        group=group, type=type_id,
+        parent_asset_id=parent_id, visual_rule_refs=tuple(rule_refs or ()),
+        states=tuple(
+            AssetState(state_id=st["state_id"], description=st.get("description", ""))
+            for st in _json_list(states)),
+        tier=tier, closest_view=closest_view,
         interactions=tuple(
             AssetInteraction(verb=i["verb"], target=i.get("target", ""), part=i.get("part", ""))
             for i in _json_list(interactions)),
@@ -61,6 +68,10 @@ def _interactions_json(asset: ProjectAsset) -> str:
 
 def _articulation_json(asset: ProjectAsset) -> str:
     return json.dumps([a.to_json() for a in asset.articulation], ensure_ascii=False)
+
+
+def _states_json(asset: ProjectAsset) -> str:
+    return json.dumps([s.to_json() for s in asset.states], ensure_ascii=False)
 
 
 class ProjectAssetRepository:
@@ -96,15 +107,18 @@ class ProjectAssetRepository:
                 f"""
                 INSERT INTO project_assets (project_id, asset_id, concept_id, name, kind, tier, portrayal,
                     must_not_imply, palette_tokens, expressions, base_illustration_id, units, status,
-                    to_library, library_folder_id, closest_view, interactions, views, articulation)
+                    to_library, library_folder_id, closest_view, interactions, views, articulation,
+                    "group", type, parent_asset_id, visual_rule_refs, states)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'planned', $13, $14, $15,
-                    $16::jsonb, $17, $18::jsonb)
+                    $16::jsonb, $17, $18::jsonb, $19, $20, $21, $22, $23::jsonb)
                 RETURNING {COLUMNS}
                 """, asset.project_id, format_asset_id(asset.name, number), asset.concept_id, asset.name,
                 asset.kind, asset.tier, asset.portrayal, list(asset.must_not_imply),
                 list(asset.palette_tokens), list(asset.expressions), asset.base_illustration_id,
                 list(asset.units), asset.to_library, asset.library_folder_id, asset.closest_view,
-                _interactions_json(asset), list(asset.views), _articulation_json(asset))
+                _interactions_json(asset), list(asset.views), _articulation_json(asset),
+                asset.group, asset.type, asset.parent_asset_id, list(asset.visual_rule_refs),
+                _states_json(asset))
         return _to_asset(row)
 
     async def update_asset(self, asset: ProjectAsset) -> ProjectAsset:
@@ -115,7 +129,8 @@ class ProjectAssetRepository:
                 units = $12, code = $13, version = $14, preview_path = $15, status = $16, to_library = $17,
                 library_folder_id = $18, library_illustration_id = $19, warnings = $20::jsonb,
                 closest_view = $21, interactions = $22::jsonb, views = $23, articulation = $24::jsonb,
-                updated_at = now()
+                "group" = $25, type = $26, parent_asset_id = $27, visual_rule_refs = $28,
+                states = $29::jsonb, updated_at = now()
             WHERE project_id = $1 AND asset_id = $2
             RETURNING {COLUMNS}
             """, asset.project_id, asset.asset_id, asset.concept_id, asset.name, asset.kind, asset.tier,
@@ -123,7 +138,8 @@ class ProjectAssetRepository:
             asset.base_illustration_id, list(asset.units), asset.code, asset.version, asset.preview_path,
             asset.status.value, asset.to_library, asset.library_folder_id, asset.library_illustration_id,
             _warnings_json(asset), asset.closest_view, _interactions_json(asset), list(asset.views),
-            _articulation_json(asset))
+            _articulation_json(asset), asset.group, asset.type, asset.parent_asset_id,
+            list(asset.visual_rule_refs), _states_json(asset))
         if row is None:
             raise AssetNotFoundError()
         return _to_asset(row)

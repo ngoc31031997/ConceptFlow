@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from domain.illustration import IllustrationError
 from domain.kit import InvalidKitError, validate_kit
-from domain.project_asset import ANGLES
+from domain.project_asset import ANGLES, STATE_ID_RE
 
 POSITIONS = (
     "upper_left", "upper_center", "upper_right",
@@ -94,12 +94,17 @@ class Placement:
 
     `angle` thuộc ANGLES; rỗng khi người gọi không gửi, lúc dựng thì lấy góc đầu tiên trong `views` của tài
     sản. Bộ dựng truyền góc cho component qua prop `angle`.
+
+    `state` là `state_id` của một trạng thái của tài sản (snake_case ascii); rỗng khi người gọi không gửi, lúc dựng
+    thì lấy trạng thái đầu của tài sản, hoặc bỏ qua nếu tài sản không có trạng thái. Bộ dựng truyền nó cho
+    component qua prop `state`.
     """
 
     asset_id: str
     role: str
     position: str
     angle: str = ""
+    state: str = ""
 
 
 @dataclass(frozen=True)
@@ -185,7 +190,10 @@ def build_frame_request(
         angle = item.get("angle") or ""
         _require(angle == "" or angle in ANGLES,
                  f"placement {item['asset_id']}: góc nhìn {angle!r} ngoài từ vựng đóng {ANGLES}")
-        parsed.append(Placement(item["asset_id"], item["role"], item["position"], angle))
+        state = item.get("state") or ""
+        _require(state == "" or bool(STATE_ID_RE.match(state)),
+                 f"placement {item['asset_id']}: state {state!r} phải là snake_case ascii")
+        parsed.append(Placement(item["asset_id"], item["role"], item["position"], angle, state))
     _require(len({p.position for p in parsed}) == len(parsed), "hai placement không được chung một position")
     color = background.get("color") or ""
     _require(bool(COLOR_RE.match(color)), f"màu nền không hợp lệ: {color!r}")

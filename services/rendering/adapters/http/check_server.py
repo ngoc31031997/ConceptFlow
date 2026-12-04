@@ -25,6 +25,7 @@ from adapters.rendering.typescript_checker import TypeScriptCheckError
 from application.check_script import CheckScriptUseCase, LayoutContext
 from application.preview_illustration import PreviewIllustrationUseCase
 from application.stills import StillsUseCase
+from domain.asset_types import catalog_json
 from domain.illustration import detail_for_tier
 from domain.kit import InvalidKitError
 from domain.layout_rules import SubtitleBand
@@ -203,6 +204,10 @@ def create_check_app(
         except ValueError as exc:
             logger.error("font list unavailable: %s", exc)
             return JSONResponse({"error": str(exc)}, status_code=500)
+
+    @app.get("/v1/asset-types")
+    async def list_asset_types():
+        return catalog_json()
 
     still_gate = asyncio.Semaphore(1)
 

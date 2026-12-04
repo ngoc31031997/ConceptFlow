@@ -211,6 +211,7 @@ class Storyboard:
             raise InvalidFrameRequestError(f"nền {background.asset_id} không phải tài sản backdrop")
         for placement in request.placements:
             placement_angle(placement, found[placement.asset_id])
+            placement_state(placement, found[placement.asset_id])
         return found
 
     async def _record_failure(self, request: FrameRequest, message: str) -> None:
@@ -235,8 +236,35 @@ def placement_angle(placement: Placement, asset: ProjectAsset) -> str:
     return placement.angle
 
 
+def placement_state(placement: Placement, asset: ProjectAsset) -> str:
+    """Trạng thái mà khung dựng tài sản của `placement`: trạng thái đã gửi, hoặc trạng thái đầu của tài sản.
+
+    Tài sản không khai trạng thái thì bỏ qua (trả rỗng, không có prop `state`). Trạng thái không thuộc tài sản là
+    lỗi cứng (InvalidFrameRequestError, 400): component chỉ có nhánh vẽ cho các trạng thái đó.
+    """
+    if not asset.states:
+        return ""
+    ids = [s.state_id for s in asset.states]
+    if not placement.state:
+        return ids[0]
+    if placement.state not in ids:
+        raise InvalidFrameRequestError(
+            f"tài sản {asset.asset_id} không có trạng thái {placement.state!r}: chỉ có {', '.join(ids)}")
+    return placement.state
+
+
+def _placement_spec(placement: Placement, asset: ProjectAsset) -> dict:
+    """Một placement trong lệnh `frame`; `state` chỉ có khi tài sản khai trạng thái."""
+    spec = {"asset_id": placement.asset_id, "code": asset.code, "name": asset.name,
+            "position": placement.position, "tier": asset.tier, "angle": placement_angle(placement, asset)}
+    state = placement_state(placement, asset)
+    if state:
+        spec["state"] = state
+    return spec
+
+
 def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dict:
-    """Thân lệnh `frame` của bộ dựng: mã, code, vị trí, hạng và góc nhìn của từng tài sản, nhãn chữ và nền."""
+    """Thân lệnh `frame` của bộ dựng: mã, code, vị trí, hạng, góc nhìn và trạng thái của từng tài sản, nhãn chữ và nền."""
     background: dict = {"color": request.background_color}
     if request.background_asset_id:
         backdrop = assets[request.background_asset_id]
@@ -245,10 +273,7 @@ def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dic
         "kit": request.kit,
         "background": background,
         "placements": [
-            {"asset_id": p.asset_id, "code": assets[p.asset_id].code, "name": assets[p.asset_id].name,
-             "position": p.position, "tier": assets[p.asset_id].tier,
-             "angle": placement_angle(p, assets[p.asset_id])}
-            for p in request.placements],
+            _placement_spec(p, assets[p.asset_id]) for p in request.placements],
         "camera_view": request.camera_view,
         "on_screen_text": [
             {"text": label.text, "min_px": label.min_px, "target": label.target, "style": label.style}

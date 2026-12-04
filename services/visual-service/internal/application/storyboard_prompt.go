@@ -155,13 +155,87 @@ func interactionsText(list []domain.AssetInteraction, names map[string]string) s
 	return orNone(strings.Join(parts, "; "))
 }
 
+// parentName is the name of the asset a's parent, the way the AI writes it, or
+// "" when a has no parent; an id names does not know stays as it is.
+func parentName(a domain.StoryboardAsset, names map[string]string) string {
+	if n, ok := names[a.ParentAssetID]; ok {
+		return n
+	}
+	return a.ParentAssetID
+}
+
 // assetFrameText is the frame of an asset as the list writer revises it: id,
-// concept, name, kind, tier, closest view, views, interactions and the units it
-// appears in.
+// concept, name, type, kind, parent, tier, closest view, views, interactions and
+// the units it appears in.
 func assetFrameText(a domain.StoryboardAsset, names map[string]string) string {
-	return fmt.Sprintf("%s · khái niệm %s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · thao tác: %s · unit: %s", a.AssetID, orNone(a.ConceptID),
-		a.Name, a.Kind, a.Tier, orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), interactionsText(a.Interactions, names),
+	return fmt.Sprintf("%s · khái niệm %s · %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · góc: %s · thao tác: %s · unit: %s", a.AssetID, orNone(a.ConceptID),
+		a.Name, orNone(a.Type), a.Kind, orNone(parentName(a, names)), a.Tier, orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), interactionsText(a.Interactions, names),
 		orNone(strings.Join(a.Units, ", ")))
+}
+
+// assetTypesText lists the catalog for the asset list writer: one heading line
+// for each group, then a line for each of its types with its meaning, its
+// drawer kind and what the type asks of the motion work.
+func assetTypesText(cat domain.AssetCatalog) string {
+	var sb strings.Builder
+	for _, g := range cat.Groups {
+		fmt.Fprintf(&sb, "Nhóm %s (%s)\n", g.Label, g.GroupID)
+		for _, t := range cat.Types {
+			if t.GroupID == g.GroupID {
+				fmt.Fprintf(&sb, "  %s — %s — kind: %s — %s\n", t.TypeID, t.Label, t.Kind, typeAsks(t))
+			}
+		}
+	}
+	return orNone(strings.TrimSpace(sb.String()))
+}
+
+// typeAsks says what a type asks of the asset: whether moving parts must be
+// declared, whether states are expected, and the layers and anchor points it
+// hints at.
+func typeAsks(t domain.AssetType) string {
+	articulation, states := "không đòi bộ phận cử động", "không đòi trạng thái"
+	if t.NeedsArticulation {
+		articulation = "đòi khai bộ phận cử động"
+	}
+	if t.NeedsStates {
+		states = "nên có trạng thái"
+	}
+	return fmt.Sprintf("%s; %s; lớp và điểm neo: %s", articulation, states, orNone(t.LayerHints))
+}
+
+// typeRequirementsText is the default requirements of the asset's type for the
+// detail writer; an asset with no type has none.
+func typeRequirementsText(a domain.StoryboardAsset, cat domain.AssetCatalog) string {
+	if a.Type == "" {
+		return "(tài sản này chưa có type nên không có yêu cầu mặc định của loại)"
+	}
+	t, ok := cat.Type(a.Type)
+	if !ok {
+		return fmt.Sprintf("(type %s không có trong bộ loại tài sản)", a.Type)
+	}
+	group := t.GroupID
+	if g, found := cat.Group(t.GroupID); found {
+		group = g.Label
+	}
+	return fmt.Sprintf("%s — %s (nhóm %s, kind %s)\n%s", t.TypeID, t.Label, group, t.Kind, typeAsks(t))
+}
+
+// ruleSummaryRunes caps the summary of one visual rule in a prompt.
+const ruleSummaryRunes = 240
+
+// visualRulesText lists the entries of the locked visual concept an asset can
+// follow, one a line: the ref, then a summary of the entry.
+func visualRulesText(rules []domain.VisualRule) string {
+	lines := make([]string, 0, len(rules))
+	for _, r := range rules {
+		summary := []rune(r.Summary)
+		text := string(summary)
+		if len(summary) > ruleSummaryRunes {
+			text = string(summary[:ruleSummaryRunes]) + "…"
+		}
+		lines = append(lines, fmt.Sprintf("%s — %s", r.Ref, text))
+	}
+	return orNone(strings.Join(lines, "\n"))
 }
 
 // currentAssetsText lists the video's assets as the list writer revises them.
@@ -177,13 +251,32 @@ func currentAssetsText(assets []ProjectAsset) string {
 	return strings.Join(lines, "\n")
 }
 
-// assetsLinesText lists assets one a line: id, name, kind, tier, closest view,
-// views, portrayal, what they must not imply, colours and expressions.
+// typeOrKind is the type of an asset, or its kind when it has no type.
+func typeOrKind(a domain.StoryboardAsset) string {
+	if a.Type != "" {
+		return a.Type
+	}
+	return a.Kind
+}
+
+// statesLineText is the states an asset can be drawn in, each as
+// "state_id — description". An asset with no states but old expressions lists
+// those as poses; one with neither has none.
+func statesLineText(a domain.StoryboardAsset) string {
+	if len(a.States) == 0 && len(a.Expressions) > 0 {
+		return "biểu cảm: " + strings.Join(a.Expressions, "; ")
+	}
+	return orNone(domain.JoinStates(a.States))
+}
+
+// assetsLinesText lists assets one a line: id, name, type (kind when it has
+// none), tier, closest view, views, portrayal, what they must not imply, colours
+// and the states they are drawn in.
 func assetsLinesText(assets []domain.StoryboardAsset) string {
 	var lines []string
 	for _, a := range assets {
-		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · %s · không được gợi ý: %s · màu: %s · biểu cảm: %s", a.AssetID, a.Name, a.Kind, a.Tier,
-			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), orNone(strings.Join(a.Expressions, "; "))))
+		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · %s · không được gợi ý: %s · màu: %s · trạng thái có sẵn: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
+			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), statesLineText(a)))
 	}
 	return orNone(strings.Join(lines, "\n"))
 }
@@ -216,10 +309,10 @@ func shotsAssetRefs(shots ...domain.Shot) []string {
 	var refs []string
 	seen := map[string]bool{}
 	for _, sh := range shots {
-		for _, id := range sh.AssetRefs {
-			if !seen[id] {
-				seen[id] = true
-				refs = append(refs, id)
+		for _, ref := range sh.AssetRefs {
+			if !seen[ref.AssetID] {
+				seen[ref.AssetID] = true
+				refs = append(refs, ref.AssetID)
 			}
 		}
 	}
@@ -235,6 +328,7 @@ func assetsVars(data *storyboardData, library []LibraryDrawing, note string) map
 		"plan":           planIndexText(in),
 		"motifs":         documentMotifsText(in.Sequence.Motifs),
 		"library":        libraryText(library),
+		"asset_types":    assetTypesText(data.catalog),
 		"current_assets": currentAssetsText(data.assets),
 		"creator_fields": creatorFieldsText(data.listRow.CreatorFields),
 		"note":           orNone(note),
@@ -243,11 +337,13 @@ func assetsVars(data *storyboardData, library []LibraryDrawing, note string) map
 
 // assetDetailJSON is the detail an asset has now, as the detail writer revises it.
 type assetDetailJSON struct {
-	Portrayal     string                     `json:"portrayal"`
-	MustNotImply  []string                   `json:"must_not_imply"`
-	PaletteTokens []string                   `json:"palette_tokens"`
-	Expressions   []string                   `json:"expressions"`
-	Articulation  []domain.AssetArticulation `json:"articulation"`
+	Portrayal      string                     `json:"portrayal"`
+	MustNotImply   []string                   `json:"must_not_imply"`
+	PaletteTokens  []string                   `json:"palette_tokens"`
+	VisualRuleRefs []string                   `json:"visual_rule_refs"`
+	States         []domain.AssetState        `json:"states"`
+	Expressions    []string                   `json:"expressions,omitempty"`
+	Articulation   []domain.AssetArticulation `json:"articulation"`
 }
 
 // currentDetailText is the detail the asset has, or that it has none.
@@ -256,7 +352,8 @@ func currentDetailText(a domain.StoryboardAsset) string {
 		return "(chưa có)"
 	}
 	raw, _ := json.Marshal(assetDetailJSON{Portrayal: a.Portrayal, MustNotImply: nonNilList(a.MustNotImply),
-		PaletteTokens: nonNilList(a.PaletteTokens), Expressions: nonNilList(a.Expressions), Articulation: nonNilArticulation(a.Articulation)})
+		PaletteTokens: nonNilList(a.PaletteTokens), VisualRuleRefs: nonNilList(a.VisualRuleRefs), States: nonNilStates(a.States),
+		Expressions: a.Expressions, Articulation: nonNilArticulation(a.Articulation)})
 	return string(raw)
 }
 
@@ -317,15 +414,17 @@ func assetDetailVars(data *storyboardData, a ProjectAsset, creatorFields []strin
 	base := a.BaseIllustrationID
 	return map[string]string{
 		"brief": briefText(in.Seq.Script.Brief),
-		"asset": fmt.Sprintf("%s · khái niệm %s · %s · %s · %s · cỡ gần nhất: %s · thao tác: %s · góc: %s · hình gốc: %s", a.AssetID, orNone(a.ConceptID),
-			a.Name, a.Kind, a.Tier, orNone(a.ClosestView), interactionsText(a.Interactions, assetNames(data.assets)), orNone(strings.Join(a.Views, ", ")), orNone(base)),
-		"concept":        conceptEntryText(in.Seq.Concept.RepresentationRules.RepresentationRules, a.ConceptID),
-		"palette":        paletteText(in.Seq.Concept.ColorSystem),
-		"units":          assetUnitsText(in, a.Kind, a.Units),
-		"other_assets":   otherAssetsText(data.assets, a.AssetID),
-		"current":        currentDetailText(a.StoryboardAsset),
-		"creator_fields": creatorFieldsText(creatorFields),
-		"note":           orNone(note),
+		"asset": fmt.Sprintf("%s · khái niệm %s · %s · nhóm: %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · thao tác: %s · góc: %s · hình gốc: %s", a.AssetID, orNone(a.ConceptID),
+			a.Name, orNone(a.Group), orNone(a.Type), a.Kind, orNone(parentName(a.StoryboardAsset, assetNames(data.assets))), a.Tier, orNone(a.ClosestView), interactionsText(a.Interactions, assetNames(data.assets)), orNone(strings.Join(a.Views, ", ")), orNone(base)),
+		"type_requirements": typeRequirementsText(a.StoryboardAsset, data.catalog),
+		"concept":           conceptEntryText(in.Seq.Concept.RepresentationRules.RepresentationRules, a.ConceptID),
+		"palette":           paletteText(in.Seq.Concept.ColorSystem),
+		"visual_rules":      visualRulesText(in.VisualRules()),
+		"units":             assetUnitsText(in, a.Kind, a.Units),
+		"other_assets":      otherAssetsText(data.assets, a.AssetID),
+		"current":           currentDetailText(a.StoryboardAsset),
+		"creator_fields":    creatorFieldsText(creatorFields),
+		"note":              orNone(note),
 	}
 }
 
@@ -486,13 +585,13 @@ func reviewSequenceLine(it domain.DocumentSeqItem) string {
 		transition, orNone(strings.Join(it.MotifRefs, ", ")))
 }
 
-// reviewAssetsText lists assets one a line: id, name, kind, tier, portrayal, what
-// it must not suggest and its colours.
+// reviewAssetsText lists assets one a line: id, name, type (kind when it has
+// none), tier, portrayal, what it must not suggest, its colours and its states.
 func reviewAssetsText(assets []domain.StoryboardAsset) string {
 	var lines []string
 	for _, a := range assets {
-		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s · không được gợi ý: %s · màu: %s", a.AssetID, a.Name, a.Kind, a.Tier,
-			a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", "))))
+		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s · không được gợi ý: %s · màu: %s · trạng thái: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
+			a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), orNone(domain.JoinStates(a.States))))
 	}
 	return orNone(strings.Join(lines, "\n"))
 }
@@ -522,7 +621,11 @@ func reviewShotBlocks(data *storyboardData, unitIDs []string, wanted map[string]
 				orNone(c.Subject), orNone(c.SubjectPosition), orNone(c.MainObject), orNone(c.MainObjectPosition))
 			fmt.Fprintf(&sb, "\n  hành động: %s", sh.ActionSummary)
 			fmt.Fprintf(&sb, "\n  chữ: %s", orNone(domain.JoinLabels(sh.OnScreenText)))
-			fmt.Fprintf(&sb, "\n  tài sản: %s", orNone(strings.Join(sh.AssetRefs, ", ")))
+			refs := make([]string, 0, len(sh.AssetRefs))
+			for _, r := range sh.AssetRefs {
+				refs = append(refs, r.String())
+			}
+			fmt.Fprintf(&sb, "\n  tài sản: %s", orNone(strings.Join(refs, ", ")))
 			for _, ref := range sh.ScriptRefs {
 				fmt.Fprintf(&sb, "\n  lời thoại %s: %s", ref, orNone(said[ref]))
 			}

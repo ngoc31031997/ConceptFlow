@@ -22,7 +22,7 @@ func TestParseFindingFixReply(t *testing.T) {
 	want := FindingFix{
 		ShotPurpose:   "so sánh",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"},
-		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: RefsOf(astAstronaut, astBlackHole),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -69,13 +69,13 @@ func TestApplyFindingFix(t *testing.T) {
 	stored := Shot{
 		ShotID: "SH-004", ScriptRefs: []string{"b2.1"}, ShotPurpose: "cũ",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "center", MainObject: astBlackHole, MainObjectPosition: "center", CameraView: "wide"},
-		ActionSummary: "hành động cũ", OnScreenText: []ShotLabel{{Text: "cũ", Target: astAstronaut, Style: LabelStylePrint}}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hành động cũ", OnScreenText: []ShotLabel{{Text: "cũ", Target: astAstronaut, Style: LabelStylePrint}}, AssetRefs: RefsOf(astAstronaut, astBlackHole),
 		Notes: []string{"tay"}, Status: UnitApproved,
 	}
 	fix := FindingFix{
 		ShotPurpose:   "mới",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"},
-		ActionSummary: "hành động mới", OnScreenText: []ShotLabel{{Text: "mới", Target: astBlackHole, Style: LabelStyleCallout}}, AssetRefs: []string{astBlackHole, astAstronaut},
+		ActionSummary: "hành động mới", OnScreenText: []ShotLabel{{Text: "mới", Target: astBlackHole, Style: LabelStyleCallout}}, AssetRefs: RefsOf(astBlackHole, astAstronaut),
 	}
 
 	got, kept, err := ApplyFindingFix(stored, fix, nil)
@@ -110,7 +110,7 @@ func TestApplyFindingFix(t *testing.T) {
 
 	// Creator's asset_refs lacks an asset the AI's composition places.
 	narrow := stored
-	narrow.AssetRefs = []string{astAstronaut}
+	narrow.AssetRefs = RefsOf(astAstronaut)
 	if _, _, err := ApplyFindingFix(narrow, fix, []string{"SH-004.asset_refs"}); !errors.Is(err, ErrUnreadableReply) {
 		t.Errorf("want unusable fix, got %v", err)
 	}

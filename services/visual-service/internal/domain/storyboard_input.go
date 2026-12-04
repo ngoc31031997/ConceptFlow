@@ -158,8 +158,8 @@ func (in *StoryboardInput) hashSources() {
 func assetsHash(shots []Shot, assets map[string]StoryboardAsset) string {
 	used := map[string]bool{}
 	for _, sh := range shots {
-		for _, a := range sh.AssetRefs {
-			used[a] = true
+		for _, ref := range sh.AssetRefs {
+			used[ref.AssetID] = true
 		}
 	}
 	ids := make([]string, 0, len(used))
@@ -273,7 +273,9 @@ type FrameBackground struct {
 
 // FramePlacement puts one asset at a position of the frame. Role is subject or
 // main. Angle is the angle the shot names for it, left out when the shot names
-// none so rendering draws the asset's first view. Version is the asset's version
+// none so rendering draws the asset's first view. State is the state the shot
+// gives the asset, left out when it gives none so rendering draws the asset's
+// first state. Version is the asset's version
 // when the spec was built; it is not sent to rendering but is part of the spec
 // hash.
 type FramePlacement struct {
@@ -281,6 +283,7 @@ type FramePlacement struct {
 	Role     string `json:"role"`
 	Position string `json:"position"`
 	Angle    string `json:"angle,omitempty"`
+	State    string `json:"state,omitempty"`
 	Version  int    `json:"-"`
 }
 
@@ -327,13 +330,13 @@ func BuildFrameSpec(projectID string, sh Shot, ui UnitInput, assets map[string]S
 		Background: FrameBackground{Color: ui.BackgroundColor}, Placements: []FramePlacement{},
 		CameraView: sh.Composition.CameraView, OnScreenText: []FrameText{}, TextColor: ui.TextColor,
 	}
-	for _, id := range sh.AssetRefs {
-		a, ok := assets[id]
+	for _, ref := range sh.AssetRefs {
+		a, ok := assets[ref.AssetID]
 		if !ok {
-			return FrameSpec{}, fmt.Errorf("tài sản %s không có", id)
+			return FrameSpec{}, fmt.Errorf("tài sản %s không có", ref.AssetID)
 		}
 		if a.Kind == AssetKindBackdrop {
-			spec.Background.AssetID, spec.BackgroundVersion = id, a.Version
+			spec.Background.AssetID, spec.BackgroundVersion = ref.AssetID, a.Version
 			break
 		}
 	}
@@ -341,7 +344,8 @@ func BuildFrameSpec(projectID string, sh Shot, ui UnitInput, assets map[string]S
 		{sh.Composition.Subject, sh.Composition.SubjectPosition, sh.Composition.SubjectAngle, PlacementSubject},
 		{sh.Composition.MainObject, sh.Composition.MainObjectPosition, sh.Composition.MainObjectAngle, PlacementMain},
 	} {
-		if p.ref == "" || !contains(sh.AssetRefs, p.ref) {
+		state, named := RefState(sh.AssetRefs, p.ref)
+		if p.ref == "" || !named {
 			continue
 		}
 		a, ok := assets[p.ref]
@@ -351,7 +355,7 @@ func BuildFrameSpec(projectID string, sh Shot, ui UnitInput, assets map[string]S
 		if a.Kind == AssetKindBackdrop {
 			continue
 		}
-		spec.Placements = append(spec.Placements, FramePlacement{AssetID: p.ref, Role: p.role, Position: p.pos, Angle: p.angle, Version: a.Version})
+		spec.Placements = append(spec.Placements, FramePlacement{AssetID: p.ref, Role: p.role, Position: p.pos, Angle: p.angle, State: state, Version: a.Version})
 	}
 	for _, l := range sh.OnScreenText {
 		spec.OnScreenText = append(spec.OnScreenText, FrameText{Text: l.Text, MinPx: ui.Typography.Labels.MinPx, Target: l.Target, Style: l.Style})
@@ -361,7 +365,7 @@ func BuildFrameSpec(projectID string, sh Shot, ui UnitInput, assets map[string]S
 
 // SpecHash is the hash of what a frame is drawn from, over exactly what
 // visual-service knows: the positions and camera view of the composition, the
-// on-screen labels (each with its text, min_px, target and style) and their colour, each placed asset's id, angle and version, the kit and the background
+// on-screen labels (each with its text, min_px, target and style) and their colour, each placed asset's id, angle, state and version, the kit and the background
 // (colour, backdrop asset and its version). Two shots with the same look share a
 // hash. Rendering stores it as the frame's spec_hash when it draws.
 func SpecHash(spec FrameSpec) string {
@@ -370,6 +374,7 @@ func SpecHash(spec FrameSpec) string {
 	type placed struct {
 		AssetID, Role, Position string
 		Angle                   string `json:",omitempty"`
+		State                   string `json:",omitempty"`
 		Version                 int
 	}
 	in := struct {
@@ -384,7 +389,7 @@ func SpecHash(spec FrameSpec) string {
 	}{CameraView: spec.CameraView, Kit: spec.Kit, BackgroundAsset: spec.Background.AssetID,
 		BackgroundColor: spec.Background.Color, BackgroundVersion: spec.BackgroundVersion, TextColor: spec.TextColor}
 	for _, p := range spec.Placements {
-		in.Placements = append(in.Placements, placed{p.AssetID, p.Role, p.Position, p.Angle, p.Version})
+		in.Placements = append(in.Placements, placed{p.AssetID, p.Role, p.Position, p.Angle, p.State, p.Version})
 	}
 	for _, t := range spec.OnScreenText {
 		in.Text = append(in.Text, t)

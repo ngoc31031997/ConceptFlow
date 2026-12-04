@@ -266,6 +266,14 @@
   font-size: 13px;
 }
 
+/* One asset of the shot dialog: its checkbox and, when it has states, the select of the state beside it. */
+.refRow {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: center;
+}
+
 .sticky {
   position: sticky;
   top: var(--space-xs);

@@ -4,7 +4,7 @@ import type { StoryboardAsset, StoryboardShot, StoryboardUnit } from "../../src/
 import { ShotDialog } from "../../src/components/storyboard/ShotDialog";
 
 function asset(id: string, name: string, views: StoryboardAsset["views"]): StoryboardAsset {
-  return { asset_id: id, name, views } as StoryboardAsset;
+  return { asset_id: id, name, views, states: [] } as unknown as StoryboardAsset;
 }
 
 const ASSETS = [
@@ -24,7 +24,10 @@ function shot(over: Partial<StoryboardShot["composition"]> = {}): StoryboardShot
     action_summary: "Hành động",
     script_refs: ["b1.1"],
     on_screen_text: [],
-    asset_refs: ["AST-HERO-001", "AST-OBSERVER-001"],
+    asset_refs: [
+      { asset_id: "AST-HERO-001", state: "" },
+      { asset_id: "AST-OBSERVER-001", state: "" },
+    ],
     notes: [],
     status: "pending",
     composition: {
@@ -89,5 +92,56 @@ describe("ShotDialog angles", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     const fields = onSave.mock.calls[0][0] as { composition: { main_object_angle: string } };
     expect(fields.composition.main_object_angle).toBe("top");
+  });
+});
+
+describe("ShotDialog asset states", () => {
+  const MACHINE = {
+    asset_id: "AST-MACHINE-001",
+    name: "Machine",
+    views: ["front"],
+    states: [
+      { state_id: "idle", description: "đứng yên" },
+      { state_id: "running", description: "bánh răng quay" },
+    ],
+  } as unknown as StoryboardAsset;
+
+  function renderWithMachine(current: StoryboardShot | null) {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ShotDialog open onClose={() => {}} unit={UNIT} shot={current} assets={[...ASSETS, MACHINE]} onSave={onSave} />,
+    );
+    return onSave;
+  }
+
+  it("offers a state select only for a ticked asset that has states, with the full description", () => {
+    renderWithMachine(shot());
+    expect(screen.queryByTestId("sb-shot-ref-AST-HERO-001-state")).toBeNull();
+    expect(screen.queryByTestId("sb-shot-ref-AST-MACHINE-001-state")).toBeNull();
+    fireEvent.click(screen.getByTestId("sb-shot-ref-AST-MACHINE-001"));
+    expect(optionLabels("sb-shot-ref-AST-MACHINE-001-state")).toEqual(["idle · đứng yên", "running · bánh răng quay"]);
+    expect(screen.getByTestId("sb-shot-ref-AST-MACHINE-001-state")).toHaveValue("idle");
+  });
+
+  it("saves the asset references as objects with the chosen state", async () => {
+    const onSave = renderWithMachine(shot());
+    fireEvent.click(screen.getByTestId("sb-shot-ref-AST-MACHINE-001"));
+    fireEvent.change(screen.getByTestId("sb-shot-ref-AST-MACHINE-001-state"), { target: { value: "running" } });
+    fireEvent.click(screen.getByTestId("sb-shot-dialog-confirm"));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        asset_refs: [
+          { asset_id: "AST-HERO-001", state: "" },
+          { asset_id: "AST-OBSERVER-001", state: "" },
+          { asset_id: "AST-MACHINE-001", state: "running" },
+        ],
+      }),
+    );
+  });
+
+  it("shows the first state for a stored empty state without counting it as a change", () => {
+    renderWithMachine({ ...shot(), asset_refs: [{ asset_id: "AST-MACHINE-001", state: "" }] });
+    expect(screen.getByTestId("sb-shot-ref-AST-MACHINE-001-state")).toHaveValue("idle");
+    expect(screen.getByTestId("sb-shot-dialog-confirm")).toBeDisabled();
   });
 });

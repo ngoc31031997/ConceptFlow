@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
+from domain.asset_types import asset_type
 from domain.illustration import (
     TIER_BACKGROUND,
     TIER_HERO,
@@ -28,6 +29,7 @@ from domain.illustration import (
     validate_illustration_name,
 )
 
+STATE_ID_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 ASSET_ID_RE = re.compile(r"^AST-[A-Z0-9]{2,41}-\d{3,}$")
 PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 TIERS = (TIER_HERO, TIER_SUPPORT, TIER_BACKGROUND)
@@ -122,6 +124,17 @@ class AssetNoDetailError(AssetStateError):
         super().__init__("tài sản chưa có chi tiết — viết chi tiết (portrayal) trước khi vẽ")
 
 
+class AssetNoArticulationError(AssetStateError):
+    """Vẽ tài sản thuộc loại cần bộ phận cử động mà `articulation` trống."""
+
+    code = "asset_no_articulation"
+
+    def __init__(self, type_id: str) -> None:
+        super().__init__(
+            f'tài sản loại "{type_id}" cần bộ phận cử động — khai articulation (bộ phận và điểm xoay) '
+            "trước khi vẽ")
+
+
 @dataclass(frozen=True)
 class AssetInteraction:
     """Một thao tác tài sản chủ động làm: `verb` bằng bộ phận `part`, nhằm vào tài sản `target` ("" = không
@@ -144,6 +157,17 @@ class AssetArticulation:
 
     def to_json(self) -> dict:
         return {"part": self.part, "pivot": self.pivot}
+
+
+@dataclass(frozen=True)
+class AssetState:
+    """Một trạng thái của tài sản: `state_id` ascii snake_case, `description` nói trạng thái trông thế nào."""
+
+    state_id: str
+    description: str = ""
+
+    def to_json(self) -> dict:
+        return {"state_id": self.state_id, "description": self.description}
 
 
 def draw_kind(kind: str) -> IllustrationKind:
@@ -171,6 +195,16 @@ class ProjectAsset:
     concept_id: str = ""
     name: str = ""  # component được export, PascalCase
     kind: str = KIND_PROP
+    #: Nhóm và loại chi tiết (asset_types.py); trống ở tài sản cũ. Có `type` thì `kind` và `group`
+    #: suy ra từ nó.
+    group: str = ""
+    type: str = ""
+    #: Mã tài sản cha mà tài sản này gắn vào; trống = không có.
+    parent_asset_id: str = ""
+    #: Các mục của quy tắc thể hiện mà tài sản theo.
+    visual_rule_refs: tuple[str, ...] = ()
+    #: Các trạng thái cần vẽ; trống = tài sản vẽ một dạng duy nhất như trước.
+    states: tuple[AssetState, ...] = ()
     tier: str = TIER_SUPPORT
     #: Cỡ cảnh gần nhất; trống thì lấy mặc định theo hạng khi dựng đối tượng.
     closest_view: str = ""
@@ -221,7 +255,10 @@ class ProjectAsset:
     def to_json(self) -> dict:
         return {
             "project_id": self.project_id, "asset_id": self.asset_id, "concept_id": self.concept_id,
-            "name": self.name, "kind": self.kind, "tier": self.tier, "closest_view": self.closest_view,
+            "name": self.name, "kind": self.kind, "group": self.group, "type": self.type,
+            "parent_asset_id": self.parent_asset_id, "visual_rule_refs": list(self.visual_rule_refs),
+            "states": [st.to_json() for st in self.states], "tier": self.tier,
+            "closest_view": self.closest_view,
             "interactions": [i.to_json() for i in self.interactions], "views": list(self.views),
             "articulation": [a.to_json() for a in self.articulation],
             "detail_level": self.detail_level.value, "portrayal": self.portrayal,
@@ -240,7 +277,7 @@ class ProjectAsset:
 #: Trường mà đổi chúng làm hình đang có không còn khớp mô tả.
 DRAWING_FIELDS = (
     "name", "kind", "tier", "closest_view", "interactions", "views", "portrayal", "must_not_imply",
-    "palette_tokens", "expressions", "articulation", "base_illustration_id", "units",
+    "palette_tokens", "expressions", "articulation", "base_illustration_id", "units", "states",
 )
 
 
@@ -316,12 +353,46 @@ def _normalize_articulation(items: tuple[AssetArticulation, ...]) -> tuple[Asset
     return tuple(out)
 
 
+def _normalize_states(states: tuple[AssetState, ...]) -> tuple[AssetState, ...]:
+    """Cắt khoảng trắng; mỗi trạng thái cần `state_id` ascii snake_case không trùng, `description` có chữ."""
+    out: list[AssetState] = []
+    for item in states:
+        state_id, description = item.state_id.strip(), item.description.strip()
+        if not STATE_ID_RE.match(state_id):
+            raise IllustrationError(
+                f'state_id "{state_id}" không hợp lệ: phải là snake_case ascii (chữ thường, số, gạch dưới)')
+        if any(s.state_id == state_id for s in out):
+            raise IllustrationError(f'state_id "{state_id}" bị lặp: mỗi trạng thái chỉ khai một lần')
+        if not description:
+            raise IllustrationError(f'trạng thái "{state_id}" thiếu description')
+        out.append(AssetState(state_id=state_id, description=description))
+    return tuple(out)
+
+
+def _resolve_type(asset: ProjectAsset) -> ProjectAsset:
+    """Tài sản có `type` thì `kind` và `group` lấy từ loại đó; `group` gửi lên mà lệch loại là lỗi.
+    Tài sản không có `type` giữ nguyên `kind`, còn `group` phải trống."""
+    type_id = asset.type.strip()
+    if not type_id:
+        if asset.group.strip():
+            raise IllustrationError("group chỉ dùng được khi có type")
+        return asset.with_(type="", group="")
+    found = asset_type(type_id)
+    if found is None:
+        raise IllustrationError(f'type "{type_id}" không thuộc bộ loại tài sản')
+    if asset.group.strip() and asset.group.strip() != found.group_id:
+        raise IllustrationError(
+            f'group "{asset.group.strip()}" không khớp type "{type_id}" (nhóm đúng: {found.group_id})')
+    return asset.with_(type=type_id, group=found.group_id, kind=found.kind)
+
+
 def normalize_asset(asset: ProjectAsset) -> ProjectAsset:
     """Chuẩn hoá và kiểm các trường người dùng nhập; ném IllustrationError nêu trường sai.
 
     Tài sản không phải nền luôn gắn một mục của quy tắc thể hiện (concept_id); một phông nền có thể không gắn
     mục nào, khi đó concept_id để trống."""
     validate_project_id(asset.project_id)
+    asset = _resolve_type(asset)
     name = asset.name.strip()
     validate_illustration_name(name)
     if asset.kind not in KINDS:
@@ -333,8 +404,12 @@ def normalize_asset(asset: ProjectAsset) -> ProjectAsset:
     if asset.closest_view not in CLOSEST_VIEWS:
         raise IllustrationError(
             f'closest_view "{asset.closest_view}" phải là một trong {", ".join(CLOSEST_VIEWS)}')
+    parent_id = asset.parent_asset_id.strip()
+    if parent_id and not ASSET_ID_RE.match(parent_id):
+        raise IllustrationError(f'parent_asset_id "{parent_id}" không phải mã tài sản')
     return asset.with_(
-        name=name, concept_id=asset.concept_id.strip(),
+        name=name, concept_id=asset.concept_id.strip(), parent_asset_id=parent_id,
+        visual_rule_refs=_clean_list(asset.visual_rule_refs), states=_normalize_states(asset.states),
         interactions=_normalize_interactions(asset.interactions), views=_normalize_views(asset.views),
         articulation=_normalize_articulation(asset.articulation), portrayal=asset.portrayal.strip(),
         must_not_imply=_clean_list(asset.must_not_imply), palette_tokens=_clean_list(asset.palette_tokens),
@@ -348,7 +423,9 @@ def apply_edit(existing: ProjectAsset, edited: ProjectAsset) -> ProjectAsset:
     về `planned`; code, phiên bản và ảnh giữ nguyên tới lần vẽ lại."""
     edited = normalize_asset(edited)
     merged = existing.with_(
-        concept_id=edited.concept_id, name=edited.name, kind=edited.kind, tier=edited.tier,
+        concept_id=edited.concept_id, name=edited.name, kind=edited.kind, group=edited.group,
+        type=edited.type, parent_asset_id=edited.parent_asset_id,
+        visual_rule_refs=edited.visual_rule_refs, states=edited.states, tier=edited.tier,
         closest_view=edited.closest_view, interactions=edited.interactions, views=edited.views,
         articulation=edited.articulation, portrayal=edited.portrayal, must_not_imply=edited.must_not_imply,
         palette_tokens=edited.palette_tokens, expressions=edited.expressions,
@@ -361,8 +438,12 @@ def apply_edit(existing: ProjectAsset, edited: ProjectAsset) -> ProjectAsset:
 
 
 def ensure_can_draw(asset: ProjectAsset) -> None:
+    """Vẽ cần có chi tiết; tài sản có `type` thuộc loại cần bộ phận cử động thì phải khai `articulation`."""
     if not asset.has_detail:
         raise AssetNoDetailError()
+    found = asset_type(asset.type)
+    if found is not None and found.needs_articulation and not asset.articulation:
+        raise AssetNoArticulationError(found.type_id)
 
 
 def ensure_can_approve(asset: ProjectAsset) -> None:

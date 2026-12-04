@@ -18,7 +18,9 @@ from domain.project_asset import (
     VERBS,
     AssetArticulation,
     AssetInteraction,
+    AssetNoArticulationError,
     AssetNoDetailError,
+    AssetState,
     AssetStateError,
     AssetStatus,
     ProjectAsset,
@@ -257,3 +259,54 @@ def test_editing_a_breakdown_field_of_a_drawn_or_approved_asset_sets_it_back_to_
         assert edited.status == AssetStatus.PLANNED and edited.code == "x" and edited.version == 2
         for name, value in change.items():
             assert getattr(edited, name) == value
+
+
+# --- group / type / parent / rule refs / states ----------------------------------------------------------
+
+def test_a_type_sets_the_kind_and_the_group():
+    out = normalize_asset(asset(type="chart", kind="prop", concept_id="C1"))
+    assert (out.type, out.group, out.kind) == ("chart", "infographic", "graphic")
+
+
+def test_an_asset_without_a_type_keeps_its_kind_and_has_no_group():
+    out = normalize_asset(asset())
+    assert (out.type, out.group, out.kind) == ("", "", "backdrop")
+
+
+@pytest.mark.parametrize("change", [
+    {"type": "sprite"}, {"type": "chart", "group": "character"}, {"group": "prop"},
+    {"parent_asset_id": "máy"},
+    {"states": (AssetState("Bad Id", "x"),)}, {"states": (AssetState("tên_việt", "x"),)},
+    {"states": (AssetState("on", "bật"), AssetState("on", "bật lại"))}, {"states": (AssetState("on", " "),)},
+    {"states": (AssetState("_on", "x"),)}, {"states": (AssetState("on__off", "x"),)},
+])
+def test_bad_type_group_parent_or_states_are_refused(change):
+    with pytest.raises(IllustrationError):
+        normalize_asset(asset(**change))
+
+
+def test_states_rule_refs_and_parent_are_cleaned_and_kept():
+    out = normalize_asset(asset(
+        type="component", kind="prop", parent_asset_id=" AST-MACHINE-001 ",
+        visual_rule_refs=(" color_system ", "color_system", ""),
+        states=(AssetState(" idle ", " đứng yên "), AssetState("run_fast", "chạy nhanh"))))
+    assert out.parent_asset_id == "AST-MACHINE-001" and out.visual_rule_refs == ("color_system",)
+    assert out.states == (AssetState("idle", "đứng yên"), AssetState("run_fast", "chạy nhanh"))
+    assert out.to_json()["states"][0] == {"state_id": "idle", "description": "đứng yên"}
+
+
+def test_editing_the_states_of_a_drawn_asset_sets_it_back_to_planned_but_type_or_parent_do_not():
+    drawn = asset(type="component", kind="prop", code="x", version=1, status=AssetStatus.DRAWN)
+    states = apply_edit(drawn, drawn.with_(states=(AssetState("on", "bật"),)))
+    assert states.status == AssetStatus.PLANNED and states.code == "x"
+    retyped = apply_edit(drawn, drawn.with_(type="tool", parent_asset_id="AST-MACHINE-001"))
+    assert retyped.status == AssetStatus.DRAWN and retyped.type == "tool"
+
+
+def test_a_type_that_needs_moving_parts_cannot_be_drawn_without_articulation():
+    device = asset(type="device", kind="prop", portrayal="Máy")
+    with pytest.raises(AssetNoArticulationError):
+        ensure_can_draw(device)
+    ensure_can_draw(device.with_(articulation=(AssetArticulation("gear", "center"),)))
+    ensure_can_draw(asset(type="tool", kind="prop", portrayal="Kính lúp"))
+    ensure_can_draw(asset(kind="prop", portrayal="Máy cũ"))

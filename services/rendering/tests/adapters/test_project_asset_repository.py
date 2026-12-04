@@ -15,6 +15,7 @@ from domain.project_asset import (
     AssetArticulation,
     AssetInteraction,
     AssetNotFoundError,
+    AssetState,
     AssetStatus,
     ProjectAsset,
 )
@@ -190,3 +191,16 @@ def test_the_files_adapter_refuses_paths_that_escape_its_root(tmp_path):
         files.save("../x", "AST-SPACE-001", 1, b"")
     with pytest.raises(ValueError):
         files.read("/etc/hosts")
+
+
+@needs_db
+async def test_enriched_fields_round_trip_and_old_rows_read_with_empty_values(repo):
+    old = await repo.create_asset(asset())
+    empty = ("", "", "", (), ())
+    assert (old.group, old.type, old.parent_asset_id, old.visual_rule_refs, old.states) == empty
+    rich = await repo.create_asset(asset(
+        group="prop", type="component", kind="prop", parent_asset_id=old.asset_id,
+        visual_rule_refs=("color_system",), states=(AssetState("idle", "đứng yên"),)))
+    assert await repo.get_asset("p1", rich.asset_id) == rich
+    saved = await repo.update_asset(rich.with_(states=(AssetState("run", "chạy"),), type="tool"))
+    assert saved.states == (AssetState("run", "chạy"),) and saved.type == "tool"

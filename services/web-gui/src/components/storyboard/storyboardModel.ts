@@ -1,6 +1,8 @@
 import {
   INTERACTION_VERB_LABELS,
   type DetailLevel,
+  type AssetTypeCatalog,
+  type ShotAssetRef,
   type StoryboardAsset,
   type StoryboardAssetKind,
   type StoryboardAssetTier,
@@ -35,7 +37,7 @@ export const CAMERA_LABELS: Record<string, string> = {
 };
 
 /** The machine checks that are warnings: they can be accepted with a reason; the others must be fixed. */
-export const ACCEPTABLE_CHECKS = new Set(["m-asset-unused", "m-unit-cover", "m-asset-count"]);
+export const ACCEPTABLE_CHECKS = new Set(["m-asset-unused", "m-unit-cover", "m-asset-count", "m-asset-spec"]);
 
 /** What an asset is, for a card's summary line. */
 export const ASSET_KIND_LABELS: Record<StoryboardAssetKind, string> = {
@@ -140,10 +142,14 @@ export function assetsWithoutDetail(state: StoryboardState): StoryboardAsset[] {
 }
 
 /** Why an asset cannot be drawn or redrawn yet; "" when it can. */
-export function drawBlocker(asset: StoryboardAsset, state: StoryboardState): string {
+export function drawBlocker(asset: StoryboardAsset, state: StoryboardState, catalog: AssetTypeCatalog | null = null): string {
   if (state.kit.missing) return state.kit.message || "Dự án chưa có kit vẽ";
   if (!asset.has_detail) return "Viết chi tiết cho tài sản này trước khi vẽ";
   if (!state.assets.approved) return "Duyệt danh sách tài sản ở khối 1 trước khi vẽ";
+  const type = catalog?.types.find((t) => t.type_id === asset.type);
+  if (type?.needs_articulation && asset.articulation.length === 0) {
+    return `Loại ${type.type_id} cần khai bộ phận cử động trước khi vẽ`;
+  }
   return "";
 }
 
@@ -158,8 +164,8 @@ export function listApproveBlocker(state: StoryboardState): string {
 }
 
 /** The assets of the approved list not drawn yet: what "Vẽ tất cả" draws, in list order. */
-export function assetsToDraw(state: StoryboardState): StoryboardAsset[] {
-  return state.assets.items.filter((a) => a.status === "planned" && drawBlocker(a, state) === "");
+export function assetsToDraw(state: StoryboardState, catalog: AssetTypeCatalog | null = null): StoryboardAsset[] {
+  return state.assets.items.filter((a) => a.status === "planned" && drawBlocker(a, state, catalog) === "");
 }
 
 /** Whether every unit has shots and every shot is approved. */
@@ -292,4 +298,33 @@ export const LABEL_STYLE_LABELS: Record<string, string> = {
 export function labelText(label: { text?: unknown; target?: unknown; style?: unknown }): string {
   const style = typeof label.style === "string" ? label.style : "";
   return `«${String(label.text ?? "")}» → ${String(label.target ?? "")} (${LABEL_STYLE_LABELS[style] ?? style})`;
+}
+
+/** The group and type of an asset in one line ("Đạo cụ · device"); "" for an asset with no type. */
+export function assetTypeText(asset: StoryboardAsset, catalog: AssetTypeCatalog | null): string {
+  if (asset.type === "") return "";
+  const group = catalog?.groups.find((g) => g.group_id === asset.group)?.label ?? asset.group;
+  return [group, asset.type].filter((x) => x !== "").join(" · ");
+}
+
+/** The state a shot shows for an asset it uses: the one it names, or the asset's first state; "" when the asset has none. */
+export function shownState(asset: StoryboardAsset | undefined, state: string): string {
+  if (asset === undefined || asset.states.length === 0) return "";
+  return asset.states.some((s) => s.state_id === state) ? state : asset.states[0].state_id;
+}
+
+/** A shot's asset reference as one tag: the asset id, then its state when the shot gives one. */
+export function assetRefText(ref: ShotAssetRef, assets: StoryboardAsset[]): string {
+  const state = shownState(assets.find((a) => a.asset_id === ref.asset_id), ref.state);
+  return state === "" ? ref.asset_id : `${ref.asset_id} · ${state}`;
+}
+
+/** The moving parts and states an asset of this type has to declare before it is drawn, or "" when nothing is missing. */
+export function typeRequirementText(asset: StoryboardAsset, catalog: AssetTypeCatalog | null): string {
+  const type = catalog?.types.find((t) => t.type_id === asset.type);
+  if (type === undefined) return "";
+  const missing: string[] = [];
+  if (type.needs_articulation && asset.articulation.length === 0) missing.push("bộ phận cử động");
+  if (type.needs_states && asset.states.length === 0) missing.push("trạng thái");
+  return missing.length > 0 ? `Loại ${type.type_id} cần khai ${missing.join(" và ")}` : "";
 }

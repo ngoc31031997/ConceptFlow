@@ -97,8 +97,8 @@ func promptVariables(t *testing.T, role string) map[string]int {
 
 func TestStoryboardWritersTakeExactlyTheVariablesTheApplicationFills(t *testing.T) {
 	cases := map[string][]string{
-		PromptRoleStoryboardAssets:      {"brief", "representation", "plan", "motifs", "library", "current_assets", "creator_fields", "note"},
-		PromptRoleStoryboardAssetDetail: {"brief", "asset", "concept", "palette", "units", "other_assets", "current", "creator_fields", "note"},
+		PromptRoleStoryboardAssets:      {"brief", "representation", "plan", "motifs", "library", "asset_types", "current_assets", "creator_fields", "note"},
+		PromptRoleStoryboardAssetDetail: {"brief", "asset", "type_requirements", "concept", "palette", "visual_rules", "units", "other_assets", "current", "creator_fields", "note"},
 		PromptRoleStoryboardUnit: {"brief", "composition_rules", "typography", "journey", "beat", "unit", "sequence_item", "assets", "positions",
 			"camera_views", "prev_shots", "current_shots", "creator_fields", "note"},
 	}

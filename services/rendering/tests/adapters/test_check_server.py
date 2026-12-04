@@ -247,3 +247,16 @@ async def test_the_fonts_endpoint_fails_loudly_when_the_list_is_bad(tmp_path, mo
     monkeypatch.setattr("adapters.http.check_server.FONTS_FILE", path)
     r = await client(Fake(CheckOutcome(True))).get("/v1/fonts")
     assert r.status_code == 500 and "fonts.json" in r.json()["error"]
+
+
+# --- asset types -------------------------------------------------------------------
+
+async def test_the_asset_types_endpoint_lists_groups_and_types_with_their_defaults():
+    r = await client(Fake(CheckOutcome(True))).get("/v1/asset-types")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["groups"]) == 9 and len(body["types"]) == 39
+    device = next(t for t in body["types"] if t["type_id"] == "device")
+    assert device["group_id"] == "prop" and device["kind"] == "prop" and device["needs_articulation"] is True
+    groups = {g["group_id"] for g in body["groups"]}
+    assert all(t["group_id"] in groups for t in body["types"])

@@ -2,7 +2,8 @@
  * Preview host for one illustration of the library.
  *
  * An asset with several viewing angles is previewed as a turnaround sheet: the same component drawn once per
- * angle, given the angle as its `angle` prop (see ADR-0057).
+ * angle, given the angle as its `angle` prop (see ADR-0057). An asset with several states is previewed as a state
+ * grid: the same component drawn once per state at the main angle, given the state as its `state` prop.
  *
  * Bundled ONCE by illustration_preview.mjs; each preview hands the figure in as
  * input props — already-compiled JavaScript for a library drawing, or the name
@@ -47,6 +48,11 @@ type HostProps = {
    * One angle: one drawing given that `angle`. Several (figures only): a turnaround sheet, one cell per angle.
    */
   views?: string[];
+  /**
+   * The asset's state ids, in order. Empty: no `state` prop. One state: one drawing given that `state`. Several
+   * (figures only): a state grid, one cell per state, drawn at the first of `views` (if any).
+   */
+  states?: string[];
 };
 
 /**
@@ -55,6 +61,20 @@ type HostProps = {
  */
 export const ANGLES = ['front', 'three_quarter', 'side', 'back', 'top'] as const;
 export type Angle = (typeof ANGLES)[number];
+
+/** Shape of a state id: ascii snake_case, as the asset's states are validated. */
+const STATE_ID = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+/** Throws when `state` is not a valid state id. */
+function checkState(state: string): string {
+  if (!STATE_ID.test(state)) {
+    throw new Error(`state '${state}' is not a snake_case state id`);
+  }
+  return state;
+}
+
+/** One cell of a sheet: the name shown under it and the props that make the drawing differ from the others. */
+type SheetCell = {label: string; props: Record<string, unknown>};
 
 /** Side of one square cell of a turnaround sheet. */
 export const SHEET_CELL = 480;
@@ -83,33 +103,34 @@ export function sheetGrid(count: number): {columns: number; rows: number; width:
 }
 
 /**
- * Turnaround sheet of one figure: the same component drawn once per angle, each in its own cell with the angle's
- * name in a small strip under it. A shorter last row is centred.
+ * Sheet of one figure: the same component drawn once per cell (an angle of a turnaround sheet, a state of a
+ * state grid), each in its own cell with the cell's name in a small strip under it. A shorter last row is
+ * centred.
  */
-function TurnaroundSheet({Figure, props, background, views}: {
+function CellSheet({Figure, props, background, cells}: {
   Figure: React.ComponentType<Record<string, unknown>>; props: Record<string, unknown>; background: string;
-  views: Angle[];
+  cells: SheetCell[];
 }) {
-  const {columns, rows} = sheetGrid(views.length);
+  const {columns, rows} = sheetGrid(cells.length);
   const ink = luminance(background) > 0.5 ? '#1F2430' : '#F4F6FA';
   return (
     <AbsoluteFill style={{backgroundColor: background}}>
-      {views.map((angle, i) => {
+      {cells.map((cell, i) => {
         const row = Math.floor(i / columns);
-        const inRow = row === rows - 1 ? views.length - row * columns : columns;
+        const inRow = row === rows - 1 ? cells.length - row * columns : columns;
         const left = (i % columns) * SHEET_CELL + ((columns - inRow) * SHEET_CELL) / 2;
         const top = row * (SHEET_CELL + SHEET_LABEL_HEIGHT);
         return (
-          <div key={angle} style={{position: 'absolute', left, top, width: SHEET_CELL, height: SHEET_CELL + SHEET_LABEL_HEIGHT}}>
+          <div key={cell.label} style={{position: 'absolute', left, top, width: SHEET_CELL, height: SHEET_CELL + SHEET_LABEL_HEIGHT}}>
             <div style={{position: 'absolute', left: 0, top: 0, width: SHEET_CELL, height: SHEET_CELL, overflow: 'hidden'}}>
-              <Figure x={SHEET_CELL / 2} y={SHEET_CELL / 2} size={SHEET_CELL * PREVIEW_FILL} {...props} angle={angle} />
+              <Figure x={SHEET_CELL / 2} y={SHEET_CELL / 2} size={SHEET_CELL * PREVIEW_FILL} {...props} {...cell.props} />
             </div>
             <div style={{
               position: 'absolute', left: 0, top: SHEET_CELL, width: SHEET_CELL, height: SHEET_LABEL_HEIGHT,
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: LABEL_FONT,
               fontSize: SHEET_LABEL_FONT_SIZE, fontWeight: 700, color: ink,
             }}>
-              {angle}
+              {cell.label}
             </div>
           </div>
         );
@@ -146,12 +167,17 @@ function load(js: string): Record<string, unknown> {
 }
 
 function Preview() {
-  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure', views = []} = getInputProps() as HostProps;
+  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure', views = [], states = []} = getInputProps() as HostProps;
   const angles = views.map(checkAngle);
+  const stateIds = states.map(checkState);
   if (kind === 'backdrop' && angles.length > 1) {
     throw new Error('a backdrop is previewed from one angle only; a turnaround sheet is drawn for figures');
   }
+  if (kind === 'backdrop' && stateIds.length > 0) {
+    throw new Error('a backdrop has no states; a state grid is drawn for figures');
+  }
   const angleProp = angles.length === 1 ? {angle: angles[0]} : {};
+  const stateProp = stateIds.length === 1 ? {state: stateIds[0]} : {};
   const builtin = {...(Kit as unknown as Record<string, unknown>), ...(Backdrops as unknown as Record<string, unknown>)};
   const kit = currentKit();
   const exports = js ? load(js) : builtin;
@@ -170,17 +196,27 @@ function Preview() {
       </LookProvider>
     );
   }
-  if (angles.length > 1) {
+  if (stateIds.length > 1) {
+    const mainAngle = angles.length > 0 ? {angle: angles[0]} : {};
+    const cells = stateIds.map((state) => ({label: state, props: {...mainAngle, state}}));
     return (
       <LookProvider look={kit.previewLook}>
-        <TurnaroundSheet Figure={Figure} props={props} background={background} views={angles} />
+        <CellSheet Figure={Figure} props={props} background={background} cells={cells} />
+      </LookProvider>
+    );
+  }
+  if (angles.length > 1) {
+    const cells = angles.map((angle) => ({label: angle, props: {...stateProp, angle}}));
+    return (
+      <LookProvider look={kit.previewLook}>
+        <CellSheet Figure={Figure} props={props} background={background} cells={cells} />
       </LookProvider>
     );
   }
   return (
     <LookProvider look={kit.previewLook}>
       <AbsoluteFill style={{backgroundColor: background}}>
-        <Figure x={PREVIEW_SIZE / 2} y={PREVIEW_SIZE / 2} size={PREVIEW_SIZE * PREVIEW_FILL} {...props} {...angleProp} />
+        <Figure x={PREVIEW_SIZE / 2} y={PREVIEW_SIZE / 2} size={PREVIEW_SIZE * PREVIEW_FILL} {...props} {...angleProp} {...stateProp} />
       </AbsoluteFill>
     </LookProvider>
   );
@@ -237,6 +273,8 @@ type Placement = {
   position: FramePosition; tier?: string;
   /** Angle the drawing is seen from, passed to it as the `angle` prop; absent for a drawing without angles. */
   angle?: string;
+  /** State the drawing is in, passed to it as the `state` prop; absent for a drawing without states. */
+  state?: string;
 };
 /** One label: `target` is the `asset_id` of the placement it names; it is drawn at `min_px`, never smaller. */
 type Label = {text: string; min_px: number; target: string; style: LabelStyle};
@@ -372,10 +410,12 @@ function StoryboardFrame() {
       React.ComponentType<Record<string, unknown>> | undefined;
     if (typeof Figure !== 'function') throw new Error(`component '${pl.name}' is not exported`);
     if (pl.angle !== undefined) checkAngle(pl.angle);
+    if (pl.state !== undefined) checkState(pl.state);
     return Figure;
   });
-  /** A placement's own props plus its `angle`, the same for the measuring pass and the drawn frame. */
-  const figureProps = (pl: Placement) => ({...(pl.props ?? {}), ...(pl.angle !== undefined ? {angle: pl.angle} : {})});
+  /** A placement's own props plus its `angle` and `state`, the same for the measuring pass and the drawn frame. */
+  const figureProps = (pl: Placement) => ({...(pl.props ?? {}), ...(pl.angle !== undefined ? {angle: pl.angle} : {}),
+  ...(pl.state !== undefined ? {state: pl.state} : {})});
   on_screen_text.forEach((label) => {
     if (!LABEL_STYLES.includes(label.style)) throw new Error(`label style '${label.style}' is not in the closed vocabulary`);
     if (!placements.some((pl) => pl.asset_id === label.target)) {
@@ -496,10 +536,11 @@ registerRoot(() => (
     fps={30}
     durationInFrames={PREVIEW_FRAMES}
     calculateMetadata={({props}) => {
-      const {kind, views = []} = props as HostProps;
+      const {kind, views = [], states = []} = props as HostProps;
       if (kind === 'backdrop') return BACKDROP_PREVIEW;
-      if (views.length > 1) {
-        const {width, height} = sheetGrid(views.length);
+      const cellCount = states.length > 1 ? states.length : views.length;
+      if (cellCount > 1) {
+        const {width, height} = sheetGrid(cellCount);
         return {width, height};
       }
       return {width: PREVIEW_SIZE, height: PREVIEW_SIZE};

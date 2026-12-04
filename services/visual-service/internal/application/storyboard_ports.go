@@ -60,6 +60,11 @@ type AssetInput struct {
 	ConceptID          string                     `json:"concept_id"`
 	Name               string                     `json:"name"`
 	Kind               string                     `json:"kind"`
+	Group              string                     `json:"group"`
+	Type               string                     `json:"type"`
+	ParentAssetID      string                     `json:"parent_asset_id"`
+	VisualRuleRefs     []string                   `json:"visual_rule_refs"`
+	States             []domain.AssetState        `json:"states"`
 	Tier               string                     `json:"tier"`
 	ClosestView        string                     `json:"closest_view"`
 	Interactions       []domain.AssetInteraction  `json:"interactions"`
@@ -77,7 +82,8 @@ type AssetInput struct {
 
 // AssetInputOf is the input that leaves a as it is.
 func AssetInputOf(a ProjectAsset) AssetInput {
-	return AssetInput{ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind, Tier: a.Tier,
+	return AssetInput{ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind, Group: a.Group, Type: a.Type, ParentAssetID: a.ParentAssetID,
+		VisualRuleRefs: nonNilList(a.VisualRuleRefs), States: nonNilStates(a.States), Tier: a.Tier,
 		ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNilList(a.Views), Portrayal: a.Portrayal,
 		MustNotImply: nonNilList(a.MustNotImply), PaletteTokens: nonNilList(a.PaletteTokens), Expressions: nonNilList(a.Expressions),
 		Articulation:       nonNilArticulation(a.Articulation),
@@ -94,6 +100,13 @@ func nonNilInteractions(l []domain.AssetInteraction) []domain.AssetInteraction {
 func nonNilArticulation(l []domain.AssetArticulation) []domain.AssetArticulation {
 	if l == nil {
 		return []domain.AssetArticulation{}
+	}
+	return l
+}
+
+func nonNilStates(l []domain.AssetState) []domain.AssetState {
+	if l == nil {
+		return []domain.AssetState{}
 	}
 	return l
 }
@@ -255,6 +268,8 @@ func (e *RenderingError) Error() string {
 // StoryboardRenderingPort is everything step 11 asks of rendering. A refusal is
 // a *RenderingError; a call that did not get an answer wraps ErrRenderingFailed.
 type StoryboardRenderingPort interface {
+	// AssetTypes reads the catalog of asset types.
+	AssetTypes(ctx context.Context) (domain.AssetCatalog, error)
 	ListAssets(ctx context.Context, projectID string) ([]ProjectAsset, error)
 	CreateAsset(ctx context.Context, projectID string, in AssetInput) (ProjectAsset, error)
 	UpdateAsset(ctx context.Context, projectID, assetID string, in AssetInput) (ProjectAsset, error)

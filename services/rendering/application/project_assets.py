@@ -116,6 +116,7 @@ class ProjectAssets:
         """Lập tài sản mới ở `planned`; mã do máy cấp."""
         asset = normalize_asset(asset)
         await self._check_base(asset)
+        await self._check_parent(asset)
         await self._check_targets(asset)
         return await self._repo.create_asset(asset)
 
@@ -123,6 +124,7 @@ class ProjectAssets:
         existing = await self.get(project_id, asset_id)
         merged = apply_edit(existing, edited.with_(project_id=project_id))
         await self._check_base(merged)
+        await self._check_parent(merged)
         await self._check_targets(merged)
         return await self._repo.update_asset(merged)
 
@@ -207,6 +209,15 @@ class ProjectAssets:
             raise IllustrationError(
                 f"hình gốc {base.name} là {base.kind.value}, tài sản {asset.kind} vẽ bằng bộ vẽ "
                 f"{asset.draw_kind.value}: phải cùng loại bộ vẽ")
+
+    async def _check_parent(self, asset: ProjectAsset) -> None:
+        """`parent_asset_id` phải là mã của một tài sản khác trong cùng dự án."""
+        if not asset.parent_asset_id:
+            return
+        known = {a.asset_id for a in await self._repo.list_assets(asset.project_id)} - {asset.asset_id}
+        if asset.parent_asset_id not in known:
+            raise IllustrationError(
+                f'parent_asset_id "{asset.parent_asset_id}" không phải tài sản khác của dự án này')
 
     async def _check_targets(self, asset: ProjectAsset) -> None:
         """Mỗi `target` không trống của thao tác phải là mã của một tài sản khác trong cùng dự án."""

@@ -43,7 +43,7 @@ class PreviewIllustrationUseCase:
     def run(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure", detail: str = "medium", views: tuple[str, ...] = (),
-        parts: tuple[str, ...] = (),
+        parts: tuple[str, ...] = (), states: tuple[str, ...] = (), type_id: str = "",
     ) -> IllustrationPreview:
         """Kiểm tra rồi dựng một hình (`kind` "figure") hay một nền ("backdrop") theo `kit`
         của phong cách tham chiếu.
@@ -54,7 +54,12 @@ class PreviewIllustrationUseCase:
         `views` là các góc nhìn của tài sản: nhiều góc thì ảnh là bảng turnaround mỗi góc một ô (chỉ cho
         hình); nền chỉ dựng góc đầu tiên và kèm một cảnh báo nêu các góc không có trong ảnh.
         Thiếu hoặc sai `kit` thì ném InvalidKitError; không đọc được bộ vật liệu thì ném
-        IllustrationPreviewError."""
+        IllustrationPreviewError.
+
+        `states` là mã các trạng thái của tài sản (theo thứ tự) và `type_id` loại chi tiết: nhiều trạng thái
+        thì component phải nhận prop state vẽ đủ các trạng thái và ảnh là lưới mỗi trạng thái một ô ở góc
+        chính (góc đầu tiên của `views`, kèm cảnh báo nếu còn góc khác); một trạng thái thì ảnh đơn với prop
+        state đó; nền không có trạng thái nên bỏ `states` và báo bằng một cảnh báo."""
         validate_kit(kit)
         if code:
             issues = validate_asset_code(name, code)
@@ -62,7 +67,8 @@ class PreviewIllustrationUseCase:
                 return IllustrationPreview(False, [{"message": i.message, "line": i.line} for i in issues])
             materials = [m["name"] for m in self._preview.materials()]
             values = KitValues(self._vocabulary, self._skeletons, materials)
-            style_errors, style_warnings = check_style(code, kind, detail, values, parts, views)
+            style_errors, style_warnings = check_style(
+                code, kind, detail, values, parts, views, states, type_id)
             warnings = [{"message": f.text(), "line": f.line} for f in style_warnings]
             if style_errors:
                 found = [{"message": f.text(), "line": f.line} for f in style_errors]
@@ -76,7 +82,12 @@ class PreviewIllustrationUseCase:
         if kind == "backdrop" and len(views) > 1:
             warnings = [*warnings, {"message": _backdrop_views_warning(views), "line": None}]
             views = views[:1]
-        out = self._preview.preview(kit, name, code, props, gif, kind, views)
+        if kind == "backdrop" and states:
+            warnings = [*warnings, {"message": _backdrop_states_warning(states), "line": None}]
+            states = ()
+        if len(states) > 1 and len(views) > 1:
+            warnings = [*warnings, {"message": _states_views_warning(states, views), "line": None}]
+        out = self._preview.preview(kit, name, code, props, gif, kind, views, states)
         if not out.ok:
             return IllustrationPreview(False, [{"message": out.error, "line": None}], warnings=warnings)
         return IllustrationPreview(True, png=out.png, gif=out.gif, warnings=warnings)
@@ -85,3 +96,14 @@ class PreviewIllustrationUseCase:
 def _backdrop_views_warning(views: tuple[str, ...]) -> str:
     """Cảnh báo cho nền có nhiều góc: ảnh xem trước nền là một khung ngang, chỉ dựng được một góc."""
     return (f"ảnh xem trước nền chỉ dựng góc {views[0]}; các góc {', '.join(views[1:])} không có trong ảnh")
+
+
+def _backdrop_states_warning(states: tuple[str, ...]) -> str:
+    """Cảnh báo cho nền có trạng thái: nền là một khung ngang không đổi theo prop state."""
+    return f"ảnh xem trước nền không dựng trạng thái ({', '.join(states)})"
+
+
+def _states_views_warning(states: tuple[str, ...], views: tuple[str, ...]) -> str:
+    """Cảnh báo cho hình có nhiều trạng thái và nhiều góc: lưới trạng thái chỉ dựng ở góc chính."""
+    return (f"lưới {len(states)} trạng thái chỉ dựng ở góc {views[0]}; các góc {', '.join(views[1:])} "
+            "không có trong ảnh")

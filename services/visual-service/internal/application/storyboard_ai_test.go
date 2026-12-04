@@ -10,13 +10,28 @@ import (
 	"visual/internal/domain"
 )
 
+// typeOfKind is a catalog type of the test catalog that has the given drawer
+// kind; a word that is not a kind stays as it is, so a reply can name a type the
+// catalog lacks.
+func typeOfKind(kind string) string {
+	switch kind {
+	case domain.AssetKindCharacter:
+		return "mascot"
+	case domain.AssetKindProp:
+		return "everyday_object"
+	}
+	return kind
+}
+
+// assetJSON is one asset of a phase-1 reply whose type is a test catalog type of
+// the given kind.
 func assetJSON(sameAs, concept, name, kind, tier string, units ...string) string {
 	us := `[]`
 	if len(units) > 0 {
 		us = `["` + strings.Join(units, `","`) + `"]`
 	}
-	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"kind":%q,"tier":%q,"closest_view":"medium","interactions":[],"views":["front"],"base_illustration_id":"","units":%s}`,
-		sameAs, concept, name, kind, tier, us)
+	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"type":%q,"parent":"","tier":%q,"closest_view":"medium","interactions":[],"views":["front"],"base_illustration_id":"","units":%s}`,
+		sameAs, concept, name, typeOfKind(kind), tier, us)
 }
 
 func assetsReply(a ...string) string { return `{"assets":[` + strings.Join(a, ",") + `]}` }
@@ -26,7 +41,7 @@ func detailReply(portrayal string, tokens ...string) string {
 	if len(tokens) > 0 {
 		toks = `["` + strings.Join(tokens, `","`) + `"]`
 	}
-	return fmt.Sprintf(`{"detail":{"portrayal":%q,"must_not_imply":["siêu nhân"],"palette_tokens":%s,"expressions":["ngước nhìn"]}}`, portrayal, toks)
+	return fmt.Sprintf(`{"detail":{"portrayal":%q,"must_not_imply":["siêu nhân"],"palette_tokens":%s,"visual_rule_refs":[],"states":[{"state_id":"idle","description":"ngước nhìn"}]}}`, portrayal, toks)
 }
 
 func TestStoryboardAI_TheAssetListIsCreatedFromAReplyWithoutDetailAndKeepsWhatTheCreatorWrote(t *testing.T) {
@@ -81,7 +96,7 @@ func TestStoryboardAI_AnAssetReplyThatDoesNotFitChangesNothing(t *testing.T) {
 		"concept outside the rules":     assetsReply(assetJSON("", "ghost", "Astro", "character", "hero")),
 		"unit outside the plan":         assetsReply(assetJSON("", "astro", "Astro", "character", "hero", "VP-099")),
 		"name not PascalCase":           assetsReply(assetJSON("", "astro", "astro x", "character", "hero")),
-		"kind outside the vocabulary":   assetsReply(assetJSON("", "astro", "Astro", "monster", "hero")),
+		"type outside the catalog":      assetsReply(assetJSON("", "astro", "Astro", "monster", "hero")),
 		"same_as of an unknown asset":   assetsReply(assetJSON("AST-GHOST-001", "astro", "Astro", "character", "hero")),
 		"base illustration not in lib":  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "character", "hero")), `"base_illustration_id":""`, `"base_illustration_id":"lib9"`, 1),
 		"a detail key":                  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "character", "hero")), `"units"`, `"portrayal":"p","units"`, 1),
@@ -576,7 +591,7 @@ func TestStoryboardAI_TheDetailOfOneAssetIsWrittenFromSlimInputs(t *testing.T) {
 	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("nhỏ bé giữa vũ trụ", "ink"))
 	st := f.must(f.desk.GenerateAssetDetail(f.ctx, project, "AST-ASTRO-001", "dịu hơn"))
 	got := st.Assets.Items[0]
-	if !got.HasDetail || got.Portrayal != "nhỏ bé giữa vũ trụ" || len(got.MustNotImply) != 1 || got.PaletteTokens[0] != "ink" || got.Expressions[0] != "ngước nhìn" {
+	if !got.HasDetail || got.Portrayal != "nhỏ bé giữa vũ trụ" || len(got.MustNotImply) != 1 || got.PaletteTokens[0] != "ink" || got.States[0].StateID != "idle" || got.States[0].Description != "ngước nhìn" {
 		t.Fatalf("detail %+v", got)
 	}
 	if st.Assets.WithDetail != 1 || st.Assets.WithoutDetail != 1 || st.Assets.Items[1].HasDetail {

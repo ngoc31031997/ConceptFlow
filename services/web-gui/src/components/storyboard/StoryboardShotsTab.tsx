@@ -25,6 +25,7 @@ import {
   allShots,
   allUnits,
   approveBlockers,
+  assetRefText,
   labelText,
   needsLayoutFix,
   writeBlocker,
@@ -274,10 +275,11 @@ function ShotDetail({ projectId, state, unit, shot, storyboard, readOnly, onAppr
           {shot.asset_refs.length === 0 && "—"}
           {shot.asset_refs.map((r) => (
             <span
-              key={r}
-              className={`${styles.tag} ${shot.missing_assets.includes(r) ? styles.tagBad : ""}`}
+              key={r.asset_id}
+              className={`${styles.tag} ${shot.missing_assets.includes(r.asset_id) ? styles.tagBad : ""}`}
+              data-testid={`${testId}-ref-${r.asset_id}`}
             >
-              {r}
+              {assetRefText(r, state.assets.items)}
             </span>
           ))}
         </dd>

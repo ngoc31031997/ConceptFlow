@@ -20,13 +20,13 @@ type findingFixFields struct {
 	Composition   domain.ShotComposition `json:"composition"`
 	ActionSummary string                 `json:"action_summary"`
 	OnScreenText  []domain.ShotLabel     `json:"on_screen_text"`
-	AssetRefs     []string               `json:"asset_refs"`
+	AssetRefs     []domain.AssetRef      `json:"asset_refs"`
 }
 
 func findingFieldsOf(sh domain.Shot) findingFixFields {
 	return findingFixFields{
 		ShotPurpose: sh.ShotPurpose, Composition: sh.Composition, ActionSummary: sh.ActionSummary,
-		OnScreenText: append([]domain.ShotLabel{}, sh.OnScreenText...), AssetRefs: append([]string{}, sh.AssetRefs...),
+		OnScreenText: append([]domain.ShotLabel{}, sh.OnScreenText...), AssetRefs: append([]domain.AssetRef{}, sh.AssetRefs...),
 	}
 }
 
@@ -119,7 +119,7 @@ func findingPreviewStillStands(ctx context.Context, sh domain.Shot) error {
 		return fmt.Errorf("%w: không đọc được bản xem trước: %v", domain.ErrShotChangedSincePreview, err)
 	}
 	seen.Before.OnScreenText = append([]domain.ShotLabel{}, seen.Before.OnScreenText...)
-	seen.Before.AssetRefs = append([]string{}, seen.Before.AssetRefs...)
+	seen.Before.AssetRefs = append([]domain.AssetRef{}, seen.Before.AssetRefs...)
 	if seen.ShotID != sh.ShotID || !reflect.DeepEqual(seen.Before, findingFieldsOf(sh)) {
 		return fmt.Errorf("%w: %s", domain.ErrShotChangedSincePreview, sh.ShotID)
 	}

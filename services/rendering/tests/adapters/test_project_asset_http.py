@@ -514,3 +514,39 @@ async def test_a_drawing_prompt_aimed_at_a_deleted_asset_is_refused_until_the_in
     assert (await env.client.delete(f"{BASE}/{key}")).status_code == 204
     r = await env.call(aid, "draw-prompt")
     assert r.status_code == 400 and f"{key} không còn trong dự án" in r.json()["error"]
+
+
+async def test_enriched_fields_round_trip_and_the_type_sets_the_kind():
+    env = Env()
+    machine = await env.create(type="device", kind="backdrop", name="Machine", tier="hero",
+                               portrayal="Máy", articulation=[{"part": "gear", "pivot": "center"}])
+    assert (machine["type"], machine["group"], machine["kind"]) == ("device", "prop", "prop")
+    part = await env.create(
+        type="component", name="StateBox", parent_asset_id=machine["asset_id"],
+        visual_rule_refs=["color_system"], states=[{"state_id": "idle", "description": "đứng yên"}])
+    got = (await env.client.get(f"{BASE}/{part['asset_id']}")).json()
+    assert got["parent_asset_id"] == machine["asset_id"] and got["visual_rule_refs"] == ["color_system"]
+    assert got["states"] == [{"state_id": "idle", "description": "đứng yên"}]
+
+
+async def test_bad_type_state_or_parent_is_a_400():
+    env = Env()
+    for extra in ({"type": "sprite"}, {"states": [{"state_id": "Bad", "description": "x"}]},
+                  {"parent_asset_id": "AST-NOPE-001"}, {"parent_asset_id": "máy"}):
+        assert (await env.client.post(BASE, json={**NEW_ASSET, **extra})).status_code == 400, extra
+
+
+async def test_drawing_a_type_that_needs_moving_parts_without_articulation_is_a_409():
+    env = Env()
+    made = await env.create(type="device", name="Machine", tier="hero")
+    r = await env.call(made["asset_id"], "draw-prompt")
+    assert r.status_code == 409 and r.json()["code"] == "asset_no_articulation"
+
+
+async def test_editing_the_states_of_a_drawn_asset_sends_it_back_to_planned():
+    env = Env()
+    made = await env.create()
+    assert (await env.draw(made["asset_id"])).status_code == 200
+    r = await env.client.put(f"{BASE}/{made['asset_id']}", json={
+        **NEW_ASSET, "states": [{"state_id": "night", "description": "đêm"}]})
+    assert r.status_code == 200 and r.json()["status"] == "planned"

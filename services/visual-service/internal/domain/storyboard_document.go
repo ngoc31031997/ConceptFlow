@@ -8,22 +8,33 @@ import (
 	"time"
 )
 
-// DocumentAsset is one asset of a locked storyboard with its breakdown: closest
-// shot size, interactions, views, moving parts and the detail level rendering
-// drew it at.
+// StoryboardSchemaVersion is the version of the locked storyboard format. A
+// storyboard locked before 2.0 has asset_refs as plain asset ids and assets with
+// no group, type, parent, visual_rule_refs or states; it still reads as the same
+// document with those left empty.
+const StoryboardSchemaVersion = "2.0"
+
+// DocumentAsset is one asset of a locked storyboard with its breakdown: type,
+// parent, visual rule refs, states, closest shot size, interactions, views,
+// moving parts and the detail level rendering drew it at.
 type DocumentAsset struct {
-	AssetID      string              `json:"asset_id"`
-	ConceptID    string              `json:"concept_id"`
-	Name         string              `json:"name"`
-	Kind         string              `json:"kind"`
-	Tier         string              `json:"tier"`
-	ClosestView  string              `json:"closest_view"`
-	Interactions []AssetInteraction  `json:"interactions"`
-	Views        []string            `json:"views"`
-	Articulation []AssetArticulation `json:"articulation"`
-	DetailLevel  string              `json:"detail_level"`
-	Portrayal    string              `json:"portrayal"`
-	PreviewPath  string              `json:"preview_path"`
+	AssetID        string              `json:"asset_id"`
+	ConceptID      string              `json:"concept_id"`
+	Name           string              `json:"name"`
+	Kind           string              `json:"kind"`
+	Group          string              `json:"group"`
+	Type           string              `json:"type"`
+	ParentAssetID  string              `json:"parent_asset_id"`
+	VisualRuleRefs []string            `json:"visual_rule_refs"`
+	States         []AssetState        `json:"states"`
+	Tier           string              `json:"tier"`
+	ClosestView    string              `json:"closest_view"`
+	Interactions   []AssetInteraction  `json:"interactions"`
+	Views          []string            `json:"views"`
+	Articulation   []AssetArticulation `json:"articulation"`
+	DetailLevel    string              `json:"detail_level"`
+	Portrayal      string              `json:"portrayal"`
+	PreviewPath    string              `json:"preview_path"`
 }
 
 // DocumentShot is one shot of a locked storyboard. FramePath is relative to the
@@ -38,7 +49,7 @@ type DocumentShot struct {
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
 	OnScreenText  []ShotLabel     `json:"on_screen_text"`
-	AssetRefs     []string        `json:"asset_refs"`
+	AssetRefs     []AssetRef      `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 }
 
@@ -129,6 +140,7 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 	assets := make([]DocumentAsset, 0, len(st.Assets))
 	for _, a := range st.Assets {
 		assets = append(assets, DocumentAsset{AssetID: a.AssetID, ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind,
+			Group: a.Group, Type: a.Type, ParentAssetID: a.ParentAssetID, VisualRuleRefs: nonNil(a.VisualRuleRefs), States: nonNilStates(a.States),
 			Tier: a.Tier, ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNil(a.Views),
 			Articulation: nonNilArticulation(a.Articulation), DetailLevel: a.DetailLevel, Portrayal: a.Portrayal, PreviewPath: a.PreviewPath})
 	}
@@ -141,7 +153,7 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 			shots = append(shots, DocumentShot{
 				ShotID: sh.ShotID, UnitID: unitID, BeatID: pu.BeatID, ScriptRefs: nonNil(sh.ScriptRefs),
 				FramePath: StoryboardFramePath(version, sh.ShotID), ShotPurpose: sh.ShotPurpose, Composition: sh.Composition,
-				ActionSummary: sh.ActionSummary, OnScreenText: nonNilLabels(sh.OnScreenText), AssetRefs: nonNil(sh.AssetRefs), Notes: nonNil(sh.Notes),
+				ActionSummary: sh.ActionSummary, OnScreenText: nonNilLabels(sh.OnScreenText), AssetRefs: nonNilRefs(sh.AssetRefs), Notes: nonNil(sh.Notes),
 			})
 		}
 	}
@@ -155,7 +167,7 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 		}
 	}
 	return StoryboardDocument{
-		SchemaVersion: SchemaVersion, ProjectID: projectID, DocumentID: fmt.Sprintf("storyboard-v%d", version), Status: "locked",
+		SchemaVersion: StoryboardSchemaVersion, ProjectID: projectID, DocumentID: fmt.Sprintf("storyboard-v%d", version), Status: "locked",
 		Version: version, LockedAt: lockedAt, SourceVersions: in.SourceVersions(), Assets: assets, Shots: shots,
 		Notes:  nonNil(st.Review.Notes),
 		Review: DocumentReview{Reviewer: "creator", ApprovedAt: lockedAt, Comments: comments},

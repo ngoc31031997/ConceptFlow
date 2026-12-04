@@ -11,7 +11,8 @@ Bộ lọc `fe*` và `<filter>` do kit lo (vật liệu, bóng, hạt, quầng s
 tự viết. Số hình con và số gradient tự viết giới hạn theo MỨC CHI TIẾT của hình: kỹ
 (`rich`), vừa (`medium`), giản lược (`silhouette`). Hình của tài sản dự án còn phải có
 một `<Part>` cho mỗi bộ phận cử động [P1] và, khi cần nhiều góc nhìn, prop `angle` xử lý
-đủ các góc [G1] (See ADR-0057).
+đủ các góc [G1] (See ADR-0057), khi có nhiều trạng thái thì prop `state` xử lý đủ các trạng thái [G2]
+và khi loại chi tiết đòi bộ phận cử động thì có ít nhất một `<Part>` [P2].
 
 Giá trị của prop kit nằm ngoài danh sách (vật liệu, mood, dáng, bộ xương...) là lỗi [V1] của
 domain.vocabulary_rules, chạy cùng các luật này.
@@ -24,6 +25,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from domain.asset_types import asset_type
 from domain.vocabulary_rules import KitValues, check_values
 
 #: Thẻ trái luật S1 chỉ cảnh báo: Creator xem hình rồi tự quyết duyệt hay vẽ lại.
@@ -69,14 +71,15 @@ BACKDROP = "backdrop"
 
 def check_style(
     code: str, kind: str = "figure", detail: str = MEDIUM, values: KitValues | None = None,
-    parts: tuple[str, ...] = (), views: tuple[str, ...] = (),
+    parts: tuple[str, ...] = (), views: tuple[str, ...] = (), states: tuple[str, ...] = (),
+    type_id: str = "",
 ) -> tuple[list[StyleFinding], list[StyleFinding]]:
     """(lỗi, cảnh báo) của một hình (`kind` "figure") hay một nền ("backdrop").
 
     `detail` là mức chi tiết khi vẽ (rich, medium, silhouette). `values` là các giá trị hợp lệ của kit
     (vật liệu, danh sách đóng, bộ xương); có thì kiểm giá trị của prop (V1) và rig thiếu xương (R1).
-    `parts` là tên các bộ phận cử động và `views` các góc nhìn của tài sản dự án; hình thư viện vẽ độc
-    lập để rỗng cả hai.
+    `parts` là tên các bộ phận cử động, `views` các góc nhìn, `states` mã các trạng thái và `type_id` loại
+    chi tiết của tài sản dự án; hình thư viện vẽ độc lập để rỗng cả bốn.
 
     Nền theo luật B..: vẽ kín khung theo `useLayerBox()`/`useVideoConfig()`
     thay vì bọc trong Figure, nhận prop `layer`, không có mặt người."""
@@ -158,6 +161,8 @@ def check_style(
                 "T1", "hình vẽ kỹ nên chia bộ phận: <Part> trong <Mechanism>, hoặc <Bone> trong <Rig>"))
         errors += _part_errors(code, parts)
         errors += _angle_errors(code, views)
+        errors += _state_errors(code, states)
+        errors += _type_errors(code, type_id)
         if values is not None:
             errors += _rig_errors(code, values.skeletons)
     if values is not None:
@@ -208,6 +213,37 @@ def _angle_errors(code: str, views: tuple[str, ...]) -> list[StyleFinding]:
         return [StyleFinding(
             "G1", f"prop angle chưa xử lý góc: {', '.join(missing)} — vẽ một nhánh riêng cho từng góc")]
     return []
+
+
+def _state_errors(code: str, states: tuple[str, ...]) -> list[StyleFinding]:
+    """G2: tài sản có nhiều trạng thái thì component nhận prop state và có một nhánh cho từng trạng thái.
+
+    Nhánh được nhận ra qua mã trạng thái viết thành chuỗi trong code ("open", 'closed'…); lỗi nêu từng
+    mã còn thiếu."""
+    if len(states) < 2:
+        return []
+    start = max(code.find("export function"), 0)
+    head = code[:start] + re.split(r"\)\s*\{", code[start:], maxsplit=1)[0]
+    if not re.search(r"\bstate\b", head):
+        return [StyleFinding(
+            "G2",
+            f"hình cần {len(states)} trạng thái ({', '.join(states)}) — component phải nhận prop state và "
+            "vẽ một nhánh cho từng trạng thái")]
+    missing = [s for s in states if not re.search(rf"['\"`]{re.escape(s)}['\"`]", code)]
+    if missing:
+        return [StyleFinding(
+            "G2", f"prop state chưa xử lý trạng thái: {', '.join(missing)} — vẽ một nhánh riêng cho từng "
+                  "trạng thái")]
+    return []
+
+
+def _type_errors(code: str, type_id: str) -> list[StyleFinding]:
+    """P2: loại chi tiết đòi bộ phận cử động thì hình phải có ít nhất một <Part>."""
+    found = asset_type(type_id)
+    if found is None or not found.needs_articulation or PART_RE.search(code):
+        return []
+    return [StyleFinding(
+        "P2", f"loại {found.type_id} cần bộ phận cử động — hình phải có <Part name> trong <Mechanism>")]
 
 
 def _material_warnings(code: str, raw_shapes: int) -> list[StyleFinding]:

@@ -4252,12 +4252,68 @@ export type StoryboardAssetTier = "hero" | "support" | "background";
 /** Where an asset stands: described, drawn, or approved for use in shots. */
 export type StoryboardAssetStatus = "planned" | "drawn" | "approved";
 
+/** One group of the asset type catalog, such as "prop" (Đạo cụ). */
+export interface AssetGroup {
+  group_id: string;
+  label: string;
+}
+
+/** One type of asset in the catalog with the drawer kind it fixes and what an asset of it needs before drawing. */
+export interface AssetType {
+  type_id: string;
+  group_id: string;
+  kind: StoryboardAssetKind;
+  label: string;
+  /** An asset of this type declares its moving parts before it is drawn. */
+  needs_articulation: boolean;
+  /** An asset of this type is expected to have states. */
+  needs_states: boolean;
+  layer_hints: string;
+}
+
+/** The asset groups and types rendering offers, in display order. */
+export interface AssetTypeCatalog {
+  groups: AssetGroup[];
+  types: AssetType[];
+}
+
+/** Reads the asset type catalog through the gateway. */
+export async function listAssetTypes(): Promise<AssetTypeCatalog> {
+  const catalog = await apiFetch<AssetTypeCatalog>("/v1/asset-types");
+  if (!Array.isArray(catalog?.groups) || !Array.isArray(catalog?.types)) {
+    throw new ApiError("The asset type answer is malformed");
+  }
+  return catalog;
+}
+
+/** One visible state of an asset: a snake_case id and a sentence saying how the asset looks in it. The first state is the default. */
+export interface StoryboardAssetState {
+  state_id: string;
+  description: string;
+}
+
+/** An asset a shot uses and the state it is in; an empty `state` means the asset's first state, or that it has none. */
+export interface ShotAssetRef {
+  asset_id: string;
+  state: string;
+}
+
 /** One asset of the video as rendering holds it, with its place in the Creator's list and the shots using it. */
 export interface StoryboardAsset {
   asset_id: string;
   concept_id: string;
   name: string;
   kind: StoryboardAssetKind;
+  /** The group of the asset's type; "" for an asset with no type. */
+  group: string;
+  /** The asset's type from the catalog; "" for an asset with no type. */
+  type: string;
+  /** The asset this one is attached to; "" when none. */
+  parent_asset_id: string;
+  /** The entries of the locked visual concept the asset follows. */
+  visual_rule_refs: string[];
+  /** The states the asset is drawn in; empty for an asset drawn in one form. */
+  states: StoryboardAssetState[];
   tier: StoryboardAssetTier;
   /** The nearest the camera comes to the asset; sets how much detail it needs. */
   closest_view: StoryboardClosestView;
@@ -4272,6 +4328,7 @@ export interface StoryboardAsset {
   portrayal: string;
   must_not_imply: string[];
   palette_tokens: string[];
+  /** Free-text expressions of an asset written before states existed; shown only when the asset has no states. */
   expressions: string[];
   /** The library illustration the AI starts from; "" for none. */
   base_illustration_id: string;
@@ -4352,7 +4409,7 @@ export interface StoryboardShot {
   composition: ShotComposition;
   action_summary: string;
   on_screen_text: ShotLabel[];
-  asset_refs: string[];
+  asset_refs: ShotAssetRef[];
   notes: string[];
   status: "pending" | "approved";
   unit_id: string;
@@ -4499,7 +4556,7 @@ export function generateStoryboardAssets(projectId: string, note: string, call?:
   return sendStoryboard(projectId, "POST", "/assets/generate", { note }, call);
 }
 
-/** Has the AI write the detail (portrayal, what it must not imply, colours, expressions) of one asset. */
+/** Has the AI write the detail (portrayal, what it must not imply, colours, rules, states, moving parts) of one asset. */
 export function generateStoryboardAssetDetail(
   projectId: string,
   assetId: string,

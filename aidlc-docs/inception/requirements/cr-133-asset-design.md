@@ -190,3 +190,26 @@ Bộ vẽ đã biết làm điều này: nếu `articulation` của tài sản c
 
 - Xuất file `.svg`.
 - Motion planning (bước sau).
+
+## Chia lại phạm vi (2026-12-04, vòng 3)
+
+Creator chỉ ra rằng loại, lớp tách, điểm xoay và trạng thái là đầu vào của việc vẽ, nên phải có ở bước 11 trước khi vẽ. Vì vậy CR-133 được tách thành hai CR:
+
+- **CR-133a** (nhánh `feature/cr-133a-asset-spec`): làm giàu tài sản ở bước 11.
+  - `group`/`type` (38 loại, `kind` suy ra từ `type`), `parent_asset_id`, `visual_rule_refs`, `articulation` bắt buộc theo loại.
+  - `states` (`[{state_id, description}]`) thay cho `expressions`.
+  - Bộ vẽ dựng prop `state` với một nhánh cho mỗi trạng thái, và máy kiểm tra code có đủ các nhánh đó.
+  - Shot ghi `asset_refs: [{asset_id, state}]`, và khung storyboard truyền `state` vào hình.
+- **CR-133b** (làm sau CR-133a): bước 12 rút gọn.
+  - Máy tổng hợp manifest từ tài sản và storyboard đã chốt.
+  - Máy kiểm tra code khớp lớp và trạng thái, trạng thái nào không shot nào dùng, shot nào cần trạng thái chưa có.
+  - AI đề xuất tài sản hoặc trạng thái còn thiếu, Creator duyệt từng đề xuất, đề xuất được duyệt quay về bước 11.
+  - Chốt `asset-manifest-v1` vào `asset_manifest_versions`.
+
+Quyết định của Creator cho CR-133a:
+
+1. **Dự án cũ giữ cách cũ.** Tài sản không có `states` vẫn vẽ và dựng khung như hiện nay (không có prop `state`). Không chuyển đổi dữ liệu cũ.
+2. **Ảnh xem trước** của tài sản có nhiều trạng thái là một lưới, mỗi trạng thái một ô, vẽ ở góc nhìn chính.
+3. **Shot cần một trạng thái tài sản chưa có** thì dùng trạng thái gần nhất và ghi điều thiếu vào `notes`. Rà soát sẽ báo phát hiện để Creator thêm trạng thái rồi vẽ lại tài sản.
+4. **Bộ loại và yêu cầu mặc định** nằm ở rendering, phục vụ qua `GET /v1/asset-types`. visual-service đọc endpoint này.
+5. **Câu chữ của các prompt** `storyboard_assets`, `storyboard_asset_detail`, `storyboard_unit` và prompt vẽ được đưa Creator duyệt trước khi sửa seed.

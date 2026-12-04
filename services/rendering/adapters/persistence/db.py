@@ -113,6 +113,15 @@ ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS interactions JSONB NOT NULL 
 ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS views TEXT[] NOT NULL DEFAULT '{front}';
 ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS articulation JSONB NOT NULL DEFAULT '[]';
 
+-- Làm giàu tài sản trước khi vẽ: group/type theo domain/asset_types.py (rỗng ở tài sản cũ, không chuyển đổi),
+-- parent_asset_id là mã tài sản cha, visual_rule_refs là các mục quy tắc thể hiện, states là mảng
+-- {state_id, description}.
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS "group" TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS parent_asset_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS visual_rule_refs TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS states JSONB NOT NULL DEFAULT '[]';
+
 -- Bộ đếm mã tài sản theo (dự án, tên viết hoa): chỉ tăng, nên mã đã cấp không bao giờ được dùng lại.
 CREATE TABLE IF NOT EXISTS project_asset_counters (
     project_id TEXT NOT NULL,

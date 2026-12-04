@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from domain.asset_types import AssetType, asset_type
 from domain.illustration import DetailLevel, IllustrationKind
 from domain.material import GROUPS, Material
 from domain.project_asset import (
@@ -24,6 +25,7 @@ from domain.project_asset import (
     KIND_PROP,
     VIEW_EXTREME_CLOSE,
     AssetArticulation,
+    AssetState,
     ProjectAsset,
 )
 
@@ -86,8 +88,8 @@ _EXTREME_CLOSE_TEXT = (
 
 @dataclass(frozen=True)
 class DrawingBuild:
-    """Yêu cầu dựng một hình: mức chi tiết và, với hình của tài sản dự án, loại, cỡ cảnh gần nhất, bộ phận
-    cử động và góc nhìn. Hình thư viện vẽ độc lập chỉ có mức chi tiết (`kind` rỗng, `views` rỗng).
+    """Yêu cầu dựng một hình: mức chi tiết và, với hình của tài sản dự án, loại, loại chi tiết (`type_id`),
+    cỡ cảnh gần nhất, bộ phận cử động, trạng thái và góc nhìn. Hình thư viện vẽ độc lập chỉ có mức chi tiết (`kind` rỗng, `views` rỗng).
 
     Dùng chung cho khối `{{build}}` của prompt bộ vẽ và cho bộ kiểm hình."""
 
@@ -96,6 +98,13 @@ class DrawingBuild:
     closest_view: str = ""
     articulation: tuple[AssetArticulation, ...] = ()
     views: tuple[str, ...] = ()
+    states: tuple[AssetState, ...] = ()
+    type_id: str = ""
+
+    @property
+    def state_ids(self) -> tuple[str, ...]:
+        """Mã các trạng thái, mỗi mã là một giá trị của prop `state`."""
+        return tuple(st.state_id for st in self.states)
 
     @property
     def parts(self) -> tuple[str, ...]:
@@ -107,23 +116,59 @@ def build_for_asset(asset: ProjectAsset) -> DrawingBuild:
     """Yêu cầu dựng của một tài sản dự án; mức chi tiết là mức máy tính từ hạng và cỡ cảnh gần nhất."""
     return DrawingBuild(
         detail=asset.detail_level, kind=asset.kind, closest_view=asset.closest_view,
-        articulation=asset.articulation, views=asset.views)
+        articulation=asset.articulation, views=asset.views, states=asset.states,
+        type_id=asset.type)
 
 
 def build_instruction(build: DrawingBuild) -> str:
-    """Khối `{{build}}`: các đoạn mức chi tiết, loại, bộ phận cử động, góc nhìn, chi tiết bề mặt theo thứ
-    tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
+    """Khối `{{build}}`: các đoạn mức chi tiết, loại, loại chi tiết, bộ phận cử động, trạng thái, góc nhìn,
+    chi tiết bề mặt theo thứ tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
     paragraphs = [_DETAIL_TEXT[build.detail]]
     if build.kind in _KIND_TEXT:
         paragraphs.append(_KIND_TEXT[build.kind])
+    found_type = asset_type(build.type_id)
+    if found_type is not None:
+        paragraphs.append(_type_text(found_type))
     if build.articulation:
         paragraphs.append("\n".join(
             [_ARTICULATION_HEAD, *(f"- {a.part} — điểm xoay: {a.pivot}" for a in build.articulation)]))
+    if build.states:
+        paragraphs.append(_states_text(build.states))
     if build.views:
         paragraphs.append(_views_text(build.views))
     if build.closest_view == VIEW_EXTREME_CLOSE:
         paragraphs.append(_EXTREME_CLOSE_TEXT)
     return "\n\n".join(paragraphs)
+
+
+def _type_text(found: AssetType) -> str:
+    """Đoạn loại chi tiết: nghĩa của loại và yêu cầu chuyển động mặc định của nó, lấy từ bộ loại."""
+    meaning = found.label[:1].lower() + found.label[1:]
+    return (
+        f"LOẠI CHI TIẾT: {found.type_id} — {meaning}. Khâu dựng chuyển động sẽ điều khiển hình theo yêu cầu "
+        f"của loại này: {found.layer_hints}. Dựng hình sao cho mỗi phần trong yêu cầu đó tách được: phần có "
+        "tên trong BỘ PHẬN CỬ ĐỘNG là <Part> đúng tên đó; phần khác vẫn vẽ thành khối hay nhóm riêng, không "
+        "hoà vào khối bên cạnh.")
+
+
+def _states_text(states: Sequence[AssetState]) -> str:
+    """Đoạn trạng thái: một trạng thái thì vẽ đúng trạng thái đó; nhiều trạng thái thì prop state với một
+    nhánh cho mỗi trạng thái. Mặc định là trạng thái đầu."""
+    first = states[0].state_id
+    if len(states) == 1:
+        return (
+            f"TRẠNG THÁI — component nhận prop state với một giá trị \"{first}\" (mặc định \"{first}\") "
+            f"và vẽ hình ở trạng thái: {states[0].description}.")
+    values = "|".join(f'"{st.state_id}"' for st in states)
+    lines = "\n".join(f"- {st.state_id} — {st.description}" for st in states)
+    return (
+        f"TRẠNG THÁI — component nhận prop state với các giá trị {values} (mặc định \"{first}\") và vẽ một "
+        f"nhánh riêng cho từng trạng thái:\n{lines}\n"
+        "Mọi nhánh là cùng một vật: cùng hộp vw × vh, cùng tỉ lệ, cùng màu, phần không đổi giữ đúng chỗ; chỉ "
+        "đổi điều mô tả của trạng thái nói. Mỗi <Part> và <Bone> có trong mọi nhánh với cùng name: bộ phận "
+        "bị che hay chưa hiện ở một trạng thái thì không vẽ phần đó, nhưng <Part> của nó vẫn có trong nhánh "
+        "với cùng name. state và angle là hai prop độc lập: mỗi góc nhìn có đủ mọi trạng thái. Trạng thái "
+        "chỉ đổi theo prop state, không đổi theo frame.")
 
 
 def _views_text(views: Sequence[str]) -> str:

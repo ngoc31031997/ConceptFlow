@@ -9,6 +9,7 @@ import {
   EXEMPLAR_FOLDER_ID,
   listIllustrationFolders,
   storyboardAssetPreviewUrl,
+  type AssetTypeCatalog,
   type IllustrationFolder,
   type StoryboardAsset,
   type StoryboardState,
@@ -18,6 +19,7 @@ import researchStyles from "../research/research.module.css";
 import { Button, Dialog, Select } from "../ui";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
+import { useAssetTypes } from "../../hooks/useAssetTypes";
 import { assetDrawRunPath, AssetDrawDialog, type AssetDrawKind } from "./StoryboardAssetDrawDialog";
 import { DRAW_ERROR_LABEL, StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
@@ -27,7 +29,9 @@ import {
   ASSET_DETAIL_LEVEL_LABELS,
   ASSET_KIND_LABELS,
   assetTierLabel,
+  assetTypeText,
   interactionText,
+  typeRequirementText,
   DEFAULT_LIBRARY_FOLDER,
   PROJECT_FOLDER_ID,
   allUnits,
@@ -85,9 +89,33 @@ function articulationText(asset: StoryboardAsset): string {
   return asset.articulation.length > 0 ? asset.articulation.map((a) => `${a.part} (${a.pivot})`).join(", ") : "—";
 }
 
-/** The preview of an asset: a turnaround sheet is wide, a single angle is square; either fits its box whole. */
+/** The states of an asset as tags; "—" when it has none. */
+function StateTags({ asset, testId }: { asset: StoryboardAsset; testId: string }) {
+  if (asset.states.length === 0) return <span data-testid={testId}>—</span>;
+  return (
+    <span className={styles.tags} data-testid={testId}>
+      {asset.states.map((s) => (
+        <span key={s.state_id} className={styles.tag} title={s.description}>
+          {s.state_id}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The type of an asset ("Đạo cụ · device") and the asset it is attached to, or "" for an asset with neither. */
+function typeLine(asset: StoryboardAsset, catalog: AssetTypeCatalog | null, assets: StoryboardAsset[]): string {
+  const parent = asset.parent_asset_id === "" ? "" : `gắn vào ${assets.find((a) => a.asset_id === asset.parent_asset_id)?.name ?? asset.parent_asset_id}`;
+  return [assetTypeText(asset, catalog), parent].filter((x) => x !== "").join(" · ");
+}
+
+/**
+ * The preview of an asset: a turnaround sheet (several angles) or a state grid (several states) is
+ * wide, a single drawing is square; either fits its box whole.
+ */
 function previewShape(asset: StoryboardAsset): string {
-  return asset.views.length > 1 ? styles.thumb : `${styles.thumb} ${styles.thumbSquare}`;
+  const sheet = asset.views.length > 1 || (asset.states.length > 1 && asset.kind !== "backdrop");
+  return sheet ? styles.thumb : `${styles.thumb} ${styles.thumbSquare}`;
 }
 
 /** Whether the system's AI is busy writing this asset's detail. */
@@ -103,6 +131,8 @@ interface AssetRowProps {
   asset: StoryboardAsset;
   /** Every asset of the list: an interaction names the asset it aims at from it. */
   assets: StoryboardAsset[];
+  /** The asset type catalog, or null while it loads or when it could not be read. */
+  catalog: AssetTypeCatalog | null;
   storyboard: StoryboardControls;
   readOnly: boolean;
   onEdit: () => void;
@@ -113,7 +143,7 @@ interface AssetRowProps {
  * One row of the asset list: what the asset is, which units it shows in,
  * whether its detail is written, and the actions that change the list entry.
  */
-function AssetRow({ projectId, asset, assets, storyboard, readOnly, onEdit, onDelete }: AssetRowProps) {
+function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onEdit, onDelete }: AssetRowProps) {
   const [detailing, setDetailing] = useState(false);
   const id = asset.asset_id;
   const testId = `sb-asset-${id}`;
@@ -121,6 +151,8 @@ function AssetRow({ projectId, asset, assets, storyboard, readOnly, onEdit, onDe
   const disabled = readOnly || storyboard.busy || storyboard.running !== null;
   const editDisabled = readOnly || storyboard.busy || busyOn !== null;
   const inUse = asset.used_by.length > 0;
+  const typeInfo = typeLine(asset, catalog, assets);
+  const requirement = typeRequirementText(asset, catalog);
 
   return (
     <tr data-testid={`sb-asset-row-${id}`}>
@@ -131,6 +163,11 @@ function AssetRow({ projectId, asset, assets, storyboard, readOnly, onEdit, onDe
         </div>
       </td>
       <td>
+        {typeInfo !== "" && (
+          <div className={styles.mono} data-testid={`${testId}-type`}>
+            {typeInfo}
+          </div>
+        )}
         <div data-testid={`${testId}-kind`}>{kindTier(asset)}</div>
         <div className={researchStyles.hint} data-testid={`${testId}-views`}>
           Góc: {viewsText(asset)}
@@ -139,6 +176,14 @@ function AssetRow({ projectId, asset, assets, storyboard, readOnly, onEdit, onDe
         <div className={researchStyles.hint} data-testid={`${testId}-parts`}>
           Bộ phận: {articulationText(asset)}
         </div>
+        {requirement !== "" && (
+          <p className={`${styles.notice} ${styles.noticeWarn}`} data-testid={`${testId}-requirement`}>
+            {requirement}.
+          </p>
+        )}
+      </td>
+      <td>
+        <StateTags asset={asset} testId={`${testId}-states`} />
       </td>
       <td>
         <span className={styles.tags} data-testid={`${testId}-units`}>
@@ -244,6 +289,7 @@ export function StoryboardAssetListSection({
   const [editing, setEditing] = useState<StoryboardAsset | "new" | null>(null);
   const [deleting, setDeleting] = useState<StoryboardAsset | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const { catalog, error: catalogError } = useAssetTypes();
   const items = state.assets.items;
   const disabled = readOnly || storyboard.busy || storyboard.running !== null;
   const approveBlocker = listApproveBlocker(state);
@@ -287,6 +333,7 @@ export function StoryboardAssetListSection({
                 <tr>
                   <th>Tên · mã · cảm giác</th>
                   <th>Loại · hạng · cỡ cảnh · chi tiết</th>
+                  <th>Trạng thái</th>
                   <th>Unit</th>
                   <th>Hình gốc</th>
                   <th>Chi tiết</th>
@@ -298,6 +345,7 @@ export function StoryboardAssetListSection({
                   <AssetRow
                     key={a.asset_id}
                     assets={items}
+                    catalog={catalog}
                     projectId={projectId}
                     asset={a}
                     storyboard={storyboard}
@@ -346,6 +394,8 @@ export function StoryboardAssetListSection({
         asset={editing === "new" || editing === null ? null : editing}
         unitIds={allUnits(state).map((u) => u.unit_id)}
         assets={state.assets.items}
+        catalog={catalog}
+        catalogError={catalogError}
         onSave={(fields) =>
           editing === "new" || editing === null
             ? storyboard.addAsset(fields)
@@ -381,7 +431,7 @@ export function StoryboardAssetListSection({
         impact={
           <p className={researchStyles.hint}>
             AI đọc ngôn ngữ hình ảnh, kế hoạch và chuỗi hình đã chốt cùng hình đã duyệt của thư
-            viện, và chỉ lập khung danh sách (tên, loại, hạng, hình gốc, unit); chi tiết từng tài
+            viện, và chỉ lập khung danh sách (tên, nhóm, loại, tài sản cha, hạng, cỡ cảnh, thao tác, góc nhìn, hình gốc, unit); chi tiết từng tài
             sản viết ở lượt sau. Tài sản giữ mã khi AI giữ nó; trường bạn đã sửa tay giữ nguyên; tài
             sản đang được shot dùng không bị bỏ. Danh sách về “Chờ duyệt”; tài sản không đổi không
             phải vẽ lại.
@@ -403,6 +453,8 @@ interface AssetCardProps {
   state: StoryboardState;
   storyboard: StoryboardControls;
   readOnly: boolean;
+  /** The asset type catalog, or null while it loads or when it could not be read. */
+  catalog: AssetTypeCatalog | null;
   /** Opens the drawing dialog of this asset on one of its three turns. */
   onDraw: (kind: AssetDrawKind) => void;
 }
@@ -424,6 +476,7 @@ function AssetCard({
   state,
   storyboard,
   readOnly,
+  catalog,
   onDraw,
 }: AssetCardProps) {
   const id = asset.asset_id;
@@ -438,7 +491,8 @@ function AssetCard({
   const itemPending = storyboard.isPending(pendingKey);
   const disabled = readOnly || storyboard.busy || storyboard.running !== null || itemPending;
   const editDisabled = readOnly || storyboard.busy || busyOn !== null || itemPending;
-  const drawReason = drawBlocker(asset, state);
+  const drawReason = drawBlocker(asset, state, catalog);
+  const typeInfo = typeLine(asset, catalog, state.assets.items);
   const ai = useAiRuns();
   // A drawing turn whose code could not be read stays open until the Creator resends it with its
   // error, redraws it or drops it; the card names the error and opens that turn.
@@ -486,10 +540,24 @@ function AssetCard({
           </div>
         )}
         <dl className={styles.kv}>
+          {typeInfo !== "" && (
+            <>
+              <dt>Nhóm · loại</dt>
+              <dd data-testid={`${testId}-type`}>{typeInfo}</dd>
+            </>
+          )}
           <dt>Loại · hạng</dt>
           <dd>{kindTier(asset)}</dd>
           <dt>Góc</dt>
           <dd>{viewsText(asset)}</dd>
+          {asset.states.length > 0 && (
+            <>
+              <dt>Trạng thái</dt>
+              <dd>
+                <StateTags asset={asset} testId={`${testId}-states`} />
+              </dd>
+            </>
+          )}
           <dt>Shot dùng</dt>
           <dd>{inUse ? `${asset.used_by.length} shot` : "Chưa shot nào"}</dd>
         </dl>
@@ -608,6 +676,12 @@ function AssetCard({
             />
           )}
           <dl className={styles.kv}>
+            {typeInfo !== "" && (
+              <>
+                <dt>Nhóm · loại</dt>
+                <dd data-testid={`${testId}-info-type`}>{typeInfo}</dd>
+              </>
+            )}
             <dt>Loại · hạng</dt>
             <dd data-testid={`${testId}-info-kind`}>{kindTier(asset)}</dd>
             <dt>Góc nhìn</dt>
@@ -619,6 +693,16 @@ function AssetCard({
             <dt>Bộ phận cử động</dt>
             <dd data-testid={`${testId}-info-parts`}>{articulationText(asset)}</dd>
             <dt>Trạng thái</dt>
+            <dd data-testid={`${testId}-info-states`}>
+              {asset.states.length > 0
+                ? asset.states.map((s) => `${s.state_id}: ${s.description}`).join("; ")
+                : "—"}
+            </dd>
+            <dt>Quy tắc áp dụng</dt>
+            <dd data-testid={`${testId}-info-rules`}>
+              {asset.visual_rule_refs.length > 0 ? asset.visual_rule_refs.join(", ") : "—"}
+            </dd>
+            <dt>Duyệt</dt>
             <dd>
               <AssetStatusChip status={asset.status} testId={`${testId}-detail-status`} />
             </dd>
@@ -628,10 +712,10 @@ function AssetCard({
             <dd>{asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}</dd>
             <dt>Không gợi ý</dt>
             <dd>{asset.must_not_imply.length > 0 ? asset.must_not_imply.join("; ") : "—"}</dd>
-            <dt>Màu · biểu cảm</dt>
+            <dt>{asset.states.length === 0 && asset.expressions.length > 0 ? "Màu · biểu cảm" : "Màu"}</dt>
             <dd data-testid={`${testId}-tokens`}>
               {asset.palette_tokens.length > 0 ? asset.palette_tokens.join(", ") : "—"}
-              {asset.expressions.length > 0 ? ` · ${asset.expressions.join(", ")}` : ""}
+              {asset.states.length === 0 && asset.expressions.length > 0 ? ` · ${asset.expressions.join(", ")}` : ""}
             </dd>
             <dt>Shot dùng</dt>
             <dd>{inUse ? asset.used_by.join(", ") : "Chưa shot nào"}</dd>
@@ -719,7 +803,8 @@ export function StoryboardAssetDrawSection({
   const [folders, setFolders] = useState<IllustrationFolder[]>([]);
   const [foldersError, setFoldersError] = useState<string | null>(null);
   const [session, setSession] = useState<DrawSession | null>(null);
-  const toDraw = assetsToDraw(state);
+  const { catalog } = useAssetTypes();
+  const toDraw = assetsToDraw(state, catalog);
   const drawn = state.assets.items.filter((a) => a.status === "drawn");
   const disabled = readOnly || storyboard.busy || storyboard.running !== null || session !== null;
   const drawing = session ? state.assets.items.find((a) => a.asset_id === session.assetId) : undefined;
@@ -779,6 +864,7 @@ export function StoryboardAssetDrawSection({
             state={state}
             storyboard={storyboard}
             readOnly={readOnly}
+            catalog={catalog}
             onDraw={(kind) => setSession({ assetId: a.asset_id, kind, rest: [] })}
           />
         ))}

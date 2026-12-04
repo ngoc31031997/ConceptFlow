@@ -22,7 +22,7 @@ func ReviewBeats(in StoryboardInput, units map[string]UnitShots) []ReviewBeat {
 			beat.UnitIDs = append(beat.UnitIDs, u.UnitID)
 			for _, sh := range units[u.UnitID].Shots {
 				beat.ShotIDs = append(beat.ShotIDs, sh.ShotID)
-				used := append(append([]string{}, sh.AssetRefs...), sh.Composition.Subject, sh.Composition.MainObject)
+				used := append(AssetRefIDs(sh.AssetRefs), sh.Composition.Subject, sh.Composition.MainObject)
 				for _, id := range used {
 					if IsAssetID(id) && !seen[id] {
 						seen[id] = true

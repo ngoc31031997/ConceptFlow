@@ -22,25 +22,25 @@ func TestParseShotFixReply(t *testing.T) {
 	}{
 		"valid layout": {shotFixBody(comp, both), ShotFix{
 			Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"},
-			AssetRefs:   []string{astAstronaut, astBlackHole},
+			AssetRefs:   RefsOf(astAstronaut, astBlackHole),
 		}},
 		"split_screen becomes the two halves": {
 			shotFixBody(strings.NewReplacer("lower_left", "split_screen", "upper_right", "split_screen", "wide", "comparison").Replace(comp), both),
 			ShotFix{
 				Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "split_left", MainObject: astBlackHole, MainObjectPosition: "split_right", CameraView: "comparison"},
-				AssetRefs:   []string{astAstronaut, astBlackHole},
+				AssetRefs:   RefsOf(astAstronaut, astBlackHole),
 			},
 		},
 		"angles among the views are kept": {
 			shotFixBody(strings.Replace(comp, `"camera_view"`, `"subject_angle":"side","main_object_angle":"front","camera_view"`, 1), both),
 			ShotFix{
 				Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", SubjectAngle: "side", MainObject: astBlackHole, MainObjectPosition: "upper_right", MainObjectAngle: "front", CameraView: "wide"},
-				AssetRefs:   []string{astAstronaut, astBlackHole},
+				AssetRefs:   RefsOf(astAstronaut, astBlackHole),
 			},
 		},
 		"free-name subject needs no asset": {
 			shotFixBody(`{"subject":"Người xem","subject_position":"lower_left","main_object":"","main_object_position":"","camera_view":"medium"}`, `[]`),
-			ShotFix{Composition: ShotComposition{Subject: "Người xem", SubjectPosition: "lower_left", CameraView: "medium"}, AssetRefs: []string{}},
+			ShotFix{Composition: ShotComposition{Subject: "Người xem", SubjectPosition: "lower_left", CameraView: "medium"}, AssetRefs: RefsOf()},
 		},
 	}
 	for name, c := range valid {
@@ -82,17 +82,17 @@ func TestApplyShotFix(t *testing.T) {
 	stored := Shot{
 		ShotID: "SH-004", ScriptRefs: []string{"b2.1"}, ShotPurpose: "so sánh",
 		Composition:   ShotComposition{Subject: astAstronaut, SubjectPosition: "center", MainObject: astBlackHole, MainObjectPosition: "center", CameraView: "wide"},
-		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: []string{astAstronaut, astBlackHole},
+		ActionSummary: "hai cảnh", OnScreenText: []ShotLabel{{Text: "Góc nhìn A", Target: astBlackHole, Style: LabelStyleSign}}, AssetRefs: RefsOf(astAstronaut, astBlackHole),
 		Notes: []string{"tay"}, Status: UnitApproved,
 	}
 	fixedComp := ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", MainObject: astBlackHole, MainObjectPosition: "upper_right", CameraView: "wide"}
-	fix := ShotFix{Composition: fixedComp, AssetRefs: []string{astBlackHole, astAstronaut}}
+	fix := ShotFix{Composition: fixedComp, AssetRefs: RefsOf(astBlackHole, astAstronaut)}
 
 	cases := map[string]struct {
 		creatorFields []string
 		fix           ShotFix
 		wantComp      ShotComposition
-		wantRefs      []string
+		wantRefs      []AssetRef
 		wantKept      []string
 		wantErr       bool
 	}{
@@ -110,7 +110,7 @@ func TestApplyShotFix(t *testing.T) {
 		},
 		"the Creator's composition and the AI's refs do not fit": {
 			creatorFields: []string{"SH-004.composition"},
-			fix:           ShotFix{Composition: ShotComposition{Subject: "Người xem", SubjectPosition: "center", CameraView: "medium"}, AssetRefs: []string{}},
+			fix:           ShotFix{Composition: ShotComposition{Subject: "Người xem", SubjectPosition: "center", CameraView: "medium"}, AssetRefs: RefsOf()},
 			wantErr:       true,
 		},
 	}

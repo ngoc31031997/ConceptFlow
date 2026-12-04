@@ -81,6 +81,7 @@ Lỗi `{"error":"…"}`: `400` khi sai luật (thông báo nêu trường sai, v
 |---|---|---|
 | authoring-service | `GET /internal/v1/authoring/{id}/script-versions/latest` | [`script-lock-v1.md`](script-lock-v1.md) |
 | rendering | `GET /v1/fonts` → `{"fonts":[…],"default":"…"}` (danh sách font cho phần Chữ của bước 8; lỗi, JSON sai hoặc danh sách trống là lỗi có tên rendering) | [`visual-concept-v1.md`](visual-concept-v1.md) |
+| rendering | `GET /v1/asset-types` → `{"groups":[…],"types":[…]}` (danh mục loại tài sản của bước 11, đọc khi kiểm tài sản; danh mục trống hay lỗi là lỗi có tên rendering, không dùng danh mục dự phòng) | [`asset-types-v1.md`](asset-types-v1.md) |
 | llm-service | `POST /v1/chat`, `POST /v1/chat/external` | [`llm-chat-v1.md`](llm-chat-v1.md) |
 | llm-service | `GET /internal/v1/prompts/{role}`, `PUT /internal/v1/prompts/system` (owner `visual`, lúc khởi động, thử lại với quãng nghỉ tăng dần), `GET /internal/v1/step-models`, `GET /internal/v1/models` | [`prompt-library-v1.md`](prompt-library-v1.md) |
 

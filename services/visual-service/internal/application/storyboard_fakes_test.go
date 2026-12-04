@@ -82,6 +82,7 @@ func (k fakeKits) KitOfProject(context.Context, string) (ReferenceKitResult, err
 
 // fakeRendering is rendering's step 11 API in memory.
 type fakeRendering struct {
+	catalog  domain.AssetCatalog
 	assets   []ProjectAsset
 	library  []LibraryDrawing
 	nextNum  map[string]int
@@ -103,7 +104,29 @@ type fakeRendering struct {
 	refuseApply bool
 }
 
-func newFakeRendering() *fakeRendering { return &fakeRendering{nextNum: map[string]int{}} }
+func newFakeRendering() *fakeRendering {
+	return &fakeRendering{nextNum: map[string]int{}, catalog: testCatalog()}
+}
+
+// testCatalog is a small asset catalog: a character and a device that need
+// moving parts, an everyday object, a component and a backdrop.
+func testCatalog() domain.AssetCatalog {
+	return domain.AssetCatalog{
+		Groups: []domain.AssetGroup{{GroupID: "character", Label: "Nhân vật"}, {GroupID: "prop", Label: "Đạo cụ"}, {GroupID: "setting", Label: "Bối cảnh"}},
+		Types: []domain.AssetType{
+			{TypeID: "human", GroupID: "character", Kind: domain.AssetKindCharacter, Label: "Người", NeedsArticulation: true, NeedsStates: true, LayerHints: "xương"},
+			{TypeID: "mascot", GroupID: "character", Kind: domain.AssetKindCharacter, Label: "Nhân vật hoá", NeedsStates: true},
+			{TypeID: "device", GroupID: "prop", Kind: domain.AssetKindProp, Label: "Máy", NeedsArticulation: true, NeedsStates: true},
+			{TypeID: "everyday_object", GroupID: "prop", Kind: domain.AssetKindProp, Label: "Vật thường ngày"},
+			{TypeID: domain.AssetTypeComponent, GroupID: "prop", Kind: domain.AssetKindProp, Label: "Bộ phận", NeedsStates: true},
+			{TypeID: "backdrop", GroupID: "setting", Kind: domain.AssetKindBackdrop, Label: "Phông nền"},
+		},
+	}
+}
+
+func (r *fakeRendering) AssetTypes(context.Context) (domain.AssetCatalog, error) {
+	return r.catalog, nil
+}
 
 func (r *fakeRendering) find(id string) (int, error) {
 	for i, a := range r.assets {
@@ -122,7 +145,8 @@ func (r *fakeRendering) CreateAsset(_ context.Context, _ string, in AssetInput) 
 	name := strings.ToUpper(in.Name)
 	r.nextNum[name]++
 	a := ProjectAsset{StoryboardAsset: domain.StoryboardAsset{AssetID: fmt.Sprintf("AST-%s-%03d", name, r.nextNum[name]), ConceptID: in.ConceptID,
-		Name: in.Name, Kind: in.Kind, Tier: in.Tier, Portrayal: in.Portrayal, MustNotImply: in.MustNotImply, PaletteTokens: in.PaletteTokens,
+		Name: in.Name, Kind: in.Kind, Group: in.Group, Type: in.Type, ParentAssetID: in.ParentAssetID, VisualRuleRefs: in.VisualRuleRefs,
+		States: in.States, Tier: in.Tier, Portrayal: in.Portrayal, MustNotImply: in.MustNotImply, PaletteTokens: in.PaletteTokens,
 		Expressions: in.Expressions, BaseIllustrationID: in.BaseIllustrationID, Units: in.Units, Status: domain.AssetPlanned,
 		ClosestView: in.ClosestView, Interactions: in.Interactions, Views: in.Views, Articulation: in.Articulation}, ToLibrary: in.ToLibrary}
 	if a.ClosestView == "" {
@@ -142,6 +166,7 @@ func (r *fakeRendering) UpdateAsset(_ context.Context, _ string, id string, in A
 	}
 	a := r.assets[i]
 	a.ConceptID, a.Name, a.Kind, a.Tier, a.Portrayal = in.ConceptID, in.Name, in.Kind, in.Tier, in.Portrayal
+	a.Group, a.Type, a.ParentAssetID, a.VisualRuleRefs, a.States = in.Group, in.Type, in.ParentAssetID, in.VisualRuleRefs, in.States
 	a.MustNotImply, a.PaletteTokens, a.Expressions, a.BaseIllustrationID = in.MustNotImply, in.PaletteTokens, in.Expressions, in.BaseIllustrationID
 	a.Units, a.ToLibrary, a.LibraryFolderID = in.Units, in.ToLibrary, in.LibraryFolderID
 	a.ClosestView, a.Interactions, a.Views, a.Articulation = in.ClosestView, in.Interactions, in.Views, in.Articulation

@@ -9,7 +9,7 @@ import pytest
 from adapters.rendering.illustration_previewer import IllustrationPreviewError
 from application.preview_illustration import PreviewIllustrationUseCase
 from domain.kits import load_skeletons, load_vocabulary
-from tests.domain.test_illustration_style import ANGLED, CLEAN, with_parts
+from tests.domain.test_illustration_style import ANGLED, CLEAN, STATED, with_parts
 from tests.kit_fixtures import phatsang_kit
 
 PROJECT = Path(__file__).resolve().parents[2] / "remotion_project"
@@ -28,15 +28,17 @@ class FakeTs:
 class FakePreviewer:
     def __init__(self, materials=("matte",), error=None):
         self.names, self.error, self.previews, self.views = materials, error, 0, None
+        self.states = None
 
     def materials(self):
         if self.error:
             raise self.error
         return [{"name": n} for n in self.names]
 
-    def preview(self, kit, name, code, props, gif, kind, views=()):
+    def preview(self, kit, name, code, props, gif, kind, views=(), states=()):
         self.previews += 1
         self.views = views
+        self.states = states
 
         class Out:
             ok, png, gif, error = True, "cG5n", "", ""
@@ -99,3 +101,42 @@ def test_a_backdrop_with_several_views_renders_its_first_view_and_warns_about_th
     assert out.ok and previewer.views == ("front",)
     assert out.warnings == [{"message": "ảnh xem trước nền chỉ dựng góc front; các góc side, top không có "
                                         "trong ảnh", "line": None}]
+
+
+def test_a_figure_with_several_states_is_rendered_as_a_grid_of_those_states_at_the_main_angle():
+    previewer = FakePreviewer()
+    out = use_case(previewer).run(phatsang_kit(), "Blob", STATED, states=("closed", "open"))
+    assert out.ok and previewer.states == ("closed", "open") and out.warnings == []
+    assert previewer.views == ()
+
+
+def test_a_drawing_missing_a_state_is_refused_before_tsc_and_names_it():
+    ts, previewer = FakeTs(), FakePreviewer()
+    out = use_case(previewer, ts).run(phatsang_kit(), "Blob", CLEAN, states=("closed", "open"))
+    assert not out.ok and ts.seen == [] and previewer.previews == 0
+    assert out.diagnostics[0]["message"].startswith("[G2] hình cần 2 trạng thái (closed, open)")
+
+
+def test_several_states_with_several_angles_warn_that_only_the_main_angle_is_drawn():
+    previewer = FakePreviewer()
+    both = STATED.replace(
+        "state = 'closed',", "state = 'closed', angle = 'front',").replace(
+        "state?: 'closed' | 'open'", "state?: 'closed' | 'open'; angle?: 'front' | 'side'").replace(
+        "{state === 'open'", "{angle === 'side' ? <g /> : null}{state === 'open'")
+    out = use_case(previewer).run(
+        phatsang_kit(), "Blob", both, views=("front", "side"), states=("closed", "open"))
+    assert out.ok and previewer.states == ("closed", "open") and previewer.views == ("front", "side")
+    assert out.warnings == [{
+        "message": "lưới 2 trạng thái chỉ dựng ở góc front; các góc side không có trong ảnh", "line": None}]
+
+
+def test_a_backdrop_drops_its_states_and_warns():
+    previewer = FakePreviewer()
+    out = use_case(previewer).run(phatsang_kit(), "Tooth", "", kind="backdrop", states=("day", "night"))
+    assert out.ok and previewer.states == ()
+    assert out.warnings == [{"message": "ảnh xem trước nền không dựng trạng thái (day, night)", "line": None}]
+
+
+def test_a_drawing_without_states_is_rendered_without_the_state_prop():
+    previewer = FakePreviewer()
+    assert use_case(previewer).run(phatsang_kit(), "Blob", CLEAN).ok and previewer.states == ()

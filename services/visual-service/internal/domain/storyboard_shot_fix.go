@@ -6,14 +6,14 @@ package domain
 // ShotFix is the layout the AI wrote for one shot, checked, not yet stored.
 type ShotFix struct {
 	Composition ShotComposition `json:"composition"`
-	AssetRefs   []string        `json:"asset_refs"`
+	AssetRefs   []AssetRef      `json:"asset_refs"`
 }
 
 // shotFixReply is the reply as the AI writes it. Both keys are pointers so a
 // reply that leaves one out is told apart from one that writes it empty.
 type shotFixReply struct {
 	Composition *ShotComposition `json:"composition"`
-	AssetRefs   *[]string        `json:"asset_refs"`
+	AssetRefs   *[]AssetRef      `json:"asset_refs"`
 }
 
 // ParseShotFixReply reads the AI's layout fix of one shot. It returns the
@@ -39,7 +39,7 @@ func ParseShotFixReply(raw []byte, approvedAssets map[string]StoryboardAsset) (S
 	if err != nil {
 		return ShotFix{}, unreadable("%v", err)
 	}
-	return ShotFix{Composition: comp, AssetRefs: nonNil(*r.AssetRefs)}, nil
+	return ShotFix{Composition: comp, AssetRefs: nonNilRefs(*r.AssetRefs)}, nil
 }
 
 // ApplyShotFix puts the fixed layout into the stored shot sh. Only Composition

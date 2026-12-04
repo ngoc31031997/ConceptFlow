@@ -20,13 +20,35 @@ func defaultClosestView(tier string) string {
 	return domain.ShotSizeMedium
 }
 
+// applyAssetType makes the kind and group of in follow its type. An asset with
+// no type has no group. It refuses a type outside the catalog, and a kind the
+// Creator wrote (kindWritten) that is not the kind of the type.
+func applyAssetType(in *AssetInput, kindWritten bool, catalog domain.AssetCatalog) error {
+	if in.Type == "" {
+		in.Group = ""
+		return nil
+	}
+	t, ok := catalog.Type(in.Type)
+	switch {
+	case !ok:
+		return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, catalog.TypeProblem(in.Type, ""))
+	case kindWritten && in.Kind != t.Kind:
+		return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, catalog.TypeProblem(in.Type, in.Kind))
+	}
+	in.Kind, in.Group = t.Kind, t.GroupID
+	return nil
+}
+
 // checkAssetInput refuses an asset the Creator wrote when its kind, closest
-// view, interactions, views or articulation are outside what rendering takes:
-// a kind or closest view that is not in its vocabulary, an interaction with an
-// unknown verb, an empty part or a target that is neither "" nor an asset of
-// the project, views that are empty, unknown or repeated, and a moving part
-// without a name or a pivot.
-func checkAssetInput(in AssetInput, assets []ProjectAsset) error {
+// view, interactions, views, articulation, parent, visual rule refs or states
+// are outside what rendering takes: a kind or closest view that is not in its
+// vocabulary, an interaction with an unknown verb, an empty part or a target
+// that is neither "" nor an asset of the project, views that are empty, unknown
+// or repeated, a moving part without a name or a pivot, a parent that is not
+// another asset of the project or closes a loop of parents (selfID is the asset
+// being written, "" for a new one), a visual rule ref outside validRules, and
+// states that are malformed or repeated.
+func checkAssetInput(in AssetInput, assets []ProjectAsset, selfID string, validRules map[string]bool) error {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, fmt.Sprintf(format, a...))
 	}
@@ -58,6 +80,56 @@ func checkAssetInput(in AssetInput, assets []ProjectAsset) error {
 		if strings.TrimSpace(a.Part) == "" || strings.TrimSpace(a.Pivot) == "" {
 			return bad("mỗi bộ phận cử động cần part và pivot không trống")
 		}
+	}
+	if in.ParentAssetID != "" {
+		if err := checkParent(in.ParentAssetID, selfID, assets); err != nil {
+			return bad("%v", err)
+		}
+	}
+	if p := domain.RuleRefsProblem(in.VisualRuleRefs, validRules); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.StatesProblem(in.States); p != "" {
+		return bad("%s", p)
+	}
+	return nil
+}
+
+// checkParent refuses a parent that is not an asset of the project other than
+// selfID, or whose own parents lead back to selfID.
+func checkParent(parentID, selfID string, assets []ProjectAsset) error {
+	byID := make(map[string]ProjectAsset, len(assets))
+	for _, a := range assets {
+		byID[a.AssetID] = a
+	}
+	if _, ok := byID[parentID]; !ok {
+		return fmt.Errorf("parent_asset_id «%s» không phải mã tài sản của dự án", parentID)
+	}
+	if selfID == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	for id := parentID; id != ""; id = byID[id].ParentAssetID {
+		if id == selfID {
+			return fmt.Errorf("parent_asset_id «%s» tạo vòng cha con với %s", parentID, selfID)
+		}
+		if seen[id] {
+			return nil
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// checkShotStates refuses a shot whose asset references give an asset a state it
+// does not have. An empty state is the asset's first state.
+func checkShotStates(refs []domain.AssetRef, assets []ProjectAsset) error {
+	byID := make(map[string]domain.StoryboardAsset, len(assets))
+	for _, a := range assets {
+		byID[a.AssetID] = a.StoryboardAsset
+	}
+	if p := domain.RefsStateProblem(refs, byID); p != "" {
+		return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, p)
 	}
 	return nil
 }

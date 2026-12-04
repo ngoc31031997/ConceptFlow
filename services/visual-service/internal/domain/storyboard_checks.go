@@ -10,13 +10,15 @@ import (
 // IDs of the machine checks of step 11. The m-shot checks block approving a shot
 // and locking; the others are warnings the Creator can accept with a reason.
 // CheckAssetClosestView is a soft warning that blocks neither approving nor
-// locking (see ADR-0057).
+// locking (see ADR-0057). CheckAssetSpec is a warning about the type, parent and
+// visual rule refs of the assets.
 const (
 	CheckShotUnit   = "m-shot-unit"
 	CheckShotScript = "m-shot-script"
 	CheckShotAssets = "m-shot-assets"
 	CheckShotEnum   = "m-shot-enum"
 	CheckShotAngle  = "m-shot-angle"
+	CheckShotState  = "m-shot-state"
 	CheckShotText   = "m-shot-text"
 	CheckShotFrame  = "m-shot-frame"
 
@@ -24,6 +26,7 @@ const (
 	CheckUnitCover        = "m-unit-cover"
 	CheckAssetCount       = "m-asset-count"
 	CheckAssetClosestView = "m-asset-closest-view"
+	CheckAssetSpec        = "m-asset-spec"
 )
 
 // IsBlockingCheck reports whether a failing check of step 11 cannot be accepted.
@@ -72,13 +75,18 @@ func CheckShot(sh Shot, ctx ShotContext) []ShotProblem {
 			add(CheckShotScript, "%s phủ câu %s không thuộc unit", sh.ShotID, r)
 		}
 	}
-	for _, id := range sh.AssetRefs {
-		a, ok := ctx.Assets[id]
+	for _, ref := range sh.AssetRefs {
+		a, ok := ctx.Assets[ref.AssetID]
 		switch {
 		case !ok:
-			add(CheckShotAssets, "%s dùng tài sản %s không có", sh.ShotID, id)
+			add(CheckShotAssets, "%s dùng tài sản %s không có", sh.ShotID, ref.AssetID)
 		case a.Status != AssetApproved:
-			add(CheckShotAssets, "%s dùng tài sản %s chưa duyệt", sh.ShotID, id)
+			add(CheckShotAssets, "%s dùng tài sản %s chưa duyệt", sh.ShotID, ref.AssetID)
+		}
+		if ok {
+			if p := refStateProblem(ref, a, false); p != "" {
+				add(CheckShotState, "%s: %s", sh.ShotID, p)
+			}
 		}
 	}
 	for _, msg := range compositionProblems(sh.Composition) {
@@ -182,7 +190,7 @@ func PlacedShotSize(cameraView, tier string) string {
 func ShotWarnings(sh Shot, ctx ShotContext) []ShotProblem {
 	var out []ShotProblem
 	for _, ref := range []string{sh.Composition.Subject, sh.Composition.MainObject} {
-		if ref == "" || !contains(sh.AssetRefs, ref) {
+		if ref == "" || !hasRef(sh.AssetRefs, ref) {
 			continue
 		}
 		a, ok := ctx.Assets[ref]
@@ -213,6 +221,9 @@ type StoryboardState struct {
 	Kit json.RawMessage
 	// Review is the review of the whole storyboard.
 	Review ReviewState
+	// AssetTypes is the catalog of asset types, which the type of an asset is
+	// checked against.
+	AssetTypes AssetCatalog
 }
 
 // AssetMap returns the assets by id.
@@ -271,7 +282,7 @@ func (st StoryboardState) unitOrder(in StoryboardInput) []string {
 }
 
 // StoryboardChecks are the checks of the whole storyboard, worked out on every
-// read and never stored: the seven blocking m-shot checks, then the four warnings.
+// read and never stored: the eight blocking m-shot checks, then the five warnings.
 // Detail names what fails; a Creator's acceptance of a warning holds while Detail
 // stays the same.
 func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
@@ -298,8 +309,8 @@ func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
 			for _, r := range sh.ScriptRefs {
 				covered[r] = true
 			}
-			for _, id := range sh.AssetRefs {
-				uses[id]++
+			for _, ref := range sh.AssetRefs {
+				uses[ref.AssetID]++
 			}
 		}
 		if pu, ok := in.planUnit(unitID); ok {
@@ -314,6 +325,7 @@ func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
 			}
 		}
 	}
+	specProblems := AssetSpecProblems(st.Assets, st.AssetTypes, in.VisualRuleRefs())
 	var unused, single []string
 	for _, a := range st.Assets {
 		if a.Status != AssetApproved {
@@ -344,6 +356,7 @@ func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
 		mk(CheckShotAssets, "Shot chỉ dùng tài sản đã duyệt"),
 		mk(CheckShotEnum, "Vị trí và góc máy thuộc danh sách cho phép"),
 		mk(CheckShotAngle, "Góc nhìn của hình nằm trong views của tài sản"),
+		mk(CheckShotState, "Trạng thái của tài sản trong shot nằm trong states của tài sản"),
 		mk(CheckShotText, "Nhãn chữ gắn đúng vật trong khung"),
 		mk(CheckShotFrame, "Mỗi shot có ảnh khung và ảnh không cũ"),
 		warn(CheckAssetUnused, "Mỗi tài sản đã duyệt được ít nhất một shot dùng", unused, func(l []string) string {
@@ -356,6 +369,9 @@ func StoryboardChecks(in StoryboardInput, st StoryboardState) []MachineCheck {
 			return "chỉ một shot dùng: " + strings.Join(l, ", ")
 		}),
 		mk(CheckAssetClosestView, "Shot không đưa tài sản vào gần hơn cỡ cảnh gần nhất của nó"),
+		warn(CheckAssetSpec, "Type, tài sản cha và mục quy tắc của mỗi tài sản có thật và khớp nhau", specProblems, func(l []string) string {
+			return strings.Join(l, "; ")
+		}),
 	}
 }
 

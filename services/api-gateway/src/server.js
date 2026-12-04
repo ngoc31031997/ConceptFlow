@@ -16,6 +16,7 @@ const { channelAssetsRouter } = require('./routes/channelAssets');
 const { promptsRouter } = require('./routes/prompts');
 const { llmCallsRouter } = require('./routes/llmCalls');
 const { fontsRouter } = require('./routes/fonts');
+const { assetTypesRouter } = require('./routes/assetTypes');
 const { illustrationsRouter } = require('./routes/illustrations');
 const { referenceStylesRouter } = require('./routes/referenceStyles');
 const { authRouter } = require('./routes/auth');
@@ -56,7 +57,7 @@ function main() {
   const authoringAiClient = createHttpClient(config.authoringServiceUrl, { timeoutMs: 0 });
   // The call log and its statistics are llm-service's own.
   const llmClient = createHttpClient(config.llmServiceUrl);
-  // The fonts videos can use are listed by rendering; a quick lookup, short timeout.
+  // The fonts videos can use and the asset type catalog are listed by rendering; a quick lookup, short timeout.
   const renderingClient = createHttpClient(config.renderingUrl, { timeoutMs: 5_000 });
   // Drawing, previews and stills wait on a render or a model: no gateway timeout.
   const renderingAiClient = createHttpClient(config.renderingUrl, { timeoutMs: 0 });
@@ -89,6 +90,7 @@ function main() {
   app.use(promptsRouter(authoringClient, llmClient));
   app.use(llmCallsRouter(llmClient));
   app.use(fontsRouter(renderingClient));
+  app.use(assetTypesRouter(renderingClient));
   app.use(illustrationsRouter(renderingClient, renderingAiClient, config.sharedDir));
   app.use(referenceStylesRouter(visualClient));
   app.use(authRouter(publisherClient));

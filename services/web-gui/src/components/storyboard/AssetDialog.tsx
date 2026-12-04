@@ -9,9 +9,11 @@ import {
   detailEnough,
   listIllustrations,
   type Illustration,
+  type AssetTypeCatalog,
   type StoryboardArticulation,
   type StoryboardAsset,
   type StoryboardAssetKind,
+  type StoryboardAssetState,
   type StoryboardAssetTier,
   type StoryboardAssetView,
   type StoryboardClosestView,
@@ -27,6 +29,25 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The tiers in the order the select lists them. */
 const TIERS: StoryboardAssetTier[] = ["hero", "support", "background"];
+
+/** A state id: lowercase English words joined by underscores, as the server reads it. */
+const STATE_ID_PATTERN = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+/** The type that is a part attached to another asset; it always names that asset as its parent. */
+const COMPONENT_TYPE = "component";
+
+/** Why a list of states cannot be saved, or "" when it can: an id outside snake_case, an id written twice or an empty description. */
+function statesProblem(states: StoryboardAssetState[]): string {
+  const seen = new Set<string>();
+  for (const st of states) {
+    const id = st.state_id.trim();
+    if (!STATE_ID_PATTERN.test(id)) return `Mã trạng thái «${id}» phải là chữ thường tiếng Anh không dấu nối bằng gạch dưới.`;
+    if (seen.has(id)) return `Mã trạng thái «${id}» bị ghi hai lần.`;
+    if (st.description.trim() === "") return `Trạng thái «${id}» thiếu mô tả.`;
+    seen.add(id);
+  }
+  return "";
+}
 
 /** A new interaction row: the first verb, aimed at nothing, with no part named yet. */
 const BLANK_INTERACTION: StoryboardInteraction = { verb: "grip", target: "", part: "" };
@@ -46,6 +67,7 @@ const REDRAW_FIELDS = [
   "expressions",
   "base_illustration_id",
   "units",
+  "states",
 ];
 
 interface AssetDialogProps {
@@ -57,20 +79,30 @@ interface AssetDialogProps {
   unitIds: string[];
   /** Every asset of the project: what an interaction's target is picked from (the asset itself is left out). */
   assets: StoryboardAsset[];
+  /** The asset type catalog; null while it loads or when it could not be read. */
+  catalog: AssetTypeCatalog | null;
+  /** Why the catalog could not be read; "" otherwise. */
+  catalogError: string;
   /** Stores the fields; a throw is shown in the dialog and keeps it open. */
   onSave: (fields: Record<string, unknown>) => Promise<void>;
 }
 
 /**
- * Add or edit one asset by hand: its name, what it is, how near the camera comes, the
- * angles it is drawn from, what it does to other assets, the parts that move, how it should
- * feel and what it must not suggest. A backdrop is drawn from one angle only. An edit sends only the fields the Creator changed, so only
+ * Add or edit one asset by hand: its name, its group and type (which fix its kind), the asset it is
+ * attached to, how near the camera comes, the angles it is drawn from, what it does to other assets,
+ * the parts that move, the states it is drawn in, the visual rules it follows, how it should feel and
+ * what it must not suggest. A backdrop is drawn from one angle only. An edit sends only the fields the Creator changed, so only
  * those become the Creator's and survive the AI listing the assets again.
  */
-export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: AssetDialogProps) {
+export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, catalogError, onSave }: AssetDialogProps) {
   const [name, setName] = useState("");
   const [conceptId, setConceptId] = useState("");
   const [kind, setKind] = useState<StoryboardAssetKind>("character");
+  const [group, setGroup] = useState("");
+  const [type, setType] = useState("");
+  const [parent, setParent] = useState("");
+  const [ruleRefs, setRuleRefs] = useState("");
+  const [states, setStates] = useState<StoryboardAssetState[]>([]);
   const [tier, setTier] = useState<StoryboardAssetTier>("support");
   const [closestView, setClosestView] = useState<StoryboardClosestView>("medium");
   const [views, setViews] = useState<StoryboardAssetView[]>(["front"]);
@@ -90,6 +122,11 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
     setName(asset?.name ?? "");
     setConceptId(asset?.concept_id ?? "");
     setKind(asset?.kind ?? "character");
+    setGroup(asset?.group ?? "");
+    setType(asset?.type ?? "");
+    setParent(asset?.parent_asset_id ?? "");
+    setRuleRefs((asset?.visual_rule_refs ?? []).join("\n"));
+    setStates((asset?.states ?? []).map((st) => ({ ...st })));
     setTier(asset?.tier ?? "support");
     setClosestView(asset?.closest_view ?? "medium");
     setViews(asset?.views ?? ["front"]);
@@ -125,6 +162,10 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
     name: name.trim(),
     concept_id: conceptId.trim(),
     kind,
+    type,
+    parent_asset_id: parent,
+    visual_rule_refs: textLines(ruleRefs),
+    states: states.map((st) => ({ state_id: st.state_id.trim(), description: st.description.trim() })),
     tier,
     closest_view: closestView,
     interactions: interactions.map((i) => ({ ...i, part: i.part.trim() })),
@@ -133,11 +174,13 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
     portrayal: portrayal.trim(),
     must_not_imply: textLines(mustNot),
     palette_tokens: textLines(tokens),
-    expressions: textLines(expressions),
     base_illustration_id: base,
     // Kept in the plan's order whatever order the boxes were ticked in.
     units: unitIds.filter((u) => units.includes(u)).concat(units.filter((u) => !unitIds.includes(u))),
   };
+  // Expressions written before states existed stay editable only while the asset has no states.
+  const legacyExpressions = asset !== null && asset.expressions.length > 0 && states.length === 0;
+  if (legacyExpressions) next.expressions = textLines(expressions);
   const changed = Object.keys(next).filter(
     (k) => asset === null || !same(next[k], asset[k as keyof StoryboardAsset]),
   );
@@ -152,6 +195,31 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
     interactions.every((i) => i.part.trim() !== "") &&
     articulation.every((a) => a.part.trim() !== "" && a.pivot.trim() !== "");
   const targets = assets.filter((a) => a.asset_id !== asset?.asset_id);
+  const typeInfo = catalog?.types.find((t) => t.type_id === type);
+  const groupTypes = catalog?.types.filter((t) => t.group_id === group) ?? [];
+  const typeKnown = type === "" || typeInfo !== undefined;
+  const stateProblem = statesProblem(states);
+  const parentMissing = type === COMPONENT_TYPE && parent === "";
+  const parentKnown = parent === "" || targets.some((a) => a.asset_id === parent);
+
+  /** Picking a group clears a type that belongs to another group. */
+  function pickGroup(next: string) {
+    setGroup(next);
+    if (typeInfo?.group_id !== next) setType("");
+  }
+
+  /** Picking a type fixes the kind and the group; a backdrop keeps one angle. */
+  function pickType(next: string) {
+    setType(next);
+    const t = catalog?.types.find((x) => x.type_id === next);
+    if (t === undefined) return;
+    setGroup(t.group_id);
+    pickKind(t.kind);
+  }
+
+  function patchState(index: number, patch: Partial<StoryboardAssetState>) {
+    setStates((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
 
   /** Changing the kind keeps a backdrop to a single angle. */
   function pickKind(next: StoryboardAssetKind) {
@@ -197,6 +265,8 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
         name.trim() === "" ||
         views.length === 0 ||
         !rowsComplete ||
+        stateProblem !== "" ||
+        parentMissing ||
         (conceptId.trim() === "" && kind !== "backdrop") ||
         (asset !== null && changed.length === 0)
       }
@@ -227,10 +297,74 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
         </FormField>
       </div>
       <div className={researchStyles.grid2}>
-        <FormField label="Loại">
+        <FormField label="Nhóm">
+          <Select
+            value={group}
+            onChange={(e) => pickGroup(e.target.value)}
+            disabled={catalog === null}
+            data-testid="sb-asset-group"
+          >
+            <option value="">Chưa phân nhóm</option>
+            {group !== "" && !catalog?.groups.some((g) => g.group_id === group) && <option value={group}>{group}</option>}
+            {catalog?.groups.map((g) => (
+              <option key={g.group_id} value={g.group_id}>
+                {g.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label="Loại tài sản">
+          <Select
+            value={type}
+            onChange={(e) => pickType(e.target.value)}
+            disabled={catalog === null || group === ""}
+            data-testid="sb-asset-type"
+          >
+            <option value="">Chưa chọn loại</option>
+            {!typeKnown && <option value={type}>{type}</option>}
+            {groupTypes.map((t) => (
+              <option key={t.type_id} value={t.type_id}>
+                {t.type_id} · {t.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      </div>
+      {catalogError !== "" && (
+        <p className={researchStyles.error} role="status" data-testid="sb-asset-type-error">
+          Không tải được danh mục loại tài sản ({catalogError}), nên chưa chọn được nhóm và loại.
+        </p>
+      )}
+      {typeInfo && (
+        <p className={researchStyles.hint} data-testid="sb-asset-type-hint">
+          Loại {typeInfo.type_id}: kind suy ra là {ASSET_KIND_LABELS[typeInfo.kind] ?? typeInfo.kind}
+          {typeInfo.needs_articulation ? "; cần khai bộ phận cử động trước khi vẽ" : ""}
+          {typeInfo.needs_states ? "; nên có trạng thái" : ""}
+          {typeInfo.layer_hints ? `. Lớp cần tách: ${typeInfo.layer_hints}` : ""}.
+        </p>
+      )}
+      <FormField label={type === COMPONENT_TYPE ? "Gắn vào tài sản (bắt buộc với loại component)" : "Gắn vào tài sản"}>
+        <Select value={parent} onChange={(e) => setParent(e.target.value)} data-testid="sb-asset-parent">
+          <option value="">— không —</option>
+          {!parentKnown && <option value={parent}>{parent}</option>}
+          {targets.map((a) => (
+            <option key={a.asset_id} value={a.asset_id}>
+              {a.name} ({a.asset_id})
+            </option>
+          ))}
+        </Select>
+        {parentMissing && (
+          <p className={researchStyles.error} role="status" data-testid="sb-asset-parent-error">
+            Loại component phải gắn vào một tài sản khác.
+          </p>
+        )}
+      </FormField>
+      <div className={researchStyles.grid2}>
+        <FormField label={typeInfo ? "Kind (suy ra từ loại)" : "Kind"}>
           <Select
             value={kind}
             onChange={(e) => pickKind(e.target.value as StoryboardAssetKind)}
+            disabled={typeInfo !== undefined}
             data-testid="sb-asset-kind"
           >
             {Object.entries(ASSET_KIND_LABELS).map(([v, label]) => (
@@ -395,6 +529,57 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
           Mỗi thao tác cần tên bộ phận; mỗi bộ phận cử động cần cả tên và điểm xoay.
         </p>
       )}
+      <FormField label="Trạng thái (mã ngắn tiếng Anh viết thường nối bằng gạch dưới, rồi mô tả; trạng thái đầu là mặc định)">
+        <div className={styles.rowList} data-testid="sb-asset-states">
+          {states.map((row, i) => (
+            <div key={i} className={styles.rowEditor} data-testid={`sb-asset-state-${i}`}>
+              <TextInput
+                value={row.state_id}
+                onChange={(e) => patchState(i, { state_id: e.target.value })}
+                placeholder="Mã (ví dụ seed_inserted)"
+                aria-label="Mã trạng thái"
+                data-testid={`sb-asset-state-${i}-id`}
+              />
+              <TextInput
+                value={row.description}
+                onChange={(e) => patchState(i, { description: e.target.value })}
+                placeholder="Mô tả (ví dụ chìa cắm trong ổ, máy chưa chạy)"
+                aria-label="Mô tả trạng thái"
+                data-testid={`sb-asset-state-${i}-description`}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => setStates((prev) => prev.filter((_, j) => j !== i))}
+                data-testid={`sb-asset-state-${i}-remove`}
+              >
+                Xoá
+              </Button>
+            </div>
+          ))}
+          <div>
+            <Button
+              variant="ghost"
+              onClick={() => setStates((prev) => [...prev, { state_id: "", description: "" }])}
+              data-testid="sb-asset-state-add"
+            >
+              + Thêm trạng thái
+            </Button>
+          </div>
+        </div>
+        {stateProblem !== "" && (
+          <p className={researchStyles.error} role="status" data-testid="sb-asset-states-error">
+            {stateProblem}
+          </p>
+        )}
+      </FormField>
+      <FormField label="Quy tắc áp dụng (mục của Ngôn ngữ hình ảnh, mỗi dòng một mục)">
+        <TextArea
+          value={ruleRefs}
+          onChange={(e) => setRuleRefs(e.target.value)}
+          rows={3}
+          data-testid="sb-asset-rule-refs"
+        />
+      </FormField>
       <FormField label="Xuất hiện ở unit">
         <div className={styles.tags} data-testid="sb-asset-units">
           {unitIds.map((u) => (
@@ -414,7 +599,7 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
         </div>
       </FormField>
       <p className={researchStyles.hint}>
-        Chi tiết bên dưới (cảm giác, điều không gợi ý, màu, biểu cảm) có thể để trống để AI viết sau;
+        Chi tiết bên dưới (cảm giác, điều không gợi ý, màu) có thể để trống để AI viết sau;
         tài sản phải có chi tiết mới vẽ được.
       </p>
       <FormField label="Cảm giác khi nhìn (portrayal)">
@@ -442,14 +627,16 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: A
             data-testid="sb-asset-tokens"
           />
         </FormField>
-        <FormField label="Biểu cảm (mỗi dòng một mục)">
-          <TextArea
-            value={expressions}
-            onChange={(e) => setExpressions(e.target.value)}
-            rows={2}
-            data-testid="sb-asset-expressions"
-          />
-        </FormField>
+        {legacyExpressions && (
+          <FormField label="Biểu cảm cũ (mỗi dòng một mục; thêm trạng thái ở trên để thay)">
+            <TextArea
+              value={expressions}
+              onChange={(e) => setExpressions(e.target.value)}
+              rows={2}
+              data-testid="sb-asset-expressions"
+            />
+          </FormField>
+        )}
       </div>
       <FormField label="Hình gốc trong thư viện (AI chỉnh theo hình này)">
         <Select

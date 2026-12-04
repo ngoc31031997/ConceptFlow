@@ -219,7 +219,7 @@ func TestStoryboardShotFix_ALayoutFieldTheCreatorWroteIsKeptAndReported(t *testi
 	}
 	st := f.must(f.applyFix(reply, preview))
 	sh := unitOf(st, "VP-001").Shots[0]
-	if sh.Composition.SubjectPosition != "upper_right" || sh.Composition.CameraView != domain.CameraClose || len(sh.AssetRefs) != 1 || sh.AssetRefs[0] != "AST-ASTRO-001" {
+	if sh.Composition.SubjectPosition != "upper_right" || sh.Composition.CameraView != domain.CameraClose || len(sh.AssetRefs) != 1 || sh.AssetRefs[0].AssetID != "AST-ASTRO-001" {
 		t.Errorf("the Creator's composition stays and the AI's asset refs are stored: %+v", sh)
 	}
 	if len(f.rendering.frames) != 1 {

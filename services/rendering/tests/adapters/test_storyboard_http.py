@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from adapters.http.storyboard import create_storyboard_router
 from adapters.storage.storyboard_files import StoryboardFiles
 from application.storyboard import Storyboard
-from domain.project_asset import AssetStatus, ProjectAsset
+from domain.project_asset import AssetState, AssetStatus, ProjectAsset
 from tests.kit_fixtures import phatsang_kit
 from tests.project_asset_fakes import FakeAssetRepo
 from tests.storyboard_fakes import PNG, FakeFrameRenderer, FakeStoryboardRepo
@@ -50,11 +50,12 @@ class Env:
 
     def seed_asset(
         self, asset_id, name, kind="figure", tier="support", status=AssetStatus.APPROVED, code="CODE",
-        views=("front",),
+        views=("front",), states=(),
     ):
         self.assets.rows[(PROJECT, asset_id)] = ProjectAsset(
             project_id=PROJECT, asset_id=asset_id, concept_id="C1", name=name, kind=kind, tier=tier,
-            code=code, version=1, status=status, views=views)
+            code=code, version=1, status=status, views=views,
+            states=tuple(AssetState(state_id, f"{state_id} look") for state_id in states))
 
     def seed_all(self):
         self.seed_asset("AST-SPACE-001", "Space", kind="backdrop", tier="background")
@@ -182,6 +183,43 @@ async def test_an_angle_outside_the_assets_views_or_the_vocabulary_is_a_400_and_
     assert r.status_code == 400, r.text
     assert reason in r.json()["error"], r.json()["error"]
     assert env.renderer.specs == [] and env.repo.shots == {}
+
+
+async def test_a_placement_state_reaches_the_renderer_and_a_missing_one_is_the_first_state(env):
+    env.seed_all()
+    env.seed_asset("AST-HERO-001", "Hero", tier="hero", states=("calm", "angry"))
+    placements = [
+        {"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left", "state": "angry"},
+        {"asset_id": "AST-GERM-001", "role": "main", "position": "upper_right", "state": "ignored_state"}]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements))
+    assert r.status_code == 200, r.text
+    drawn = env.renderer.specs[0]["placements"]
+    assert drawn[0]["state"] == "angry"
+    assert "state" not in drawn[1], "an asset without states gets no state prop"
+    env.renderer.specs.clear()
+    del placements[0]["state"]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements, spec_hash="c" * 64))
+    assert r.status_code == 200, r.text
+    assert env.renderer.specs[0]["placements"][0]["state"] == "calm"
+
+
+async def test_a_state_outside_the_assets_states_is_a_400_listing_the_valid_ones_and_nothing_is_drawn(env):
+    env.seed_all()
+    env.seed_asset("AST-HERO-001", "Hero", tier="hero", states=("calm", "angry"))
+    placements = [{"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left", "state": "asleep"}]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements, on_screen_text=[]))
+    assert r.status_code == 400, r.text
+    assert "không có trạng thái 'asleep': chỉ có calm, angry" in r.json()["error"], r.json()["error"]
+    assert env.renderer.specs == [] and env.repo.shots == {}
+
+
+async def test_a_state_that_is_not_snake_case_is_a_400(env):
+    env.seed_all()
+    env.seed_asset("AST-HERO-001", "Hero", tier="hero", states=("calm",))
+    placements = [{"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left", "state": "Bad State"}]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements, on_screen_text=[]))
+    assert r.status_code == 400 and "snake_case" in r.json()["error"], r.text
+    assert env.renderer.specs == []
 
 
 async def test_a_figure_asset_as_background_is_a_400(env):

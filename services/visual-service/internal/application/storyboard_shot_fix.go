@@ -16,11 +16,11 @@ import (
 // shotLayout is the part of a shot the layout fix writes.
 type shotLayout struct {
 	Composition domain.ShotComposition `json:"composition"`
-	AssetRefs   []string               `json:"asset_refs"`
+	AssetRefs   []domain.AssetRef      `json:"asset_refs"`
 }
 
 func layoutOf(sh domain.Shot) shotLayout {
-	return shotLayout{Composition: sh.Composition, AssetRefs: append([]string{}, sh.AssetRefs...)}
+	return shotLayout{Composition: sh.Composition, AssetRefs: append([]domain.AssetRef{}, sh.AssetRefs...)}
 }
 
 // shotFixPreview is what applying a layout fix would store: the shot's layout
@@ -71,7 +71,7 @@ func previewStillStands(ctx context.Context, sh domain.Shot) error {
 	if err := json.Unmarshal(raw, &seen); err != nil {
 		return fmt.Errorf("%w: không đọc được bản xem trước: %v", domain.ErrShotChangedSincePreview, err)
 	}
-	seen.Before.AssetRefs = append([]string{}, seen.Before.AssetRefs...)
+	seen.Before.AssetRefs = append([]domain.AssetRef{}, seen.Before.AssetRefs...)
 	if !reflect.DeepEqual(seen.Before, layoutOf(sh)) {
 		return fmt.Errorf("%w: %s", domain.ErrShotChangedSincePreview, sh.ShotID)
 	}

@@ -4,6 +4,7 @@ import {
   SHOT_CAMERA_VIEWS,
   SHOT_LABEL_STYLES,
   SHOT_POSITIONS,
+  type ShotAssetRef,
   type ShotLabel,
   type StoryboardAsset,
   type StoryboardAssetView,
@@ -13,7 +14,7 @@ import {
 import researchStyles from "../research/research.module.css";
 import { Button, FormField, Select, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { CAMERA_LABELS, LABEL_STYLE_LABELS, POSITION_LABELS, textLines } from "./storyboardModel";
+import { CAMERA_LABELS, LABEL_STYLE_LABELS, POSITION_LABELS, shownState, textLines } from "./storyboardModel";
 import styles from "./storyboard.module.css";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -154,7 +155,8 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
   const [camera, setCamera] = useState("");
   const [action, setAction] = useState("");
   const [labels, setLabels] = useState<ShotLabel[]>([]);
-  const [refs, setRefs] = useState<string[]>([]);
+  // The assets the shot uses, each with the state the shot gives it; "" keeps the asset's first state.
+  const [refs, setRefs] = useState<ShotAssetRef[]>([]);
   const [scriptRefs, setScriptRefs] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
 
@@ -170,7 +172,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     setCamera(shot?.composition.camera_view ?? "");
     setAction(shot?.action_summary ?? "");
     setLabels((shot?.on_screen_text ?? []).map((l) => ({ ...l })));
-    setRefs(shot?.asset_refs ?? []);
+    setRefs((shot?.asset_refs ?? []).map((r) => ({ ...r })));
     setScriptRefs(shot?.script_refs ?? []);
     setNotes((shot?.notes ?? []).join("\n"));
     // The form starts from the shot when it opens; a refresh of the screen behind must not reset typed text.
@@ -194,7 +196,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     composition,
     action_summary: action.trim(),
     on_screen_text: labels.map((l) => ({ text: l.text.trim(), target: l.target, style: l.style })),
-    asset_refs: assets.map((a) => a.asset_id).filter((id) => refs.includes(id)),
+    asset_refs: assets.flatMap((a) => refs.filter((r) => r.asset_id === a.asset_id).map((r) => ({ asset_id: r.asset_id, state: r.state }))),
     notes: textLines(notes),
   };
   // Same key order as `composition` above: the change check compares the JSON text.
@@ -214,13 +216,14 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
         composition: savedComposition,
         action_summary: shot.action_summary,
         on_screen_text: shot.on_screen_text,
-        asset_refs: shot.asset_refs,
+        asset_refs: shot.asset_refs.map((r) => ({ asset_id: r.asset_id, state: r.state })),
         notes: shot.notes,
       }
     : {};
   const changed = Object.keys(next).filter((k) => shot === null || !same(next[k], prev[k]));
   // Objects a label may name: the subject and the main object, as far as the shot uses them.
-  const drawn = [subject, mainObject].filter((id, i, all) => id !== "" && refs.includes(id) && all.indexOf(id) === i);
+  const refIds = refs.map((r) => r.asset_id);
+  const drawn = [subject, mainObject].filter((id, i, all) => id !== "" && refIds.includes(id) && all.indexOf(id) === i);
   const problems = labels.map((l) => labelProblem(l, drawn));
   /** Picking an asset starts from its first view; a free name or no object has no angle. */
   const pickSubject = (id: string) => {
@@ -244,6 +247,11 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
   const approved = shot?.status === "approved";
   const toggle = (list: string[], set: (next: string[]) => void, id: string) =>
     set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  /** Ticking an asset starts it in its first state; unticking drops it from the frame. */
+  const toggleAsset = (id: string) =>
+    setRefs(refs.some((r) => r.asset_id === id) ? refs.filter((r) => r.asset_id !== id) : [...refs, { asset_id: id, state: "" }]);
+  const setRefState = (id: string, state: string) =>
+    setRefs(refs.map((r) => (r.asset_id === id ? { ...r, state } : r)));
 
   async function save() {
     const fields: Record<string, unknown> = {};
@@ -417,21 +425,43 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
         </div>
       </FormField>
       <div className={researchStyles.grid2}>
-        <FormField label="Tài sản shot dùng">
+        <FormField label="Tài sản trong khung (mỗi tài sản kèm trạng thái của nó)">
           <div className={styles.checks}>
             {assets.length === 0 && <span className={researchStyles.hint}>Chưa có tài sản.</span>}
-            {assets.map((a) => (
-              <label key={a.asset_id}>
-                <input
-                  type="checkbox"
-                  checked={refs.includes(a.asset_id)}
-                  onChange={() => toggle(refs, setRefs, a.asset_id)}
-                  data-testid={`sb-shot-ref-${a.asset_id}`}
-                />
-                {a.asset_id} · {a.name}
-              </label>
-            ))}
+            {assets.map((a) => {
+              const ref = refs.find((r) => r.asset_id === a.asset_id);
+              return (
+                <div key={a.asset_id} className={styles.refRow}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={ref !== undefined}
+                      onChange={() => toggleAsset(a.asset_id)}
+                      data-testid={`sb-shot-ref-${a.asset_id}`}
+                    />
+                    {a.asset_id} · {a.name}
+                  </label>
+                  {ref !== undefined && a.states.length > 0 && (
+                    <Select
+                      value={shownState(a, ref.state)}
+                      onChange={(e) => setRefState(a.asset_id, e.target.value)}
+                      aria-label={`Trạng thái của ${a.name}`}
+                      data-testid={`sb-shot-ref-${a.asset_id}-state`}
+                    >
+                      {a.states.map((st) => (
+                        <option key={st.state_id} value={st.state_id}>
+                          {st.state_id} · {st.description}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          <p className={researchStyles.hint}>
+            Cần trạng thái chưa có? Thêm ở tài sản (khối 1); tài sản sẽ được vẽ lại.
+          </p>
         </FormField>
         <FormField label="Dòng lời đọc shot phủ">
           <div className={styles.checks}>

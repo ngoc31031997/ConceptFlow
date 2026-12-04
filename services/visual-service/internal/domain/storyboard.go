@@ -233,7 +233,7 @@ type Shot struct {
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
 	OnScreenText  []ShotLabel     `json:"on_screen_text"`
-	AssetRefs     []string        `json:"asset_refs"`
+	AssetRefs     []AssetRef      `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 	Status        string          `json:"status"`
 }
@@ -297,13 +297,13 @@ func IsLabelStyle(style string) bool {
 // not drawn in the frame (not the subject or main object, or missing from
 // assetRefs, the same condition that makes a frame placement), or a style
 // outside sign, print and callout. See ADR-0055.
-func (l ShotLabel) Problem(c ShotComposition, assetRefs []string) string {
+func (l ShotLabel) Problem(c ShotComposition, assetRefs []AssetRef) string {
 	switch {
 	case strings.TrimSpace(l.Text) == "":
 		return fmt.Sprintf("nhãn gắn vào «%s» để trống chữ", l.Target)
 	case l.Target == "" || (l.Target != c.Subject && l.Target != c.MainObject):
 		return fmt.Sprintf("nhãn «%s» gắn vào «%s» không phải subject hay main_object của khung", l.Text, l.Target)
-	case !contains(assetRefs, l.Target):
+	case !hasRef(assetRefs, l.Target):
 		return fmt.Sprintf("nhãn «%s» gắn vào «%s» không có trong asset_refs của shot", l.Text, l.Target)
 	case !IsLabelStyle(l.Style):
 		return fmt.Sprintf("nhãn «%s» có style «%s» không thuộc %s, %s, %s", l.Text, l.Style, LabelStyleSign, LabelStylePrint, LabelStyleCallout)
@@ -336,7 +336,7 @@ func nonNilLabels(labels []ShotLabel) []ShotLabel {
 
 // LabelsProblem returns the problem of the first faulty label among labels in a
 // shot with composition c and asset references assetRefs, or "".
-func LabelsProblem(labels []ShotLabel, c ShotComposition, assetRefs []string) string {
+func LabelsProblem(labels []ShotLabel, c ShotComposition, assetRefs []AssetRef) string {
 	for _, l := range labels {
 		if p := l.Problem(c, assetRefs); p != "" {
 			return p
@@ -376,7 +376,18 @@ type StoryboardAsset struct {
 	ConceptID string `json:"concept_id"`
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
-	Tier      string `json:"tier"`
+	// Group and Type are the asset's type from the catalog and the group it
+	// belongs to; empty for an asset that has none. A type fixes the kind.
+	Group string `json:"group"`
+	Type  string `json:"type"`
+	// ParentAssetID is the asset this one is attached to; empty when none.
+	ParentAssetID string `json:"parent_asset_id"`
+	// VisualRuleRefs are the entries of the locked visual concept the asset
+	// follows (VisualRules), and States the states it is drawn in, the first
+	// being the default.
+	VisualRuleRefs []string     `json:"visual_rule_refs"`
+	States         []AssetState `json:"states"`
+	Tier           string       `json:"tier"`
 	// ClosestView is the closest shot size the asset appears at.
 	ClosestView string `json:"closest_view"`
 	// Interactions are what the asset actively does; Views the angles it is
@@ -431,7 +442,7 @@ func orDash(s string) string {
 }
 
 // AssetEditableFields are the fields of an asset a review finding can point at.
-var AssetEditableFields = []string{"portrayal", "must_not_imply", "palette_tokens", "expressions", "articulation"}
+var AssetEditableFields = []string{"portrayal", "must_not_imply", "palette_tokens", "states", "articulation"}
 
 // ShotEditableFields are the fields of a shot the Creator can write. The id comes
 // from the machine, the unit from where the shot sits and the status from
@@ -619,9 +630,7 @@ func (sh *Shot) normalize() {
 	if sh.OnScreenText == nil {
 		sh.OnScreenText = []ShotLabel{}
 	}
-	if sh.AssetRefs == nil {
-		sh.AssetRefs = []string{}
-	}
+	sh.AssetRefs = nonNilRefs(sh.AssetRefs)
 	if sh.Notes == nil {
 		sh.Notes = []string{}
 	}
@@ -631,7 +640,7 @@ func (sh *Shot) normalize() {
 }
 
 // UsesAsset reports whether the shot names asset id in its asset references.
-func (sh Shot) UsesAsset(id string) bool { return contains(sh.AssetRefs, id) }
+func (sh Shot) UsesAsset(id string) bool { return hasRef(sh.AssetRefs, id) }
 
 // DecodeAssetList reads the stored asset list. Empty content is a video with no
 // asset yet.

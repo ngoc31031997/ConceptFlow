@@ -263,8 +263,8 @@ class FakePreview:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.calls = result, error, []
 
-    def run(self, kit, name, code, props, gif, kind, detail, views=(), parts=()):
-        self.calls.append((kit, name, code, props, gif, kind, detail, views, parts))
+    def run(self, kit, name, code, props, gif, kind, detail, views=(), parts=(), states=(), type_id=""):
+        self.calls.append((kit, name, code, props, gif, kind, detail, views, parts, states, type_id))
         if self.error:
             raise self.error
         return self.result
@@ -282,7 +282,7 @@ async def test_the_renderer_decodes_the_images_and_passes_kind_and_detail():
         phatsang_kit(), "Bus", "code", "backdrop", "rich"
     )
     assert out.ok and out.png == b"PNG" and out.gif == b"GIF" and out.warnings[0].line == 4
-    assert fake.calls[0][1:] == ("Bus", "code", None, True, "backdrop", "rich", (), ())
+    assert fake.calls[0][1:] == ("Bus", "code", None, True, "backdrop", "rich", (), (), (), "")
 
 
 async def test_the_renderer_reports_rejected_code_and_an_unavailable_engine():
@@ -297,8 +297,9 @@ async def test_the_renderer_reports_rejected_code_and_an_unavailable_engine():
         ).render(phatsang_kit(), "Bus", "code", "figure", "medium")
 
 
-async def test_the_renderer_passes_the_asset_views_and_parts_to_the_preview():
+async def test_the_renderer_passes_the_asset_views_parts_states_and_type_to_the_preview():
     fake = FakePreview(IllustrationPreview(True, png=base64.b64encode(b"PNG").decode()))
     await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(
-        phatsang_kit(), "Hand", "code", "figure", "medium", ("front", "side", "back"), ("thumb",))
-    assert fake.calls[0][-2:] == (("front", "side", "back"), ("thumb",))
+        phatsang_kit(), "Hand", "code", "figure", "medium", ("front", "side", "back"), ("thumb",),
+        ("open", "closed"), "device")
+    assert fake.calls[0][-4:] == (("front", "side", "back"), ("thumb",), ("open", "closed"), "device")

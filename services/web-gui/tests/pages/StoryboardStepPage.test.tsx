@@ -41,6 +41,11 @@ function asset(id: string, over: Partial<StoryboardAsset> = {}): StoryboardAsset
     concept_id: "characters.astronaut",
     name: id.split("-")[1].charAt(0) + id.split("-")[1].slice(1).toLowerCase(),
     kind: "character",
+    group: "",
+    type: "",
+    parent_asset_id: "",
+    visual_rule_refs: [],
+    states: [],
     tier: "hero",
     closest_view: "close",
     interactions: [],
@@ -95,7 +100,7 @@ function shot(id: string, unitId: string, over: Partial<StoryboardShot> = {}): S
     },
     action_summary: `Hành động ${id}`,
     on_screen_text: [],
-    asset_refs: ["AST-HERO-001"],
+    asset_refs: [{ asset_id: "AST-HERO-001", state: "" }],
     notes: [],
     status: "pending",
     unit_id: unitId,
@@ -201,6 +206,19 @@ function baseState(over: Partial<StoryboardState> = {}): StoryboardState {
   };
 }
 
+/** A small asset type catalog: a prop group with a device (needs parts and states) and a component, and a character group. */
+const CATALOG: apiClient.AssetTypeCatalog = {
+  groups: [
+    { group_id: "character", label: "Nhân vật" },
+    { group_id: "prop", label: "Đạo cụ" },
+  ],
+  types: [
+    { type_id: "human", group_id: "character", kind: "character", label: "Người", needs_articulation: true, needs_states: true, layer_hints: "xương, biểu cảm" },
+    { type_id: "device", group_id: "prop", kind: "prop", label: "Máy, thiết bị có cơ chế", needs_articulation: true, needs_states: true, layer_hints: "bộ phận chạy" },
+    { type_id: "component", group_id: "prop", kind: "prop", label: "Bộ phận gắn vào tài sản khác", needs_articulation: false, needs_states: false, layer_hints: "" },
+  ],
+};
+
 let state: StoryboardState;
 
 beforeEach(() => {
@@ -222,6 +240,7 @@ beforeEach(() => {
     { id: "nhan-vat", name: "Nhân vật", description: "", position: 3, is_system: false },
   ]);
   vi.spyOn(apiClient, "listIllustrations").mockResolvedValue([]);
+  vi.spyOn(apiClient, "listAssetTypes").mockResolvedValue(CATALOG);
   vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([]);
   vi.spyOn(apiClient, "getAiChannelSetting").mockResolvedValue({
     defaultChannel: "api",
@@ -580,6 +599,102 @@ describe("StoryboardStepPage", () => {
       fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-unapprove"));
       await waitFor(() => expect(unapprove).toHaveBeenCalledWith("p1", "AST-HERO-001"));
       expect(await screen.findByTestId("sb-asset-AST-HERO-001-redraw")).toBeInTheDocument();
+    });
+
+    describe("asset type, parent, rules and states", () => {
+      function richState(listApproved = false) {
+        const machine = asset("AST-MACHINE-001", {
+          name: "Machine",
+          kind: "prop",
+          group: "prop",
+          type: "device",
+          visual_rule_refs: ["color_system"],
+          states: [
+            { state_id: "idle", description: "đứng yên" },
+            { state_id: "running", description: "bánh răng quay" },
+            { state_id: "open", description: "mặt trước mở" },
+          ],
+          articulation: [{ part: "gears", pivot: "tâm cụm" }],
+          expressions: [],
+          status: "drawn",
+        });
+        const tube = asset("AST-TUBE-001", {
+          name: "Tube",
+          kind: "prop",
+          group: "prop",
+          type: "component",
+          parent_asset_id: "AST-MACHINE-001",
+          expressions: [],
+        });
+        const gauge = asset("AST-GAUGE-001", { name: "Gauge", kind: "graphic", group: "infographic", type: "device", expressions: [], status: "planned" });
+        const items = [machine, tube, gauge, asset("AST-OLD-001", { name: "Old", status: "planned" })];
+        return baseState({ assets: { approved: listApproved, approved_count: 2, items, ...detailCounts(items) } });
+      }
+
+      it("shows the type, parent and states of an asset in its row and card, and nothing extra for an old asset", async () => {
+        state = richState();
+        renderPage();
+        expect((await screen.findAllByTestId("sb-asset-AST-MACHINE-001-type"))[0]).toHaveTextContent("Đạo cụ · device");
+        expect(screen.getAllByTestId("sb-asset-AST-TUBE-001-type")[0]).toHaveTextContent("Đạo cụ · component · gắn vào Machine");
+        expect(screen.getAllByTestId("sb-asset-AST-MACHINE-001-states")[0]).toHaveTextContent("idlerunningopen");
+        expect(screen.getAllByTestId("sb-asset-AST-OLD-001-states")[0]).toHaveTextContent("—");
+        expect(screen.queryByTestId("sb-asset-AST-OLD-001-type")).toBeNull();
+        expect(screen.getByTestId("sb-asset-AST-OLD-001-kind")).toHaveTextContent("Nhân vật · A chính");
+      });
+
+      it("shows the states and rules in the info dialog, and the old expressions only for an asset with no states", async () => {
+        state = richState();
+        renderPage();
+        const infoButtons = await screen.findAllByTestId("sb-asset-AST-MACHINE-001-info");
+        fireEvent.click(infoButtons[0]);
+        const info = await screen.findByTestId("sb-asset-AST-MACHINE-001-info-dialog");
+        expect(within(info).getByTestId("sb-asset-AST-MACHINE-001-info-states")).toHaveTextContent("idle: đứng yên; running: bánh răng quay; open: mặt trước mở");
+        expect(within(info).getByTestId("sb-asset-AST-MACHINE-001-info-rules")).toHaveTextContent("color_system");
+        expect(within(info).getByTestId("sb-asset-AST-MACHINE-001-info-type")).toHaveTextContent("Đạo cụ · device");
+      });
+
+      it("shows the state grid of an asset with several states in the wide box, a single drawing in the square one", async () => {
+        state = richState();
+        renderPage();
+        const grid = await screen.findByTestId("sb-asset-AST-MACHINE-001-preview");
+        expect(grid.className).not.toContain("thumbSquare");
+        const single = await screen.findByTestId("sb-asset-AST-TUBE-001-preview");
+        expect(single.className).toContain("thumbSquare");
+      });
+
+      it("says in the list that a type needing moving parts has none yet", async () => {
+        state = richState();
+        renderPage();
+        expect(await screen.findByTestId("sb-asset-AST-GAUGE-001-requirement")).toHaveTextContent("Loại device cần khai bộ phận cử động và trạng thái");
+        expect(screen.queryByTestId("sb-asset-AST-OLD-001-requirement")).toBeNull();
+      });
+
+      it("holds the drawing of an asset whose type needs moving parts it has not declared", async () => {
+        state = richState(true);
+        renderPage();
+        await waitFor(() => expect(screen.getByTestId("sb-asset-AST-GAUGE-001-draw")).toBeDisabled());
+        expect(screen.getByTestId("sb-asset-AST-GAUGE-001-draw-reason")).toHaveTextContent("Loại device cần khai bộ phận cử động trước khi vẽ");
+      });
+
+      it("sends a new type, parent and states to the server from the edit dialog", async () => {
+        state = richState();
+        const edit = vi.spyOn(apiClient, "editStoryboardAsset").mockResolvedValue(state);
+        renderPage();
+        fireEvent.click(await screen.findByTestId("sb-asset-AST-OLD-001-edit"));
+        await screen.findByTestId("sb-asset-dialog");
+        await waitFor(() => expect(screen.getByTestId("sb-asset-group")).toBeEnabled());
+        fireEvent.change(screen.getByTestId("sb-asset-group"), { target: { value: "prop" } });
+        fireEvent.change(screen.getByTestId("sb-asset-type"), { target: { value: "component" } });
+        fireEvent.change(screen.getByTestId("sb-asset-parent"), { target: { value: "AST-MACHINE-001" } });
+        fireEvent.click(screen.getByTestId("sb-asset-dialog-confirm"));
+        await waitFor(() =>
+          expect(edit).toHaveBeenCalledWith("p1", "AST-OLD-001", {
+            kind: "prop",
+            type: "component",
+            parent_asset_id: "AST-MACHINE-001",
+          }),
+        );
+      });
     });
 
     describe("drawing an asset on an AI channel", () => {
@@ -944,6 +1059,10 @@ describe("StoryboardStepPage", () => {
           name: "BlackHole",
           concept_id: "scientific_concepts.bh",
           kind: "character",
+          type: "",
+          parent_asset_id: "",
+          visual_rule_refs: [],
+          states: [],
           tier: "support",
           closest_view: "medium",
           interactions: [],
@@ -952,7 +1071,6 @@ describe("StoryboardStepPage", () => {
           portrayal: "Vùng tối uy nghi",
           must_not_imply: ["không có miệng", "không có mắt"],
           palette_tokens: [],
-          expressions: [],
           base_illustration_id: "",
           units: [],
           to_library: true,
@@ -1689,6 +1807,51 @@ describe("StoryboardStepPage", () => {
       );
     });
 
+    it("shows the state each asset has in a shot, and the asset id alone for an asset with no states", async () => {
+      const machine = asset("AST-MACHINE-001", {
+        name: "Machine",
+        kind: "prop",
+        type: "device",
+        group: "prop",
+        states: [
+          { state_id: "idle", description: "đứng yên" },
+          { state_id: "running", description: "bánh răng quay" },
+        ],
+      });
+      const base = baseState();
+      const items = [...base.assets.items, machine];
+      state = {
+        ...base,
+        assets: { ...base.assets, items },
+        beats: base.beats.map((b) => ({
+          ...b,
+          units: b.units.map((u) =>
+            u.unit_id === "VP-001"
+              ? {
+                  ...u,
+                  shots: u.shots.map((sh) =>
+                    sh.shot_id === "SH-001"
+                      ? {
+                          ...sh,
+                          asset_refs: [
+                            { asset_id: "AST-HERO-001", state: "" },
+                            { asset_id: "AST-MACHINE-001", state: "running" },
+                          ],
+                        }
+                      : sh,
+                  ),
+                }
+              : u,
+          ),
+        })),
+      };
+      renderPage();
+      await openShotsTab();
+      await openShot("SH-001");
+      expect(await screen.findByTestId("sb-shot-SH-001-ref-AST-MACHINE-001")).toHaveTextContent("AST-MACHINE-001 · running");
+      expect(screen.getByTestId("sb-shot-SH-001-ref-AST-HERO-001")).toHaveTextContent(/^AST-HERO-001$/);
+    });
+
     describe("AI sửa bố cục", () => {
       const fixPath = "/v1/projects/p1/storyboard/units/VP-002/shots/SH-003/fix";
       const failedFrame = { drawn: false, stale: false, path: "", error: "Bộ dựng từ chối bố cục" };
@@ -2010,6 +2173,23 @@ describe("StoryboardStepPage", () => {
       expect(await screen.findByTestId("sb-check-row-m-shot-frame")).not.toHaveTextContent("Chấp nhận");
       fireEvent.click(screen.getByTestId("sb-accept-m-asset-unused"));
       await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "m-asset-unused", ""));
+    });
+
+    it("shows the new machine checks and lets the Creator accept only the asset spec warning", async () => {
+      state = baseState({
+        checks: [
+          { id: "m-shot-state", label: "Trạng thái của tài sản trong shot nằm trong states của tài sản", ok: false, detail: "SH-003: AST-HERO-001 không có trạng thái «flying»", accepted: false, why: "" },
+          { id: "m-asset-spec", label: "Type, tài sản cha và mục quy tắc của mỗi tài sản có thật và khớp nhau", ok: false, detail: "AST-DISK-001: thiếu type", accepted: false, why: "" },
+        ],
+      });
+      const accept = vi.spyOn(apiClient, "acceptStoryboardFinding").mockResolvedValue(state);
+      renderPage();
+      await openReview();
+      expect(await screen.findByTestId("sb-check-row-m-shot-state")).toHaveTextContent("không có trạng thái «flying»");
+      expect(screen.getByTestId("sb-check-row-m-shot-state")).not.toHaveTextContent("Chấp nhận");
+      expect(screen.getByTestId("sb-check-row-m-asset-spec")).toHaveTextContent("thiếu type");
+      fireEvent.click(screen.getByTestId("sb-accept-m-asset-spec"));
+      await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "m-asset-spec", ""));
     });
 
     it("applies a fix on a shot finding, never on a unit finding, and opens the shot", async () => {

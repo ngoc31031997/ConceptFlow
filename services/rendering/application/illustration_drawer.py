@@ -372,7 +372,8 @@ class IllustrationDrawer:
         try:
             out = await self._library.render(
                 "", req.name, code, kind_or_figure(req.kind), req.build.detail, kit=req.kit,
-                views=req.build.views, parts=req.build.parts)
+                views=req.build.views, parts=req.build.parts, states=req.build.state_ids,
+                type_id=req.build.type_id)
         except InvalidIllustrationError as exc:
             raise draw_check_error(code, exc.diagnostics) from exc
         return CheckedDrawing(code=code, rendered=out)

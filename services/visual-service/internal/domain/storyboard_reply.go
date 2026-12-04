@@ -15,7 +15,8 @@ type assetReply struct {
 	SameAs             string             `json:"same_as"`
 	ConceptID          string             `json:"concept_id"`
 	Name               string             `json:"name"`
-	Kind               string             `json:"kind"`
+	Type               string             `json:"type"`
+	Parent             string             `json:"parent"`
 	Tier               string             `json:"tier"`
 	ClosestView        string             `json:"closest_view"`
 	Interactions       []AssetInteraction `json:"interactions"`
@@ -30,14 +31,19 @@ type assetsReply struct {
 
 // AssetDraft is an asset the AI proposed in the first phase, checked, not yet
 // stored. SameAs is the id of the asset it keeps or revises, empty for a new one.
-// The target of an interaction is as the AI wrote it: the name of another asset
-// of the list, the id of an asset the list keeps, or ""; ResolveInteractionTargets
-// turns names into asset ids once every asset has one.
+// Type is the AI's; Group and Kind come from the catalog entry of that type. The
+// target of an interaction and the Parent are as the AI wrote them: the name of
+// another asset of the list, the id of an asset the list keeps, or "";
+// ResolveInteractionTargets and ResolveParent turn names into asset ids once
+// every asset has one.
 type AssetDraft struct {
 	SameAs             string             `json:"same_as"`
 	ConceptID          string             `json:"concept_id"`
 	Name               string             `json:"name"`
+	Type               string             `json:"type"`
+	Group              string             `json:"group"`
 	Kind               string             `json:"kind"`
+	Parent             string             `json:"parent"`
 	Tier               string             `json:"tier"`
 	ClosestView        string             `json:"closest_view"`
 	Interactions       []AssetInteraction `json:"interactions"`
@@ -64,8 +70,23 @@ func ResolveInteractionTargets(interactions []AssetInteraction, idByName map[str
 	return out, nil
 }
 
+// ResolveParent returns parent as an asset id: a name becomes the id idByName
+// gives it, and an id or "" stays. It is an error when a name has no id.
+func ResolveParent(parent string, idByName map[string]string) (string, error) {
+	if parent == "" || IsAssetID(parent) {
+		return parent, nil
+	}
+	id, ok := idByName[parent]
+	if !ok {
+		return "", fmt.Errorf("tài sản cha «%s» không có trong danh sách", parent)
+	}
+	return id, nil
+}
+
 // AssetsReplyContext is what the asset list reply is checked against.
 type AssetsReplyContext struct {
+	// Catalog is the asset types rendering offers.
+	Catalog AssetCatalog
 	// ConceptIDs are the concept ids of the locked visual concept's
 	// representation rules.
 	ConceptIDs map[string]bool
@@ -118,8 +139,11 @@ func nonNil(l []string) []string {
 // is stored, when it has an unknown key, no asset, a concept_id outside the
 // representation rules (a backdrop may have none), a unit outside the plan or
 // listed twice, a base illustration that is not an approved library drawing of
-// the asset's drawer kind (DrawKind), a kind, tier or closest_view outside its
-// list, views that are empty, repeated or outside the angles, an interaction
+// the asset's drawer kind (DrawKind), a type outside the catalog (the group and
+// kind come from the type), a parent that is not the name of another asset of the
+// list (named by one asset only) or the id of an asset the list keeps, that is the
+// asset itself or closes a loop of parents, or a missing parent on a component, a
+// tier or closest_view outside its list, views that are empty, repeated or outside the angles, an interaction
 // with an unknown verb, an empty part or a target that is neither "", the name
 // of another asset of the list (named by one asset only) nor the id of an asset
 // the list keeps through same_as, a name that is not a PascalCase component
@@ -137,8 +161,15 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 	kept := map[string]bool{}
 	for i, ra := range r.Assets {
 		n := i + 1
-		if !contains(AssetKinds, ra.Kind) {
-			return nil, unreadable("tài sản %d có kind lạ «%s»", n, ra.Kind)
+		at, ok := ctx.Catalog.Type(ra.Type)
+		if !ok {
+			return nil, unreadable("tài sản %d có %s", n, ctx.Catalog.TypeProblem(ra.Type, ""))
+		}
+		if at.TypeID == AssetTypeComponent && ra.Parent == "" {
+			return nil, unreadable("tài sản %d (%s) có type %s nhưng không ghi parent", n, ra.Name, AssetTypeComponent)
+		}
+		if ra.Parent == ra.Name {
+			return nil, unreadable("tài sản %d (%s) làm cha của chính nó", n, ra.Name)
 		}
 		if !contains(AssetTiers, ra.Tier) {
 			return nil, unreadable("tài sản %d có tier lạ «%s»", n, ra.Tier)
@@ -161,7 +192,7 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 			return nil, unreadable("tài sản %d có tên «%s» không phải tên thành phần PascalCase", n, ra.Name)
 		}
 		switch {
-		case ra.ConceptID == "" && ra.Kind == AssetKindBackdrop:
+		case ra.ConceptID == "" && at.Kind == AssetKindBackdrop:
 		case !ctx.ConceptIDs[ra.ConceptID]:
 			return nil, unreadable("tài sản %d (%s) có concept_id lạ «%s», không có trong quy tắc thể hiện", n, ra.Name, ra.ConceptID)
 		}
@@ -180,8 +211,8 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 			if !ok {
 				return nil, unreadable("tài sản %d (%s) lấy hình gốc «%s» không có trong thư viện đã duyệt", n, ra.Name, ra.BaseIllustrationID)
 			}
-			if kind != DrawKind(ra.Kind) {
-				return nil, unreadable("tài sản %d (%s) là %s, vẽ bằng bộ vẽ %s, nhưng hình gốc «%s» là %s", n, ra.Name, ra.Kind, DrawKind(ra.Kind), ra.BaseIllustrationID, kind)
+			if kind != DrawKind(at.Kind) {
+				return nil, unreadable("tài sản %d (%s) là %s, vẽ bằng bộ vẽ %s, nhưng hình gốc «%s» là %s", n, ra.Name, at.Kind, DrawKind(at.Kind), ra.BaseIllustrationID, kind)
 			}
 		}
 		if ra.SameAs != "" {
@@ -194,12 +225,15 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 			kept[ra.SameAs] = true
 		}
 		out = append(out, AssetDraft{
-			SameAs: ra.SameAs, ConceptID: ra.ConceptID, Name: ra.Name, Kind: ra.Kind, Tier: ra.Tier,
-			ClosestView: ra.ClosestView, Interactions: nonNilInteractions(ra.Interactions), Views: ra.Views,
+			SameAs: ra.SameAs, ConceptID: ra.ConceptID, Name: ra.Name, Type: at.TypeID, Group: at.GroupID, Kind: at.Kind,
+			Parent: ra.Parent, Tier: ra.Tier, ClosestView: ra.ClosestView, Interactions: nonNilInteractions(ra.Interactions), Views: ra.Views,
 			BaseIllustrationID: ra.BaseIllustrationID, Units: nonNil(ra.Units),
 		})
 	}
 	if err := checkInteractionTargets(out, kept); err != nil {
+		return nil, err
+	}
+	if err := checkParents(out, kept); err != nil {
 		return nil, err
 	}
 	for id := range ctx.InUse {
@@ -233,17 +267,63 @@ func checkInteractionTargets(drafts []AssetDraft, kept map[string]bool) error {
 	return nil
 }
 
+// checkParents checks the parent of every draft: "", the name of a draft that no
+// other draft shares, or the id of an asset the list keeps; and that the parents
+// of the drafts do not come back to the draft they start from.
+func checkParents(drafts []AssetDraft, kept map[string]bool) error {
+	names := map[string]int{}
+	byName := map[string]AssetDraft{}
+	for _, d := range drafts {
+		names[d.Name]++
+		byName[d.Name] = d
+	}
+	for i, d := range drafts {
+		p := d.Parent
+		switch {
+		case p == "", kept[p], names[p] == 1:
+		case names[p] > 1:
+			return unreadable("tài sản %d (%s) có parent «%s», tên này trùng ở nhiều tài sản", i+1, d.Name, p)
+		default:
+			return unreadable("tài sản %d (%s) có parent «%s», không phải tên một tài sản trong danh sách hay mã một tài sản được giữ", i+1, d.Name, p)
+		}
+		seen := map[string]bool{d.Name: true}
+		for p != "" && names[p] == 1 {
+			if seen[p] {
+				return unreadable("tài sản %d (%s) và tài sản cha của nó tạo vòng cha con", i+1, d.Name)
+			}
+			seen[p] = true
+			p = byName[p].Parent
+		}
+	}
+	return nil
+}
+
 // --- the detail of one asset -----------------------------------------------------
 
 // AssetDetail is what the second phase writes for one asset: how it looks and
-// feels, what it must not imply, its colours, the expressions and poses it
-// needs, and its moving parts.
+// feels, what it must not imply, its colours, the entries of the visual concept
+// it follows, its states, and its moving parts and layers.
 type AssetDetail struct {
-	Portrayal     string              `json:"portrayal"`
-	MustNotImply  []string            `json:"must_not_imply"`
-	PaletteTokens []string            `json:"palette_tokens"`
-	Expressions   []string            `json:"expressions"`
-	Articulation  []AssetArticulation `json:"articulation"`
+	Portrayal      string              `json:"portrayal"`
+	MustNotImply   []string            `json:"must_not_imply"`
+	PaletteTokens  []string            `json:"palette_tokens"`
+	VisualRuleRefs []string            `json:"visual_rule_refs"`
+	States         []AssetState        `json:"states"`
+	Articulation   []AssetArticulation `json:"articulation"`
+}
+
+// AssetDetailContext is what the detail reply of one asset is checked against.
+type AssetDetailContext struct {
+	// Palette are the tokens of the locked palette; VisualRules the refs the
+	// locked visual concept offers (StoryboardInput.VisualRuleRefs).
+	Palette     map[string]bool
+	VisualRules map[string]bool
+	// Type is the asset's catalog entry; nil for an asset that has no type, whose
+	// detail needs no state and no moving part by type.
+	Type *AssetType
+	// InteractionParts are the parts the asset's interactions act with; each
+	// needs an articulation entry of its own.
+	InteractionParts []string
 }
 
 type assetDetailReply struct {
@@ -252,9 +332,13 @@ type assetDetailReply struct {
 
 // ParseAssetDetailReply reads the AI's detail of one asset. The reply is
 // unusable, and nothing is stored, when it has an unknown key (at any depth),
-// no detail object, an empty portrayal, a palette token outside the palette, or
-// a moving part with an empty part or pivot.
-func ParseAssetDetailReply(raw []byte, palette map[string]bool) (AssetDetail, error) {
+// no detail object, an empty portrayal, a palette token outside the palette, a
+// visual rule ref the locked concept does not have or lists twice, a state whose
+// id is not snake_case, repeats or has no description, a moving part with an
+// empty part or pivot; and, for an asset that has a type, no state, no moving
+// part where the type needs them, or an interaction part that has no moving part
+// of its name.
+func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, error) {
 	var r assetDetailReply
 	if err := decodeReply(raw, &r); err != nil {
 		return AssetDetail{}, err
@@ -267,16 +351,38 @@ func ParseAssetDetailReply(raw []byte, palette map[string]bool) (AssetDetail, er
 		return AssetDetail{}, unreadable("detail thiếu portrayal")
 	}
 	for _, t := range d.PaletteTokens {
-		if !palette[t] {
+		if !ctx.Palette[t] {
 			return AssetDetail{}, unreadable("detail dùng token màu lạ «%s», không có trong bảng màu", t)
 		}
 	}
+	if p := RuleRefsProblem(d.VisualRuleRefs, ctx.VisualRules); p != "" {
+		return AssetDetail{}, unreadable("detail: %s", p)
+	}
+	if p := StatesProblem(d.States); p != "" {
+		return AssetDetail{}, unreadable("detail: %s", p)
+	}
+	parts := map[string]bool{}
 	for _, a := range d.Articulation {
 		if strings.TrimSpace(a.Part) == "" || strings.TrimSpace(a.Pivot) == "" {
 			return AssetDetail{}, unreadable("detail có bộ phận cử động thiếu part hoặc pivot («%s» @ «%s»)", a.Part, a.Pivot)
 		}
+		parts[a.Part] = true
 	}
-	d.MustNotImply, d.PaletteTokens, d.Expressions = nonNil(d.MustNotImply), nonNil(d.PaletteTokens), nonNil(d.Expressions)
+	if t := ctx.Type; t != nil {
+		if len(d.States) == 0 {
+			return AssetDetail{}, unreadable("detail thiếu states: tài sản loại %s cần ít nhất một trạng thái", t.TypeID)
+		}
+		if t.NeedsArticulation && len(d.Articulation) == 0 {
+			return AssetDetail{}, unreadable("detail thiếu articulation: tài sản loại %s cần bộ phận cử động", t.TypeID)
+		}
+		for _, part := range ctx.InteractionParts {
+			if !parts[part] {
+				return AssetDetail{}, unreadable("detail thiếu bộ phận «%s» trong articulation: thao tác của tài sản dùng nó", part)
+			}
+		}
+	}
+	d.MustNotImply, d.PaletteTokens, d.VisualRuleRefs = nonNil(d.MustNotImply), nonNil(d.PaletteTokens), nonNil(d.VisualRuleRefs)
+	d.States = nonNilStates(d.States)
 	d.Articulation = nonNilArticulation(d.Articulation)
 	return d, nil
 }
@@ -291,7 +397,7 @@ type shotReply struct {
 	Composition   ShotComposition `json:"composition"`
 	ActionSummary string          `json:"action_summary"`
 	OnScreenText  []ShotLabel     `json:"on_screen_text"`
-	AssetRefs     []string        `json:"asset_refs"`
+	AssetRefs     []AssetRef      `json:"asset_refs"`
 	Notes         []string        `json:"notes"`
 }
 
@@ -313,8 +419,9 @@ type ShotsReplyContext struct {
 // pending, with split_screen turned into the two halves of a split frame. The
 // reply is unusable, and nothing is stored, when it has an unknown key or no
 // shot; a shot covers no line, a line outside the unit, or leaves a line of the
-// unit with no shot; names an asset that is not approved; has a position or
-// camera view outside the vocabularies, a split_screen without exactly two
+// unit with no shot; names an asset that is not approved or names one twice,
+// gives an asset a state it does not have or none when it has states (an asset
+// with no states takes ""); has a position or camera view outside the vocabularies, a split_screen without exactly two
 // objects, an asset id as subject that asset_refs lacks, or an angle outside the
 // views of the asset it is set for; or has an on-screen
 // label that is not a {text, target, style} object, has empty text, a target
@@ -369,16 +476,26 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 
 // checkShotLayout checks the layout of a shot as the AI wrote it and returns the
 // composition with split_screen turned into the two halves of a split frame. It
-// is an error when asset_refs names an asset that is not approved, the
-// composition is outside the vocabularies or misses a part (see
+// is an error when asset_refs names an asset that is not approved or names one
+// twice, gives an asset a state it does not have, or none although the asset has
+// states (refStateProblem), the composition is outside the vocabularies or misses a part (see
 // compositionProblems), split_screen lacks two objects, an asset id placed as
 // subject or main object is missing from asset_refs, or an angle is not one of
 // the views of the asset it is set for (anglesProblems). A free name (a
 // character that is not an asset) needs no asset reference.
-func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]StoryboardAsset) (ShotComposition, error) {
-	for _, id := range assetRefs {
-		if _, ok := approved[id]; !ok {
-			return c, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", id)
+func checkShotLayout(c ShotComposition, assetRefs []AssetRef, approved map[string]StoryboardAsset) (ShotComposition, error) {
+	seen := map[string]bool{}
+	for _, ref := range assetRefs {
+		a, ok := approved[ref.AssetID]
+		if !ok {
+			return c, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", ref.AssetID)
+		}
+		if seen[ref.AssetID] {
+			return c, fmt.Errorf("asset_refs ghi tài sản «%s» hai lần, mỗi tài sản chỉ một trạng thái trong một khung", ref.AssetID)
+		}
+		seen[ref.AssetID] = true
+		if p := refStateProblem(ref, a, true); p != "" {
+			return c, errors.New(p)
 		}
 	}
 	comp, err := NormalizeComposition(c)
@@ -399,9 +516,9 @@ func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]
 
 // placedAssetMissing returns the first asset id the composition places as
 // subject or main object that assetRefs lacks, or "".
-func placedAssetMissing(c ShotComposition, assetRefs []string) string {
+func placedAssetMissing(c ShotComposition, assetRefs []AssetRef) string {
 	for _, name := range []string{c.Subject, c.MainObject} {
-		if IsAssetID(name) && !contains(assetRefs, name) {
+		if IsAssetID(name) && !hasRef(assetRefs, name) {
 			return name
 		}
 	}

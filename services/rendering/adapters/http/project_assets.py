@@ -25,8 +25,10 @@ from domain.project_asset import (
     KIND_PROP,
     AssetArticulation,
     AssetInteraction,
+    AssetNoArticulationError,
     AssetNoDetailError,
     AssetNotFoundError,
+    AssetState,
     AssetStateError,
     ProjectAsset,
 )
@@ -49,13 +51,24 @@ class ArticulationBody(_Body):
     pivot: str = ""
 
 
+class StateBody(_Body):
+    state_id: str = ""
+    description: str = ""
+
+
 class AssetBody(_Body):
     """Thân lập/sửa tài sản. `closest_view` trống lấy mặc định theo hạng; `views` thiếu là `["front"]` còn
-    `views` rỗng bị từ chối. `detail_level` do máy tính, gửi lên thì bị bỏ qua."""
+    `views` rỗng bị từ chối. `detail_level` do máy tính, gửi lên thì bị bỏ qua.
+    Có `type` thì `kind` và `group` do máy suy ra từ loại."""
 
     concept_id: str = ""
     name: str = ""
     kind: str = KIND_PROP
+    group: str = ""
+    type: str = ""
+    parent_asset_id: str = ""
+    visual_rule_refs: list[str] | None = None
+    states: list[StateBody] | None = None
     tier: str = "support"
     closest_view: str = ""
     interactions: list[InteractionBody] | None = None
@@ -121,7 +134,7 @@ def _failure(exc: Exception) -> JSONResponse:
         return JSONResponse({"error": exc.message, "detail": exc.to_json()}, status_code=422)
     if isinstance(exc, AssetNotFoundError):
         return _error(404, str(exc))
-    if isinstance(exc, AssetNoDetailError):
+    if isinstance(exc, AssetNoDetailError | AssetNoArticulationError):
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=409)
     if isinstance(exc, AssetStateError):
         return _error(409, str(exc))
@@ -140,7 +153,11 @@ async def _decode(request: Request, model: type[_Body]) -> Any:
 
 def _asset_from(project_id: str, body: AssetBody) -> ProjectAsset:
     return ProjectAsset(
-        project_id=project_id, concept_id=body.concept_id, name=body.name, kind=body.kind, tier=body.tier,
+        project_id=project_id, concept_id=body.concept_id, name=body.name, kind=body.kind, group=body.group,
+        type=body.type, parent_asset_id=body.parent_asset_id,
+        visual_rule_refs=tuple(body.visual_rule_refs or ()),
+        states=tuple(AssetState(state_id=s.state_id, description=s.description) for s in body.states or ()),
+        tier=body.tier,
         closest_view=body.closest_view,
         interactions=tuple(
             AssetInteraction(verb=i.verb, target=i.target, part=i.part) for i in body.interactions or ()),

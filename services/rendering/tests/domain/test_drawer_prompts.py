@@ -19,7 +19,7 @@ from domain.illustration import (
     tier_for_detail,
 )
 from domain.material import GROUPS, Material, MaterialProfile
-from domain.project_asset import AssetArticulation, ProjectAsset, normalize_asset
+from domain.project_asset import AssetArticulation, AssetState, ProjectAsset, normalize_asset
 from tests.illustration_fakes import STYLE
 
 
@@ -293,3 +293,58 @@ def test_assembly_fills_every_variable_and_refuses_a_missing_value():
     assert dp.assemble_guide("figure", "A {{materials}} {{x: 1}}", {"materials": "m"}) == "A m {{x: 1}}"
     with pytest.raises(dp.DrawerGuideBuildError, match=r"\{\{moods\}\}"):
         dp.assemble_guide("figure", "{{materials}} {{moods}}", {"materials": "m"})
+
+
+def _device(**changes):
+    return normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Press", type="device", tier="support", closest_view="close",
+        portrayal="Máy ép", articulation=(AssetArticulation("lid", "bản lề"),), **changes))
+
+
+def test_a_typed_asset_gets_the_type_paragraph_after_its_kind():
+    paragraphs = dp.build_instruction(dp.build_for_asset(_device())).split("\n\n")
+    assert paragraphs[2] == (
+        "LOẠI CHI TIẾT: device — máy, thiết bị. Khâu dựng chuyển động sẽ điều khiển hình theo yêu cầu của "
+        "loại này: bộ phận chạy (bánh răng, nắp, cửa ra), trạng thái bật/tắt/chạy. Dựng hình sao cho mỗi "
+        "phần trong yêu cầu đó tách được: phần có tên trong BỘ PHẬN CỬ ĐỘNG là <Part> đúng tên đó; phần "
+        "khác vẫn vẽ thành khối hay nhóm riêng, không hoà vào khối bên cạnh.")
+    assert paragraphs[1].startswith("LOẠI: ĐẠO CỤ") and paragraphs[3].startswith("BỘ PHẬN CỬ ĐỘNG")
+
+
+def test_several_states_get_one_branch_each_between_the_parts_and_the_angles():
+    states = (AssetState("closed", "nắp đóng"), AssetState("open", "nắp mở"))
+    paragraphs = dp.build_instruction(dp.build_for_asset(_device(states=states))).split("\n\n")
+    heads = [p.split(" —")[0].split(":")[0] for p in paragraphs]
+    assert heads.index("TRẠNG THÁI") == heads.index("BỘ PHẬN CỬ ĐỘNG") + 1 and heads[-1] == "GÓC NHÌN"
+    assert paragraphs[heads.index("TRẠNG THÁI")] == (
+        "TRẠNG THÁI — component nhận prop state với các giá trị \"closed\"|\"open\" (mặc định \"closed\") "
+        "và vẽ một nhánh riêng cho từng trạng thái:\n- closed — nắp đóng\n- open — nắp mở\n"
+        "Mọi nhánh là cùng một vật: cùng hộp vw × vh, cùng tỉ lệ, cùng màu, phần không đổi giữ đúng chỗ; "
+        "chỉ đổi điều mô tả của trạng thái nói. Mỗi <Part> và <Bone> có trong mọi nhánh với cùng name: bộ "
+        "phận bị che hay chưa hiện ở một trạng thái thì không vẽ phần đó, nhưng <Part> của nó vẫn có "
+        "trong nhánh với cùng name. state và angle là hai prop độc lập: mỗi góc nhìn có đủ mọi trạng "
+        "thái. Trạng thái chỉ đổi theo prop state, không đổi theo frame.")
+
+
+def test_one_state_keeps_the_state_prop_with_a_single_value():
+    build = dp.build_for_asset(_device(states=(AssetState("closed", "nắp đóng"),)))
+    assert (
+        "TRẠNG THÁI — component nhận prop state với một giá trị \"closed\" (mặc định \"closed\") và vẽ "
+        "hình ở trạng thái: nắp đóng.") in dp.build_instruction(build).split("\n\n")
+
+
+def test_an_untyped_asset_without_states_gets_the_old_prompt():
+    plain = normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Press", kind="prop", tier="support", closest_view="close",
+        portrayal="Máy ép", articulation=(AssetArticulation("lid", "bản lề"),)))
+    text = dp.build_instruction(dp.build_for_asset(plain))
+    assert "LOẠI CHI TIẾT" not in text and "TRẠNG THÁI" not in text
+    assert text == dp.build_instruction(dp.DrawingBuild(
+        detail=plain.detail_level, kind="prop", closest_view="close", articulation=plain.articulation,
+        views=plain.views))
+
+
+def test_the_drawer_template_asks_for_the_state_prop_in_its_self_check():
+    path = Path(dp.__file__).parent / "system_prompts" / "illustration_drawer.txt"
+    assert ("yêu cầu dựng có đoạn TRẠNG THÁI thì có prop state nhận đúng các state_id đã cho, mặc định là "
+            "trạng thái đầu, và một nhánh vẽ cho từng trạng thái") in path.read_text(encoding="utf-8")
