@@ -158,3 +158,11 @@ Pressing a button changes only what that action touches. The page never reloads,
 - A quick toggle (approve, unapprove, select) may show its result at once and settle on the server's answer; when the server refuses, put the item back as it was and show the error beside that item, not across the page.
 - An error from an action is shown next to the component it came from.
 - A new action is checked for this before it is done: press it and confirm that nothing outside its component flickers, locks or scrolls.
+
+## 12. A button that points to an item makes that item light up
+
+When a button takes the Creator to an item elsewhere on the page — "Mở <mã>", "Mở phần …", a pending unit, a finding's target — or changes an item from somewhere else ("Áp dụng gợi ý"), the page scrolls to that item and it glows like a selected choice (accent ring and soft accent fill) for at least 5 seconds, then fades, so the eye lands on it at once.
+
+- Use `revealElement(id)` (`services/web-gui/src/utils/revealElement.ts`) with the `reveal-flash` style from `theme.css`; do not hand-roll `scrollIntoView` for this.
+- "Áp dụng gợi ý" reveals its item only after the server accepted the change; on an error the item is left alone and the error shows by the finding (rule 11).
+- The glow is temporary and never changes the item's real selected/approved state.

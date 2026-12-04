@@ -144,7 +144,11 @@ export function ConceptReviewTab({
                       </Button>
                       <Button
                         variant="primary"
-                        onClick={() => (f.direct ? void concept.applyFix(f.id) : setApplying(f))}
+                        onClick={() =>
+                          f.direct
+                            ? void concept.applyFix(f.id).then((ok) => ok && onOpenUnit(f.unit_key))
+                            : setApplying(f)
+                        }
                         disabled={disabled}
                         data-testid={`concept-finding-apply-${f.id}`}
                       >

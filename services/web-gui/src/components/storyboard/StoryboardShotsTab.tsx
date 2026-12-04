@@ -30,6 +30,7 @@ import {
   writeBlocker,
 } from "./storyboardModel";
 import styles from "./storyboard.module.css";
+import { revealElement } from "../../utils/revealElement";
 
 /** Where an asset id or free name sits in the frame, as one readable phrase. */
 function placement(name: string, position: string): string {
@@ -709,13 +710,7 @@ export function StoryboardShotsTab({
     onToggle(shot.beat_id, true);
     onToggle(shot.unit_id, true);
     onToggle(shot.shot_id, true);
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(`sb-shot-${shotId}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    revealElement(`sb-shot-${shotId}`);
   }
 
   // A request from another tab (a finding) to open a shot.

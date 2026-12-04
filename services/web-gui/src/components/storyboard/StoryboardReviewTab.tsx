@@ -214,7 +214,9 @@ export function StoryboardReviewTab({
                         {f.fix && f.field && (target === "shot" || target === "asset") && (
                           <Button
                             variant="primary"
-                            onClick={() => void storyboard.applyFix(f.id)}
+                            onClick={() =>
+                              void storyboard.applyFix(f.id).then((ok) => ok && onOpen(f.unit_key))
+                            }
                             disabled={disabled || storyboard.isPending(`finding:${f.id}`)}
                             data-testid={`sb-finding-apply-${f.id}`}
                           >
