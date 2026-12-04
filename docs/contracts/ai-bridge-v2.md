@@ -62,7 +62,7 @@ Nhà cung cấp mặc định do Creator chọn ở Cài đặt của extension 
 
 `queue_item`:
 
-- `status`: `waiting` → `running` → `done` hoặc `failed`; thêm `cancelled` khi mục rời hàng đợi mà chưa xong (trang `cancel`, hoặc Creator bỏ ở popup). Sau `cancelled` không còn message nào cho mục đó.
+- `status`: `waiting` → `running` → `done` hoặc `failed`; thêm `cancelled` khi mục rời hàng đợi mà chưa xong (trang `cancel`, hoặc Creator bỏ ở popup). Sau `cancelled` không còn message nào cho mục đó. Mục `kind: "prompt"` của một lượt AI (`path` là route `…/ai-runs/{rid}/reply`): tab ConceptFlow nhận `cancelled` thì huỷ lượt đó trên server (`POST …/ai-runs/{rid}/cancel`) nếu lượt còn `waiting` trên kênh extension và chưa được đưa lại vào hàng đợi bằng mục khác; không có tab ConceptFlow nào mở thì lượt vẫn `waiting`.
 - `stage` (khi `running`): `preparing` (lấy prompt), `opening` (mở tab), `sending`, `answering`, `reading`, `saving` (gọi API đưa câu trả lời về).
 - `provider`: nhà cung cấp mục đang chạy, đã chạy, hoặc sẽ chạy (mặc định hiện tại) khi còn chờ.
 - `error`, `reply` (khi `failed`): lý do bằng tiếng Việt có tên nhà cung cấp ("Chưa đăng nhập Gemini…"), và câu trả lời của AI nếu API không đọc được nó.

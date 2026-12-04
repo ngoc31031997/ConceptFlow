@@ -114,6 +114,17 @@ describe("useAiQueue", () => {
     expect(done).toHaveBeenCalledWith("/v1/projects/p1/beats/b2/redo");
   });
 
+  it("calls onItemCancelled with the id and path of an item that left the queue unfinished", async () => {
+    fake = installFakeAiBridge({ queue: true });
+    const cancelled = vi.fn();
+    const { result } = renderHook(() => useAiQueue(undefined, cancelled));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    act(() => fake?.send({ type: "queue_item", item_id: "q9", path: "/v1/projects/p1/ai-runs/r1/reply", status: "cancelled" }));
+    act(() => fake?.send({ type: "queue_item", item_id: "q8", path: "/v1/projects/p1/ai-runs/r2/reply", status: "failed", error: "lỗi" }));
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(cancelled).toHaveBeenCalledWith("q9", "/v1/projects/p1/ai-runs/r1/reply");
+  });
+
   it("asks the extension to take an item out of the queue", async () => {
     fake = installFakeAiBridge({ queue: true });
     const { result } = renderHook(() => useAiQueue());

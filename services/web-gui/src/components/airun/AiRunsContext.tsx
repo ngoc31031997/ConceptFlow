@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   aiRunReplyRequest,
+  cancelAiRun,
   getAiChannelSetting,
   listAiRuns,
   startAiRun,
@@ -77,12 +78,16 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
   const [runs, setRuns] = useState<Record<string, AiRun>>({});
   const [defaultChannel, setDefaultChannel] = useState<AiChannel>("api");
   const [queueItems, setQueueItems] = useState<Record<string, string>>({});
-  const queue = useAiQueue();
   const alive = useRef(true);
+  const runsNow = useRef(runs);
+  runsNow.current = runs;
+  const itemsNow = useRef(queueItems);
+  itemsNow.current = queueItems;
 
   const put = useCallback((run: AiRun) => {
     setRuns((before) => ({ ...before, [run.path]: run }));
   }, []);
+
 
   const refresh = useCallback(async () => {
     const list = await listAiRuns(service, projectId);
@@ -91,6 +96,29 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
     for (const r of list) next[r.path] = r;
     setRuns(next);
   }, [service, projectId]);
+
+  // An item that left the extension's queue unfinished (dropped or cleared in its popup) carries the
+  // reply route of its run; the run still waiting on the extension is cancelled, so nothing waits
+  // for an answer that will not come. A run that was queued again under another item is kept.
+  const onItemCancelled = useCallback(
+    (itemId: string, path: string) => {
+      const run = Object.values(runsNow.current).find(
+        (r) =>
+          r.status === "waiting" &&
+          r.channel === "extension" &&
+          aiRunReplyRequest(service, projectId, r.id).path === path,
+      );
+      if (!run) return;
+      const heldBy = itemsNow.current[run.id];
+      if (heldBy && heldBy !== itemId) return;
+      cancelAiRun(service, projectId, run.id).then(
+        (out) => alive.current && put(out),
+        () => alive.current && void refresh().catch(() => undefined),
+      );
+    },
+    [service, projectId, put, refresh],
+  );
+  const queue = useAiQueue(undefined, onItemCancelled);
 
   useEffect(() => {
     alive.current = true;
