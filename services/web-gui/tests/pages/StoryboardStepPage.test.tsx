@@ -1299,6 +1299,55 @@ describe("StoryboardStepPage", () => {
       expect(screen.getByTestId("sb-beat-b1-open")).toBeInTheDocument();
     });
 
+    it("takes back every approved shot of a folded beat from its one-line row", async () => {
+      const done = baseState();
+      for (const u of done.beats[0].units) {
+        u.shots = u.shots.map((s) => ({ ...s, status: "approved" as const, frame: { ...s.frame, stale: false }, missing_assets: [], problems: [] }));
+        u.approved = true;
+      }
+      done.beats[0].approved = true;
+      state = done;
+      const unapprove = vi.spyOn(apiClient, "unapproveStoryboardShot").mockResolvedValue(done);
+      renderPage();
+      await openShotsTab();
+      fireEvent.click(await screen.findByTestId("sb-beat-b1-unapprove"));
+      const shots = done.beats[0].units.flatMap((u) => u.shots.map((s) => [u.unit_id, s.shot_id]));
+      await waitFor(() => expect(unapprove).toHaveBeenCalledTimes(shots.length));
+      for (const [unitId, shotId] of shots) {
+        expect(unapprove).toHaveBeenCalledWith("p1", unitId, shotId);
+      }
+    });
+
+    it("takes back a folded unit's approved shots and rewrites it from its one-line row", async () => {
+      const unapprove = vi.spyOn(apiClient, "unapproveStoryboardShot").mockResolvedValue(state);
+      renderPage();
+      await openShotsTab();
+      fireEvent.click(await screen.findByTestId("sb-unit-VP-001-unapprove"));
+      await waitFor(() => expect(unapprove).toHaveBeenCalledWith("p1", "VP-001", "SH-001"));
+      expect(unapprove).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens the AI rewrite of a folded unit from its one-line row", async () => {
+      state = baseState({ assets: allApprovedAssets() });
+      renderPage();
+      await openShotsTab();
+      const rewrite = await screen.findByTestId("sb-unit-VP-001-folded-ai");
+      expect(rewrite).toBeEnabled();
+      fireEvent.click(rewrite);
+      expect(await screen.findByTestId("sb-unit-VP-001-ai-dialog-run-more")).toBeInTheDocument();
+    });
+
+    it("folds and opens a section that is not done yet", async () => {
+      renderPage();
+      await openShotsTab();
+      expect(await screen.findByTestId("sb-section-shots-toggle")).toHaveTextContent("Thu gọn");
+      expect(screen.getByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("sb-section-shots-toggle"));
+      await waitFor(() => expect(screen.queryByTestId("sb-unit-VP-001-open")).toBeNull());
+      fireEvent.click(screen.getByTestId("sb-section-shots-toggle"));
+      expect(await screen.findByTestId("sb-unit-VP-001-open")).toBeInTheDocument();
+    });
+
     it("shows a stale frame, missing assets and a frame error on the shot", async () => {
       const failing = baseState();
       failing.beats[0].units[2].shots[0] = {

@@ -51,6 +51,14 @@ const ROLE =
 /** The keys of the four sections in the Creator's set of opened items. */
 const SECTION_KEYS = ["section-1", "section-2", "section-3", "section-4"] as const;
 
+/**
+ * The key a section that is not done gets in the set while the Creator folded it:
+ * a done section starts folded and opens on request, any other one starts open.
+ */
+function foldedKey(sectionKey: string): string {
+  return `${sectionKey}-folded`;
+}
+
 /** Where each of the four sections stands, top to bottom, and the line each one shows under its head. */
 interface SectionPlan {
   states: SectionState[];
@@ -210,7 +218,8 @@ export function StoryboardStepPage() {
   const projectId = params.id ?? draft.projectId;
   const storyboard = useStoryboard(projectId);
   const recent = useRecentProject(projectId);
-  // Ids of approved items the Creator opened; the rest fold to one line.
+  // Ids of approved items the Creator opened (the rest fold to one line), and the
+  // sections that are not done which the Creator folded.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focusShot, setFocusShot] = useState<string | null>(null);
   const onFocused = useCallback(() => setFocusShot(null), []);
@@ -235,11 +244,17 @@ export function StoryboardStepPage() {
     draft.authoringTopic.trim() ||
     projectId.slice(0, 8);
 
+  /** Shows a section's body whether it is done (opened) or not (no longer folded). */
+  function openSection(sectionKey: string) {
+    toggle(sectionKey, true);
+    toggle(foldedKey(sectionKey), false);
+  }
+
   /** Opens what a finding or a pending unit points to, in the section that holds it. */
   function open(key: string) {
     const target = keyTarget(key);
     if (target === "asset") {
-      toggle(SECTION_KEYS[1], true);
+      openSection(SECTION_KEYS[1]);
       toggle(key, true);
       window.setTimeout(
         () =>
@@ -250,7 +265,7 @@ export function StoryboardStepPage() {
       );
       return;
     }
-    toggle(SECTION_KEYS[2], true);
+    openSection(SECTION_KEYS[2]);
     if (target === "shot") {
       setFocusShot(key);
       return;
@@ -430,13 +445,17 @@ function StoryboardSections({
       {text}
     </span>
   );
-  const section = (i: number) => ({
-    number: i + 1,
-    state: states[i],
-    note: notes[i],
-    expanded: expanded.has(SECTION_KEYS[i]),
-    onToggle: (open: boolean) => onToggle(SECTION_KEYS[i], open),
-  });
+  const section = (i: number) => {
+    const key = SECTION_KEYS[i];
+    const done = states[i] === "done";
+    return {
+      number: i + 1,
+      state: states[i],
+      note: notes[i],
+      expanded: done ? expanded.has(key) : !expanded.has(foldedKey(key)),
+      onToggle: (open: boolean) => (done ? onToggle(key, open) : onToggle(foldedKey(key), !open)),
+    };
+  };
 
   return (
     <>
@@ -495,21 +514,17 @@ function StoryboardSections({
         testId="sb-section-shots"
       >
         <ShotsRunQueueProvider state={state}>
-        <StoryboardRunCard
-          state={state}
-          storyboard={storyboard}
-          readOnly={readOnly}
-        />
-        <StoryboardShotsTab
-          projectId={projectId}
-          state={state}
-          storyboard={storyboard}
-          readOnly={readOnly}
-          expanded={expanded}
-          onToggle={onToggle}
-          focusShot={focusShot}
-          onFocused={onFocused}
-        />
+          <StoryboardRunCard state={state} storyboard={storyboard} readOnly={readOnly} />
+          <StoryboardShotsTab
+            projectId={projectId}
+            state={state}
+            storyboard={storyboard}
+            readOnly={readOnly}
+            expanded={expanded}
+            onToggle={onToggle}
+            focusShot={focusShot}
+            onFocused={onFocused}
+          />
         </ShotsRunQueueProvider>
       </StoryboardSection>
       <StoryboardSection

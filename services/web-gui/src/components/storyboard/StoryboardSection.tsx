@@ -5,7 +5,7 @@ import { Foldable } from "./Foldable";
 import styles from "./storyboard.module.css";
 
 /**
- * Where a section of step 11 stands: done (folds to its head), current (the
+ * Where a section of step 11 stands: done (folded until opened), current (the
  * first one with work left), open (has content while a section above still
  * waits) or locked (nothing to do until the sections above are done).
  */
@@ -21,7 +21,7 @@ interface StoryboardSectionProps {
   chip: ReactNode;
   /** Why a locked section waits, or what an open section needs from a section above. */
   note?: string;
-  /** A done section shows its body only while the Creator opened it. */
+  /** Whether the body shows; every section but a locked one can be folded and opened. */
   expanded: boolean;
   onToggle: (open: boolean) => void;
   testId: string;
@@ -30,8 +30,9 @@ interface StoryboardSectionProps {
 
 /**
  * One numbered section of the storyboard page. The page reads top to bottom:
- * each section opens once the one above is done, a done section folds to its
- * head with a "Mở" button, and a locked one shows only why it waits.
+ * each section opens once the one above is done, any section that is not
+ * locked folds to its head and opens again with its "Mở" / "Thu gọn" button,
+ * and a locked one shows only why it waits.
  */
 export function StoryboardSection({
   number,
@@ -59,7 +60,7 @@ export function StoryboardSection({
           <span className={researchStyles.hint}>{intro}</span>
         </div>
         {chip}
-        {done && (
+        {state !== "locked" && (
           <Button
             variant="view"
             onClick={() => onToggle(!expanded)}
@@ -76,7 +77,7 @@ export function StoryboardSection({
         </p>
       )}
       {state !== "locked" && (
-        <Foldable folded={done && !expanded} summary={null}>
+        <Foldable folded={!expanded} summary={null}>
           <div className={researchStyles.body}>{children}</div>
         </Foldable>
       )}

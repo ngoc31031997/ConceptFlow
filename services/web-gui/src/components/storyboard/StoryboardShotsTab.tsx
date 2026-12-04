@@ -424,6 +424,29 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
         <Button variant="view" onClick={() => setUnitOpen(true)} data-testid={`${testId}-open`}>
           Mở
         </Button>
+        <Button
+          variant="impact"
+          onClick={() => {
+            setUnitOpen(true);
+            setAiOpen(true);
+          }}
+          disabled={aiDisabled || blocker !== ""}
+          title={blocker || undefined}
+          data-testid={`${testId}-folded-ai`}
+        >
+          AI viết lại unit
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setUnitOpen(true);
+            void unapproveShots(storyboard, [unit]);
+          }}
+          disabled={readOnly || storyboard.busy || storyboard.running !== null}
+          data-testid={`${testId}-unapprove`}
+        >
+          Bỏ duyệt unit
+        </Button>
       </div>
     </div>
   );
@@ -551,6 +574,24 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, expanded, onT
   );
 }
 
+/**
+ * Takes back the approval of every approved shot in the given units, one call
+ * after another so each answer builds on the previous one. Stops at the first
+ * failure, whose error shows beside that shot; returns whether all succeeded.
+ */
+async function unapproveShots(
+  storyboard: StoryboardControls,
+  units: readonly StoryboardUnit[],
+): Promise<boolean> {
+  for (const unit of units) {
+    for (const shot of unit.shots) {
+      if (shot.status !== "approved") continue;
+      if (!(await storyboard.unapproveShot(unit.unit_id, shot.shot_id))) return false;
+    }
+  }
+  return true;
+}
+
 interface BeatBlockProps {
   projectId: string;
   state: StoryboardState;
@@ -575,6 +616,17 @@ function BeatBlock({ projectId, state, beat, storyboard, readOnly, expanded, onT
         <span className={`${researchStyles.chip} ${researchStyles.chipOk}`}>Beat đã duyệt</span>
         <Button variant="view" onClick={() => onToggle(beat.key, true)} data-testid={`${testId}-open`}>
           Mở
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            onToggle(beat.key, true);
+            void unapproveShots(storyboard, beat.units);
+          }}
+          disabled={readOnly || storyboard.busy || storyboard.running !== null}
+          data-testid={`${testId}-unapprove`}
+        >
+          Bỏ duyệt beat
         </Button>
       </div>
     </div>
