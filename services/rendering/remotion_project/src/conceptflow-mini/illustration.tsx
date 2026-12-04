@@ -34,6 +34,8 @@ import {currentKit} from './kits';
 import {DETAIL_LEVELS, HAIR_STYLES, PERSON_AGES, PERSON_FRAMINGS, PERSON_OUTFITS, PERSON_POSES} from './vocabulary';
 
 export {GroundShadow, Shape};
+export {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig};
+export type {MechanismView};
 
 // --- shared ------------------------------------------------------------------
 

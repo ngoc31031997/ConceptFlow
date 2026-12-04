@@ -122,6 +122,8 @@ def test_dong_mechanism_cua_bo_ve_lay_gia_tri_tu_kit_va_noi_kieu_prop_cua_code()
 def test_illustration_xuat_lai_linh_kien_cua_material():
     # Model hay viết `import {Shape} from './conceptflow-mini/illustration'`; tên đó phải dùng được.
     assert {"Shape", "GroundShadow"} <= exported_names("illustration")
+    # Tương tự với các phần của skeleton (TS2459 khi model import Mechanism/Part từ illustration).
+    assert {"Mechanism", "Part", "Rig", "Bone", "Eyes", "Brows", "Mouth"} <= exported_names("illustration")
 
 
 @pytest.mark.skipif(not MERGER.exists(), reason="llm-service không có trong cây này")
