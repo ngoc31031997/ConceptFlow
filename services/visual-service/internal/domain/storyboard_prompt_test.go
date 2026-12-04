@@ -78,6 +78,44 @@ func TestFindingFixPromptHasExactlyTheVariablesTheApplicationFills(t *testing.T)
 	}
 }
 
+// promptVariables counts the {{variable}} names of the shipped prompt of a role.
+func promptVariables(t *testing.T, role string) map[string]int {
+	t.Helper()
+	for _, p := range SystemPrompts() {
+		if p.Role != role {
+			continue
+		}
+		out := map[string]int{}
+		for _, m := range regexp.MustCompile(`\{\{([a-z_]+)\}\}`).FindAllStringSubmatch(p.TemplateText, -1) {
+			out[m[1]]++
+		}
+		return out
+	}
+	t.Fatalf("no shipped prompt for %s", role)
+	return nil
+}
+
+func TestStoryboardWritersTakeExactlyTheVariablesTheApplicationFills(t *testing.T) {
+	cases := map[string][]string{
+		PromptRoleStoryboardAssets:      {"brief", "representation", "plan", "motifs", "library", "current_assets", "creator_fields", "note"},
+		PromptRoleStoryboardAssetDetail: {"brief", "asset", "concept", "palette", "units", "other_assets", "current", "creator_fields", "note"},
+		PromptRoleStoryboardUnit: {"brief", "composition_rules", "typography", "journey", "beat", "unit", "sequence_item", "assets", "positions",
+			"camera_views", "prev_shots", "current_shots", "creator_fields", "note"},
+	}
+	for role, supplied := range cases {
+		found := promptVariables(t, role)
+		for _, v := range supplied {
+			if found[v] != 1 {
+				t.Errorf("%s: {{%s}} appears %d times, want once", role, v, found[v])
+			}
+			delete(found, v)
+		}
+		for v := range found {
+			t.Errorf("%s asks for {{%s}} which nothing fills", role, v)
+		}
+	}
+}
+
 func TestShotFixPromptTakesTheVocabularyFromVariables(t *testing.T) {
 	tpl := shotFixTemplate(t)
 	words := append(append([]string{}, ShotPositions...), ShotCameraViews...)

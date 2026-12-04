@@ -21,10 +21,10 @@ type shotFixReply struct {
 // The reply is unusable (ErrUnreadableReply), and nothing is stored, when it has
 // an unknown key at any depth or lacks composition or asset_refs, or when the
 // layout fails checkShotLayout against approvedAssets: an asset that is not
-// approved, a position or camera view outside the vocabularies, subject and main
+// approved, a position, camera view or angle outside the vocabularies, subject and main
 // object on one position, split_screen without two objects, or a placed asset
-// missing from asset_refs.
-func ParseShotFixReply(raw []byte, approvedAssets map[string]bool) (ShotFix, error) {
+// missing from asset_refs, or an angle outside the views of its asset.
+func ParseShotFixReply(raw []byte, approvedAssets map[string]StoryboardAsset) (ShotFix, error) {
 	var r shotFixReply
 	if err := decodeReply(raw, &r); err != nil {
 		return ShotFix{}, err

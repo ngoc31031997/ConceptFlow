@@ -8,6 +8,8 @@ import asyncpg
 
 from domain.illustration import CodeFinding, format_time
 from domain.project_asset import (
+    AssetArticulation,
+    AssetInteraction,
     AssetNotFoundError,
     AssetStatus,
     ProjectAsset,
@@ -15,30 +17,50 @@ from domain.project_asset import (
     name_key,
 )
 
-COLUMNS = """project_id, asset_id, concept_id, name, kind, tier, portrayal, must_not_imply, palette_tokens,
-    expressions, base_illustration_id, units, code, version, preview_path, status, to_library,
-    library_folder_id, library_illustration_id, warnings, created_at, updated_at"""
+COLUMNS = """project_id, asset_id, concept_id, name, kind, tier, closest_view, interactions, views, portrayal,
+    must_not_imply, palette_tokens, expressions, articulation, base_illustration_id, units, code, version,
+    preview_path, status, to_library, library_folder_id, library_illustration_id, warnings, created_at,
+    updated_at"""
+
+
+def _json_list(value: object) -> list[dict]:
+    """Mảng JSONB đọc từ asyncpg: chuỗi JSON khi không có codec, hoặc đã là list."""
+    return json.loads(value) if isinstance(value, str) else list(value or [])
 
 
 def _to_asset(row: asyncpg.Record) -> ProjectAsset:
-    (project_id, asset_id, concept_id, name, kind, tier, portrayal, must_not_imply, palette_tokens,
-     expressions, base_id, units, code, version, preview_path, status, to_library, folder_id, library_id,
-     warnings, created, updated) = tuple(row)
-    findings = json.loads(warnings) if isinstance(warnings, str) else (warnings or [])
+    (project_id, asset_id, concept_id, name, kind, tier, closest_view, interactions, views, portrayal,
+     must_not_imply, palette_tokens, expressions, articulation, base_id, units, code, version, preview_path,
+     status, to_library, folder_id, library_id, warnings, created, updated) = tuple(row)
     return ProjectAsset(
         project_id=project_id, asset_id=asset_id, concept_id=concept_id, name=name, kind=kind, tier=tier,
+        closest_view=closest_view,
+        interactions=tuple(
+            AssetInteraction(verb=i["verb"], target=i.get("target", ""), part=i.get("part", ""))
+            for i in _json_list(interactions)),
+        views=tuple(views or ()),
         portrayal=portrayal, must_not_imply=tuple(must_not_imply or ()),
         palette_tokens=tuple(palette_tokens or ()), expressions=tuple(expressions or ()),
+        articulation=tuple(
+            AssetArticulation(part=a["part"], pivot=a.get("pivot", "")) for a in _json_list(articulation)),
         base_illustration_id=base_id, units=tuple(units or ()), code=code, version=version,
         preview_path=preview_path,
         status=AssetStatus(status), to_library=to_library, library_folder_id=folder_id,
         library_illustration_id=library_id,
-        warnings=tuple(CodeFinding(message=w["message"], line=w.get("line")) for w in findings),
+        warnings=tuple(CodeFinding(message=w["message"], line=w.get("line")) for w in _json_list(warnings)),
         created_at=format_time(created), updated_at=format_time(updated))
 
 
 def _warnings_json(asset: ProjectAsset) -> str:
     return json.dumps([w.to_json() for w in asset.warnings], ensure_ascii=False)
+
+
+def _interactions_json(asset: ProjectAsset) -> str:
+    return json.dumps([i.to_json() for i in asset.interactions], ensure_ascii=False)
+
+
+def _articulation_json(asset: ProjectAsset) -> str:
+    return json.dumps([a.to_json() for a in asset.articulation], ensure_ascii=False)
 
 
 class ProjectAssetRepository:
@@ -74,13 +96,15 @@ class ProjectAssetRepository:
                 f"""
                 INSERT INTO project_assets (project_id, asset_id, concept_id, name, kind, tier, portrayal,
                     must_not_imply, palette_tokens, expressions, base_illustration_id, units, status,
-                    to_library, library_folder_id)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'planned', $13, $14)
+                    to_library, library_folder_id, closest_view, interactions, views, articulation)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'planned', $13, $14, $15,
+                    $16::jsonb, $17, $18::jsonb)
                 RETURNING {COLUMNS}
                 """, asset.project_id, format_asset_id(asset.name, number), asset.concept_id, asset.name,
                 asset.kind, asset.tier, asset.portrayal, list(asset.must_not_imply),
                 list(asset.palette_tokens), list(asset.expressions), asset.base_illustration_id,
-                list(asset.units), asset.to_library, asset.library_folder_id)
+                list(asset.units), asset.to_library, asset.library_folder_id, asset.closest_view,
+                _interactions_json(asset), list(asset.views), _articulation_json(asset))
         return _to_asset(row)
 
     async def update_asset(self, asset: ProjectAsset) -> ProjectAsset:
@@ -90,6 +114,7 @@ class ProjectAssetRepository:
                 must_not_imply = $8, palette_tokens = $9, expressions = $10, base_illustration_id = $11,
                 units = $12, code = $13, version = $14, preview_path = $15, status = $16, to_library = $17,
                 library_folder_id = $18, library_illustration_id = $19, warnings = $20::jsonb,
+                closest_view = $21, interactions = $22::jsonb, views = $23, articulation = $24::jsonb,
                 updated_at = now()
             WHERE project_id = $1 AND asset_id = $2
             RETURNING {COLUMNS}
@@ -97,7 +122,8 @@ class ProjectAssetRepository:
             asset.portrayal, list(asset.must_not_imply), list(asset.palette_tokens), list(asset.expressions),
             asset.base_illustration_id, list(asset.units), asset.code, asset.version, asset.preview_path,
             asset.status.value, asset.to_library, asset.library_folder_id, asset.library_illustration_id,
-            _warnings_json(asset))
+            _warnings_json(asset), asset.closest_view, _interactions_json(asset), list(asset.views),
+            _articulation_json(asset))
         if row is None:
             raise AssetNotFoundError()
         return _to_asset(row)

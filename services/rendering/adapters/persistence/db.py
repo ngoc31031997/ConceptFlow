@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS project_assets (
     asset_id TEXT NOT NULL,
     concept_id TEXT NOT NULL,
     name TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'figure',
+    kind TEXT NOT NULL DEFAULT 'prop',
     tier TEXT NOT NULL DEFAULT 'support',
     portrayal TEXT NOT NULL DEFAULT '',
     must_not_imply TEXT[] NOT NULL DEFAULT '{}',
@@ -97,6 +97,21 @@ CREATE TABLE IF NOT EXISTS project_assets (
 
 -- Các unit kế hoạch hình (VP-…) mà tài sản xuất hiện; thêm cho bảng đã có từ trước.
 ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS units TEXT[] NOT NULL DEFAULT '{}';
+
+-- Bảng phân rã tài sản (ADR-0057). kind ∈ character|prop|graphic|backdrop: hàng loại figure có từ trước
+-- thành prop. closest_view là cỡ cảnh gần nhất; hàng có từ trước nhận mặc định theo tier, cùng bảng
+-- DEFAULT_CLOSEST_VIEW của domain/project_asset.py. interactions là mảng {verb, target, part},
+-- articulation là mảng {part, pivot}, views là các góc nhìn bộ vẽ phải dựng. Các lệnh dưới chạy lại
+-- không đổi gì thêm: UPDATE chỉ chạm hàng còn giá trị cũ, status/code/version không bị đụng.
+ALTER TABLE project_assets ALTER COLUMN kind SET DEFAULT 'prop';
+UPDATE project_assets SET kind = 'prop' WHERE kind = 'figure';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS closest_view TEXT NOT NULL DEFAULT '';
+UPDATE project_assets
+    SET closest_view = CASE tier WHEN 'hero' THEN 'close' WHEN 'background' THEN 'wide' ELSE 'medium' END
+    WHERE closest_view = '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS interactions JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS views TEXT[] NOT NULL DEFAULT '{front}';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS articulation JSONB NOT NULL DEFAULT '[]';
 
 -- Bộ đếm mã tài sản theo (dự án, tên viết hoa): chỉ tăng, nên mã đã cấp không bao giờ được dùng lại.
 CREATE TABLE IF NOT EXISTS project_asset_counters (

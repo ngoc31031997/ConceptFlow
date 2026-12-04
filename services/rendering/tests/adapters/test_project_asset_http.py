@@ -110,7 +110,7 @@ async def test_draw_check_renders_with_the_projects_kit_and_stores_nothing():
     assert body["code"].strip() == SPACE
     assert base64.b64decode(body["png_base64"]).startswith(b"PNG:Space")
     assert body["warnings"] == [{"message": "[S3] nét thiếu strokeLinecap", "line": 1}]
-    assert env.rend.last["kit"] == phatsang_kit() and env.rend.last["tier"] == "background"
+    assert env.rend.last["kit"] == phatsang_kit() and env.rend.last["detail"] == "medium"
     assert env.repo.rows == before and env.files.files == {}, "a check must not write anything"
     assert env.chat.calls == []
 
@@ -373,3 +373,144 @@ async def test_editing_the_units_of_a_drawn_asset_sets_it_back_to_planned():
     again = await env.client.put(f"{BASE}/{aid}", json={**NEW_ASSET, "units": ["VP-001", "VP-003"]})
     assert again.json()["status"] == "planned"
     assert (await env.client.get(f"{BASE}/{aid}")).json()["units"] == ["VP-001", "VP-003"]
+
+
+HAND = {
+    "concept_id": "C2", "name": "Hand", "kind": "character", "tier": "support", "portrayal": "Bàn tay",
+}
+
+
+async def test_create_fills_the_breakdown_defaults_and_returns_the_computed_detail_level():
+    env = Env()
+    made = await env.create(**HAND, detail_level="silhouette")
+    assert made["kind"] == "character" and made["closest_view"] == "medium"
+    assert made["views"] == ["front"] and made["interactions"] == [] and made["articulation"] == []
+    assert made["detail_level"] == "medium", "detail_level is computed, a sent value is ignored"
+
+
+async def test_breakdown_fields_round_trip_and_a_close_view_raises_the_detail_level():
+    env = Env()
+    cup = await env.create(concept_id="C3", name="Cup", kind="prop", tier="background", portrayal="Cốc")
+    hand = await env.create(**HAND, closest_view="extreme_close", views=["front", "three_quarter"],
+                            interactions=[{"verb": "grip", "target": cup["asset_id"], "part": "ngón cái"}],
+                            articulation=[{"part": "ngón cái", "pivot": "gốc ngón cái"}])
+    assert hand["detail_level"] == "rich" and hand["closest_view"] == "extreme_close"
+    assert hand["interactions"] == [{"verb": "grip", "target": cup["asset_id"], "part": "ngón cái"}]
+    assert hand["views"] == ["front", "three_quarter"]
+    assert hand["articulation"] == [{"part": "ngón cái", "pivot": "gốc ngón cái"}]
+    assert (await env.client.get(f"{BASE}/{hand['asset_id']}")).json() == hand
+
+
+async def test_breakdown_values_outside_the_vocabulary_are_refused_with_vietnamese_400s():
+    env = Env()
+    cases = [
+        ({"kind": "figure"}, "kind"),
+        ({"closest_view": "macro"}, "closest_view"),
+        ({"interactions": [{"verb": "hug", "part": "tay"}]}, "thao tác \"hug\" không hợp lệ"),
+        ({"interactions": [{"verb": "grip", "part": " "}]}, "thiếu part"),
+        ({"interactions": [{"verb": "grip", "part": "tay", "target": "AST-NOPE-001"}]},
+         "không phải tài sản khác của dự án"),
+        ({"interactions": [{"verb": "grip", "part": "tay", "target": "cái cốc"}]}, "không phải mã tài sản"),
+        ({"views": ["front", "sideways"]}, "góc nhìn \"sideways\" không hợp lệ"),
+        ({"views": []}, "views không được rỗng"),
+        ({"views": ["front", "front"]}, "bị lặp"),
+        ({"articulation": [{"part": "ngón cái", "pivot": ""}]}, "thiếu pivot"),
+    ]
+    for change, message in cases:
+        r = await env.client.post(BASE, json={**HAND, **change})
+        assert r.status_code == 400 and message in r.json()["error"], (change, r.text)
+    assert env.repo.rows == {}, "a refused asset must not be stored"
+
+
+async def test_an_asset_cannot_target_itself():
+    env = Env()
+    hand = await env.create(**HAND)
+    body = {**HAND, "interactions": [{"verb": "point", "target": hand["asset_id"], "part": "ngón trỏ"}]}
+    r = await env.client.put(f"{BASE}/{hand['asset_id']}", json=body)
+    assert r.status_code == 400 and "không phải tài sản khác" in r.json()["error"]
+
+
+async def test_editing_a_breakdown_field_of_a_drawn_asset_sets_it_back_to_planned():
+    env = Env()
+    aid = (await env.create())["asset_id"]
+    await env.draw(aid)
+    r = await env.client.put(f"{BASE}/{aid}", json={**NEW_ASSET, "views": ["front", "side"]})
+    assert r.status_code == 200 and r.json()["status"] == "planned" and r.json()["version"] == 1
+
+
+async def test_the_base_illustration_must_use_the_same_drawer_as_the_asset_kind():
+    env = Env()
+    prop = await env.client.post(BASE, json={**HAND, "kind": "prop", "base_illustration_id": "builtin-Tooth"})
+    assert prop.status_code == 201, prop.text
+    graphic = await env.client.post(
+        BASE, json={**HAND, "kind": "graphic", "base_illustration_id": "builtin-MeadowBackdrop"})
+    assert graphic.status_code == 400 and "cùng loại bộ vẽ" in graphic.json()["error"]
+
+
+async def test_an_approved_character_enters_the_library_as_a_figure_at_its_computed_detail_level():
+    env = Env()
+    aid = (await env.create(**HAND, closest_view="close"))["asset_id"]
+    assert (await env.draw(aid, "export function Hand() { return null; }")).status_code == 200
+    r = await env.client.post(f"{BASE}/{aid}/approve", json={"project_name": "Phát sáng", "ref_id": REF})
+    assert r.status_code == 200, r.text
+    row = env.lib_repo.rows[r.json()["library_illustration_id"]]
+    assert row.kind == "figure" and row.detail_level == "rich"
+
+
+async def test_drawing_an_asset_renders_a_turnaround_of_its_views_and_one_view_stays_a_single_image():
+    env = Env()
+    hand = "export function Hand() { return null; }"
+    aid = (await env.create(**HAND, views=["front", "side", "back"]))["asset_id"]
+    r = await env.call(aid, "draw-check", reply=reply("Hand", hand))
+    assert r.status_code == 200, r.text
+    assert env.rend.last["views"] == ("front", "side", "back"), "draw-check must render every view"
+    assert (await env.draw(aid, hand)).status_code == 200
+    assert env.rend.last["views"] == ("front", "side", "back"), "the saved preview must be the turnaround"
+    single = (await env.create())["asset_id"]
+    assert (await env.draw(single)).status_code == 200
+    assert env.rend.last["views"] == ("front",)
+
+
+async def attack_hand(env: Env) -> tuple[str, str]:
+    """Một Key và một AttackHand kẹp Key bằng ngón cái: đạo cụ hạng phụ, cận cảnh, hai bộ phận, hai góc."""
+    key = await env.create(concept_id="C3", name="Key", kind="prop", tier="background", portrayal="Chìa khoá")
+    hand = await env.create(
+        concept_id="C2", name="AttackHand", kind="prop", tier="support", closest_view="close",
+        portrayal="Bàn tay kẻ tấn công", views=["front", "side"],
+        interactions=[{"verb": "pinch", "target": key["asset_id"], "part": "thumb"}],
+        articulation=[
+            {"part": "thumb", "pivot": "gốc ngón cái"}, {"part": "index_finger", "pivot": "gốc ngón trỏ"}])
+    return key["asset_id"], hand["asset_id"]
+
+
+async def test_the_draw_prompt_carries_the_assets_build_block_and_names_the_target_asset():
+    env = Env()
+    _, aid = await attack_hand(env)
+    r = await env.call(aid, "draw-prompt")
+    assert r.status_code == 200, r.text
+    system, user = r.json()["system"], r.json()["user"]
+    assert "DỰNG: MỨC CHI TIẾT: KỸ (rich)" in system and "LOẠI: ĐẠO CỤ (prop)" in system
+    assert "- thumb — điểm xoay: gốc ngón cái\n- index_finger — điểm xoay: gốc ngón trỏ" in system
+    assert 'prop angle với các giá trị "front"|"side" (mặc định "front")' in system
+    assert "Thao tác hình này làm: kẹp (pinch) Key bằng thumb." in user
+    assert "Mức chi tiết khi vẽ: kỹ (rich)." in user
+    assert "Góc cần có: front (chính diện), side (ngang)." in user
+
+
+async def test_checking_a_drawing_passes_the_assets_detail_parts_and_views_to_the_checker():
+    env = Env()
+    _, aid = await attack_hand(env)
+    code = "export function AttackHand() { return null; }"
+    assert (await env.call(aid, "draw-check", reply=reply("AttackHand", code))).status_code == 200
+    assert env.rend.last["detail"] == "rich"
+    assert env.rend.last["parts"] == ("thumb", "index_finger") and env.rend.last["views"] == ("front", "side")
+    assert (await env.draw(aid, code)).status_code == 200
+    assert env.rend.last["parts"] == ("thumb", "index_finger"), "draw-apply checks the same build"
+
+
+async def test_a_drawing_prompt_aimed_at_a_deleted_asset_is_refused_until_the_interaction_is_fixed():
+    env = Env()
+    key, aid = await attack_hand(env)
+    assert (await env.client.delete(f"{BASE}/{key}")).status_code == 204
+    r = await env.call(aid, "draw-prompt")
+    assert r.status_code == 400 and f"{key} không còn trong dự án" in r.json()["error"]

@@ -60,10 +60,21 @@ func sbInput(t *testing.T, seq func(*SequenceDocument)) StoryboardInput {
 
 func sbAssets() []StoryboardAsset {
 	return []StoryboardAsset{
-		{AssetID: astAstronaut, ConceptID: "astronaut", Name: "Astronaut", Kind: AssetKindFigure, Tier: AssetTierHero, Portrayal: "nhỏ bé", Version: 1, PreviewPath: "storyboard/assets/a/v1.png", Status: AssetApproved},
-		{AssetID: astBlackHole, ConceptID: "black_hole", Name: "BlackHole", Kind: AssetKindFigure, Tier: AssetTierSupport, Portrayal: "tròn đen", Version: 1, PreviewPath: "storyboard/assets/b/v1.png", Status: AssetApproved},
-		{AssetID: astSpace, Name: "Space", Kind: AssetKindBackdrop, Tier: AssetTierBackground, Portrayal: "nền sao", Version: 1, PreviewPath: "storyboard/assets/s/v1.png", Status: AssetApproved},
+		{AssetID: astAstronaut, ConceptID: "astronaut", Name: "Astronaut", Kind: AssetKindCharacter, Tier: AssetTierHero, ClosestView: ShotSizeClose, Views: []string{"front", "side"}, Portrayal: "nhỏ bé", Version: 1, PreviewPath: "storyboard/assets/a/v1.png", Status: AssetApproved},
+		{AssetID: astBlackHole, ConceptID: "black_hole", Name: "BlackHole", Kind: AssetKindGraphic, Tier: AssetTierSupport, ClosestView: ShotSizeMedium, Views: []string{"front"}, Portrayal: "tròn đen", Version: 1, PreviewPath: "storyboard/assets/b/v1.png", Status: AssetApproved},
+		{AssetID: astSpace, Name: "Space", Kind: AssetKindBackdrop, Tier: AssetTierBackground, ClosestView: ShotSizeWide, Views: []string{"front"}, Portrayal: "nền sao", Version: 1, PreviewPath: "storyboard/assets/s/v1.png", Status: AssetApproved},
 	}
+}
+
+// sbApproved returns the assets of sbAssets with the given ids, by id.
+func sbApproved(ids ...string) map[string]StoryboardAsset {
+	out := map[string]StoryboardAsset{}
+	for _, a := range sbAssets() {
+		if contains(ids, a.AssetID) {
+			out[a.AssetID] = a
+		}
+	}
+	return out
 }
 
 func sbShot(id string, refs ...string) Shot {
@@ -494,6 +505,12 @@ func TestCheckShot(t *testing.T) {
 		{"no subject", "VP-001", func(s *Shot) { s.Composition.Subject = "" }, nil, CheckShotEnum, "subject"},
 		{"main object without position", "VP-001", func(s *Shot) { s.Composition.MainObjectPosition = "" }, nil, CheckShotEnum, "vị trí của vật chính"},
 		{"position without main object", "VP-001", func(s *Shot) { s.Composition.MainObject = "" }, nil, CheckShotEnum, "không có vật chính"},
+		{"angle outside the vocabulary", "VP-001", func(s *Shot) { s.Composition.SubjectAngle = "below" }, nil, CheckShotEnum, "góc nhìn của đối tượng chính"},
+		{"main object angle without main object", "VP-001", func(s *Shot) {
+			s.Composition.MainObject, s.Composition.MainObjectPosition, s.Composition.MainObjectAngle = "", "", "front"
+		}, nil, CheckShotEnum, "góc nhìn của vật chính nhưng không có vật chính"},
+		{"subject angle not in the asset's views", "VP-001", func(s *Shot) { s.Composition.SubjectAngle = "back" }, nil, CheckShotAngle, "subject_angle «back» không có trong views của AST-ASTRONAUT-001"},
+		{"main object angle not in the asset's views", "VP-001", func(s *Shot) { s.Composition.MainObjectAngle = "side" }, nil, CheckShotAngle, "main_object_angle «side»"},
 		{"blank label", "VP-001", func(s *Shot) { s.OnScreenText = []ShotLabel{{Text: " ", Target: astBlackHole, Style: LabelStyleSign}} }, nil, CheckShotText, "trống"},
 		{"label target not in asset refs", "VP-001", func(s *Shot) {
 			s.OnScreenText = []ShotLabel{{Text: "Hố đen", Target: "AST-NOPE-001", Style: LabelStyleSign}}
@@ -561,20 +578,20 @@ func TestStoryboardChecks_BlockingAndWarnings(t *testing.T) {
 		return m
 	}
 	checks := StoryboardChecks(in, st)
-	if len(checks) != 9 {
-		t.Fatalf("six blocking checks and three warnings, got %d", len(checks))
+	if len(checks) != 11 {
+		t.Fatalf("seven blocking checks and four warnings, got %d", len(checks))
 	}
 	for _, c := range checks {
 		if !c.OK || c.Detail != "" {
 			t.Errorf("a ready storyboard passes %s: %+v", c.ID, c)
 		}
 	}
-	for _, id := range []string{CheckShotUnit, CheckShotScript, CheckShotAssets, CheckShotEnum, CheckShotText, CheckShotFrame} {
+	for _, id := range []string{CheckShotUnit, CheckShotScript, CheckShotAssets, CheckShotEnum, CheckShotAngle, CheckShotText, CheckShotFrame} {
 		if !IsBlockingCheck(id) {
 			t.Errorf("%s blocks", id)
 		}
 	}
-	for _, id := range []string{CheckAssetUnused, CheckUnitCover, CheckAssetCount} {
+	for _, id := range []string{CheckAssetUnused, CheckUnitCover, CheckAssetCount, CheckAssetClosestView} {
 		if IsBlockingCheck(id) {
 			t.Errorf("%s only warns", id)
 		}
@@ -596,7 +613,7 @@ func TestStoryboardChecks_BlockingAndWarnings(t *testing.T) {
 		warn.Frames[u.Shots[0].ShotID] = DrawnFrame{FramePath: "x.png", SpecHash: h}
 	}
 	warn.Assets = append(warn.Assets, StoryboardAsset{AssetID: "AST-LAB-001", Name: "Lab", Kind: AssetKindBackdrop, Tier: AssetTierBackground, Status: AssetApproved})
-	warn.Assets = append(warn.Assets, StoryboardAsset{AssetID: "AST-DRAFT-001", Name: "Draft", Kind: AssetKindFigure, Tier: AssetTierSupport, Status: AssetDrawn})
+	warn.Assets = append(warn.Assets, StoryboardAsset{AssetID: "AST-DRAFT-001", Name: "Draft", Kind: AssetKindProp, Tier: AssetTierSupport, Status: AssetDrawn})
 	m := byID(StoryboardChecks(in, warn))
 	if c := m[CheckUnitCover]; c.OK || !strings.Contains(c.Detail, "VP-003") {
 		t.Errorf("m-unit-cover names the unit: %+v", c)
@@ -631,12 +648,12 @@ func TestParseAssetsReply(t *testing.T) {
 	ctx := AssetsReplyContext{
 		ConceptIDs: map[string]bool{"astronaut": true, "black_hole": true},
 		PlanUnits:  map[string]bool{"VP-001": true, "VP-002": true},
-		Library:    map[string]string{"ILL-7": AssetKindFigure, "ILL-8": AssetKindBackdrop},
+		Library:    map[string]string{"ILL-7": DrawKindFigure, "ILL-8": DrawKindBackdrop},
 		Current:    map[string]bool{astAstronaut: true, astBlackHole: true},
 		InUse:      map[string]bool{astAstronaut: true},
 	}
 	asset := func(extra string) string {
-		return `{"same_as":"","concept_id":"astronaut","name":"Astronaut","kind":"figure","tier":"hero","base_illustration_id":"","units":["VP-001","VP-002"]` + extra + `}`
+		return `{"same_as":"","concept_id":"astronaut","name":"Astronaut","kind":"character","tier":"hero","closest_view":"close","interactions":[{"verb":"grip","target":"","part":"tay phải"}],"views":["front","side"],"base_illustration_id":"","units":["VP-001","VP-002"]` + extra + `}`
 	}
 	good := `{"assets":[` + asset("") + `]}`
 	fresh := ctx
@@ -645,7 +662,7 @@ func TestParseAssetsReply(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Name != "Astronaut" || len(got[0].Units) != 2 || got[0].Units[1] != "VP-002" {
 		t.Fatalf("a valid reply: %+v %v", got, err)
 	}
-	if got, err := ParseAssetsReply([]byte(`{"assets":[{"same_as":"AST-ASTRONAUT-001","concept_id":"","name":"Space","kind":"backdrop","tier":"background","base_illustration_id":"ILL-8","units":null}]}`), ctx); err != nil || got[0].SameAs != astAstronaut || got[0].Units == nil {
+	if got, err := ParseAssetsReply([]byte(`{"assets":[{"same_as":"AST-ASTRONAUT-001","concept_id":"","name":"Space","kind":"backdrop","tier":"background","closest_view":"wide","interactions":null,"views":["front"],"base_illustration_id":"ILL-8","units":null}]}`), ctx); err != nil || got[0].SameAs != astAstronaut || got[0].Units == nil {
 		t.Errorf("a backdrop needs no concept, may keep an asset, take a library backdrop and appear in no unit: %+v %v", got, err)
 	}
 	r := strings.NewReplacer
@@ -656,7 +673,7 @@ func TestParseAssetsReply(t *testing.T) {
 		"detail key":              `{"assets":[` + asset(`,"portrayal":"nhỏ bé"`) + `]}`,
 		"palette key":             `{"assets":[` + asset(`,"palette_tokens":[]`) + `]}`,
 		"no asset":                `{"assets":[]}`,
-		"bad kind":                `{"assets":[` + r(`"kind":"figure"`, `"kind":"prop"`).Replace(asset("")) + `]}`,
+		"bad kind":                `{"assets":[` + r(`"kind":"character"`, `"kind":"figure"`).Replace(asset("")) + `]}`,
 		"bad tier":                `{"assets":[` + r(`"tier":"hero"`, `"tier":"star"`).Replace(asset("")) + `]}`,
 		"bad name":                `{"assets":[` + r(`"name":"Astronaut"`, `"name":"astro naut"`).Replace(asset("")) + `]}`,
 		"concept not in rules":    `{"assets":[` + r(`"concept_id":"astronaut"`, `"concept_id":"rocket"`).Replace(asset("")) + `]}`,
@@ -670,11 +687,53 @@ func TestParseAssetsReply(t *testing.T) {
 		"same_as twice":           `{"assets":[` + r(`"same_as":""`, `"same_as":"AST-ASTRONAUT-001"`).Replace(asset("")) + `,` + r(`"same_as":""`, `"same_as":"AST-ASTRONAUT-001"`).Replace(asset("")) + `]}`,
 		"drops an asset in use":   `{"assets":[` + r(`"concept_id":"astronaut"`, `"concept_id":"black_hole"`).Replace(r(`"same_as":""`, `"same_as":"AST-BLACKHOLE-001"`).Replace(asset(""))) + `]}`,
 		"asset list not an array": `{"assets":{}}`,
+		"articulation key":        `{"assets":[` + asset(`,"articulation":[]`) + `]}`,
+		"bad closest_view":        `{"assets":[` + r(`"closest_view":"close"`, `"closest_view":"macro"`).Replace(asset("")) + `]}`,
+		"no closest_view":         `{"assets":[` + r(`"closest_view":"close",`, ``).Replace(asset("")) + `]}`,
+		"no views":                `{"assets":[` + r(`"views":["front","side"]`, `"views":[]`).Replace(asset("")) + `]}`,
+		"view twice":              `{"assets":[` + r(`"views":["front","side"]`, `"views":["front","front"]`).Replace(asset("")) + `]}`,
+		"bad view":                `{"assets":[` + r(`"views":["front","side"]`, `"views":["front","isometric"]`).Replace(asset("")) + `]}`,
+		"bad verb":                `{"assets":[` + r(`"verb":"grip"`, `"verb":"hug"`).Replace(asset("")) + `]}`,
+		"empty part":              `{"assets":[` + r(`"part":"tay phải"`, `"part":" "`).Replace(asset("")) + `]}`,
+		"interaction unknown key": `{"assets":[` + r(`"part":"tay phải"`, `"part":"tay phải","force":1`).Replace(asset("")) + `]}`,
+		"target of no asset":      `{"assets":[` + r(`"target":""`, `"target":"Cup"`).Replace(asset("")) + `]}`,
+		"target id not kept":      `{"assets":[` + r(`"target":""`, `"target":"AST-BLACKHOLE-001"`).Replace(asset("")) + `]}`,
+		"target name twice": `{"assets":[` + r(`"target":""`, `"target":"Cup"`).Replace(asset("")) + `,` +
+			r(`"name":"Astronaut"`, `"name":"Cup"`, `"interactions":[{"verb":"grip","target":"","part":"tay phải"}]`, `"interactions":[]`).Replace(asset("")) + `,` +
+			r(`"name":"Astronaut"`, `"name":"Cup"`, `"interactions":[{"verb":"grip","target":"","part":"tay phải"}]`, `"interactions":[]`).Replace(asset("")) + `]}`,
 	}
 	for name, raw := range cases {
-		if _, err := ParseAssetsReply([]byte(raw), ctx); !errors.Is(err, ErrUnreadableReply) {
+		_, err := ParseAssetsReply([]byte(raw), ctx)
+		if !errors.Is(err, ErrUnreadableReply) {
 			t.Errorf("%s must be refused, got %v", name, err)
 		}
+	}
+	if _, err := ParseAssetsReply([]byte(cases["bad verb"]), ctx); err == nil || !strings.Contains(err.Error(), "thao tác lạ «hug»") {
+		t.Errorf("an unknown verb is named in Vietnamese: %v", err)
+	}
+	if _, err := ParseAssetsReply([]byte(cases["bad view"]), ctx); err == nil || !strings.Contains(err.Error(), "views có góc lạ «isometric»") {
+		t.Errorf("an unknown view is named in Vietnamese: %v", err)
+	}
+
+	// A target is the name of another asset of the list or the id of a kept one.
+	cup := r(`"name":"Astronaut"`, `"name":"Cup"`, `"kind":"character"`, `"kind":"prop"`, `"tier":"hero"`, `"tier":"support"`,
+		`"interactions":[{"verb":"grip","target":"","part":"tay phải"}]`, `"interactions":null`, `"base_illustration_id":""`, `"base_illustration_id":"ILL-7"`).Replace(asset(""))
+	byName := `{"assets":[` + r(`"target":""`, `"target":"Cup"`).Replace(asset("")) + `,` + cup + `]}`
+	got, err = ParseAssetsReply([]byte(byName), fresh)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("a target naming another asset of the list: %+v %v", got, err)
+	}
+	if want := []AssetInteraction{{Verb: "grip", Target: "Cup", Part: "tay phải"}}; !reflect.DeepEqual(got[0].Interactions, want) || got[0].ClosestView != ShotSizeClose ||
+		!reflect.DeepEqual(got[0].Views, []string{"front", "side"}) {
+		t.Errorf("the breakdown is kept as written: %+v", got[0])
+	}
+	if got[1].Interactions == nil || len(got[1].Interactions) != 0 || got[1].Kind != AssetKindProp {
+		t.Errorf("null interactions become an empty list, a prop takes a figure drawing: %+v", got[1])
+	}
+	byID := `{"assets":[` + r(`"target":""`, `"target":"AST-BLACKHOLE-001"`).Replace(asset("")) + `,` +
+		r(`"same_as":""`, `"same_as":"AST-BLACKHOLE-001"`, `"name":"Astronaut"`, `"name":"BlackHole"`, `"concept_id":"astronaut"`, `"concept_id":"black_hole"`).Replace(asset("")) + `]}`
+	if got, err := ParseAssetsReply([]byte(byID), fresh); err != nil || got[0].Interactions[0].Target != astBlackHole {
+		t.Errorf("a target naming a kept asset by id: %+v %v", got, err)
 	}
 	dropUnused := strings.Replace(good, `"same_as":""`, `"same_as":"AST-ASTRONAUT-001"`, 1)
 	if _, err := ParseAssetsReply([]byte(dropUnused), ctx); err != nil {
@@ -690,10 +749,19 @@ func TestParseAssetDetailReply(t *testing.T) {
 		t.Fatalf("a valid reply: %+v %v", d, err)
 	}
 	d, err = ParseAssetDetailReply([]byte(`{"detail":{"portrayal":"nền","must_not_imply":null,"palette_tokens":null,"expressions":null}}`), palette)
-	if err != nil || d.MustNotImply == nil || d.PaletteTokens == nil || d.Expressions == nil {
+	if err != nil || d.MustNotImply == nil || d.PaletteTokens == nil || d.Expressions == nil || d.Articulation == nil {
 		t.Errorf("null lists become empty ones: %+v %v", d, err)
 	}
+	moving := `{"detail":{"portrayal":"bàn tay","must_not_imply":[],"palette_tokens":[],"expressions":["nắm cốc"],"articulation":[{"part":"ngón cái","pivot":"gốc ngón cái"}]}}`
+	d, err = ParseAssetDetailReply([]byte(moving), palette)
+	if want := []AssetArticulation{{Part: "ngón cái", Pivot: "gốc ngón cái"}}; err != nil || !reflect.DeepEqual(d.Articulation, want) {
+		t.Errorf("the moving parts are read: %+v %v", d, err)
+	}
 	cases := map[string]string{
+		"empty pivot":          strings.Replace(moving, `"gốc ngón cái"`, `" "`, 1),
+		"empty part":           strings.Replace(moving, `"part":"ngón cái"`, `"part":""`, 1),
+		"articulation unknown": strings.Replace(moving, `"pivot"`, `"angle":"x","pivot"`, 1),
+		"frame field views":    strings.Replace(moving, `"articulation"`, `"views":["front"],"articulation"`, 1),
 		"not json":             `nope`,
 		"no detail":            `{}`,
 		"null detail":          `{"detail":null}`,
@@ -720,7 +788,7 @@ func TestStoryboardAssetHasDetailOnlyWithAPortrayal(t *testing.T) {
 func TestParseShotsReply(t *testing.T) {
 	ctx := ShotsReplyContext{
 		UnitRefs:       []string{"b2.1", "b2.2"},
-		ApprovedAssets: map[string]bool{astAstronaut: true, astBlackHole: true},
+		ApprovedAssets: sbApproved(astAstronaut, astBlackHole),
 		Typography:     Typography{Labels: Labels{MaxWords: 3}},
 	}
 	body := func(refs, comp, text, assets string) string {
@@ -768,6 +836,12 @@ func TestParseShotsReply(t *testing.T) {
 		"label style unknown":       body(`["b2.1","b2.2"]`, comp, `[{"text":"Hố đen","target":"AST-ASTRONAUT-001","style":"banner"}]`, assets),
 		"label unknown key":         body(`["b2.1","b2.2"]`, comp, `[{"text":"A","target":"AST-ASTRONAUT-001","style":"sign","x":1}]`, assets),
 		"no purpose":                strings.Replace(body(`["b2.1","b2.2"]`, comp, `[]`, assets), `"so sánh"`, `""`, 1),
+		"angle not in the views":    body(`["b2.1","b2.2"]`, strings.Replace(comp, `"camera_view"`, `"subject_angle":"back","camera_view"`, 1), `[]`, assets),
+		"angle outside the angles":  body(`["b2.1","b2.2"]`, strings.Replace(comp, `"camera_view"`, `"subject_angle":"below","camera_view"`, 1), `[]`, assets),
+	}
+	angled := body(`["b2.1","b2.2"]`, strings.Replace(comp, `"camera_view"`, `"subject_angle":"side","camera_view"`, 1), `[]`, assets)
+	if got, err := ParseShotsReply([]byte(angled), ctx); err != nil || got[0].Composition.SubjectAngle != "side" {
+		t.Errorf("an angle among the asset's views is kept: %+v %v", got, err)
 	}
 	for name, raw := range cases {
 		if _, err := ParseShotsReply([]byte(raw), ctx); !errors.Is(err, ErrUnreadableReply) {
@@ -1061,5 +1135,161 @@ func TestCompositionProblems_SubjectAndMainShareAPosition(t *testing.T) {
 	c.MainObjectPosition = "center_right"
 	if bad := compositionProblems(c); len(bad) != 0 {
 		t.Fatalf("distinct positions must pass, got %v", bad)
+	}
+}
+
+func TestPlacedShotSize(t *testing.T) {
+	for _, c := range []struct{ camera, tier, want string }{
+		{CameraWide, AssetTierHero, ShotSizeWide},
+		{CameraWide, AssetTierSupport, ShotSizeExtremeWide},
+		{CameraMedium, AssetTierHero, ShotSizeMedium},
+		{CameraMedium, AssetTierBackground, ShotSizeWide},
+		{CameraClose, AssetTierHero, ShotSizeClose},
+		{CameraClose, AssetTierSupport, ShotSizeMedium},
+		{CameraComparison, AssetTierHero, ShotSizeMedium},
+		{CameraComparison, AssetTierBackground, ShotSizeWide},
+		{"dutch", AssetTierHero, ""},
+	} {
+		if got := PlacedShotSize(c.camera, c.tier); got != c.want {
+			t.Errorf("%s × %s: want %q, got %q", c.camera, c.tier, c.want, got)
+		}
+	}
+}
+
+// sbRedraw records a frame drawn from the current spec of every shot of st.
+func sbRedraw(t *testing.T, in StoryboardInput, st StoryboardState) {
+	t.Helper()
+	for unitID, u := range st.Units {
+		for _, sh := range u.Shots {
+			h, err := st.SpecHashOf(in, unitID, sh)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Frames[sh.ShotID] = DrawnFrame{FramePath: "storyboard/" + sh.ShotID + ".png", SpecHash: h}
+		}
+	}
+}
+
+func TestShotWarnings_AnAssetBroughtCloserThanItsClosestViewWarnsWithoutBlocking(t *testing.T) {
+	in := sbInput(t, nil)
+	st := sbState(t, in)
+	st.Assets[0].ClosestView = ShotSizeWide // the hero astronaut
+	u := st.Units["VP-001"]
+	u.Shots[0].Composition.CameraView = CameraClose
+	st.Units["VP-001"] = u
+	sbRedraw(t, in, st)
+	sh := st.Units["VP-001"].Shots[0]
+	ctx := sbShotContext(in, st, "VP-001", sh)
+
+	warns := ShotWarnings(sh, ctx)
+	if len(warns) != 1 || warns[0].Check != CheckAssetClosestView || !strings.Contains(warns[0].Detail, "SH-001 đưa AST-ASTRONAUT-001 (hero) vào cỡ close, gần hơn cỡ cảnh gần nhất wide") {
+		t.Fatalf("a close shot of a hero whose closest view is wide warns once (the support black hole steps out to medium, its own closest view): %+v", warns)
+	}
+	if p := CheckShot(sh, ctx); len(p) != 0 {
+		t.Errorf("the warning is not a shot problem: %+v", p)
+	}
+	if got := ShotChecksBlocking(sh, ctx); len(got) != 0 {
+		t.Errorf("the warning does not block approving the shot: %v", got)
+	}
+	var check MachineCheck
+	for _, c := range StoryboardChecks(in, st) {
+		if c.ID == CheckAssetClosestView {
+			check = c
+		}
+	}
+	if check.OK || !strings.Contains(check.Detail, "SH-001") || IsBlockingCheck(check.ID) {
+		t.Errorf("the storyboard checks carry the warning as a non-blocking check: %+v", check)
+	}
+	if got := StoryboardLockBlockers(in, st); len(got) != 0 {
+		t.Errorf("the warning does not block locking: %v", got)
+	}
+
+	st.Assets[1].ClosestView = ShotSizeWide // the support black hole
+	if warns := ShotWarnings(sh, sbShotContext(in, st, "VP-001", sh)); len(warns) != 2 || !strings.Contains(warns[1].Detail, "AST-BLACKHOLE-001 (support) vào cỡ medium") {
+		t.Errorf("a support asset steps one size out before comparing: %+v", warns)
+	}
+	sh.Composition.CameraView = CameraWide
+	if warns := ShotWarnings(sh, sbShotContext(in, st, "VP-001", sh)); len(warns) != 0 {
+		t.Errorf("a shot at or farther than the closest view does not warn: %+v", warns)
+	}
+	sh.Composition.CameraView = CameraClose
+	sh.AssetRefs = []string{astSpace}
+	sh.Composition.Subject, sh.Composition.MainObject, sh.Composition.MainObjectPosition = astSpace, "", ""
+	sh.OnScreenText = nil
+	st.Assets[2].ClosestView = ShotSizeExtremeWide
+	if warns := ShotWarnings(sh, sbShotContext(in, st, "VP-001", sh)); len(warns) != 0 {
+		t.Errorf("a backdrop is not placed, so it does not warn: %+v", warns)
+	}
+}
+
+func TestBuildFrameSpec_SendsTheAngleTheShotNames(t *testing.T) {
+	in := sbInput(t, nil)
+	ui, _ := in.Unit("VP-001")
+	assets := sbApproved(astAstronaut, astBlackHole, astSpace)
+	sh := sbShot("SH-001", "b1.1")
+	plain, err := BuildFrameSpec("p", sh, ui, assets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(plain)
+	if strings.Contains(string(raw), `"angle"`) {
+		t.Errorf("a placement with no angle sends none, rendering draws the first view: %s", raw)
+	}
+	sh.Composition.SubjectAngle = "side"
+	angled, err := BuildFrameSpec("p", sh, ui, assets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if angled.Placements[0].Angle != "side" || angled.Placements[1].Angle != "" {
+		t.Errorf("the subject is drawn from its angle: %+v", angled.Placements)
+	}
+	if SpecHash(plain) == SpecHash(angled) {
+		t.Error("the angle changes the spec hash")
+	}
+}
+
+func TestShotCompositionAnglesRoundTrip(t *testing.T) {
+	sh := sbShot("SH-001", "b1.1")
+	raw, _ := json.Marshal(sh)
+	if strings.Contains(string(raw), "angle") {
+		t.Errorf("a shot with no angle stores none: %s", raw)
+	}
+	sh.Composition.SubjectAngle, sh.Composition.MainObjectAngle = "side", "front"
+	raw, _ = json.Marshal(sh)
+	back, err := DecodeShot(raw)
+	if err != nil || back.Composition.SubjectAngle != "side" || back.Composition.MainObjectAngle != "front" {
+		t.Errorf("both angles are stored and read back: %+v %v", back.Composition, err)
+	}
+}
+
+func TestResolveInteractionTargets(t *testing.T) {
+	got, err := ResolveInteractionTargets([]AssetInteraction{
+		{Verb: "grip", Target: "Cup", Part: "ngón cái"}, {Verb: "point", Target: "", Part: "ngón trỏ"}, {Verb: "push", Target: astBlackHole, Part: "lòng bàn tay"},
+	}, map[string]string{"Cup": "AST-CUP-001"})
+	want := []AssetInteraction{{Verb: "grip", Target: "AST-CUP-001", Part: "ngón cái"}, {Verb: "point", Target: "", Part: "ngón trỏ"}, {Verb: "push", Target: astBlackHole, Part: "lòng bàn tay"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("names become asset ids, ids and empty targets stay: %+v %v", got, err)
+	}
+	if _, err := ResolveInteractionTargets([]AssetInteraction{{Verb: "grip", Target: "Ghost", Part: "tay"}}, map[string]string{}); err == nil {
+		t.Error("a name with no id is an error")
+	}
+}
+
+func TestStoryboardAssetBreakdown(t *testing.T) {
+	a := StoryboardAsset{ClosestView: ShotSizeClose, Views: []string{"three_quarter", "front"},
+		Interactions: []AssetInteraction{{Verb: "grip", Target: "AST-CUP-001", Part: "ngón cái"}, {Verb: "point", Part: "ngón trỏ"}},
+		Articulation: []AssetArticulation{{Part: "ngón cái", Pivot: "gốc ngón cái"}}}
+	if a.DefaultAngle() != "three_quarter" || (StoryboardAsset{}).DefaultAngle() != "" {
+		t.Error("the default angle is the first view")
+	}
+	want := "cỡ cảnh gần nhất: close · góc: three_quarter, front · thao tác: grip → AST-CUP-001 (ngón cái) | point → — (ngón trỏ) · bộ phận cử động: ngón cái @ gốc ngón cái"
+	if got := a.BreakdownLine(); got != want {
+		t.Errorf("breakdown line:\n got %s\nwant %s", got, want)
+	}
+	if got := (StoryboardAsset{}).BreakdownLine(); got != "cỡ cảnh gần nhất: — · góc: — · thao tác: — · bộ phận cử động: —" {
+		t.Errorf("an empty breakdown: %s", got)
+	}
+	if DrawKind(AssetKindBackdrop) != DrawKindBackdrop || DrawKind(AssetKindCharacter) != DrawKindFigure || DrawKind(AssetKindProp) != DrawKindFigure || DrawKind(AssetKindGraphic) != DrawKindFigure {
+		t.Error("a backdrop is drawn as a backdrop, every other kind as a figure")
 	}
 }

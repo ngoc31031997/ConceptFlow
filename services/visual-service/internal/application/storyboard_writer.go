@@ -131,7 +131,25 @@ func (d *StoryboardDesk) GenerateAssets(ctx context.Context, projectID, note str
 // applyAssetDrafts makes rendering's assets what the AI listed. An asset the AI
 // revised keeps the fields the Creator wrote and its library settings; one whose
 // fields would not change is not sent, so an approved drawing is not reopened.
+// An interaction names its target by name; the name becomes an asset id once the
+// asset it names has one, so an asset whose interactions name a new asset is
+// written after the new assets are created.
 func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardData, projectID string, drafts []domain.AssetDraft) error {
+	idByName := map[string]string{}
+	for _, dr := range drafts {
+		if dr.SameAs != "" {
+			idByName[dr.Name] = dr.SameAs
+		}
+	}
+	// later holds what is written after every new asset has an id.
+	type later struct {
+		id string
+		in AssetInput
+		dr domain.AssetDraft
+		// cur is what rendering holds now; nil for a new asset.
+		cur *AssetInput
+	}
+	var pending []later
 	kept := map[string]bool{}
 	for _, dr := range drafts {
 		if dr.SameAs == "" {
@@ -139,23 +157,15 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		}
 		kept[dr.SameAs] = true
 		cur, _ := data.findAsset(dr.SameAs)
-		in := AssetInputOf(cur)
-		creator := map[string]bool{}
-		for _, f := range unitCreatorFields(data.listRow, dr.SameAs) {
-			creator[f] = true
+		before := AssetInputOf(cur)
+		in := reviseAsset(data, before, dr, dr.SameAs)
+		if resolved, err := domain.ResolveInteractionTargets(dr.Interactions, idByName); err != nil {
+			pending = append(pending, later{id: dr.SameAs, in: in, dr: dr, cur: &before})
+			continue
+		} else if !creatorHas(data.listRow, dr.SameAs, "interactions") {
+			in.Interactions = resolved
 		}
-		put := func(field string, set func()) {
-			if !creator[field] {
-				set()
-			}
-		}
-		put("concept_id", func() { in.ConceptID = dr.ConceptID })
-		put("name", func() { in.Name = dr.Name })
-		put("kind", func() { in.Kind = dr.Kind })
-		put("tier", func() { in.Tier = dr.Tier })
-		put("base_illustration_id", func() { in.BaseIllustrationID = dr.BaseIllustrationID })
-		put("units", func() { in.Units = dr.Units })
-		if reflect.DeepEqual(in, AssetInputOf(cur)) {
+		if reflect.DeepEqual(in, before) {
 			continue
 		}
 		if _, err := d.rendering.UpdateAsset(ctx, projectID, dr.SameAs, in); err != nil {
@@ -166,10 +176,40 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		if dr.SameAs != "" {
 			continue
 		}
-		in := AssetInput{ConceptID: dr.ConceptID, Name: dr.Name, Kind: dr.Kind, Tier: dr.Tier, MustNotImply: []string{}, PaletteTokens: []string{},
-			Expressions: []string{}, BaseIllustrationID: dr.BaseIllustrationID, Units: dr.Units, ToLibrary: true}
-		if _, err := d.rendering.CreateAsset(ctx, projectID, in); err != nil {
+		in := AssetInput{ConceptID: dr.ConceptID, Name: dr.Name, Kind: dr.Kind, Tier: dr.Tier, ClosestView: dr.ClosestView,
+			Interactions: []domain.AssetInteraction{}, Views: dr.Views, Articulation: []domain.AssetArticulation{},
+			MustNotImply: []string{}, PaletteTokens: []string{}, Expressions: []string{}, BaseIllustrationID: dr.BaseIllustrationID,
+			Units: dr.Units, ToLibrary: true}
+		resolved, rerr := domain.ResolveInteractionTargets(dr.Interactions, idByName)
+		if rerr == nil {
+			in.Interactions = resolved
+		}
+		created, err := d.rendering.CreateAsset(ctx, projectID, in)
+		if err != nil {
 			return fmt.Errorf("%s: %w", dr.Name, err)
+		}
+		idByName[dr.Name] = created.AssetID
+		if rerr != nil {
+			pending = append(pending, later{id: created.AssetID, in: in, dr: dr})
+		}
+	}
+	for _, p := range pending {
+		resolved, err := domain.ResolveInteractionTargets(p.dr.Interactions, idByName)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.id, err)
+		}
+		in := p.in
+		if p.cur == nil || !creatorHas(data.listRow, p.id, "interactions") {
+			in.Interactions = resolved
+		}
+		if p.cur != nil && reflect.DeepEqual(in, *p.cur) {
+			continue
+		}
+		if p.cur == nil && reflect.DeepEqual(in, p.in) {
+			continue
+		}
+		if _, err := d.rendering.UpdateAsset(ctx, projectID, p.id, in); err != nil {
+			return fmt.Errorf("%s: %w", p.id, err)
 		}
 	}
 	creator := []string{}
@@ -188,10 +228,35 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 	return d.saveAssetList(ctx, data, []domain.AssetEntry{}, creator)
 }
 
+// reviseAsset is in with the frame fields of the AI's draft written over every
+// one the Creator did not write. The interactions are left to the caller, which
+// resolves their targets.
+func reviseAsset(data *storyboardData, in AssetInput, dr domain.AssetDraft, assetID string) AssetInput {
+	put := func(field string, set func()) {
+		if !creatorHas(data.listRow, assetID, field) {
+			set()
+		}
+	}
+	put("concept_id", func() { in.ConceptID = dr.ConceptID })
+	put("name", func() { in.Name = dr.Name })
+	put("kind", func() { in.Kind = dr.Kind })
+	put("tier", func() { in.Tier = dr.Tier })
+	put("closest_view", func() { in.ClosestView = dr.ClosestView })
+	put("views", func() { in.Views = dr.Views })
+	put("base_illustration_id", func() { in.BaseIllustrationID = dr.BaseIllustrationID })
+	put("units", func() { in.Units = dr.Units })
+	return in
+}
+
+// creatorHas reports whether the Creator wrote field of the asset.
+func creatorHas(row domain.ReviewUnit, assetID, field string) bool {
+	return containsStr(unitCreatorFields(row, assetID), field)
+}
+
 // --- the detail of an asset -------------------------------------------------------
 
 // detailFields are the fields of an asset the detail writer writes.
-var detailFields = []string{"portrayal", "must_not_imply", "palette_tokens", "expressions"}
+var detailFields = []string{"portrayal", "must_not_imply", "palette_tokens", "expressions", "articulation"}
 
 // writeAssetDetail has the AI write the detail of one asset from its concept
 // entry, the palette, the units it appears in and a summary of the other assets,
@@ -235,6 +300,9 @@ func (d *StoryboardDesk) writeAssetDetail(ctx context.Context, projectID string,
 	}
 	if !kept["expressions"] {
 		in.Expressions = detail.Expressions
+	}
+	if !kept["articulation"] {
+		in.Articulation = nonNilArticulation(detail.Articulation)
 	}
 	updated := cur
 	if !reflect.DeepEqual(in, AssetInputOf(cur)) {
@@ -372,10 +440,10 @@ func (d *StoryboardDesk) writeUnit(ctx context.Context, projectID string, data *
 	if err != nil {
 		return err
 	}
-	approved := map[string]bool{}
+	approved := map[string]domain.StoryboardAsset{}
 	for _, a := range data.assets {
 		if a.Status == domain.AssetApproved {
-			approved[a.AssetID] = true
+			approved[a.AssetID] = a.StoryboardAsset
 		}
 	}
 	fresh, err := domain.ParseShotsReply(reply, domain.ShotsReplyContext{UnitRefs: ui.Unit.ScriptRefs, ApprovedAssets: approved, Typography: ui.Typography})

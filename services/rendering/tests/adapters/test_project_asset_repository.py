@@ -11,7 +11,13 @@ import pytest
 from adapters.persistence.project_asset_repository import ProjectAssetRepository
 from adapters.storage.project_asset_files import ProjectAssetFiles
 from domain.illustration import CodeFinding, IllustrationError
-from domain.project_asset import AssetNotFoundError, AssetStatus, ProjectAsset
+from domain.project_asset import (
+    AssetArticulation,
+    AssetInteraction,
+    AssetNotFoundError,
+    AssetStatus,
+    ProjectAsset,
+)
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 needs_db = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL không đặt")
@@ -77,6 +83,82 @@ async def test_missing_rows_raise_not_found_and_the_bootstrap_is_repeatable(repo
         await repo.update_asset(asset().with_(asset_id="AST-SPACE-001"))
     async with repo._pool.acquire() as conn:
         await conn.execute(SCHEMA)
+
+
+@needs_db
+async def test_breakdown_fields_round_trip(repo):
+    made = await repo.create_asset(asset(
+        kind="character", tier="support", closest_view="extreme_close", views=("front", "side"),
+        interactions=(AssetInteraction(verb="grip", target="AST-CUP-001", part="ngón cái"),
+                      AssetInteraction(verb="point", part="ngón trỏ")),
+        articulation=(AssetArticulation(part="ngón cái", pivot="gốc ngón cái"),)))
+    assert made.kind == "character" and made.closest_view == "extreme_close"
+    assert made.views == ("front", "side")
+    assert made.interactions == (AssetInteraction("grip", "AST-CUP-001", "ngón cái"),
+                                 AssetInteraction("point", "", "ngón trỏ"))
+    assert made.articulation == (AssetArticulation("ngón cái", "gốc ngón cái"),)
+    changed = await repo.update_asset(made.with_(
+        closest_view="wide", views=("top",), interactions=(), articulation=()))
+    assert await repo.get_asset("p1", made.asset_id) == changed
+    assert changed.views == ("top",) and changed.interactions == () and changed.articulation == ()
+    defaults = await repo.create_asset(asset(tier="hero"))
+    assert defaults.kind == "prop" and defaults.closest_view == "close" and defaults.views == ("front",)
+
+
+#: Bảng `project_assets` như trước khi có bảng phân rã tài sản: loại figure|backdrop, chưa có cỡ cảnh, thao
+#: tác, góc nhìn, bộ phận cử động.
+OLD_PROJECT_ASSETS = """
+CREATE TABLE project_assets (
+    project_id TEXT NOT NULL, asset_id TEXT NOT NULL, concept_id TEXT NOT NULL, name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'figure', tier TEXT NOT NULL DEFAULT 'support',
+    portrayal TEXT NOT NULL DEFAULT '', must_not_imply TEXT[] NOT NULL DEFAULT '{}',
+    palette_tokens TEXT[] NOT NULL DEFAULT '{}', expressions TEXT[] NOT NULL DEFAULT '{}',
+    base_illustration_id TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 0, preview_path TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'planned', to_library BOOLEAN NOT NULL DEFAULT true,
+    library_folder_id TEXT NOT NULL DEFAULT '', library_illustration_id TEXT NOT NULL DEFAULT '',
+    warnings JSONB NOT NULL DEFAULT '[]', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), units TEXT[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (project_id, asset_id)
+);
+INSERT INTO project_assets (project_id, asset_id, concept_id, name, kind, tier, code, version, status,
+    updated_at) VALUES
+    ('old', 'AST-HERO-001', 'C1', 'Hero', 'figure', 'hero', 'export function Hero() {}', 3, 'approved',
+     '2026-01-01T00:00:00Z'),
+    ('old', 'AST-CUP-001', 'C2', 'Cup', 'figure', 'support', 'export function Cup() {}', 1, 'drawn',
+     '2026-01-02T00:00:00Z'),
+    ('old', 'AST-STAR-001', 'C3', 'Star', 'figure', 'background', '', 0, 'planned', '2026-01-03T00:00:00Z'),
+    ('old', 'AST-SPACE-001', '', 'Space', 'backdrop', 'background', 'export function Space() {}', 2,
+     'approved', '2026-01-04T00:00:00Z');
+"""
+
+
+@needs_db
+async def test_the_bootstrap_migrates_old_assets_once_and_a_second_run_changes_nothing(repo):
+    from adapters.persistence.db import SCHEMA
+
+    async with repo._pool.acquire() as conn:
+        await conn.execute("DROP TABLE project_assets")
+        await conn.execute(OLD_PROJECT_ASSETS)
+        await conn.execute(SCHEMA)
+        first = [dict(r) for r in await conn.fetch("SELECT * FROM project_assets ORDER BY asset_id")]
+        await conn.execute(SCHEMA)
+        second = [dict(r) for r in await conn.fetch("SELECT * FROM project_assets ORDER BY asset_id")]
+    assert first == second, "running the bootstrap again must not change any row"
+    migrated = {a.asset_id: a for a in await repo.list_assets("old")}
+    expected = {
+        "AST-HERO-001": ("prop", "close", "approved", 3, "export function Hero() {}"),
+        "AST-CUP-001": ("prop", "medium", "drawn", 1, "export function Cup() {}"),
+        "AST-STAR-001": ("prop", "wide", "planned", 0, ""),
+        "AST-SPACE-001": ("backdrop", "wide", "approved", 2, "export function Space() {}"),
+    }
+    for asset_id, (kind, closest_view, status, version, code) in expected.items():
+        got = migrated[asset_id]
+        assert (got.kind, got.closest_view, got.status.value, got.version, got.code) == (
+            kind, closest_view, status, version, code), asset_id
+        assert got.views == ("front",) and got.interactions == () and got.articulation == (), asset_id
+    assert [r["updated_at"].isoformat() for r in first][0].startswith("2026-01-02"), \
+        "the migration must not touch updated_at"
 
 
 def test_the_preview_is_written_under_the_project_asset_folder_and_old_versions_are_removed(tmp_path):

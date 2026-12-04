@@ -11,8 +11,10 @@ from application.illustration_drawer import (
     IllustrationDrawer,
 )
 from application.illustration_library import IllustrationLibrary
+from domain.drawer_prompts import DrawingBuild, build_instruction
 from domain.illustration import (
     EXEMPLAR_FOLDER_ID,
+    DetailLevel,
     ExemplarFolderError,
     Illustration,
     IllustrationError,
@@ -125,7 +127,7 @@ async def test_the_prompt_template_is_read_from_llm_service_and_filled_from_the_
         in system
     )
     assert "BỐ CỤC: trung tâm / bốn lớp / \n" in system
-    assert "HẠNG CHÍNH (hero)" in system
+    assert "MỨC CHI TIẾT: KỸ (rich)" in system
     assert "<Figure" in system and "useBlink" in system, "kit helpers are filled in"
     for want in (
         "export function SchoolBus",
@@ -194,8 +196,12 @@ async def test_a_backdrop_uses_its_own_prompt_and_learns_only_from_backdrops():
 async def test_the_tier_decides_the_detail_the_drawing_remembers_and_the_renderer_checks_with():
     drawer, _, _, rend, chat, _ = make([reply("Motorbike", MOTO)])
     out = await drawer.draw(draw_request(tier="hero"))
-    assert out.detail_level == "rich" and rend.last["tier"] == "hero"
-    assert "HẠNG CHÍNH (hero)" in chat.calls[0]["system"]
+    assert out.detail_level == "rich" and rend.last["detail"] == "rich"
+    assert rend.last["views"] == () and rend.last["parts"] == ()
+    system = chat.calls[0]["system"]
+    # Hình thư viện vẽ độc lập chỉ có đoạn mức chi tiết của khối yêu cầu dựng.
+    assert f"DỰNG: {build_instruction(DrawingBuild(detail=DetailLevel.RICH))}\nLINH KIỆN" in system
+    assert "LOẠI:" not in system and "GÓC NHÌN" not in system and "BỘ PHẬN CỬ ĐỘNG" not in system
 
 
 async def test_draw_asks_the_reference_service_once_per_drawing_not_once_per_attempt():

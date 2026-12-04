@@ -25,6 +25,7 @@ from adapters.rendering.typescript_checker import TypeScriptCheckError
 from application.check_script import CheckScriptUseCase, LayoutContext
 from application.preview_illustration import PreviewIllustrationUseCase
 from application.stills import StillsUseCase
+from domain.illustration import detail_for_tier
 from domain.kit import InvalidKitError
 from domain.layout_rules import SubtitleBand
 
@@ -56,7 +57,9 @@ def load_fonts(path: Path | None = None) -> dict:
 
 class IllustrationBody(BaseModel):
     kit: dict  # drawing tokens of the project's reference style; required
-    # Role of the drawing in this video: "hero", "support" or "background".
+    # Role of the drawing in this video: "hero", "support" or "background"; the checker applies the
+    # detail level of that tier. This preview is not tied to a project asset, so it carries no
+    # moving parts or views.
     tier: Literal["hero", "support", "background"] = "support"
     name: str
     code: str = ""  # trống = hình dựng sẵn của bộ minh hoạ
@@ -182,7 +185,7 @@ def create_check_app(
             try:
                 out = await asyncio.to_thread(
                     illustrations.run, body.kit, body.name, body.code, body.props, body.gif, body.kind,
-                    body.tier)
+                    detail_for_tier(body.tier).value)
             except InvalidKitError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             except (IllustrationPreviewError, TypeScriptCheckError) as exc:

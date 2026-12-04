@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from domain import drawer_prompts as dp
@@ -17,6 +19,7 @@ from domain.illustration import (
     tier_for_detail,
 )
 from domain.material import GROUPS, Material, MaterialProfile
+from domain.project_asset import AssetArticulation, ProjectAsset, normalize_asset
 from tests.illustration_fakes import STYLE
 
 
@@ -42,17 +45,88 @@ def test_fill_replaces_only_known_placeholders_and_keeps_code_braces():
 def test_roles_variables_and_helpers_follow_the_kind():
     assert dp.role_for(IllustrationKind.FIGURE) == "illustration_drawer"
     assert dp.role_for(IllustrationKind.BACKDROP) == "illustration_backdrop_drawer"
-    assert "tier" in dp.variables_for(IllustrationKind.FIGURE)
-    assert "tier" not in dp.variables_for(IllustrationKind.BACKDROP)
+    assert "build" in dp.variables_for(IllustrationKind.FIGURE)
+    assert "tier" not in dp.variables_for(IllustrationKind.FIGURE)
+    assert "build" not in dp.variables_for(IllustrationKind.BACKDROP)
     assert dp.guide_kind_for(IllustrationKind.FIGURE) == "figure"
     assert dp.guide_kind_for(IllustrationKind.BACKDROP) == "backdrop"
 
 
-def test_the_tier_instruction_names_the_role_of_the_drawing():
-    assert "HẠNG CHÍNH (hero)" in dp.tier_instruction("hero")
-    assert "HẠNG PHÔNG (background)" in dp.tier_instruction("background")
-    assert "HẠNG PHỤ (support)" in dp.tier_instruction("support")
-    assert "HẠNG PHỤ (support)" in dp.tier_instruction("lạ")
+RICH_TEXT = (
+    "MỨC CHI TIẾT: KỸ (rich) — hình được xem gần hoặc là thứ video nói về: vẽ kỹ, 80–400 hình con, "
+    "chia bộ phận (<Part> trong <Mechanism>, hoặc <Bone> trong <Rig>); gradient tự viết tối đa 8.")
+
+
+@pytest.mark.parametrize(("detail", "text"), [
+    (DetailLevel.RICH, RICH_TEXT),
+    (DetailLevel.MEDIUM, "MỨC CHI TIẾT: VỪA (medium) — 20–80 hình con, đủ để nhận ra ngay, vài bộ "
+                         "phận chuyển động; gradient tự viết tối đa 4."),
+    (DetailLevel.SILHOUETTE, "MỨC CHI TIẾT: GIẢN LƯỢC (silhouette) — hình chỉ thấy nhỏ hoặc ở xa: "
+                             "3–15 hình con, một khối rõ dáng, một vật liệu, không mặt; không gradient "
+                             "tự viết."),
+])
+def test_a_library_drawing_gets_only_the_detail_paragraph(detail, text):
+    assert dp.build_instruction(dp.DrawingBuild(detail=detail)) == text
+
+
+def test_an_attack_hand_gets_rich_detail_two_parts_and_two_angles():
+    hand = normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="AttackHand", kind="prop", tier="support",
+        closest_view="close", portrayal="Bàn tay", articulation=(
+            AssetArticulation("thumb", "gốc ngón cái"), AssetArticulation("index_finger", "gốc ngón trỏ")),
+        views=("front", "side")))
+    build = dp.build_for_asset(hand)
+    assert build.detail == DetailLevel.RICH and build.parts == ("thumb", "index_finger")
+    assert dp.build_instruction(build).split("\n\n") == [
+        RICH_TEXT,
+        "LOẠI: ĐẠO CỤ (prop) — vật có khối: mỗi khối là <Shape> với material gần nhất chất liệu "
+        "thật của vật; vật có bộ phận chạy hay cử động thì dựng trên <Mechanism> với một <Part> cho "
+        "mỗi bộ phận; không mặt trừ khi mô tả yêu cầu.",
+        "BỘ PHẬN CỬ ĐỘNG — mỗi bộ phận dưới đây là MỘT <Part name=\"…\"> riêng, name chép đúng từng "
+        "ký tự, pivot đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt "
+        "<Mechanism> bên trong <Bone> mang bộ phận đó. Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để "
+        "thấy nó cử động, kể cả khi phong cách gộp các khối; mọi phần khác giữ đúng phong cách:\n"
+        "- thumb — điểm xoay: gốc ngón cái\n"
+        "- index_finger — điểm xoay: gốc ngón trỏ",
+        "GÓC NHÌN — component nhận prop angle với các giá trị \"front\"|\"side\" (mặc định \"front\") "
+        "và vẽ một nhánh riêng cho từng góc: front (chính diện), side (ngang). Mọi nhánh là cùng một "
+        "vật: cùng tỉ lệ, cùng màu, cùng tên bộ phận; chỉ đổi hướng nhìn. Bộ phận bị che ở một góc "
+        "thì không vẽ phần bị che, nhưng <Part> của nó vẫn có trong nhánh đó với cùng name.",
+    ]
+
+
+def test_a_character_seen_in_extreme_close_up_gets_its_kind_one_angle_and_surface_detail():
+    eye = normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Girl", kind="character", tier="background",
+        closest_view="extreme_close", portrayal="Cô bé", views=("three_quarter",)))
+    paragraphs = dp.build_instruction(dp.build_for_asset(eye)).split("\n\n")
+    assert paragraphs == [
+        RICH_TEXT,
+        "LOẠI: NHÂN VẬT (character) — dựng trên <Rig> với đủ <Bone> của một bộ xương trong danh "
+        "sách linh kiện; biểu cảm theo mood và các tư thế mô tả yêu cầu.",
+        "GÓC NHÌN: vẽ hình nhìn từ three_quarter (nghiêng ba phần tư).",
+        "CẬN ĐẶC TẢ (extreme_close) — sẽ có shot một bộ phận của hình lấp cả khung: vẽ chi tiết bề "
+        "mặt của các bộ phận được cận (thường là bộ phận làm thao tác): vân, nếp, mép, khe, đường "
+        "nối, ốc vít… đúng theo vật, bằng khối và nét của phong cách, không bằng pattern hay ảnh.",
+    ]
+
+
+def test_a_graphic_gets_the_graphic_paragraph():
+    sign = normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Arrow", kind="graphic", tier="support", portrayal="Mũi tên"))
+    graphic = (
+        "LOẠI: ĐỒ HOẠ (graphic) — ký hiệu mang thông tin: vẽ phẳng, cạnh, góc và tỉ lệ chính xác như "
+        "sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương.")
+    assert graphic in dp.build_instruction(dp.build_for_asset(sign)).split("\n\n")
+
+
+def test_the_seeded_figure_template_asks_for_the_build_block():
+    path = Path(dp.__file__).parent / "system_prompts" / "illustration_drawer.txt"
+    template = path.read_text(encoding="utf-8")
+    assert "## YÊU CẦU DỰNG HÌNH NÀY\n\n{{build}}" in template and "{{tier}}" not in template
+    assert dp.placeholders(template) <= set(dp.FIGURE_VARIABLES)
+    assert "mỗi bộ phận cử động trong yêu cầu dựng là một <Part> đúng tên nằm trong <Mechanism>" \
+        in template
 
 
 def test_system_prompts_load_from_role_named_files_and_report_the_missing_ones(tmp_path):

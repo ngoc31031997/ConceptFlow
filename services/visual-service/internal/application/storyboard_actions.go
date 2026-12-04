@@ -248,6 +248,9 @@ func (d *StoryboardDesk) EditShot(ctx context.Context, projectID, unitID, shotID
 	if err != nil {
 		return nil, err
 	}
+	if err := checkShotAngles(sh.Composition, data.assets); err != nil {
+		return nil, err
+	}
 	shots := append([]domain.Shot{}, u.Shots...)
 	shots[at] = sh
 	u.Shots = shots
@@ -275,6 +278,9 @@ func (d *StoryboardDesk) AddShot(ctx context.Context, projectID, unitID string, 
 	base := domain.Shot{ShotID: domain.ShotID(n), ScriptRefs: []string{}, OnScreenText: []domain.ShotLabel{}, AssetRefs: []string{}, Notes: []string{}, Status: domain.UnitPending}
 	sh, names, err := readShot(base, fields)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkShotAngles(sh.Composition, data.assets); err != nil {
 		return nil, err
 	}
 	u := data.units[unitID]
@@ -395,8 +401,8 @@ func (d *StoryboardDesk) ApproveAll(ctx context.Context, projectID string) (*Sto
 // --- assets ----------------------------------------------------------------------
 
 // assetInputFields are the fields of an asset the Creator can write.
-var assetInputFields = []string{"concept_id", "name", "kind", "tier", "portrayal", "must_not_imply", "palette_tokens", "expressions",
-	"base_illustration_id", "units", "to_library", "library_folder_id"}
+var assetInputFields = []string{"concept_id", "name", "kind", "tier", "closest_view", "interactions", "views", "portrayal", "must_not_imply", "palette_tokens", "expressions",
+	"articulation", "base_illustration_id", "units", "to_library", "library_folder_id"}
 
 // assetCreatorFields are those of them an AI rewrite of the list keeps.
 func assetCreatorFields(names []string) []string {
@@ -434,6 +440,7 @@ func decodeAssetInput(raw []byte) (AssetInput, error) {
 		return AssetInput{}, fmt.Errorf("%w: %v", domain.ErrInvalidEdit, err)
 	}
 	in.MustNotImply, in.PaletteTokens, in.Expressions, in.Units = nonNilList(in.MustNotImply), nonNilList(in.PaletteTokens), nonNilList(in.Expressions), nonNilList(in.Units)
+	in.Interactions, in.Articulation = nonNilInteractions(in.Interactions), nonNilArticulation(in.Articulation)
 	return in, nil
 }
 
@@ -443,9 +450,16 @@ func (d *StoryboardDesk) AddAsset(ctx context.Context, projectID string, fields 
 	if err != nil {
 		return nil, err
 	}
-	in, names, err := readAssetInput(AssetInput{Kind: domain.AssetKindFigure, Tier: domain.AssetTierSupport, ToLibrary: true,
+	in, names, err := readAssetInput(AssetInput{Kind: domain.AssetKindProp, Tier: domain.AssetTierSupport, ToLibrary: true,
+		Interactions: []domain.AssetInteraction{}, Views: []string{domain.AssetAngles[0]}, Articulation: []domain.AssetArticulation{},
 		MustNotImply: []string{}, PaletteTokens: []string{}, Expressions: []string{}, Units: []string{}}, fields)
 	if err != nil {
+		return nil, err
+	}
+	if in.ClosestView == "" {
+		in.ClosestView = defaultClosestView(in.Tier)
+	}
+	if err := checkAssetInput(in, data.assets); err != nil {
 		return nil, err
 	}
 	created, err := d.rendering.CreateAsset(ctx, projectID, in)
@@ -473,6 +487,9 @@ func (d *StoryboardDesk) EditAsset(ctx context.Context, projectID, assetID strin
 	}
 	in, names, err := readAssetInput(AssetInputOf(cur), fields)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkAssetInput(in, data.assets); err != nil {
 		return nil, err
 	}
 	if _, err := d.rendering.UpdateAsset(ctx, projectID, assetID, in); err != nil {

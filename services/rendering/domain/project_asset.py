@@ -3,14 +3,16 @@
 Tài sản đi từ `planned` (mới lập, chưa có hình) qua `drawn` (AI đã vẽ, có code và ảnh xem trước) tới
 `approved` (Creator duyệt, shot được dùng). Sửa phần mô tả của tài sản đã vẽ hay đã duyệt đưa nó về
 `planned`, vì hình đang có không còn là thứ mô tả nói. Tài sản mới lập chỉ có phần khung (khái niệm, tên,
-loại, hạng, các unit nó xuất hiện); phần chi tiết (`portrayal` và các trường đi kèm) được viết sau, và chỉ khi
-đã có `portrayal` thì tài sản mới vẽ được. Mã `AST-<TÊN>-<số>` do máy cấp từ bộ đếm theo dự án
-và không bao giờ dùng lại.
+loại, hạng, cỡ cảnh gần nhất, thao tác, góc nhìn, các unit nó xuất hiện); phần chi tiết (`portrayal`, các bộ
+phận cử động và các trường đi kèm) được viết sau, và chỉ khi đã có `portrayal` thì tài sản mới vẽ được.
+Mức chi tiết khi vẽ do máy tính từ hạng và cỡ cảnh gần nhất (See ADR-0057). Mã `AST-<TÊN>-<số>` do máy
+cấp từ bộ đếm theo dự án và không bao giờ dùng lại.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
@@ -19,15 +21,76 @@ from domain.illustration import (
     TIER_HERO,
     TIER_SUPPORT,
     CodeFinding,
+    DetailLevel,
     IllustrationError,
     IllustrationKind,
+    detail_for_tier,
     validate_illustration_name,
 )
 
 ASSET_ID_RE = re.compile(r"^AST-[A-Z0-9]{2,41}-\d{3,}$")
 PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 TIERS = (TIER_HERO, TIER_SUPPORT, TIER_BACKGROUND)
-KINDS = (IllustrationKind.FIGURE.value, IllustrationKind.BACKDROP.value)
+KIND_CHARACTER = "character"
+KIND_PROP = "prop"
+KIND_GRAPHIC = "graphic"
+KIND_BACKDROP = IllustrationKind.BACKDROP.value
+KINDS = (KIND_CHARACTER, KIND_PROP, KIND_GRAPHIC, KIND_BACKDROP)
+
+#: Cỡ cảnh gần nhất mà tài sản xuất hiện, theo diện tích tài sản chiếm màn hình, từ gần tới xa.
+VIEW_EXTREME_CLOSE = "extreme_close"
+VIEW_CLOSE = "close"
+VIEW_MEDIUM = "medium"
+VIEW_WIDE = "wide"
+VIEW_EXTREME_WIDE = "extreme_wide"
+CLOSEST_VIEWS = (VIEW_EXTREME_CLOSE, VIEW_CLOSE, VIEW_MEDIUM, VIEW_WIDE, VIEW_EXTREME_WIDE)
+#: Cỡ cảnh gần nhất khi người gọi không gửi; bootstrap schema ở db.py dùng cùng bảng cho dữ liệu cũ.
+DEFAULT_CLOSEST_VIEW = {TIER_HERO: VIEW_CLOSE, TIER_SUPPORT: VIEW_MEDIUM, TIER_BACKGROUND: VIEW_WIDE}
+#: Mức chi tiết mà mỗi cỡ cảnh đòi hỏi.
+DETAIL_FOR_VIEW = {
+    VIEW_EXTREME_CLOSE: DetailLevel.RICH, VIEW_CLOSE: DetailLevel.RICH, VIEW_MEDIUM: DetailLevel.MEDIUM,
+    VIEW_WIDE: DetailLevel.MEDIUM, VIEW_EXTREME_WIDE: DetailLevel.SILHOUETTE,
+}
+#: Các mức chi tiết từ thấp tới cao, để lấy mức cao hơn của hai mức.
+_DETAIL_ORDER = (DetailLevel.SILHOUETTE, DetailLevel.MEDIUM, DetailLevel.RICH)
+
+#: Thao tác mà tài sản chủ động làm.
+VERBS = (
+    "grip", "pinch", "press", "turn", "insert", "lift", "pull", "push", "open", "close", "point", "carry",
+)
+#: Góc nhìn mà bộ vẽ dựng nhánh riêng, nhận qua prop `angle` của component.
+ANGLES = ("front", "three_quarter", "side", "back", "top")
+DEFAULT_VIEWS = ("front",)
+
+#: Nhãn tiếng Việt của từng giá trị, dùng trong mô tả gửi bộ vẽ và khối yêu cầu dựng.
+KIND_LABELS = {
+    KIND_CHARACTER: "nhân vật", KIND_PROP: "đạo cụ", KIND_GRAPHIC: "đồ hoạ", KIND_BACKDROP: "phông nền",
+}
+#: Nhãn hạng theo loại tài sản: cùng một hạng gọi khác nhau với nhân vật, đạo cụ, đồ hoạ và phông nền.
+TIER_LABELS = {
+    KIND_CHARACTER: {TIER_HERO: "nhân vật A", TIER_SUPPORT: "nhân vật B", TIER_BACKGROUND: "nhân vật C"},
+    KIND_PROP: {TIER_HERO: "hero", TIER_SUPPORT: "phụ", TIER_BACKGROUND: "trang trí"},
+    KIND_GRAPHIC: {
+        TIER_HERO: "graphic chính", TIER_SUPPORT: "graphic phụ", TIER_BACKGROUND: "graphic phụ trợ"},
+    KIND_BACKDROP: {TIER_HERO: "nền chính", TIER_SUPPORT: "nền phụ", TIER_BACKGROUND: "nền xa"},
+}
+#: Cỡ cảnh -> (nhãn, định nghĩa theo diện tích hình chiếm khung).
+CLOSEST_VIEW_LABELS = {
+    VIEW_EXTREME_CLOSE: ("cận đặc tả", "một bộ phận của hình lấp khung"),
+    VIEW_CLOSE: ("cận cảnh", "cả hình lấp gần hết khung"),
+    VIEW_MEDIUM: ("trung cảnh", "hình chiếm khoảng nửa khung"),
+    VIEW_WIDE: ("toàn cảnh", "hình nhỏ trong cảnh"),
+    VIEW_EXTREME_WIDE: ("viễn cảnh", "hình rất nhỏ hoặc ở xa"),
+}
+DETAIL_LABELS = {DetailLevel.RICH: "kỹ", DetailLevel.MEDIUM: "vừa", DetailLevel.SILHOUETTE: "giản lược"}
+VERB_LABELS = {
+    "grip": "nắm trọn", "pinch": "kẹp", "press": "ấn", "turn": "vặn", "insert": "cắm vào", "lift": "nhấc",
+    "pull": "kéo", "push": "đẩy", "open": "mở", "close": "đóng", "point": "chỉ vào", "carry": "mang",
+}
+ANGLE_LABELS = {
+    "front": "chính diện", "three_quarter": "nghiêng ba phần tư", "side": "ngang", "back": "phía sau",
+    "top": "từ trên xuống",
+}
 #: Thư mục thư viện nhận hình của dự án khi Creator không chọn thư mục khác.
 PROJECT_FOLDER_ID = "tu-du-an"
 PROJECT_FOLDER_NAME = "Từ dự án"
@@ -60,17 +123,64 @@ class AssetNoDetailError(AssetStateError):
 
 
 @dataclass(frozen=True)
+class AssetInteraction:
+    """Một thao tác tài sản chủ động làm: `verb` bằng bộ phận `part`, nhằm vào tài sản `target` ("" = không
+    nhằm vào tài sản nào)."""
+
+    verb: str
+    target: str = ""
+    part: str = ""
+
+    def to_json(self) -> dict:
+        return {"verb": self.verb, "target": self.target, "part": self.part}
+
+
+@dataclass(frozen=True)
+class AssetArticulation:
+    """Một bộ phận cử động của tài sản và điểm xoay của nó; bộ vẽ dựng một `<Part>` cho mỗi mục."""
+
+    part: str
+    pivot: str = ""
+
+    def to_json(self) -> dict:
+        return {"part": self.part, "pivot": self.pivot}
+
+
+def draw_kind(kind: str) -> IllustrationKind:
+    """Bộ vẽ và loại hình thư viện của một loại tài sản: `backdrop` → nền, mọi loại khác → figure."""
+    return IllustrationKind.BACKDROP if kind == KIND_BACKDROP else IllustrationKind.FIGURE
+
+
+def default_closest_view(tier: str) -> str:
+    """Cỡ cảnh gần nhất mặc định của hạng `tier` (hạng lạ tính như `support`)."""
+    return DEFAULT_CLOSEST_VIEW.get(tier, VIEW_MEDIUM)
+
+
+def detail_for_asset(tier: str, closest_view: str) -> DetailLevel:
+    """Mức chi tiết khi vẽ: mức cao hơn giữa mức theo hạng và mức theo cỡ cảnh gần nhất.
+
+    `closest_view` trống hay lạ thì dùng cỡ cảnh mặc định của hạng."""
+    view = closest_view if closest_view in DETAIL_FOR_VIEW else default_closest_view(tier)
+    return max(detail_for_tier(tier), DETAIL_FOR_VIEW[view], key=_DETAIL_ORDER.index)
+
+
+@dataclass(frozen=True)
 class ProjectAsset:
     project_id: str
     asset_id: str = ""
     concept_id: str = ""
     name: str = ""  # component được export, PascalCase
-    kind: str = IllustrationKind.FIGURE.value
+    kind: str = KIND_PROP
     tier: str = TIER_SUPPORT
+    #: Cỡ cảnh gần nhất; trống thì lấy mặc định theo hạng khi dựng đối tượng.
+    closest_view: str = ""
+    interactions: tuple[AssetInteraction, ...] = ()
+    views: tuple[str, ...] = DEFAULT_VIEWS
     portrayal: str = ""
     must_not_imply: tuple[str, ...] = ()
     palette_tokens: tuple[str, ...] = ()
     expressions: tuple[str, ...] = ()
+    articulation: tuple[AssetArticulation, ...] = ()
     base_illustration_id: str = ""
     #: Mã unit kế hoạch hình (VP-…) mà tài sản xuất hiện; Creator sửa được.
     units: tuple[str, ...] = ()
@@ -85,10 +195,25 @@ class ProjectAsset:
     created_at: str = ""
     updated_at: str = ""
 
+    def __post_init__(self) -> None:
+        """Cỡ cảnh gần nhất trống (người gọi không gửi) lấy mặc định theo hạng."""
+        closest_view = self.closest_view.strip() or default_closest_view(self.tier)
+        object.__setattr__(self, "closest_view", closest_view)
+
     @property
     def has_detail(self) -> bool:
         """Đã có chi tiết khi `portrayal` không trống; chỉ khi đó mới vẽ được."""
         return bool(self.portrayal.strip())
+
+    @property
+    def detail_level(self) -> DetailLevel:
+        """Mức chi tiết khi vẽ, tính từ hạng và cỡ cảnh gần nhất; không lưu."""
+        return detail_for_asset(self.tier, self.closest_view)
+
+    @property
+    def draw_kind(self) -> IllustrationKind:
+        """Bộ vẽ và loại hình thư viện của tài sản."""
+        return draw_kind(self.kind)
 
     def with_(self, **changes: object) -> ProjectAsset:
         return replace(self, **changes)
@@ -96,7 +221,10 @@ class ProjectAsset:
     def to_json(self) -> dict:
         return {
             "project_id": self.project_id, "asset_id": self.asset_id, "concept_id": self.concept_id,
-            "name": self.name, "kind": self.kind, "tier": self.tier, "portrayal": self.portrayal,
+            "name": self.name, "kind": self.kind, "tier": self.tier, "closest_view": self.closest_view,
+            "interactions": [i.to_json() for i in self.interactions], "views": list(self.views),
+            "articulation": [a.to_json() for a in self.articulation],
+            "detail_level": self.detail_level.value, "portrayal": self.portrayal,
             "must_not_imply": list(self.must_not_imply), "palette_tokens": list(self.palette_tokens),
             "expressions": list(self.expressions), "base_illustration_id": self.base_illustration_id,
             "units": list(self.units), "has_detail": self.has_detail, "code": self.code,
@@ -111,8 +239,8 @@ class ProjectAsset:
 
 #: Trường mà đổi chúng làm hình đang có không còn khớp mô tả.
 DRAWING_FIELDS = (
-    "name", "kind", "tier", "portrayal", "must_not_imply", "palette_tokens", "expressions",
-    "base_illustration_id", "units",
+    "name", "kind", "tier", "closest_view", "interactions", "views", "portrayal", "must_not_imply",
+    "palette_tokens", "expressions", "articulation", "base_illustration_id", "units",
 )
 
 
@@ -145,22 +273,70 @@ def _clean_list(values: list[str] | tuple[str, ...]) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _normalize_interactions(interactions: tuple[AssetInteraction, ...]) -> tuple[AssetInteraction, ...]:
+    """Cắt khoảng trắng và kiểm từng thao tác: `verb` trong từ vựng, `part` không trống, `target` trống hoặc
+    có dạng mã tài sản. Việc `target` là tài sản khác có thật trong dự án do tầng application kiểm."""
+    out: list[AssetInteraction] = []
+    for item in interactions:
+        verb, target, part = item.verb.strip(), item.target.strip(), item.part.strip()
+        if verb not in VERBS:
+            raise IllustrationError(
+                f'thao tác "{verb}" không hợp lệ: verb phải là một trong {", ".join(VERBS)}')
+        if not part:
+            raise IllustrationError(f'thao tác "{verb}" thiếu part (bộ phận thực hiện thao tác)')
+        if target and not ASSET_ID_RE.match(target):
+            raise IllustrationError(f'target "{target}" của thao tác "{verb}" không phải mã tài sản')
+        out.append(AssetInteraction(verb=verb, target=target, part=part))
+    return tuple(out)
+
+
+def _normalize_views(views: tuple[str, ...]) -> tuple[str, ...]:
+    """Cắt khoảng trắng và kiểm các góc nhìn: không rỗng, mỗi góc trong từ vựng và không lặp."""
+    out = tuple(v.strip() for v in views)
+    if not out:
+        raise IllustrationError("views không được rỗng: cần ít nhất một góc nhìn")
+    for view in out:
+        if view not in ANGLES:
+            raise IllustrationError(f'góc nhìn "{view}" không hợp lệ: phải là một trong {", ".join(ANGLES)}')
+    if len(set(out)) != len(out):
+        raise IllustrationError("views có góc nhìn bị lặp: mỗi góc chỉ ghi một lần")
+    return out
+
+
+def _normalize_articulation(items: tuple[AssetArticulation, ...]) -> tuple[AssetArticulation, ...]:
+    """Cắt khoảng trắng; mỗi bộ phận cử động cần tên `part` và điểm xoay `pivot` không trống."""
+    out: list[AssetArticulation] = []
+    for item in items:
+        part, pivot = item.part.strip(), item.pivot.strip()
+        if not part:
+            raise IllustrationError("articulation có mục thiếu part (tên bộ phận cử động)")
+        if not pivot:
+            raise IllustrationError(f'bộ phận cử động "{part}" thiếu pivot (điểm xoay)')
+        out.append(AssetArticulation(part=part, pivot=pivot))
+    return tuple(out)
+
+
 def normalize_asset(asset: ProjectAsset) -> ProjectAsset:
     """Chuẩn hoá và kiểm các trường người dùng nhập; ném IllustrationError nêu trường sai.
 
-    Một figure luôn gắn một mục của quy tắc thể hiện (concept_id); một phông nền
-    có thể không gắn mục nào, khi đó concept_id để trống."""
+    Tài sản không phải nền luôn gắn một mục của quy tắc thể hiện (concept_id); một phông nền có thể không gắn
+    mục nào, khi đó concept_id để trống."""
     validate_project_id(asset.project_id)
     name = asset.name.strip()
     validate_illustration_name(name)
     if asset.kind not in KINDS:
-        raise IllustrationError(f'kind "{asset.kind}" phải là figure hoặc backdrop')
-    if not asset.concept_id.strip() and asset.kind != IllustrationKind.BACKDROP.value:
-        raise IllustrationError("concept_id là bắt buộc với tài sản figure")
+        raise IllustrationError(f'kind "{asset.kind}" phải là một trong {", ".join(KINDS)}')
+    if not asset.concept_id.strip() and asset.kind != KIND_BACKDROP:
+        raise IllustrationError(f"concept_id là bắt buộc với tài sản {asset.kind}")
     if asset.tier not in TIERS:
         raise IllustrationError(f'tier "{asset.tier}" phải là hero, support hoặc background')
+    if asset.closest_view not in CLOSEST_VIEWS:
+        raise IllustrationError(
+            f'closest_view "{asset.closest_view}" phải là một trong {", ".join(CLOSEST_VIEWS)}')
     return asset.with_(
-        name=name, concept_id=asset.concept_id.strip(), portrayal=asset.portrayal.strip(),
+        name=name, concept_id=asset.concept_id.strip(),
+        interactions=_normalize_interactions(asset.interactions), views=_normalize_views(asset.views),
+        articulation=_normalize_articulation(asset.articulation), portrayal=asset.portrayal.strip(),
         must_not_imply=_clean_list(asset.must_not_imply), palette_tokens=_clean_list(asset.palette_tokens),
         expressions=_clean_list(asset.expressions), units=_clean_list(asset.units),
         base_illustration_id=asset.base_illustration_id.strip(),
@@ -173,7 +349,8 @@ def apply_edit(existing: ProjectAsset, edited: ProjectAsset) -> ProjectAsset:
     edited = normalize_asset(edited)
     merged = existing.with_(
         concept_id=edited.concept_id, name=edited.name, kind=edited.kind, tier=edited.tier,
-        portrayal=edited.portrayal, must_not_imply=edited.must_not_imply,
+        closest_view=edited.closest_view, interactions=edited.interactions, views=edited.views,
+        articulation=edited.articulation, portrayal=edited.portrayal, must_not_imply=edited.must_not_imply,
         palette_tokens=edited.palette_tokens, expressions=edited.expressions,
         base_illustration_id=edited.base_illustration_id, units=edited.units, to_library=edited.to_library,
         library_folder_id=edited.library_folder_id)
@@ -193,19 +370,46 @@ def ensure_can_approve(asset: ProjectAsset) -> None:
         raise AssetStateError("tài sản chưa được vẽ — vẽ xong mới duyệt được")
 
 
-def describe_for_drawing(asset: ProjectAsset) -> str:
-    """Mô tả cho bộ vẽ AI, ghép từ cách thể hiện, điều không được gợi ra, màu, biểu cảm và hạng."""
-    tier_text = {
-        TIER_HERO: "nhân vật chính của khung, vẽ công phu",
-        TIER_SUPPORT: "hình phụ, vẽ vừa phải",
-        TIER_BACKGROUND: "phông, vẽ đơn giản",
-    }[asset.tier]
+def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) -> str:
+    """Mô tả cho bộ vẽ AI: tài sản là gì và làm gì (cách dựng nằm ở khối yêu cầu dựng của prompt hệ thống).
+
+    Ghép cách thể hiện, điều không được gợi ra, màu, biểu cảm/tư thế, loại, hạng, cỡ cảnh gần nhất, mức chi
+    tiết, thao tác, bộ phận cử động và góc cần có. `asset_names` là tên của các tài sản trong dự án theo mã:
+    thao tác in tên tài sản đích vì AI vẽ không biết mã; mã không có trong bảng là lỗi.
+    """
     lines = [asset.portrayal]
     if asset.must_not_imply:
         lines.append("Không được gợi ra: " + "; ".join(asset.must_not_imply) + ".")
     if asset.palette_tokens:
         lines.append("Chỉ dùng các màu của bảng màu dự án: " + ", ".join(asset.palette_tokens) + ".")
     if asset.expressions:
-        lines.append("Cần các biểu cảm/trạng thái: " + ", ".join(asset.expressions) + ".")
-    lines.append(f"Hạng trong video: {asset.tier} ({tier_text}).")
+        lines.append("Cần các biểu cảm/tư thế: " + ", ".join(asset.expressions) + ".")
+    lines.append(f"Loại: {KIND_LABELS[asset.kind]} ({asset.kind}).")
+    lines.append(
+        f"Hạng trong video: {TIER_LABELS[asset.kind][asset.tier]} ({asset.tier}); "
+        "hạng quyết định cỡ hình trong khung.")
+    view_label, view_definition = CLOSEST_VIEW_LABELS[asset.closest_view]
+    lines.append(f"Cỡ cảnh gần nhất: {view_label} ({asset.closest_view}): {view_definition}.")
+    detail = asset.detail_level
+    lines.append(f"Mức chi tiết khi vẽ: {DETAIL_LABELS[detail]} ({detail.value}).")
+    if asset.interactions:
+        lines.append("Thao tác hình này làm: " + "; ".join(
+            _interaction_text(i, asset_names) for i in asset.interactions) + ".")
+    if asset.articulation:
+        lines.append("Bộ phận cử động: " + "; ".join(
+            f"{a.part} (điểm xoay: {a.pivot})" for a in asset.articulation) + ".")
+    lines.append("Góc cần có: " + ", ".join(f"{v} ({ANGLE_LABELS[v]})" for v in asset.views) + ".")
     return "\n".join(lines)
+
+
+def _interaction_text(interaction: AssetInteraction, asset_names: Mapping[str, str]) -> str:
+    """`<nhãn verb> (<verb>) <tên tài sản đích> bằng <part>`; không có đích thì bỏ phần tên."""
+    head = f"{VERB_LABELS[interaction.verb]} ({interaction.verb})"
+    if not interaction.target:
+        return f"{head} bằng {interaction.part}"
+    name = asset_names.get(interaction.target)
+    if not name:
+        raise IllustrationError(
+            f'thao tác "{interaction.verb}" nhằm vào tài sản {interaction.target} không còn trong dự án — '
+            "sửa thao tác trước khi vẽ")
+    return f"{head} {name} bằng {interaction.part}"

@@ -14,7 +14,7 @@ func findingFixBody(comp string) string {
 }
 
 func TestParseFindingFixReply(t *testing.T) {
-	approved := map[string]bool{astAstronaut: true, astBlackHole: true}
+	approved := sbApproved(astAstronaut, astBlackHole)
 	got, err := ParseFindingFixReply([]byte(findingFixBody(findingFixComp)), approved)
 	if err != nil {
 		t.Fatalf("valid reply refused: %v", err)
@@ -48,6 +48,15 @@ func TestParseFindingFixReply(t *testing.T) {
 		"unapproved asset":            strings.Replace(body, `"AST-BLACKHOLE-001"]`, `"AST-BLACKHOLE-001","AST-GHOST-001"]`, 1),
 		"position outside vocabulary": findingFixBody(strings.Replace(findingFixComp, "lower_left", "bottom", 1)),
 		"camera outside vocabulary":   findingFixBody(strings.Replace(findingFixComp, "wide", "birdseye", 1)),
+		"angle not in the views":      findingFixBody(strings.Replace(findingFixComp, `"camera_view"`, `"subject_angle":"top","camera_view"`, 1)),
+	}
+	angled, err := ParseFindingFixReply([]byte(findingFixBody(strings.Replace(findingFixComp, `"camera_view"`, `"subject_angle":"side","camera_view"`, 1))), approved)
+	if err != nil || angled.Composition.SubjectAngle != "side" {
+		t.Errorf("an angle among the asset's views is kept: %+v %v", angled.Composition, err)
+	}
+	stored := Shot{ShotID: "SH-001", Composition: want.Composition, AssetRefs: want.AssetRefs}
+	if applied, _, err := ApplyFindingFix(stored, angled, nil); err != nil || applied.Composition.SubjectAngle != "side" {
+		t.Errorf("applying the fix keeps its angle: %+v %v", applied.Composition, err)
 	}
 	for name, raw := range refused {
 		if _, err := ParseFindingFixReply([]byte(raw), approved); !errors.Is(err, ErrUnreadableReply) {

@@ -44,7 +44,6 @@ from domain.illustration import (
     detail_or_medium,
     format_time,
     kind_or_figure,
-    tier_for_detail,
 )
 
 logger = logging.getLogger(__name__)
@@ -315,7 +314,7 @@ class IllustrationBackup:
             if style_ref not in kits:
                 kits[style_ref] = await library.kit_for(style_ref)
             out = await library.render(
-                style_ref, ill.name, ill.code, kind, tier_for_detail(detail), kit=kits[style_ref])
+                style_ref, ill.name, ill.code, kind, detail, kit=kits[style_ref])
         except InvalidIllustrationError as exc:
             raise _ItemFailed(str(exc), [d.to_json() for d in exc.diagnostics]) from exc
         except (ReferenceStyleNotFoundError, ReferenceKitMissingError) as exc:

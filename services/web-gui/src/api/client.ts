@@ -680,13 +680,14 @@ export const DETAIL_LABEL: Record<DetailLevel, string> = { rich: "Kỹ", medium:
 export const TIER_LABEL: Record<IllustrationTier, string> = { hero: "Chính", support: "Phụ", background: "Phông" };
 
 /**
- * Hình có mức chi tiết `detail` có đủ cho hạng `tier` không: kỹ dùng cho mọi
- * hạng, vừa cho phụ và phông, bóng chỉ cho phông.
+ * Hình thư viện có mức chi tiết `detail` có đủ cho tài sản cần mức `needed` (`detail_level` của tài
+ * sản, do máy tính từ hạng và cỡ cảnh) không: kỹ dùng cho mọi mức, vừa cho vừa và bóng, bóng chỉ
+ * cho bóng.
  */
-export function detailEnough(detail: DetailLevel | undefined, tier: IllustrationTier): boolean {
+export function detailEnough(detail: DetailLevel | undefined, needed: DetailLevel): boolean {
   if (detail === "rich") return true;
-  if (detail === "medium") return tier !== "hero";
-  if (detail === "silhouette") return tier === "background";
+  if (detail === "medium") return needed !== "rich";
+  if (detail === "silhouette") return needed === "silhouette";
   return false;
 }
 
@@ -4150,8 +4151,79 @@ export function getVisualSequenceVersion(projectId: string, version: number): Pr
 
 // --- Step 11 · Storyboard (visual-service, docs/contracts/storyboard-v1.md) ---
 
-/** What an asset is: a figure placed in a frame, or a backdrop behind it. */
-export type StoryboardAssetKind = "figure" | "backdrop";
+/** What an asset is: a character, a prop, an on-screen graphic, or a backdrop behind the frame. */
+export type StoryboardAssetKind = "character" | "prop" | "graphic" | "backdrop";
+
+/** How near the camera comes to an asset, from a part filling the frame to a speck in the distance. */
+export type StoryboardClosestView = "extreme_close" | "close" | "medium" | "wide" | "extreme_wide";
+
+/** The closed list of closest views, nearest first. */
+export const STORYBOARD_CLOSEST_VIEWS: StoryboardClosestView[] = ["extreme_close", "close", "medium", "wide", "extreme_wide"];
+
+/** The Vietnamese name of each closest view. */
+export const CLOSEST_VIEW_LABELS: Record<StoryboardClosestView, string> = {
+  extreme_close: "Cận đặc tả",
+  close: "Cận cảnh",
+  medium: "Trung cảnh",
+  wide: "Toàn cảnh",
+  extreme_wide: "Viễn cảnh",
+};
+
+/** The angles an asset is drawn from. */
+export type StoryboardAssetView = "front" | "three_quarter" | "side" | "back" | "top";
+
+/** The closed list of asset angles, in the order a turnaround sheet shows them. */
+export const STORYBOARD_ASSET_VIEWS: StoryboardAssetView[] = ["front", "three_quarter", "side", "back", "top"];
+
+/** The Vietnamese name of each asset angle. */
+export const ASSET_VIEW_LABELS: Record<StoryboardAssetView, string> = {
+  front: "Chính diện",
+  three_quarter: "Ba phần tư",
+  side: "Cạnh bên",
+  back: "Phía sau",
+  top: "Từ trên",
+};
+
+/** What an asset does to another one (or to nothing). */
+export type StoryboardInteractionVerb =
+  | "grip" | "pinch" | "press" | "turn" | "insert" | "lift"
+  | "pull" | "push" | "open" | "close" | "point" | "carry";
+
+/** The closed list of interaction verbs. */
+export const STORYBOARD_INTERACTION_VERBS: StoryboardInteractionVerb[] = [
+  "grip", "pinch", "press", "turn", "insert", "lift", "pull", "push", "open", "close", "point", "carry",
+];
+
+/** The Vietnamese name of each interaction verb. */
+export const INTERACTION_VERB_LABELS: Record<StoryboardInteractionVerb, string> = {
+  grip: "Nắm",
+  pinch: "Cầm bằng hai ngón",
+  press: "Ấn",
+  turn: "Xoay",
+  insert: "Cắm vào",
+  lift: "Nâng",
+  pull: "Kéo",
+  push: "Đẩy",
+  open: "Mở",
+  close: "Đóng",
+  point: "Chỉ vào",
+  carry: "Mang",
+};
+
+/** One thing an asset does: `verb` with its `part`, aimed at the asset `target` ("" for none). */
+export interface StoryboardInteraction {
+  verb: StoryboardInteractionVerb;
+  /** The asset id of another asset of the project, or "". */
+  target: string;
+  /** The English lowercase name of the part doing it, such as "thumb". */
+  part: string;
+}
+
+/** One part of an asset that moves, with the Vietnamese description of its pivot. */
+export interface StoryboardArticulation {
+  part: string;
+  pivot: string;
+}
 
 /** How much detail an asset is drawn with and how large it is placed. */
 export type StoryboardAssetTier = "hero" | "support" | "background";
@@ -4166,6 +4238,16 @@ export interface StoryboardAsset {
   name: string;
   kind: StoryboardAssetKind;
   tier: StoryboardAssetTier;
+  /** The nearest the camera comes to the asset; sets how much detail it needs. */
+  closest_view: StoryboardClosestView;
+  /** What the asset does to others, each with the part doing it. */
+  interactions: StoryboardInteraction[];
+  /** The angles the asset is drawn from (never empty); the preview is a turnaround sheet when there are several. */
+  views: StoryboardAssetView[];
+  /** The parts that move, one `<Part>` each in the drawing. */
+  articulation: StoryboardArticulation[];
+  /** Computed by rendering from the tier and the closest view; never sent. */
+  detail_level: DetailLevel;
   portrayal: string;
   must_not_imply: string[];
   palette_tokens: string[];
@@ -4223,6 +4305,10 @@ export interface ShotComposition {
   /** Empty together with its position when the frame has no main object. */
   main_object: string;
   main_object_position: string;
+  /** An angle of the subject asset's `views`; "" means its first view. Ignored when the subject is a free name. */
+  subject_angle: StoryboardAssetView | "";
+  /** An angle of the main object asset's `views`; "" means its first view. Ignored when there is no asset main object. */
+  main_object_angle: StoryboardAssetView | "";
   camera_view: string;
 }
 

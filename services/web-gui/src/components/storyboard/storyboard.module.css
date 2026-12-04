@@ -443,3 +443,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* A list of editable rows in a form: each row lays its controls side by side and wraps on a narrow screen. */
+.rowList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.rowEditor {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(160px, 1.5fr) minmax(120px, 1.2fr) auto;
+  gap: var(--space-xs);
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .rowEditor {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A list of short lines inside a table cell or a definition, without bullets. */
+.plainList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

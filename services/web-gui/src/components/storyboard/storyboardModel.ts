@@ -1,8 +1,13 @@
-import type {
-  StoryboardAsset,
-  StoryboardShot,
-  StoryboardState,
-  StoryboardUnit,
+import {
+  INTERACTION_VERB_LABELS,
+  type DetailLevel,
+  type StoryboardAsset,
+  type StoryboardAssetKind,
+  type StoryboardAssetTier,
+  type StoryboardInteraction,
+  type StoryboardShot,
+  type StoryboardState,
+  type StoryboardUnit,
 } from "../../api/client";
 
 /** How each position of a frame is named on the screen; the keys are the contract's closed list. */
@@ -33,14 +38,45 @@ export const CAMERA_LABELS: Record<string, string> = {
 export const ACCEPTABLE_CHECKS = new Set(["m-asset-unused", "m-unit-cover", "m-asset-count"]);
 
 /** What an asset is, for a card's summary line. */
-export const ASSET_KIND_LABELS: Record<string, string> = { figure: "Hình", backdrop: "Phông nền" };
-
-/** The tier of an asset, named. */
-export const ASSET_TIER_LABELS: Record<string, string> = {
-  hero: "Chính",
-  support: "Phụ",
-  background: "Phông",
+export const ASSET_KIND_LABELS: Record<StoryboardAssetKind, string> = {
+  character: "Nhân vật",
+  prop: "Đạo cụ",
+  graphic: "Graphic",
+  backdrop: "Phông nền",
 };
+
+/** The tier of an asset, named for each kind: a character is graded A/B/C, a backdrop by distance. */
+export const ASSET_TIER_LABELS: Record<StoryboardAssetKind, Record<StoryboardAssetTier, string>> = {
+  character: { hero: "A chính", support: "B phụ", background: "C quần chúng" },
+  prop: { hero: "Hero", support: "Phụ", background: "Trang trí" },
+  graphic: { hero: "Chính", support: "Phụ", background: "Phụ trợ" },
+  backdrop: { hero: "Chính", support: "Phụ", background: "Xa" },
+};
+
+/** The name of an asset's tier under its kind; the raw tier when it is outside the lists. */
+export function assetTierLabel(kind: StoryboardAssetKind, tier: StoryboardAssetTier): string {
+  return ASSET_TIER_LABELS[kind]?.[tier] ?? tier;
+}
+
+/** How each computed detail level is named on a card. */
+export const ASSET_DETAIL_LEVEL_LABELS: Record<DetailLevel, string> = {
+  rich: "Chi tiết kỹ",
+  medium: "Chi tiết vừa",
+  silhouette: "Bóng",
+};
+
+/** The name of the asset an interaction aims at; "—" when it aims at nothing, the id when the asset is gone. */
+export function interactionTargetName(target: string, assets: StoryboardAsset[]): string {
+  if (target === "") return "—";
+  return assets.find((a) => a.asset_id === target)?.name ?? target;
+}
+
+/** One line per interaction, such as "Nắm Cup bằng thumb". */
+export function interactionText(i: StoryboardInteraction, assets: StoryboardAsset[]): string {
+  const verb = INTERACTION_VERB_LABELS[i.verb] ?? i.verb;
+  const target = i.target === "" ? "" : ` ${interactionTargetName(i.target, assets)}`;
+  return `${verb}${target} bằng ${i.part}`;
+}
 
 /** The library folder id the asset goes to when the Creator picks none: the system folder "Từ dự án". */
 export const DEFAULT_LIBRARY_FOLDER = "";

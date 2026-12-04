@@ -113,8 +113,13 @@ class IllustrationPreviewer:
 
     def preview(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
-        kind: str = "figure",
+        kind: str = "figure", views: tuple[str, ...] = (),
     ) -> PreviewResult:
+        """Dựng ảnh xem trước (và GIF nếu `gif`) của một hình.
+
+        `views` là các góc nhìn của tài sản theo thứ tự: rỗng thì dựng hình không có prop `angle` (hình thư
+        viện), một góc thì ảnh đơn với prop `angle` đó, nhiều góc thì bảng turnaround mỗi góc một ô có nhãn.
+        """
         materials = self.materials()
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
@@ -123,7 +128,7 @@ class IllustrationPreviewer:
             rid = uuid.uuid4().hex
             msg = {
                 "id": rid, "kit": kit, "materials": materials, "name": name, "props": props or {}, "gif": gif,
-                "kind": kind,
+                "kind": kind, "views": list(views),
             }
             if code:
                 msg["code"] = code

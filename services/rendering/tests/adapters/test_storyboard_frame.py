@@ -105,3 +105,28 @@ async def test_use_case_draws_a_real_frame_from_approved_assets_and_caches_it(tm
         assert (await storyboard.draw_frame(request)).cache_hit
     finally:
         previewer.close()
+
+
+@needs_browser
+async def test_a_placement_draws_its_asset_from_the_chosen_angle_given_as_the_angle_prop(tmp_path):
+    from tests.adapters.test_illustration_previewer import TURN
+
+    assets = FakeAssetRepo()
+    assets.rows[("p1", "AST-TURN-001")] = ProjectAsset(
+        project_id="p1", asset_id="AST-TURN-001", concept_id="C1", name="Turn", code=TURN, tier="hero",
+        version=1, status=AssetStatus.APPROVED, views=("front", "side"))
+    previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
+    storyboard = Storyboard(
+        FakeStoryboardRepo(), assets, StoryboardFiles(tmp_path), previewer, asyncio.Semaphore(1))
+    try:
+        for shot_id, angle in (("SH-001", "side"), ("SH-002", None)):
+            placement = {"asset_id": "AST-TURN-001", "role": "subject", "position": "center"}
+            if angle:
+                placement["angle"] = angle
+            request = build_frame_request(
+                "p1", shot_id, "VP-001", "B1", "d" * 64, KIT, [placement], "medium", {"color": "#0F1B3D"},
+                [], "#FFFFFF")
+            drawn = await storyboard.draw_frame(request)
+            assert _png_size(tmp_path / "p1" / drawn.shot.frame_path) == (1280, 720)
+    finally:
+        previewer.close()

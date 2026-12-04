@@ -94,3 +94,47 @@ def test_a_drawing_in_paper_renders_and_an_unknown_material_names_the_valid_ones
         assert f'Vật liệu "xyz" không có trong bộ vật liệu (có: {names})' in unknown.error
     finally:
         previewer.close()
+
+
+#: A drawing that refuses to render without an `angle` prop from the closed vocabulary.
+TURN = """import React from 'react';
+const ANGLES = ['front', 'three_quarter', 'side', 'back', 'top'];
+export function Turn({x, y, size, angle}: {x: number; y: number; size: number; angle?: string}) {
+  if (!angle || !ANGLES.includes(angle)) throw new Error(`Turn got angle ${angle}`);
+  const w = angle === 'side' ? size * 0.4 : size;
+  return (
+    <svg style={{position: 'absolute', left: x - w / 2, top: y - size / 2}} width={w} height={size}>
+      <rect x={0} y={0} width={w} height={size} fill="#2D5BFF" />
+    </svg>
+  );
+}
+"""
+
+
+def _png_bytes_size(data: bytes) -> tuple[int, int]:
+    assert data[:4] == PNG_MAGIC
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+@needs_browser
+def test_several_views_render_a_labelled_turnaround_sheet_and_one_view_a_single_image():
+    from tests.kit_fixtures import phatsang_kit
+
+    previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
+    try:
+        sheet = previewer.preview(phatsang_kit(), "Turn", TURN, gif=False, views=("front", "side", "back"))
+        assert sheet.ok, sheet.error
+        assert _png_bytes_size(base64.b64decode(sheet.png)) == (3 * 480, 480 + 44)
+        grid = previewer.preview(phatsang_kit(), "Turn", TURN, gif=False,
+                                 views=("front", "three_quarter", "side", "back", "top"))
+        assert grid.ok, grid.error
+        assert _png_bytes_size(base64.b64decode(grid.png)) == (3 * 480, 2 * (480 + 44))
+        single = previewer.preview(phatsang_kit(), "Turn", TURN, gif=False, views=("side",))
+        assert single.ok, single.error
+        assert _png_bytes_size(base64.b64decode(single.png)) == (720, 720)
+        no_angle = previewer.preview(phatsang_kit(), "Turn", TURN, gif=False)
+        assert not no_angle.ok and "Turn got angle undefined" in no_angle.error
+        odd = previewer.preview(phatsang_kit(), "Turn", TURN, gif=False, views=("front", "upside_down"))
+        assert not odd.ok and "upside_down" in odd.error
+    finally:
+        previewer.close()

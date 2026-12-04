@@ -15,13 +15,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from domain.illustration import (
-    TIER_BACKGROUND,
-    TIER_HERO,
-    IllustrationKind,
-    tier_or_support,
-)
+from domain.illustration import DetailLevel, IllustrationKind
 from domain.material import GROUPS, Material
+from domain.project_asset import (
+    ANGLE_LABELS,
+    KIND_CHARACTER,
+    KIND_GRAPHIC,
+    KIND_PROP,
+    VIEW_EXTREME_CLOSE,
+    AssetArticulation,
+    ProjectAsset,
+)
 
 PROMPT_OWNER = "rendering"
 ROLE_FIGURE = "illustration_drawer"
@@ -42,20 +46,97 @@ STYLE_VARIABLES = (
     "layout_structure", "layout_layering", "layout_persistent_elements",
 )
 #: Mọi biến mà một template của bộ vẽ được dùng.
-FIGURE_VARIABLES = (*STYLE_VARIABLES, "tier", "helpers", "references")
+FIGURE_VARIABLES = (*STYLE_VARIABLES, "build", "helpers", "references")
 BACKDROP_VARIABLES = (*STYLE_VARIABLES, "helpers", "references")
 
 _PLACEHOLDER_RE = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 _HELPERS_DIR = Path(__file__).parent / "illustration_helpers"
 
-_TIER_TEXT = {
-    TIER_HERO: "HẠNG CHÍNH (hero): hình này là vật hoặc nhân vật mà video nói về — vẽ kỹ, 80–400 hình con, "
-               "chia bộ phận (<Part>, <Bone>).",
-    TIER_BACKGROUND: "HẠNG PHÔNG (background): hình này chỉ là vật xa hoặc trang trí — 3–15 hình con, một "
-                     "khối rõ dáng, một vật liệu, không mặt.",
+#: Đoạn 1 của khối yêu cầu dựng: số hình con và số gradient khớp `SHAPE_RANGE`, `MAX_GRADIENTS` của
+#: bộ kiểm hình (domain.illustration_style).
+_DETAIL_TEXT = {
+    DetailLevel.RICH: "MỨC CHI TIẾT: KỸ (rich) — hình được xem gần hoặc là thứ video nói về: vẽ kỹ, 80–400 "
+                      "hình con, chia bộ phận (<Part> trong <Mechanism>, hoặc <Bone> trong <Rig>); gradient "
+                      "tự viết tối đa 8.",
+    DetailLevel.MEDIUM: "MỨC CHI TIẾT: VỪA (medium) — 20–80 hình con, đủ để nhận ra ngay, vài bộ phận chuyển "
+                        "động; gradient tự viết tối đa 4.",
+    DetailLevel.SILHOUETTE: "MỨC CHI TIẾT: GIẢN LƯỢC (silhouette) — hình chỉ thấy nhỏ hoặc ở xa: 3–15 hình "
+                            "con, một khối rõ dáng, một vật liệu, không mặt; không gradient tự viết.",
 }
-_TIER_SUPPORT_TEXT = ("HẠNG PHỤ (support): hình này có vai nhỏ — 20–80 hình con, đủ để nhận ra ngay, vài bộ "
-                      "phận chuyển động.")
+#: Đoạn 2: cách dựng theo loại tài sản. Phông nền vẽ bằng bộ vẽ nền, không có khối yêu cầu dựng.
+_KIND_TEXT = {
+    KIND_CHARACTER: "LOẠI: NHÂN VẬT (character) — dựng trên <Rig> với đủ <Bone> của một bộ xương trong danh "
+                    "sách linh kiện; biểu cảm theo mood và các tư thế mô tả yêu cầu.",
+    KIND_PROP: "LOẠI: ĐẠO CỤ (prop) — vật có khối: mỗi khối là <Shape> với material gần nhất chất liệu thật "
+               "của vật; vật có bộ phận chạy hay cử động thì dựng trên <Mechanism> với một <Part> cho mỗi bộ "
+               "phận; không mặt trừ khi mô tả yêu cầu.",
+    KIND_GRAPHIC: "LOẠI: ĐỒ HOẠ (graphic) — ký hiệu mang thông tin: vẽ phẳng, cạnh, góc và tỉ lệ chính xác "
+                  "như sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương.",
+}
+_ARTICULATION_HEAD = (
+    "BỘ PHẬN CỬ ĐỘNG — mỗi bộ phận dưới đây là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, pivot "
+    "đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt <Mechanism> bên trong <Bone> "
+    "mang bộ phận đó. Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để thấy nó cử động, kể cả khi phong cách "
+    "gộp các khối; mọi phần khác giữ đúng phong cách:")
+_EXTREME_CLOSE_TEXT = (
+    "CẬN ĐẶC TẢ (extreme_close) — sẽ có shot một bộ phận của hình lấp cả khung: vẽ chi tiết bề mặt của các "
+    "bộ phận được cận (thường là bộ phận làm thao tác): vân, nếp, mép, khe, đường nối, ốc vít… đúng theo "
+    "vật, bằng khối và nét của phong cách, không bằng pattern hay ảnh.")
+
+
+@dataclass(frozen=True)
+class DrawingBuild:
+    """Yêu cầu dựng một hình: mức chi tiết và, với hình của tài sản dự án, loại, cỡ cảnh gần nhất, bộ phận
+    cử động và góc nhìn. Hình thư viện vẽ độc lập chỉ có mức chi tiết (`kind` rỗng, `views` rỗng).
+
+    Dùng chung cho khối `{{build}}` của prompt bộ vẽ và cho bộ kiểm hình."""
+
+    detail: DetailLevel = DetailLevel.MEDIUM
+    kind: str = ""
+    closest_view: str = ""
+    articulation: tuple[AssetArticulation, ...] = ()
+    views: tuple[str, ...] = ()
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        """Tên các bộ phận cử động, mỗi tên là một `<Part name>` bộ kiểm hình đòi."""
+        return tuple(a.part for a in self.articulation)
+
+
+def build_for_asset(asset: ProjectAsset) -> DrawingBuild:
+    """Yêu cầu dựng của một tài sản dự án; mức chi tiết là mức máy tính từ hạng và cỡ cảnh gần nhất."""
+    return DrawingBuild(
+        detail=asset.detail_level, kind=asset.kind, closest_view=asset.closest_view,
+        articulation=asset.articulation, views=asset.views)
+
+
+def build_instruction(build: DrawingBuild) -> str:
+    """Khối `{{build}}`: các đoạn mức chi tiết, loại, bộ phận cử động, góc nhìn, chi tiết bề mặt theo thứ
+    tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
+    paragraphs = [_DETAIL_TEXT[build.detail]]
+    if build.kind in _KIND_TEXT:
+        paragraphs.append(_KIND_TEXT[build.kind])
+    if build.articulation:
+        paragraphs.append("\n".join(
+            [_ARTICULATION_HEAD, *(f"- {a.part} — điểm xoay: {a.pivot}" for a in build.articulation)]))
+    if build.views:
+        paragraphs.append(_views_text(build.views))
+    if build.closest_view == VIEW_EXTREME_CLOSE:
+        paragraphs.append(_EXTREME_CLOSE_TEXT)
+    return "\n\n".join(paragraphs)
+
+
+def _views_text(views: Sequence[str]) -> str:
+    """Đoạn góc nhìn: một góc thì vẽ đúng góc đó; nhiều góc thì prop angle với một nhánh cho mỗi góc."""
+    if len(views) == 1:
+        return f"GÓC NHÌN: vẽ hình nhìn từ {views[0]} ({ANGLE_LABELS[views[0]]})."
+    values = "|".join(f'"{v}"' for v in views)
+    branches = ", ".join(f"{v} ({ANGLE_LABELS[v]})" for v in views)
+    return (
+        f"GÓC NHÌN — component nhận prop angle với các giá trị {values} (mặc định \"{views[0]}\") và vẽ một "
+        f"nhánh riêng cho từng góc: {branches}. Mọi nhánh là cùng một vật: cùng tỉ lệ, cùng màu, cùng tên bộ "
+        "phận; chỉ đổi hướng nhìn. Bộ phận bị che ở một góc thì không vẽ phần bị che, nhưng <Part> của nó "
+        "vẫn có trong nhánh đó với cùng name.")
 
 
 def role_for(kind: IllustrationKind) -> str:
@@ -64,11 +145,6 @@ def role_for(kind: IllustrationKind) -> str:
 
 def variables_for(kind: IllustrationKind) -> tuple[str, ...]:
     return BACKDROP_VARIABLES if kind == IllustrationKind.BACKDROP else FIGURE_VARIABLES
-
-
-def tier_instruction(tier: object) -> str:
-    """Cho bộ vẽ biết hình đóng vai gì trong video."""
-    return _TIER_TEXT.get(tier_or_support(tier), _TIER_SUPPORT_TEXT)
 
 
 #: Khoá của hai hướng dẫn bộ vẽ (cột `kind` của `drawer_guides`).

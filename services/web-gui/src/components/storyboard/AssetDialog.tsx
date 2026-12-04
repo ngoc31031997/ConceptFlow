@@ -1,24 +1,45 @@
 import { useEffect, useState } from "react";
 import {
+  ASSET_VIEW_LABELS,
+  CLOSEST_VIEW_LABELS,
+  INTERACTION_VERB_LABELS,
+  STORYBOARD_ASSET_VIEWS,
+  STORYBOARD_CLOSEST_VIEWS,
+  STORYBOARD_INTERACTION_VERBS,
+  detailEnough,
   listIllustrations,
   type Illustration,
+  type StoryboardArticulation,
   type StoryboardAsset,
   type StoryboardAssetKind,
   type StoryboardAssetTier,
+  type StoryboardAssetView,
+  type StoryboardClosestView,
+  type StoryboardInteraction,
 } from "../../api/client";
 import researchStyles from "../research/research.module.css";
-import { FormField, Select, TextArea, TextInput } from "../ui";
+import { Button, FormField, Select, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { ASSET_KIND_LABELS, ASSET_TIER_LABELS, textLines } from "./storyboardModel";
 import styles from "./storyboard.module.css";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The tiers in the order the select lists them. */
+const TIERS: StoryboardAssetTier[] = ["hero", "support", "background"];
+
+/** A new interaction row: the first verb, aimed at nothing, with no part named yet. */
+const BLANK_INTERACTION: StoryboardInteraction = { verb: "grip", target: "", part: "" };
+
 /** The fields whose change sends a drawn or approved asset back to "Chưa vẽ" (the server's rule). */
 const REDRAW_FIELDS = [
   "name",
   "kind",
   "tier",
+  "closest_view",
+  "interactions",
+  "views",
+  "articulation",
   "portrayal",
   "must_not_imply",
   "palette_tokens",
@@ -34,20 +55,27 @@ interface AssetDialogProps {
   asset: StoryboardAsset | null;
   /** Every unit id of the plan, in sequence order: what the asset's units are picked from. */
   unitIds: string[];
+  /** Every asset of the project: what an interaction's target is picked from (the asset itself is left out). */
+  assets: StoryboardAsset[];
   /** Stores the fields; a throw is shown in the dialog and keeps it open. */
   onSave: (fields: Record<string, unknown>) => Promise<void>;
 }
 
 /**
- * Add or edit one asset by hand: its name, what it is, how it should feel and what
- * it must not suggest. An edit sends only the fields the Creator changed, so only
+ * Add or edit one asset by hand: its name, what it is, how near the camera comes, the
+ * angles it is drawn from, what it does to other assets, the parts that move, how it should
+ * feel and what it must not suggest. A backdrop is drawn from one angle only. An edit sends only the fields the Creator changed, so only
  * those become the Creator's and survive the AI listing the assets again.
  */
-export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDialogProps) {
+export function AssetDialog({ open, onClose, asset, unitIds, assets, onSave }: AssetDialogProps) {
   const [name, setName] = useState("");
   const [conceptId, setConceptId] = useState("");
-  const [kind, setKind] = useState<StoryboardAssetKind>("figure");
+  const [kind, setKind] = useState<StoryboardAssetKind>("character");
   const [tier, setTier] = useState<StoryboardAssetTier>("support");
+  const [closestView, setClosestView] = useState<StoryboardClosestView>("medium");
+  const [views, setViews] = useState<StoryboardAssetView[]>(["front"]);
+  const [interactions, setInteractions] = useState<StoryboardInteraction[]>([]);
+  const [articulation, setArticulation] = useState<StoryboardArticulation[]>([]);
   const [portrayal, setPortrayal] = useState("");
   const [mustNot, setMustNot] = useState("");
   const [tokens, setTokens] = useState("");
@@ -61,8 +89,12 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
     if (!open) return;
     setName(asset?.name ?? "");
     setConceptId(asset?.concept_id ?? "");
-    setKind(asset?.kind ?? "figure");
+    setKind(asset?.kind ?? "character");
     setTier(asset?.tier ?? "support");
+    setClosestView(asset?.closest_view ?? "medium");
+    setViews(asset?.views ?? ["front"]);
+    setInteractions(asset?.interactions ?? []);
+    setArticulation(asset?.articulation ?? []);
     setPortrayal(asset?.portrayal ?? "");
     setMustNot((asset?.must_not_imply ?? []).join("\n"));
     setTokens((asset?.palette_tokens ?? []).join("\n"));
@@ -94,6 +126,10 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
     concept_id: conceptId.trim(),
     kind,
     tier,
+    closest_view: closestView,
+    interactions: interactions.map((i) => ({ ...i, part: i.part.trim() })),
+    views: STORYBOARD_ASSET_VIEWS.filter((v) => views.includes(v)),
+    articulation: articulation.map((a) => ({ part: a.part.trim(), pivot: a.pivot.trim() })),
     portrayal: portrayal.trim(),
     must_not_imply: textLines(mustNot),
     palette_tokens: textLines(tokens),
@@ -109,8 +145,36 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
     asset !== null &&
     asset.status !== "planned" &&
     changed.some((k) => REDRAW_FIELDS.includes(k));
-  const baseOptions = library.filter((i) => (i.kind ?? "figure") === kind);
+  const baseOptions = library.filter((i) => (i.kind ?? "figure") === (kind === "backdrop" ? "backdrop" : "figure"));
   const baseKnown = base === "" || baseOptions.some((i) => i.id === base);
+
+  const rowsComplete =
+    interactions.every((i) => i.part.trim() !== "") &&
+    articulation.every((a) => a.part.trim() !== "" && a.pivot.trim() !== "");
+  const targets = assets.filter((a) => a.asset_id !== asset?.asset_id);
+
+  /** Changing the kind keeps a backdrop to a single angle. */
+  function pickKind(next: StoryboardAssetKind) {
+    setKind(next);
+    if (next === "backdrop") setViews((prev) => prev.slice(0, 1));
+  }
+
+  /** Ticks or unticks an angle; a backdrop swaps its one angle for the one picked. */
+  function toggleView(v: StoryboardAssetView, on: boolean) {
+    if (kind === "backdrop") {
+      if (on) setViews([v]);
+      return;
+    }
+    setViews((prev) => (on ? [...prev, v] : prev.filter((x) => x !== v)));
+  }
+
+  function patchInteraction(index: number, patch: Partial<StoryboardInteraction>) {
+    setInteractions((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function patchArticulation(index: number, patch: Partial<StoryboardArticulation>) {
+    setArticulation((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
 
   async function save() {
     const fields: Record<string, unknown> = {};
@@ -131,6 +195,8 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
       confirmVariant={resets ? "impact" : "primary"}
       confirmDisabled={
         name.trim() === "" ||
+        views.length === 0 ||
+        !rowsComplete ||
         (conceptId.trim() === "" && kind !== "backdrop") ||
         (asset !== null && changed.length === 0)
       }
@@ -164,7 +230,7 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
         <FormField label="Loại">
           <Select
             value={kind}
-            onChange={(e) => setKind(e.target.value as StoryboardAssetKind)}
+            onChange={(e) => pickKind(e.target.value as StoryboardAssetKind)}
             data-testid="sb-asset-kind"
           >
             {Object.entries(ASSET_KIND_LABELS).map(([v, label]) => (
@@ -180,14 +246,155 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
             onChange={(e) => setTier(e.target.value as StoryboardAssetTier)}
             data-testid="sb-asset-tier"
           >
-            {Object.entries(ASSET_TIER_LABELS).map(([v, label]) => (
+            {TIERS.map((v) => (
               <option key={v} value={v}>
-                {label}
+                {ASSET_TIER_LABELS[kind][v]}
               </option>
             ))}
           </Select>
         </FormField>
       </div>
+      <FormField label="Cỡ cảnh gần nhất (camera được tới gần tài sản đến đâu)">
+        <Select
+          value={closestView}
+          onChange={(e) => setClosestView(e.target.value as StoryboardClosestView)}
+          data-testid="sb-asset-closest-view"
+        >
+          {STORYBOARD_CLOSEST_VIEWS.map((v) => (
+            <option key={v} value={v}>
+              {CLOSEST_VIEW_LABELS[v]}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField
+        label={
+          kind === "backdrop"
+            ? "Góc nhìn (phông nền chỉ ghi một góc)"
+            : "Góc nhìn (chọn ít nhất một; nhiều góc thì ảnh xem trước là bảng turnaround)"
+        }
+      >
+        <div className={styles.tags} data-testid="sb-asset-views">
+          {STORYBOARD_ASSET_VIEWS.map((v) => (
+            <label key={v} className={styles.tag}>
+              <input
+                type="checkbox"
+                checked={views.includes(v)}
+                onChange={(e) => toggleView(v, e.target.checked)}
+                data-testid={`sb-asset-view-${v}`}
+              />{" "}
+              {ASSET_VIEW_LABELS[v]}
+            </label>
+          ))}
+        </div>
+        {views.length === 0 && (
+          <p className={researchStyles.error} role="status" data-testid="sb-asset-views-error">
+            Chọn ít nhất một góc nhìn.
+          </p>
+        )}
+      </FormField>
+      <FormField label="Thao tác (tài sản này làm gì với tài sản khác, bằng bộ phận nào)">
+        <div className={styles.rowList} data-testid="sb-asset-interactions">
+          {interactions.map((row, i) => (
+            <div key={i} className={styles.rowEditor} data-testid={`sb-asset-interaction-${i}`}>
+              <Select
+                value={row.verb}
+                onChange={(e) => patchInteraction(i, { verb: e.target.value as StoryboardInteraction["verb"] })}
+                aria-label="Động từ"
+                data-testid={`sb-asset-interaction-${i}-verb`}
+              >
+                {STORYBOARD_INTERACTION_VERBS.map((v) => (
+                  <option key={v} value={v}>
+                    {INTERACTION_VERB_LABELS[v]}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                value={row.target}
+                onChange={(e) => patchInteraction(i, { target: e.target.value })}
+                aria-label="Tài sản đích"
+                data-testid={`sb-asset-interaction-${i}-target`}
+              >
+                <option value="">Không nhằm vào tài sản nào</option>
+                {row.target !== "" && !targets.some((a) => a.asset_id === row.target) && (
+                  <option value={row.target}>{row.target}</option>
+                )}
+                {targets.map((a) => (
+                  <option key={a.asset_id} value={a.asset_id}>
+                    {a.name} ({a.asset_id})
+                  </option>
+                ))}
+              </Select>
+              <TextInput
+                value={row.part}
+                onChange={(e) => patchInteraction(i, { part: e.target.value })}
+                placeholder="Bộ phận (tiếng Anh, ví dụ thumb)"
+                aria-label="Bộ phận thực hiện"
+                data-testid={`sb-asset-interaction-${i}-part`}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => setInteractions((prev) => prev.filter((_, j) => j !== i))}
+                data-testid={`sb-asset-interaction-${i}-remove`}
+              >
+                Xoá
+              </Button>
+            </div>
+          ))}
+          <div>
+            <Button
+              variant="ghost"
+              onClick={() => setInteractions((prev) => [...prev, { ...BLANK_INTERACTION }])}
+              data-testid="sb-asset-interaction-add"
+            >
+              + Thêm thao tác
+            </Button>
+          </div>
+        </div>
+      </FormField>
+      <FormField label="Bộ phận cử động (tên bộ phận bằng tiếng Anh viết thường, điểm xoay bằng tiếng Việt)">
+        <div className={styles.rowList} data-testid="sb-asset-articulation">
+          {articulation.map((row, i) => (
+            <div key={i} className={styles.rowEditor} data-testid={`sb-asset-part-${i}`}>
+              <TextInput
+                value={row.part}
+                onChange={(e) => patchArticulation(i, { part: e.target.value })}
+                placeholder="Bộ phận (ví dụ thumb)"
+                aria-label="Bộ phận cử động"
+                data-testid={`sb-asset-part-${i}-name`}
+              />
+              <TextInput
+                value={row.pivot}
+                onChange={(e) => patchArticulation(i, { pivot: e.target.value })}
+                placeholder="Điểm xoay (ví dụ gốc ngón cái)"
+                aria-label="Điểm xoay"
+                data-testid={`sb-asset-part-${i}-pivot`}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => setArticulation((prev) => prev.filter((_, j) => j !== i))}
+                data-testid={`sb-asset-part-${i}-remove`}
+              >
+                Xoá
+              </Button>
+            </div>
+          ))}
+          <div>
+            <Button
+              variant="ghost"
+              onClick={() => setArticulation((prev) => [...prev, { part: "", pivot: "" }])}
+              data-testid="sb-asset-part-add"
+            >
+              + Thêm bộ phận
+            </Button>
+          </div>
+        </div>
+      </FormField>
+      {!rowsComplete && (
+        <p className={researchStyles.error} role="status" data-testid="sb-asset-rows-error">
+          Mỗi thao tác cần tên bộ phận; mỗi bộ phận cử động cần cả tên và điểm xoay.
+        </p>
+      )}
       <FormField label="Xuất hiện ở unit">
         <div className={styles.tags} data-testid="sb-asset-units">
           {unitIds.map((u) => (
@@ -255,6 +462,7 @@ export function AssetDialog({ open, onClose, asset, unitIds, onSave }: AssetDial
           {baseOptions.map((i) => (
             <option key={i.id} value={i.id}>
               {i.title || i.name} ({i.name})
+              {asset && !detailEnough(i.detail_level, asset.detail_level) ? " · chi tiết thấp hơn mức cần" : ""}
             </option>
           ))}
         </Select>

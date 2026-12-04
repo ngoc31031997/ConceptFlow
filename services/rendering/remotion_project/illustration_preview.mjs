@@ -5,12 +5,13 @@
  * Bundles src/illustration-preview/host.tsx and opens the browser once, then
  * answers one JSON request per stdin line with one JSON reply per stdout line:
  *
- *   -> {"id", "kit": {drawing tokens}, "materials": [material profiles], "code"?: TSX source, "name": component, "props"?: {...}, "gif"?: bool, "kind"?: "figure" or "backdrop"}
+ *   -> {"id", "kit": {drawing tokens}, "materials": [material profiles], "code"?: TSX source, "name": component, "props"?: {...}, "gif"?: bool, "kind"?: "figure" or "backdrop",
+ *       "views"?: [angle...]}   (several views: a turnaround sheet, one labelled cell per angle)
  *   <- {"id", "ok": true, "png": base64, "gif"?: base64}
  *   -> {"id", "op": "still", "kit": {drawing tokens}, "materials", "composition": id of a sample composition, "frame"?: n, "output": path}
  *   <- {"id", "ok": true, "path": output}
  *   -> {"id", "op": "frame", "kit", "materials", "background": {color, backdrop?: {code, name, props}},
- *       "placements": [{asset_id, code?, name, props?, position, tier?}], "camera_view",
+ *       "placements": [{asset_id, code?, name, props?, position, tier?, angle?}], "camera_view",
  *       "on_screen_text": [{text, min_px, target: asset_id of a placement, style: sign|print|callout}],
  *       "text_color", "output": path}   (1280x720 storyboard frame)
  *   <- {"id", "ok": true, "path": output}
@@ -18,6 +19,8 @@
  *
  * Every request carries `kit` and `materials` (the material table rendering
  * reads from its database); a request without either is refused.
+ *
+ * An angle (one of `views`, or a placement's `angle`) reaches the drawing as its `angle` prop.
  *
  * `code` absent means a built-in kit component. The TSX is compiled here with
  * esbuild (CommonJS, automatic JSX) and evaluated by the host inside the page.
@@ -71,7 +74,7 @@ async function handleFrame(req) {
   const placements = [];
   for (const pl of req.placements ?? []) {
     placements.push({asset_id: pl.asset_id, name: pl.name, props: pl.props ?? {}, position: pl.position, tier: pl.tier,
-      js: pl.code ? await compile(pl.code, pl.name) : ''});
+      ...(pl.angle ? {angle: pl.angle} : {}), js: pl.code ? await compile(pl.code, pl.name) : ''});
   }
   const bd = req.background?.backdrop;
   const background = {color: req.background?.color ?? '#FFFFFF',
@@ -98,7 +101,8 @@ async function handle(req) {
       throw new Error(`syntax error: ${msgs.join('; ') || err.message}`);
     }
   }
-  const inputProps = {kit: req.kit, materials: req.materials, js, name: req.name, props: req.props ?? {}, background: req.background, kind: req.kind ?? 'figure'};
+  const inputProps = {kit: req.kit, materials: req.materials, js, name: req.name, props: req.props ?? {}, background: req.background, kind: req.kind ?? 'figure',
+    views: req.views ?? []};
   const composition = await selectComposition({serveUrl, id: 'asset', inputProps, puppeteerInstance: browser});
   const dir = mkdtempSync(join(tmpdir(), 'asset-'));
   try {

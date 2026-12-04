@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  ASSET_VIEW_LABELS,
+  CLOSEST_VIEW_LABELS,
   describeAiRequest,
   type AiChannel,
   generateStoryboardAssetDetail,
@@ -22,8 +24,10 @@ import { FormDialog } from "../visualplan/PlanDialogs";
 import { AssetDialog } from "./AssetDialog";
 import { StoryboardAssetDetailCard } from "./StoryboardAssetDetailCard";
 import {
+  ASSET_DETAIL_LEVEL_LABELS,
   ASSET_KIND_LABELS,
-  ASSET_TIER_LABELS,
+  assetTierLabel,
+  interactionText,
   DEFAULT_LIBRARY_FOLDER,
   PROJECT_FOLDER_ID,
   allUnits,
@@ -48,8 +52,41 @@ function AssetStatusChip({ status, testId }: { status: string; testId: string })
   );
 }
 
+/** Kind · tier (named for the kind) · closest view · computed detail level, in one line. */
 function kindTier(asset: StoryboardAsset): string {
-  return `${ASSET_KIND_LABELS[asset.kind] ?? asset.kind} · ${ASSET_TIER_LABELS[asset.tier] ?? asset.tier}`;
+  return [
+    ASSET_KIND_LABELS[asset.kind] ?? asset.kind,
+    assetTierLabel(asset.kind, asset.tier),
+    CLOSEST_VIEW_LABELS[asset.closest_view] ?? asset.closest_view,
+    ASSET_DETAIL_LEVEL_LABELS[asset.detail_level] ?? asset.detail_level,
+  ].join(" · ");
+}
+
+/** The angles of an asset, named and joined. */
+function viewsText(asset: StoryboardAsset): string {
+  return asset.views.map((v) => ASSET_VIEW_LABELS[v] ?? v).join(", ");
+}
+
+/** The interactions of an asset, one per line, the target shown by the asset's name; "—" when it has none. */
+function InteractionLines({ asset, assets, testId }: { asset: StoryboardAsset; assets: StoryboardAsset[]; testId: string }) {
+  if (asset.interactions.length === 0) return <span data-testid={testId}>—</span>;
+  return (
+    <ul className={styles.plainList} data-testid={testId}>
+      {asset.interactions.map((i, n) => (
+        <li key={n}>{interactionText(i, assets)}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** The parts of an asset that move, with their pivots; "—" when it has none. */
+function articulationText(asset: StoryboardAsset): string {
+  return asset.articulation.length > 0 ? asset.articulation.map((a) => `${a.part} (${a.pivot})`).join(", ") : "—";
+}
+
+/** The preview of an asset: a turnaround sheet is wide, a single angle is square; either fits its box whole. */
+function previewShape(asset: StoryboardAsset): string {
+  return asset.views.length > 1 ? styles.thumb : `${styles.thumb} ${styles.thumbSquare}`;
 }
 
 /** Whether the system's AI is busy writing this asset's detail. */
@@ -63,6 +100,8 @@ function runningOn(storyboard: StoryboardControls, id: string): "detail" | null 
 interface AssetRowProps {
   projectId: string;
   asset: StoryboardAsset;
+  /** Every asset of the list: an interaction names the asset it aims at from it. */
+  assets: StoryboardAsset[];
   storyboard: StoryboardControls;
   readOnly: boolean;
   onEdit: () => void;
@@ -73,7 +112,7 @@ interface AssetRowProps {
  * One row of the asset list: what the asset is, which units it shows in,
  * whether its detail is written, and the actions that change the list entry.
  */
-function AssetRow({ projectId, asset, storyboard, readOnly, onEdit, onDelete }: AssetRowProps) {
+function AssetRow({ projectId, asset, assets, storyboard, readOnly, onEdit, onDelete }: AssetRowProps) {
   const [detailing, setDetailing] = useState(false);
   const id = asset.asset_id;
   const testId = `sb-asset-${id}`;
@@ -90,7 +129,16 @@ function AssetRow({ projectId, asset, storyboard, readOnly, onEdit, onDelete }: 
           {asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}
         </div>
       </td>
-      <td>{kindTier(asset)}</td>
+      <td>
+        <div data-testid={`${testId}-kind`}>{kindTier(asset)}</div>
+        <div className={researchStyles.hint} data-testid={`${testId}-views`}>
+          Góc: {viewsText(asset)}
+        </div>
+        <InteractionLines asset={asset} assets={assets} testId={`${testId}-interactions`} />
+        <div className={researchStyles.hint} data-testid={`${testId}-parts`}>
+          Bộ phận: {articulationText(asset)}
+        </div>
+      </td>
       <td>
         <span className={styles.tags} data-testid={`${testId}-units`}>
           {asset.units.length > 0
@@ -237,7 +285,7 @@ export function StoryboardAssetListSection({
               <thead>
                 <tr>
                   <th>Tên · mã · cảm giác</th>
-                  <th>Loại · hạng</th>
+                  <th>Loại · hạng · cỡ cảnh · chi tiết</th>
                   <th>Unit</th>
                   <th>Hình gốc</th>
                   <th>Chi tiết</th>
@@ -248,6 +296,7 @@ export function StoryboardAssetListSection({
                 {items.map((a) => (
                   <AssetRow
                     key={a.asset_id}
+                    assets={items}
                     projectId={projectId}
                     asset={a}
                     storyboard={storyboard}
@@ -295,6 +344,7 @@ export function StoryboardAssetListSection({
         onClose={() => setEditing(null)}
         asset={editing === "new" || editing === null ? null : editing}
         unitIds={allUnits(state).map((u) => u.unit_id)}
+        assets={state.assets.items}
         onSave={(fields) =>
           editing === "new" || editing === null
             ? storyboard.addAsset(fields)
@@ -401,14 +451,14 @@ function AssetCard({
         </div>
         {asset.preview_path !== "" ? (
           <img
-            className={`${styles.thumb} ${styles.thumbSquare}`}
+            className={previewShape(asset)}
             src={storyboardAssetPreviewUrl(projectId, id, asset.version)}
             alt={`Xem trước tài sản ${asset.name}`}
             data-testid={`${testId}-preview`}
           />
         ) : (
           <div
-            className={`${styles.thumb} ${styles.thumbSquare} ${styles.placeholder}`}
+            className={`${previewShape(asset)} ${styles.placeholder}`}
             data-testid={`${testId}-empty`}
           >
             Chưa vẽ
@@ -417,6 +467,8 @@ function AssetCard({
         <dl className={styles.kv}>
           <dt>Loại · hạng</dt>
           <dd>{kindTier(asset)}</dd>
+          <dt>Góc</dt>
+          <dd>{viewsText(asset)}</dd>
           <dt>Shot dùng</dt>
           <dd>{inUse ? `${asset.used_by.length} shot` : "Chưa shot nào"}</dd>
         </dl>
@@ -511,7 +563,15 @@ function AssetCard({
           )}
           <dl className={styles.kv}>
             <dt>Loại · hạng</dt>
-            <dd>{kindTier(asset)}</dd>
+            <dd data-testid={`${testId}-info-kind`}>{kindTier(asset)}</dd>
+            <dt>Góc nhìn</dt>
+            <dd data-testid={`${testId}-info-views`}>{viewsText(asset)}</dd>
+            <dt>Thao tác</dt>
+            <dd>
+              <InteractionLines asset={asset} assets={state.assets.items} testId={`${testId}-info-interactions`} />
+            </dd>
+            <dt>Bộ phận cử động</dt>
+            <dd data-testid={`${testId}-info-parts`}>{articulationText(asset)}</dd>
             <dt>Trạng thái</dt>
             <dd>
               <AssetStatusChip status={asset.status} testId={`${testId}-detail-status`} />

@@ -8,15 +8,22 @@ import (
 	"time"
 )
 
-// DocumentAsset is one asset of a locked storyboard.
+// DocumentAsset is one asset of a locked storyboard with its breakdown: closest
+// shot size, interactions, views, moving parts and the detail level rendering
+// drew it at.
 type DocumentAsset struct {
-	AssetID     string `json:"asset_id"`
-	ConceptID   string `json:"concept_id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Tier        string `json:"tier"`
-	Portrayal   string `json:"portrayal"`
-	PreviewPath string `json:"preview_path"`
+	AssetID      string              `json:"asset_id"`
+	ConceptID    string              `json:"concept_id"`
+	Name         string              `json:"name"`
+	Kind         string              `json:"kind"`
+	Tier         string              `json:"tier"`
+	ClosestView  string              `json:"closest_view"`
+	Interactions []AssetInteraction  `json:"interactions"`
+	Views        []string            `json:"views"`
+	Articulation []AssetArticulation `json:"articulation"`
+	DetailLevel  string              `json:"detail_level"`
+	Portrayal    string              `json:"portrayal"`
+	PreviewPath  string              `json:"preview_path"`
 }
 
 // DocumentShot is one shot of a locked storyboard. FramePath is relative to the
@@ -61,7 +68,8 @@ func StoryboardFramePath(version int, shotID string) string {
 // it can. The conditions: the sequence is locked and none of the locked steps
 // under it moved on; every asset is approved; every unit has a shot; every shot is
 // approved with a frame that is drawn and not stale; the blocking checks pass and
-// each warning passes or was accepted; the storyboard was reviewed at least once
+// each warning passes or was accepted, except the shot-size warning, which never
+// blocks; the storyboard was reviewed at least once
 // and no finding is open.
 func StoryboardLockBlockers(in StoryboardInput, st StoryboardState) []string {
 	var out []string
@@ -90,8 +98,9 @@ func StoryboardLockBlockers(in StoryboardInput, st StoryboardState) []string {
 	out = appendGrouped(out, "unit chưa có shot", "unit", noShot)
 	out = appendGrouped(out, "shot chưa duyệt", "shot", unapprovedShots)
 	for _, c := range StoryboardChecks(in, st) {
-		if c.OK || c.ID == CheckUnitCover {
-			// CheckUnitCover repeats the "unit chưa có shot" blocker above.
+		if c.OK || c.ID == CheckUnitCover || c.ID == CheckAssetClosestView {
+			// CheckUnitCover repeats the "unit chưa có shot" blocker above;
+			// CheckAssetClosestView is a soft warning that never blocks.
 			continue
 		}
 		if _, accepted := st.Review.CheckAccepted(c); accepted && !IsBlockingCheck(c.ID) {
@@ -120,7 +129,8 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 	assets := make([]DocumentAsset, 0, len(st.Assets))
 	for _, a := range st.Assets {
 		assets = append(assets, DocumentAsset{AssetID: a.AssetID, ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind,
-			Tier: a.Tier, Portrayal: a.Portrayal, PreviewPath: a.PreviewPath})
+			Tier: a.Tier, ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNil(a.Views),
+			Articulation: nonNilArticulation(a.Articulation), DetailLevel: a.DetailLevel, Portrayal: a.Portrayal, PreviewPath: a.PreviewPath})
 	}
 	shots := []DocumentShot{}
 	for _, unitID := range in.UnitIDs() {

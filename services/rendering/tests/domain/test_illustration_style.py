@@ -39,6 +39,18 @@ export function Blob({{color = '#FF9F43', ...fig}}: FigureProps & {{color?: stri
 
 HUMANOID_BONES = list(SKELETONS["humanoid"])
 
+#: CLEAN nhận prop angle và vẽ một nhánh cho mỗi góc front, side.
+ANGLED = CLEAN.replace(
+    "{color = '#FF9F43', ...fig}: FigureProps & {color?: string}",
+    "{color = '#FF9F43', angle = 'front', ...fig}: FigureProps & {color?: string; angle?: 'front' | 'side'}",
+).replace("<g transform", "{angle === 'side' ? <g /> : null}<g transform", 1)
+
+
+def with_parts(code, *names):
+    """`code` có một <Mechanism> chứa một <Part> cho mỗi tên."""
+    parts = "".join(f'<Part name="{n}" pivot={{[0, 0]}}>x</Part>' for n in names)
+    return code.replace("<g transform", f"<Mechanism>{parts}</Mechanism><g transform", 1)
+
 
 def rig_code(bones):
     inner = "\n".join(f'<Bone name="{b}" pivot={{[0, 0]}}>' for b in bones) + "\n" + "</Bone>\n" * len(bones)
@@ -84,22 +96,22 @@ def test_thieu_figure_la_loi():
     assert "S16" in rules(code)[0]
 
 
-@pytest.mark.parametrize("tier, limit", [("hero", 8), ("support", 4), ("background", 0)])
-def test_hand_written_gradients_are_limited_by_tier(tier, limit):
+@pytest.mark.parametrize("detail, limit", [("rich", 8), ("medium", 4), ("silhouette", 0)])
+def test_hand_written_gradients_are_limited_by_detail_level(detail, limit):
     gradients = "<linearGradient />" * (limit + 1)
-    errors, _ = rules(CLEAN.replace("<g transform", gradients + "<g transform", 1), tier=tier)
+    errors, _ = rules(CLEAN.replace("<g transform", gradients + "<g transform", 1), detail=detail)
     assert "S1" in errors
     at_limit = "<linearGradient />" * limit
-    errors, _ = rules(CLEAN.replace("<g transform", at_limit + "<g transform", 1), tier=tier)
+    errors, _ = rules(CLEAN.replace("<g transform", at_limit + "<g transform", 1), detail=detail)
     assert "S1" not in errors
 
 
-@pytest.mark.parametrize("tier, copies, warned", [
-    ("hero", 1, True), ("support", 1, False), ("support", 3, True), ("background", 1, True),
+@pytest.mark.parametrize("detail, copies, warned", [
+    ("rich", 1, True), ("medium", 1, False), ("medium", 3, True), ("silhouette", 1, True),
 ])
-def test_the_number_of_parts_is_judged_by_tier(tier, copies, warned):
+def test_the_number_of_shapes_is_judged_by_detail_level(detail, copies, warned):
     # CLEAN draws 30 shapes; `copies` repeats them (3 copies = 90 shapes)
-    _, warnings = rules(CLEAN.replace(SHAPES, SHAPES * copies), tier=tier)
+    _, warnings = rules(CLEAN.replace(SHAPES, SHAPES * copies), detail=detail)
     assert ("S4" in warnings) is warned
 
 
@@ -110,10 +122,52 @@ def test_big_forms_that_are_not_shapes_get_a_material_warning():
     assert "M1" not in rules(CLEAN)[1]
 
 
-def test_a_hero_without_parts_is_told_to_split_into_parts():
-    assert "T1" in rules(CLEAN, tier="hero")[1]
-    with_part = CLEAN.replace("<g transform", '<Mechanism><Part name="a">x</Part></Mechanism><g transform', 1)
-    assert "T1" not in rules(with_part, tier="hero")[1]
+def test_a_rich_drawing_without_parts_is_told_to_split_into_parts():
+    assert "T1" in rules(CLEAN, detail="rich")[1]
+    assert "T1" not in rules(with_parts(CLEAN, "a"), detail="rich")[1]
+    assert "T1" not in rules(CLEAN, detail="medium")[1]
+
+
+def test_every_moving_part_needs_its_own_named_part():
+    parts = ("thumb", "index_finger")
+    assert rules(with_parts(CLEAN, "thumb", "index_finger"), parts=parts)[0] == []
+    findings, _ = check_style(with_parts(CLEAN, "thumb"), parts=parts)
+    assert [f.rule for f in findings] == ["P1"]
+    assert "có 1 <Part>, cần ít nhất 2" in findings[0].message
+    assert "thiếu: index_finger" in findings[0].message
+    findings, _ = check_style(CLEAN, parts=parts)
+    assert [f.rule for f in findings] == ["P1"] and "thiếu: thumb, index_finger" in findings[0].message
+
+
+def test_a_part_whose_name_differs_from_the_moving_part_is_reported_by_name():
+    findings, _ = check_style(with_parts(CLEAN, "thumb", "finger"), parts=("thumb", "index_finger"))
+    assert [f.rule for f in findings] == ["P1"]
+    assert findings[0].message.startswith("thiếu <Part> cho bộ phận cử động: index_finger")
+
+
+def test_parts_named_at_run_time_are_only_counted():
+    dynamic = CLEAN.replace(
+        "<g transform", "<Mechanism><Part name={a} /><Part name={b} /></Mechanism><g transform", 1)
+    assert rules(dynamic, parts=("thumb", "index_finger"))[0] == []
+    assert rules(dynamic, parts=("thumb", "index_finger", "palm"))[0] == ["P1"]
+
+
+def test_a_drawing_with_several_views_takes_an_angle_prop_with_a_branch_per_view():
+    assert rules(ANGLED, views=("front", "side"))[0] == []
+    findings, _ = check_style(CLEAN, views=("front", "side"))
+    assert [f.rule for f in findings] == ["G1"] and "prop angle" in findings[0].message
+    findings, _ = check_style(ANGLED, views=("front", "side", "back"))
+    assert [f.rule for f in findings] == ["G1"]
+    assert findings[0].message.startswith("prop angle chưa xử lý góc: back")
+
+
+def test_one_view_needs_no_angle_prop():
+    assert rules(CLEAN, views=("side",))[0] == []
+
+
+def test_a_backdrop_is_not_checked_for_parts_or_angles():
+    errors, _ = rules(BACKDROP, kind="backdrop", parts=("lid",), views=("front", "side"))
+    assert "P1" not in errors and "G1" not in errors
 
 
 def test_a_rig_must_declare_every_bone_of_its_skeleton():
@@ -147,9 +201,9 @@ def test_values_are_not_checked_without_the_kit_values():
     assert rules(CLEAN.replace('material="matte"', 'material="velvet"', 1)) == ([], [])
 
 
-def test_an_unknown_tier_is_refused():
-    with pytest.raises(ValueError, match="hạng"):
-        check_style(CLEAN, tier="star")
+def test_an_unknown_detail_level_is_refused():
+    with pytest.raises(ValueError, match="mức chi tiết"):
+        check_style(CLEAN, detail="hero")
 
 
 @pytest.mark.parametrize("change, replacement, rule", [

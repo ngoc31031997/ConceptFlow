@@ -1,6 +1,13 @@
-import type { AssetDrawError, AssetDrawErrorKind } from "../../api/client";
+import {
+  ASSET_VIEW_LABELS,
+  CLOSEST_VIEW_LABELS,
+  INTERACTION_VERB_LABELS,
+  type AssetDrawError,
+  type AssetDrawErrorKind,
+  type StoryboardAssetKind,
+} from "../../api/client";
 import styles from "../airun/AiRun.module.css";
-import { CAMERA_LABELS, POSITION_LABELS, labelText } from "./storyboardModel";
+import { ASSET_KIND_LABELS, ASSET_TIER_LABELS, CAMERA_LABELS, POSITION_LABELS, labelText } from "./storyboardModel";
 
 /** The AI actions of step 11 whose result is previewed before it is stored. */
 export type StoryboardRunKind = "assets" | "asset_detail" | "unit" | "review" | "asset_draw" | "shot_fix" | "finding_fix";
@@ -248,6 +255,32 @@ function text(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
+/** The Vietnamese name of a closed-list value of an AI reply; the value itself when it is outside the list. */
+function named(labels: Record<string, string>, v: unknown): string {
+  const value = text(v);
+  return labels[value] ?? value;
+}
+
+function kindName(v: unknown): string {
+  return named(ASSET_KIND_LABELS, v);
+}
+
+function tierName(kind: unknown, tier: unknown): string {
+  return named(ASSET_TIER_LABELS[text(kind) as StoryboardAssetKind] ?? {}, tier);
+}
+
+function closestName(v: unknown): string {
+  return named(CLOSEST_VIEW_LABELS, v);
+}
+
+function verbName(v: unknown): string {
+  return named(INTERACTION_VERB_LABELS, v);
+}
+
+function viewNames(v: unknown): string {
+  return Array.isArray(v) ? v.map((x) => named(ASSET_VIEW_LABELS, x)).join(", ") : "";
+}
+
 /**
  * What applying a run would store, read from the run's preview: the shots of a unit, the asset
  * list, one asset's detail, an asset's drawing, or the review's findings. Only what the Creator needs to judge the
@@ -293,8 +326,15 @@ export function StoryboardRunPreview({
         <ul className={styles.previewList}>
           {assets.map((a, i) => (
             <li key={`${String(a.name)}-${i}`}>
-              <b>{String(a.name)}</b> · {text(a.kind)} · {text(a.tier)}
+              <b>{String(a.name)}</b> · {kindName(a.kind)} · {tierName(a.kind, a.tier)} · {closestName(a.closest_view)}
               {text(a.same_as) && <span className={styles.previewSub}> (giữ {text(a.same_as)})</span>}
+              {text(a.views) && <div className={styles.previewSub}>Góc: {viewNames(a.views)}</div>}
+              {list(a.interactions).map((i, n) => (
+                <div key={n} className={styles.previewSub}>
+                  Thao tác: {verbName(i.verb)}
+                  {text(i.target) && ` ${text(i.target)}`} bằng {text(i.part)}
+                </div>
+              ))}
               {text(a.units) && <div className={styles.previewSub}>Unit: {text(a.units)}</div>}
             </li>
           ))}
@@ -314,6 +354,14 @@ export function StoryboardRunPreview({
         <dd>{text(d.must_not_imply) || "(không có)"}</dd>
         <dt>Biểu cảm</dt>
         <dd>{text(d.expressions) || "(không có)"}</dd>
+        <dt>Bộ phận cử động</dt>
+        <dd data-testid="ai-run-preview-articulation">
+          {list(d.articulation).length > 0
+            ? list(d.articulation)
+                .map((a) => `${text(a.part)} (${text(a.pivot)})`)
+                .join(", ")
+            : "(không có)"}
+        </dd>
       </dl>
     );
   }

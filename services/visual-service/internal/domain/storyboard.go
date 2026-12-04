@@ -24,17 +24,37 @@ const (
 	UnitKindStoryboardReview = "storyboard_review"
 )
 
-// Kinds of an asset: a figure is a character or object placed in a frame, a
-// backdrop fills the frame behind them.
+// Kinds of an asset: a character, a prop (an object handled or shown), a
+// graphic (a diagram, symbol or chart element) or a backdrop that fills the
+// frame behind them. Rendering draws a backdrop with the backdrop drawer and the
+// other three with the figure drawer. See ADR-0057.
 const (
-	AssetKindFigure   = "figure"
-	AssetKindBackdrop = "backdrop"
+	AssetKindCharacter = "character"
+	AssetKindProp      = "prop"
+	AssetKindGraphic   = "graphic"
+	AssetKindBackdrop  = "backdrop"
 )
 
 // AssetKinds lists every asset kind.
-var AssetKinds = []string{AssetKindFigure, AssetKindBackdrop}
+var AssetKinds = []string{AssetKindCharacter, AssetKindProp, AssetKindGraphic, AssetKindBackdrop}
 
-// Tiers of an asset: how much detail it is drawn with and how large it is placed.
+// Kinds of a library drawing: the two drawers of rendering.
+const (
+	DrawKindFigure   = "figure"
+	DrawKindBackdrop = "backdrop"
+)
+
+// DrawKind is the library drawing kind an asset of the given kind is drawn as:
+// backdrop for a backdrop, figure for every other kind.
+func DrawKind(kind string) string {
+	if kind == AssetKindBackdrop {
+		return DrawKindBackdrop
+	}
+	return DrawKindFigure
+}
+
+// Tiers of an asset: how important it is in the video, which sets how large it
+// is placed in a frame. The label shown for a tier depends on the kind.
 const (
 	AssetTierHero       = "hero"
 	AssetTierSupport    = "support"
@@ -43,6 +63,115 @@ const (
 
 // AssetTiers lists every asset tier.
 var AssetTiers = []string{AssetTierHero, AssetTierSupport, AssetTierBackground}
+
+// Shot sizes an asset can appear at, farthest first: the closest one an asset
+// appears at is its closest_view. The order of ShotSizes is the rank the
+// shot-size warning compares. See ADR-0057.
+const (
+	ShotSizeExtremeWide  = "extreme_wide"
+	ShotSizeWide         = "wide"
+	ShotSizeMedium       = "medium"
+	ShotSizeClose        = "close"
+	ShotSizeExtremeClose = "extreme_close"
+)
+
+// ShotSizes is the closed vocabulary of closest_view, farthest first.
+var ShotSizes = []string{ShotSizeExtremeWide, ShotSizeWide, ShotSizeMedium, ShotSizeClose, ShotSizeExtremeClose}
+
+// shotSizeRank is the place of size in ShotSizes, or -1.
+func shotSizeRank(size string) int {
+	for i, s := range ShotSizes {
+		if s == size {
+			return i
+		}
+	}
+	return -1
+}
+
+// InteractionVerbs is the closed vocabulary of what an asset actively does.
+var InteractionVerbs = []string{"grip", "pinch", "press", "turn", "insert", "lift", "pull", "push", "open", "close", "point", "carry"}
+
+// AssetAngles is the closed vocabulary of the angles an asset is drawn from; the
+// asset's component takes one of its views through its angle prop.
+var AssetAngles = []string{"front", "three_quarter", "side", "back", "top"}
+
+// AssetInteraction is one thing an asset actively does: the verb, the asset it
+// acts on (an asset id, or "" when it acts on no asset) and the part of the
+// asset that does it.
+type AssetInteraction struct {
+	Verb   string `json:"verb"`
+	Target string `json:"target"`
+	Part   string `json:"part"`
+}
+
+// AssetArticulation is one moving part of an asset and the point it turns on;
+// the drawer builds one <Part> for each.
+type AssetArticulation struct {
+	Part  string `json:"part"`
+	Pivot string `json:"pivot"`
+}
+
+// ViewsProblem describes what is wrong with a list of views, or returns "":
+// empty, an angle outside AssetAngles, or an angle listed twice.
+func ViewsProblem(views []string) string { return viewsProblem(views) }
+
+// viewsProblem describes what is wrong with a list of views, or returns "":
+// empty, an angle outside AssetAngles, or an angle listed twice.
+func viewsProblem(views []string) string {
+	if len(views) == 0 {
+		return "views rỗng, cần ít nhất một góc"
+	}
+	seen := map[string]bool{}
+	for _, v := range views {
+		if !contains(AssetAngles, v) {
+			return fmt.Sprintf("views có góc lạ «%s», phải là một trong: %s", v, strings.Join(AssetAngles, ", "))
+		}
+		if seen[v] {
+			return fmt.Sprintf("views ghi góc «%s» hai lần", v)
+		}
+		seen[v] = true
+	}
+	return ""
+}
+
+// JoinInteractions renders interactions on one line for a prompt, each as
+// "verb → target (part)" with "—" for no target, separated by " | ", or ""
+// when there is none.
+func JoinInteractions(list []AssetInteraction) string {
+	parts := make([]string, 0, len(list))
+	for _, it := range list {
+		target := it.Target
+		if target == "" {
+			target = "—"
+		}
+		parts = append(parts, fmt.Sprintf("%s → %s (%s)", it.Verb, target, it.Part))
+	}
+	return strings.Join(parts, " | ")
+}
+
+// JoinArticulation renders moving parts on one line for a prompt, each as
+// "part @ pivot", separated by " | ", or "" when there is none.
+func JoinArticulation(list []AssetArticulation) string {
+	parts := make([]string, 0, len(list))
+	for _, a := range list {
+		parts = append(parts, fmt.Sprintf("%s @ %s", a.Part, a.Pivot))
+	}
+	return strings.Join(parts, " | ")
+}
+
+func nonNilInteractions(l []AssetInteraction) []AssetInteraction {
+	if l == nil {
+		return []AssetInteraction{}
+	}
+	return l
+}
+
+func nonNilArticulation(l []AssetArticulation) []AssetArticulation {
+	if l == nil {
+		return []AssetArticulation{}
+	}
+	return l
+}
 
 // Statuses of an asset as the Creator moves it through.
 const (
@@ -82,12 +211,16 @@ var ShotCameraViews = []string{CameraWide, CameraMedium, CameraClose, CameraComp
 // ShotComposition says what is where in the frame. Subject and MainObject are an
 // asset id or a free name (a character that is not an asset); the positions and
 // the camera view come from the closed vocabularies. MainObject and its
-// position are empty together.
+// position are empty together. SubjectAngle and MainObjectAngle are the angles
+// the subject and main object are drawn from, each one of that asset's views;
+// empty means the asset's first view.
 type ShotComposition struct {
 	Subject            string `json:"subject"`
 	SubjectPosition    string `json:"subject_position"`
+	SubjectAngle       string `json:"subject_angle,omitempty"`
 	MainObject         string `json:"main_object"`
 	MainObjectPosition string `json:"main_object_position"`
+	MainObjectAngle    string `json:"main_object_angle,omitempty"`
 	CameraView         string `json:"camera_view"`
 }
 
@@ -239,11 +372,23 @@ type AssetList struct {
 // document. Version grows with every redraw, so a shot's frame goes stale when an
 // asset it uses is redrawn.
 type StoryboardAsset struct {
-	AssetID            string   `json:"asset_id"`
-	ConceptID          string   `json:"concept_id"`
-	Name               string   `json:"name"`
-	Kind               string   `json:"kind"`
-	Tier               string   `json:"tier"`
+	AssetID   string `json:"asset_id"`
+	ConceptID string `json:"concept_id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Tier      string `json:"tier"`
+	// ClosestView is the closest shot size the asset appears at.
+	ClosestView string `json:"closest_view"`
+	// Interactions are what the asset actively does; Views the angles it is
+	// drawn from, the first being the default.
+	Interactions []AssetInteraction `json:"interactions"`
+	Views        []string           `json:"views"`
+	// Articulation are the moving parts of the asset, written by the second
+	// phase.
+	Articulation []AssetArticulation `json:"articulation"`
+	// DetailLevel is how much detail the asset is drawn with; rendering works it
+	// out from the tier and closest_view, visual-service only reads it.
+	DetailLevel        string   `json:"detail_level"`
 	Portrayal          string   `json:"portrayal"`
 	MustNotImply       []string `json:"must_not_imply"`
 	PaletteTokens      []string `json:"palette_tokens"`
@@ -261,8 +406,32 @@ type StoryboardAsset struct {
 // it be drawn.
 func (a StoryboardAsset) HasDetail() bool { return strings.TrimSpace(a.Portrayal) != "" }
 
+// DefaultAngle is the angle the asset is drawn from when a shot names none: its
+// first view, or "" when it has none.
+func (a StoryboardAsset) DefaultAngle() string {
+	if len(a.Views) == 0 {
+		return ""
+	}
+	return a.Views[0]
+}
+
+// BreakdownLine renders the breakdown of the asset on one line for a prompt:
+// closest view, views, interactions and moving parts, separated by " · ".
+func (a StoryboardAsset) BreakdownLine() string {
+	return fmt.Sprintf("cỡ cảnh gần nhất: %s · góc: %s · thao tác: %s · bộ phận cử động: %s",
+		orDash(a.ClosestView), orDash(strings.Join(a.Views, ", ")), orDash(JoinInteractions(a.Interactions)), orDash(JoinArticulation(a.Articulation)))
+}
+
+// orDash returns s, or "—" when s is empty.
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "—"
+	}
+	return s
+}
+
 // AssetEditableFields are the fields of an asset a review finding can point at.
-var AssetEditableFields = []string{"portrayal", "must_not_imply", "palette_tokens", "expressions"}
+var AssetEditableFields = []string{"portrayal", "must_not_imply", "palette_tokens", "expressions", "articulation"}
 
 // ShotEditableFields are the fields of a shot the Creator can write. The id comes
 // from the machine, the unit from where the shot sits and the status from

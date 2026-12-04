@@ -25,11 +25,15 @@ class InProcessIllustrationRenderer:
         self._preview = preview
         self._gate = gate
 
-    async def render(self, kit: dict, name: str, code: str, kind: str, tier: str) -> RenderedIllustration:
+    async def render(
+        self, kit: dict, name: str, code: str, kind: str, detail: str, views: tuple[str, ...] = (),
+        parts: tuple[str, ...] = (),
+    ) -> RenderedIllustration:
+        """Kiểm rồi dựng một hình theo mức chi tiết `detail`; `views` nhiều góc cho ảnh bảng turnaround."""
         async with self._gate:
             try:
                 out = await asyncio.to_thread(
-                    self._preview.run, kit, name, code, None, True, kind, tier)
+                    self._preview.run, kit, name, code, None, True, kind, detail, views, parts)
             except (IllustrationPreviewError, TypeScriptCheckError) as exc:
                 raise RendererUnavailableError(f"dựng xem trước: {exc}") from exc
         if not out.ok:

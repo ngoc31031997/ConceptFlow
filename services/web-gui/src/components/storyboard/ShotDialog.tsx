@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  ASSET_VIEW_LABELS,
   SHOT_CAMERA_VIEWS,
   SHOT_LABEL_STYLES,
   SHOT_POSITIONS,
   type ShotLabel,
   type StoryboardAsset,
+  type StoryboardAssetView,
   type StoryboardShot,
   type StoryboardUnit,
 } from "../../api/client";
@@ -49,6 +51,50 @@ function AssetSelect({
       {assets.map((a) => (
         <option key={a.asset_id} value={a.asset_id}>
           {a.asset_id} · {a.name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+/**
+ * The angle of a subject or main object: only the angles the asset is drawn from are offered.
+ * A free name (or no object) has no angle, so the select is disabled and shows nothing.
+ */
+function AngleSelect({
+  asset,
+  value,
+  emptyLabel,
+  onChange,
+  testId,
+  ariaLabel,
+}: {
+  asset: StoryboardAsset | undefined;
+  /** The angle the shot stores; "" means the asset's first view. */
+  value: StoryboardAssetView | "";
+  emptyLabel: string;
+  onChange: (value: StoryboardAssetView) => void;
+  testId: string;
+  ariaLabel: string;
+}) {
+  if (asset === undefined) {
+    return (
+      <Select value="" disabled aria-label={ariaLabel} data-testid={testId}>
+        <option value="">{emptyLabel}</option>
+      </Select>
+    );
+  }
+  const shown = asset.views.includes(value as StoryboardAssetView) ? value : asset.views[0];
+  return (
+    <Select
+      value={shown}
+      onChange={(e) => onChange(e.target.value as StoryboardAssetView)}
+      aria-label={ariaLabel}
+      data-testid={testId}
+    >
+      {asset.views.map((v) => (
+        <option key={v} value={v}>
+          {ASSET_VIEW_LABELS[v]}
         </option>
       ))}
     </Select>
@@ -103,6 +149,8 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
   const [subjectPosition, setSubjectPosition] = useState("");
   const [mainObject, setMainObject] = useState("");
   const [mainObjectPosition, setMainObjectPosition] = useState("");
+  const [subjectAngle, setSubjectAngle] = useState<StoryboardAssetView | "">("");
+  const [mainObjectAngle, setMainObjectAngle] = useState<StoryboardAssetView | "">("");
   const [camera, setCamera] = useState("");
   const [action, setAction] = useState("");
   const [labels, setLabels] = useState<ShotLabel[]>([]);
@@ -117,6 +165,8 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     setSubjectPosition(shot?.composition.subject_position ?? "");
     setMainObject(shot?.composition.main_object ?? "");
     setMainObjectPosition(shot?.composition.main_object_position ?? "");
+    setSubjectAngle(shot?.composition.subject_angle ?? "");
+    setMainObjectAngle(shot?.composition.main_object_angle ?? "");
     setCamera(shot?.composition.camera_view ?? "");
     setAction(shot?.action_summary ?? "");
     setLabels((shot?.on_screen_text ?? []).map((l) => ({ ...l })));
@@ -127,11 +177,15 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, shot?.shot_id, unit.unit_id]);
 
+  const subjectAsset = assets.find((a) => a.asset_id === subject);
+  const mainObjectAsset = mainObject === "" ? undefined : assets.find((a) => a.asset_id === mainObject);
   const composition = {
     subject,
     subject_position: subjectPosition,
+    subject_angle: subjectAsset ? subjectAngle : "",
     main_object: mainObject,
     main_object_position: mainObject === "" ? "" : mainObjectPosition,
+    main_object_angle: mainObjectAsset ? mainObjectAngle : "",
     camera_view: camera,
   };
   const next: Record<string, unknown> = {
@@ -143,11 +197,21 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
     asset_refs: assets.map((a) => a.asset_id).filter((id) => refs.includes(id)),
     notes: textLines(notes),
   };
+  // Same key order as `composition` above: the change check compares the JSON text.
+  const savedComposition = shot && {
+    subject: shot.composition.subject,
+    subject_position: shot.composition.subject_position,
+    subject_angle: shot.composition.subject_angle ?? "",
+    main_object: shot.composition.main_object,
+    main_object_position: shot.composition.main_object_position,
+    main_object_angle: shot.composition.main_object_angle ?? "",
+    camera_view: shot.composition.camera_view,
+  };
   const prev: Record<string, unknown> = shot
     ? {
         script_refs: shot.script_refs,
         shot_purpose: shot.shot_purpose,
-        composition: shot.composition,
+        composition: savedComposition,
         action_summary: shot.action_summary,
         on_screen_text: shot.on_screen_text,
         asset_refs: shot.asset_refs,
@@ -158,6 +222,15 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
   // Objects a label may name: the subject and the main object, as far as the shot uses them.
   const drawn = [subject, mainObject].filter((id, i, all) => id !== "" && refs.includes(id) && all.indexOf(id) === i);
   const problems = labels.map((l) => labelProblem(l, drawn));
+  /** Picking an asset starts from its first view; a free name or no object has no angle. */
+  const pickSubject = (id: string) => {
+    setSubject(id);
+    setSubjectAngle(assets.find((a) => a.asset_id === id)?.views[0] ?? "");
+  };
+  const pickMainObject = (id: string) => {
+    setMainObject(id);
+    setMainObjectAngle(assets.find((a) => a.asset_id === id)?.views[0] ?? "");
+  };
   const setLabel = (i: number, patch: Partial<ShotLabel>) =>
     setLabels(labels.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const complete =
@@ -202,7 +275,7 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
           <AssetSelect
             value={subject}
             assets={assets}
-            onChange={setSubject}
+            onChange={pickSubject}
             testId="sb-shot-subject"
           />
         </FormField>
@@ -218,12 +291,34 @@ export function ShotDialog({ open, onClose, unit, shot, assets, onSave }: ShotDi
         </FormField>
       </div>
       <div className={researchStyles.grid2}>
+        <FormField label="Góc nhìn chủ thể">
+          <AngleSelect
+            asset={subjectAsset}
+            value={subjectAngle}
+            emptyLabel="(chủ thể không phải tài sản)"
+            onChange={setSubjectAngle}
+            testId="sb-shot-subject-angle"
+            ariaLabel="Góc nhìn chủ thể"
+          />
+        </FormField>
+        <FormField label="Góc nhìn vật chính">
+          <AngleSelect
+            asset={mainObjectAsset}
+            value={mainObjectAngle}
+            emptyLabel="(không có vật chính)"
+            onChange={setMainObjectAngle}
+            testId="sb-shot-main-object-angle"
+            ariaLabel="Góc nhìn vật chính"
+          />
+        </FormField>
+      </div>
+      <div className={researchStyles.grid2}>
         <FormField label="Vật chính">
           <AssetSelect
             value={mainObject}
             assets={assets}
             emptyLabel="(không có)"
-            onChange={setMainObject}
+            onChange={pickMainObject}
             testId="sb-shot-main-object"
           />
         </FormField>

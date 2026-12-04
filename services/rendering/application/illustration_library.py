@@ -42,8 +42,6 @@ from domain.illustration import (
     kind_or_figure,
     normalize_tags,
     rename_export,
-    tier_for_detail,
-    tier_or_support,
     validate_folder_id,
     validate_illustration_name,
 )
@@ -127,13 +125,19 @@ class IllustrationLibrary:
         return await self._references.get_kit(ref_id)
 
     async def render(
-        self, ref_id: str, name: str, code: str, kind: IllustrationKind, tier: str,
-        kit: dict | None = None,
+        self, ref_id: str, name: str, code: str, kind: IllustrationKind, detail: DetailLevel | str,
+        kit: dict | None = None, views: tuple[str, ...] = (), parts: tuple[str, ...] = (),
     ) -> RenderedIllustration:
-        """Kiểm tra và dựng `code` thành hình hay nền (`kind`); bị từ chối là InvalidIllustrationError."""
+        """Kiểm tra và dựng `code` thành hình hay nền (`kind`); bị từ chối là InvalidIllustrationError.
+
+        `detail` là mức chi tiết khi vẽ (mức lạ tính như `medium`). `views` là các góc nhìn và `parts`
+        tên các bộ phận cử động của tài sản dự án (rỗng với hình thư viện); nhiều góc thì ảnh là bảng
+        turnaround.
+        """
         if kit is None:
             kit = await self.kit_for(ref_id)
-        out = await self._renderer.render(kit, name, code, kind_or_figure(kind).value, tier_or_support(tier))
+        out = await self._renderer.render(
+            kit, name, code, kind_or_figure(kind).value, detail_or_medium(detail).value, views, parts)
         if not out.ok:
             raise InvalidIllustrationError(out.diagnostics)
         return out
@@ -149,7 +153,7 @@ class IllustrationLibrary:
         """Dựng thử không lưu gì — nút "Xem trước" của trình soạn."""
         name = name.strip()
         validate_illustration_name(name)
-        return await self.render(ref_id, name, code, kind, tier_for_detail(detail))
+        return await self.render(ref_id, name, code, kind, detail)
 
     # --- tạo, sửa, duyệt, xoá ---
 
@@ -158,7 +162,7 @@ class IllustrationLibrary:
         i = normalize_illustration(i)
         await self.writable_folder(i.folder_id)
         detail = detail_or_medium(i.detail_level)
-        out = await self.render(ref_id, i.name, i.code, i.kind, tier_for_detail(detail))
+        out = await self.render(ref_id, i.name, i.code, i.kind, detail)
         saved = await self.repo.create_illustration(i.with_(
             kind=kind_or_figure(i.kind), detail_level=detail, ref_id=ref_id, builtin=False, exemplar=False,
             status=IllustrationStatus.DRAFT, version=1, source_id="", home_folder_id="",
@@ -188,7 +192,7 @@ class IllustrationLibrary:
             if not existing.ref_id:
                 i = i.with_(ref_id=ref_id)
             out = await self.render(
-                i.ref_id, i.name, i.code, i.kind, tier_for_detail(i.detail_level))
+                i.ref_id, i.name, i.code, i.kind, i.detail_level)
             i = i.with_(status=IllustrationStatus.DRAFT, version=existing.version + 1,
                         warnings=tuple(out.warnings))
         saved = await self.repo.update_illustration(i)
@@ -238,7 +242,7 @@ class IllustrationLibrary:
             raise ExemplarLimitError()
         name = exemplar_copy_name(src.name, taken)
         code, usage = rename_export(src.code, src.usage, name)
-        out = await self.render(src.ref_id, name, code, src.kind, tier_for_detail(src.detail_level))
+        out = await self.render(src.ref_id, name, code, src.kind, src.detail_level)
         saved = await self.repo.create_exemplar(Illustration(
             name=name, title=src.title, folder_id=EXEMPLAR_FOLDER_ID, tags=src.tags,
             description=src.description, usage=usage, code=code, exemplar=True, source_id=src.id,
@@ -281,7 +285,7 @@ class IllustrationLibrary:
         # Hình có sẵn của kit không có code (code đi cùng image); Hình mẫu mang code riêng.
         out = await self.render(
             existing.ref_id or ref_id, existing.name, existing.code, existing.kind,
-            tier_for_detail(existing.detail_level))
+            existing.detail_level)
         await self.save_preview(illustration_id, existing.version, out)
         return out.png, out.gif
 

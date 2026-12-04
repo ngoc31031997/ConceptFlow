@@ -50,10 +50,11 @@ class Env:
 
     def seed_asset(
         self, asset_id, name, kind="figure", tier="support", status=AssetStatus.APPROVED, code="CODE",
+        views=("front",),
     ):
         self.assets.rows[(PROJECT, asset_id)] = ProjectAsset(
             project_id=PROJECT, asset_id=asset_id, concept_id="C1", name=name, kind=kind, tier=tier,
-            code=code, version=1, status=status)
+            code=code, version=1, status=status, views=views)
 
     def seed_all(self):
         self.seed_asset("AST-SPACE-001", "Space", kind="backdrop", tier="background")
@@ -149,6 +150,37 @@ async def test_a_label_whose_target_is_not_a_placement_or_whose_style_is_unknown
     r = await env.client.post(f"{BASE}/frames", json=frame_body(on_screen_text=[label]))
     assert r.status_code == 400, r.text
     assert reason in r.json()["error"], f"the error should name the bad {reason}: {r.json()['error']}"
+    assert env.renderer.specs == [] and env.repo.shots == {}
+
+
+async def test_a_placement_angle_reaches_the_renderer_and_a_missing_one_is_the_first_of_the_assets_views(env):
+    env.seed_all()
+    env.seed_asset("AST-HERO-001", "Hero", tier="hero", views=("three_quarter", "side", "back"))
+    placements = [
+        {"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left", "angle": "side"},
+        {"asset_id": "AST-GERM-001", "role": "main", "position": "upper_right"}]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements))
+    assert r.status_code == 200, r.text
+    assert [p["angle"] for p in env.renderer.specs[0]["placements"]] == ["side", "front"]
+    env.renderer.specs.clear()
+    del placements[0]["angle"]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements, spec_hash="c" * 64))
+    assert r.status_code == 200, r.text
+    assert env.renderer.specs[0]["placements"][0]["angle"] == "three_quarter"
+
+
+@pytest.mark.parametrize(("angle", "reason"), [
+    ("top", "không có góc nhìn 'top': chỉ có front, side"),
+    ("upside_down", "ngoài từ vựng đóng"),
+])
+async def test_an_angle_outside_the_assets_views_or_the_vocabulary_is_a_400_and_nothing_is_drawn(
+        env, angle, reason):
+    env.seed_all()
+    env.seed_asset("AST-HERO-001", "Hero", tier="hero", views=("front", "side"))
+    placements = [{"asset_id": "AST-HERO-001", "role": "subject", "position": "lower_left", "angle": angle}]
+    r = await env.client.post(f"{BASE}/frames", json=frame_body(placements=placements, on_screen_text=[]))
+    assert r.status_code == 400, r.text
+    assert reason in r.json()["error"], r.json()["error"]
     assert env.renderer.specs == [] and env.repo.shots == {}
 
 

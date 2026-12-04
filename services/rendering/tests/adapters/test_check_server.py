@@ -119,6 +119,7 @@ async def test_a_check_without_a_pinned_kit_is_refused_before_it_runs():
 
 import pytest  # noqa: E402
 
+from application.preview_illustration import IllustrationPreview  # noqa: E402
 from application.stills import StillsUseCase  # noqa: E402
 
 
@@ -201,6 +202,29 @@ async def test_a_preview_without_a_pinned_kit_is_refused_before_it_runs():
     c = client(Fake(CheckOutcome(True)))
     r = await c.post("/v1/illustrations/preview", json={"name": "Bus"})
     assert r.status_code == 422
+
+
+class RecordingPreview:
+    """Use case xem trước giả: ghi lại đối số, trả một hình đạt."""
+
+    def __init__(self):
+        self.args = None
+
+    def run(self, *args):
+        self.args = args
+        return IllustrationPreview(True, png="cG5n")
+
+
+@pytest.mark.parametrize(("tier", "detail"), [
+    ("hero", "rich"), ("support", "medium"), ("background", "silhouette"),
+])
+async def test_a_preview_is_checked_at_the_detail_level_of_its_tier(tier, detail):
+    preview = RecordingPreview()
+    app = create_check_app(Fake(CheckOutcome(True)), illustrations=preview)
+    c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://r")
+    r = await c.post("/v1/illustrations/preview", json={"name": "Bus", "kit": phatsang_kit(), "tier": tier})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert preview.args[-1] == detail
 
 
 # --- fonts -------------------------------------------------------------------------

@@ -123,7 +123,14 @@ func (r *fakeRendering) CreateAsset(_ context.Context, _ string, in AssetInput) 
 	r.nextNum[name]++
 	a := ProjectAsset{StoryboardAsset: domain.StoryboardAsset{AssetID: fmt.Sprintf("AST-%s-%03d", name, r.nextNum[name]), ConceptID: in.ConceptID,
 		Name: in.Name, Kind: in.Kind, Tier: in.Tier, Portrayal: in.Portrayal, MustNotImply: in.MustNotImply, PaletteTokens: in.PaletteTokens,
-		Expressions: in.Expressions, BaseIllustrationID: in.BaseIllustrationID, Units: in.Units, Status: domain.AssetPlanned}, ToLibrary: in.ToLibrary}
+		Expressions: in.Expressions, BaseIllustrationID: in.BaseIllustrationID, Units: in.Units, Status: domain.AssetPlanned,
+		ClosestView: in.ClosestView, Interactions: in.Interactions, Views: in.Views, Articulation: in.Articulation}, ToLibrary: in.ToLibrary}
+	if a.ClosestView == "" {
+		a.ClosestView = defaultClosestView(in.Tier)
+	}
+	if len(a.Views) == 0 {
+		a.Views = []string{"front"}
+	}
 	r.assets = append(r.assets, a)
 	return a, nil
 }
@@ -137,6 +144,7 @@ func (r *fakeRendering) UpdateAsset(_ context.Context, _ string, id string, in A
 	a.ConceptID, a.Name, a.Kind, a.Tier, a.Portrayal = in.ConceptID, in.Name, in.Kind, in.Tier, in.Portrayal
 	a.MustNotImply, a.PaletteTokens, a.Expressions, a.BaseIllustrationID = in.MustNotImply, in.PaletteTokens, in.Expressions, in.BaseIllustrationID
 	a.Units, a.ToLibrary, a.LibraryFolderID = in.Units, in.ToLibrary, in.LibraryFolderID
+	a.ClosestView, a.Interactions, a.Views, a.Articulation = in.ClosestView, in.Interactions, in.Views, in.Articulation
 	if a.Status != domain.AssetPlanned {
 		a.Status = domain.AssetPlanned
 	}
@@ -371,7 +379,7 @@ func (f *sbFixture) queue(role string, replies ...string) { f.llm.replies[role] 
 func (f *sbFixture) approvedAssets() (figure, backdrop string) {
 	f.t.Helper()
 	for _, in := range []AssetInput{
-		{ConceptID: "astro", Name: "Astro", Kind: domain.AssetKindFigure, Tier: domain.AssetTierHero, Portrayal: "phi hành gia", PaletteTokens: []string{"ink"}, ToLibrary: true},
+		{ConceptID: "astro", Name: "Astro", Kind: domain.AssetKindProp, Tier: domain.AssetTierHero, Portrayal: "phi hành gia", PaletteTokens: []string{"ink"}, ToLibrary: true},
 		{Name: "Space", Kind: domain.AssetKindBackdrop, Tier: domain.AssetTierBackground, Portrayal: "vũ trụ", PaletteTokens: []string{"navy"}, ToLibrary: true},
 	} {
 		a, err := f.rendering.CreateAsset(f.ctx, project, in)

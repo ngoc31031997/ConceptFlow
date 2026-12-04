@@ -2,8 +2,8 @@
 
 Một khung ghép nhiều tài sản đã duyệt lên lưới vị trí rồi vẽ từng nhãn chữ gắn vào tài sản nó gọi tên.
 Kích thước từng hình do bộ dựng quyết (nó đo hộp thật của hình, xem `host.tsx`), người gọi chỉ nói đặt hình
-nào ở đâu. Ba từ vựng đóng `POSITIONS`, `CAMERA_VIEWS` và `LABEL_STYLES` giống hệt bảng trong host.
-Xem ADR-0051 và ADR-0055.
+nào ở đâu và nhìn từ góc nào. Các từ vựng đóng `POSITIONS`, `CAMERA_VIEWS`, `LABEL_STYLES` và `ANGLES` (của
+`domain.project_asset`) giống hệt bảng trong host. Xem ADR-0051, ADR-0055 và ADR-0057.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from domain.illustration import IllustrationError
 from domain.kit import InvalidKitError, validate_kit
+from domain.project_asset import ANGLES
 
 POSITIONS = (
     "upper_left", "upper_center", "upper_right",
@@ -89,9 +90,16 @@ class VersionConflictError(StoryboardError):
 
 @dataclass(frozen=True)
 class Placement:
+    """Một tài sản đặt vào khung: vai, ô lưới và góc nhìn.
+
+    `angle` thuộc ANGLES; rỗng khi người gọi không gửi, lúc dựng thì lấy góc đầu tiên trong `views` của tài
+    sản. Bộ dựng truyền góc cho component qua prop `angle`.
+    """
+
     asset_id: str
     role: str
     position: str
+    angle: str = ""
 
 
 @dataclass(frozen=True)
@@ -174,7 +182,10 @@ def build_frame_request(
         _require(item.get("position") in POSITIONS, f"position {item.get('position')!r} ngoài từ vựng đóng")
         _require(item.get("role") in ROLES, f"role {item.get('role')!r} ngoài từ vựng đóng {ROLES}")
         _require(bool(item.get("asset_id")), "placement thiếu asset_id")
-        parsed.append(Placement(item["asset_id"], item["role"], item["position"]))
+        angle = item.get("angle") or ""
+        _require(angle == "" or angle in ANGLES,
+                 f"placement {item['asset_id']}: góc nhìn {angle!r} ngoài từ vựng đóng {ANGLES}")
+        parsed.append(Placement(item["asset_id"], item["role"], item["position"], angle))
     _require(len({p.position for p in parsed}) == len(parsed), "hai placement không được chung một position")
     color = background.get("color") or ""
     _require(bool(COLOR_RE.match(color)), f"màu nền không hợp lệ: {color!r}")

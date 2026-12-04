@@ -57,25 +57,45 @@ type ProjectAsset struct {
 
 // AssetInput is the body that creates or replaces an asset at rendering.
 type AssetInput struct {
-	ConceptID          string   `json:"concept_id"`
-	Name               string   `json:"name"`
-	Kind               string   `json:"kind"`
-	Tier               string   `json:"tier"`
-	Portrayal          string   `json:"portrayal"`
-	MustNotImply       []string `json:"must_not_imply"`
-	PaletteTokens      []string `json:"palette_tokens"`
-	Expressions        []string `json:"expressions"`
-	BaseIllustrationID string   `json:"base_illustration_id"`
-	Units              []string `json:"units"`
-	ToLibrary          bool     `json:"to_library"`
-	LibraryFolderID    string   `json:"library_folder_id"`
+	ConceptID          string                     `json:"concept_id"`
+	Name               string                     `json:"name"`
+	Kind               string                     `json:"kind"`
+	Tier               string                     `json:"tier"`
+	ClosestView        string                     `json:"closest_view"`
+	Interactions       []domain.AssetInteraction  `json:"interactions"`
+	Views              []string                   `json:"views"`
+	Portrayal          string                     `json:"portrayal"`
+	MustNotImply       []string                   `json:"must_not_imply"`
+	PaletteTokens      []string                   `json:"palette_tokens"`
+	Expressions        []string                   `json:"expressions"`
+	Articulation       []domain.AssetArticulation `json:"articulation"`
+	BaseIllustrationID string                     `json:"base_illustration_id"`
+	Units              []string                   `json:"units"`
+	ToLibrary          bool                       `json:"to_library"`
+	LibraryFolderID    string                     `json:"library_folder_id"`
 }
 
 // AssetInputOf is the input that leaves a as it is.
 func AssetInputOf(a ProjectAsset) AssetInput {
-	return AssetInput{ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind, Tier: a.Tier, Portrayal: a.Portrayal,
+	return AssetInput{ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind, Tier: a.Tier,
+		ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNilList(a.Views), Portrayal: a.Portrayal,
 		MustNotImply: nonNilList(a.MustNotImply), PaletteTokens: nonNilList(a.PaletteTokens), Expressions: nonNilList(a.Expressions),
+		Articulation:       nonNilArticulation(a.Articulation),
 		BaseIllustrationID: a.BaseIllustrationID, Units: nonNilList(a.Units), ToLibrary: a.ToLibrary, LibraryFolderID: a.LibraryFolderID}
+}
+
+func nonNilInteractions(l []domain.AssetInteraction) []domain.AssetInteraction {
+	if l == nil {
+		return []domain.AssetInteraction{}
+	}
+	return l
+}
+
+func nonNilArticulation(l []domain.AssetArticulation) []domain.AssetArticulation {
+	if l == nil {
+		return []domain.AssetArticulation{}
+	}
+	return l
 }
 
 func nonNilList(l []string) []string {

@@ -53,3 +53,4 @@
 | [ADR-0054](ADR-0054-ai-fixes-one-shot-from-review-finding.md) | AI sửa một shot theo một vấn đề rà soát: năm trường nội dung, xem trước, từ chối khi shot đã đổi | Proposed | Construction (CR-124) | 2026-11-30 |
 | [ADR-0055](ADR-0055-on-screen-text-as-object-labels.md) | Chữ trên hình là nhãn gắn vào vật `{text, target, style}` (sign, print, callout), không phải dải phụ đề ở đáy khung | Proposed | Construction (CR-125) | 2026-11-30 |
 | [ADR-0056](ADR-0056-material-profiles-and-drawer-guides-in-rendering-db.md) | Hồ sơ vật liệu mượn kênh kit và hướng dẫn bộ vẽ lưu ở rendering-db; rendering tiêm `materials` vào mọi lần dựng | Proposed | Construction (CR-127) | 2026-12-02 |
+| [ADR-0057](ADR-0057-asset-breakdown-shot-size-interaction-views.md) | Bảng phân rã tài sản: loại (character/prop/graphic/backdrop), hạng, cỡ cảnh gần nhất, thao tác, bộ phận cử động, góc nhìn; mức chi tiết = max(hạng, cỡ cảnh) | Proposed | Construction (CR-128) | 2026-12-02 |

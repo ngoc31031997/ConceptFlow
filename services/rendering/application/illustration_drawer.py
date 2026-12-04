@@ -20,7 +20,7 @@ from application.illustration_ports import (
     RenderedIllustration,
 )
 from domain import drawer_prompts
-from domain.drawer_prompts import DrawerGuideError
+from domain.drawer_prompts import DrawerGuideError, DrawingBuild
 from domain.illustration import (
     EXEMPLAR_FOLDER_ID,
     MAX_EXEMPLARS,
@@ -37,9 +37,9 @@ from domain.illustration import (
     RefStyleRequiredError,
     code_snippet,
     detail_for_tier,
+    detail_or_medium,
     draw_check_error,
     kind_or_figure,
-    tier_for_detail,
     tier_or_support,
     validate_illustration_name,
 )
@@ -78,7 +78,8 @@ class CodePromptRequest:
     name: str  # tên component bắt buộc
     ref_id: str  # phong cách tham chiếu: luật vẽ của nó vào prompt
     kind: IllustrationKind = IllustrationKind.FIGURE
-    tier: str = "support"
+    #: Yêu cầu dựng của tài sản: khối `{{build}}` của prompt bộ vẽ.
+    build: DrawingBuild = DrawingBuild()
     #: Code đang có khi vẽ lại; AI giữ tên và prop của nó.
     current_code: str = ""
     note: str = ""
@@ -97,7 +98,9 @@ class CodeCheckRequest:
     name: str
     kit: dict
     kind: IllustrationKind = IllustrationKind.FIGURE
-    tier: str = "support"
+    #: Yêu cầu dựng của tài sản: bộ kiểm hình kiểm theo mức chi tiết, bộ phận cử động và góc nhìn của
+    #: nó; nhiều góc thì ảnh dựng thử là bảng turnaround.
+    build: DrawingBuild = DrawingBuild()
 
 
 @dataclass
@@ -192,7 +195,7 @@ class IllustrationDrawer:
         return "".join(parts).strip()
 
     async def _system_prompt(
-        self, folder_id: str, skip_id: str, kind: IllustrationKind, style: dict, tier: str,
+        self, folder_id: str, skip_id: str, kind: IllustrationKind, style: dict, build: DrawingBuild,
         base: str = "",
     ) -> tuple[str, str]:
         """Prompt hệ thống của bộ vẽ, đã điền biến, và role của nó. Template đọc từ llm-service mỗi lần vẽ."""
@@ -204,7 +207,7 @@ class IllustrationDrawer:
             raise IllustrationError(
                 f"prompt {role} có biến code không biết điền: {', '.join(sorted(unknown))}")
         values = drawer_prompts.style_values(style)
-        values["tier"] = drawer_prompts.tier_instruction(tier)
+        values["build"] = drawer_prompts.build_instruction(build)
         try:
             values["helpers"] = await self._guides.helpers(kind)
         except DrawerGuideError as exc:
@@ -216,7 +219,7 @@ class IllustrationDrawer:
 
     async def _draw(
         self, system: str, role: str, user: str, model: str, ref_id: str, kit: dict,
-        kind: IllustrationKind, tier: str,
+        kind: IllustrationKind, detail: str,
     ) -> tuple[DrawnReply, RenderedIllustration]:
         """Chạy model tới khi bộ dựng nhận hình. `user` là lượt đầu; mỗi lượt hỏng nối thêm code vừa
         vẽ và lỗi."""
@@ -236,7 +239,7 @@ class IllustrationDrawer:
                 turn = malformed_turn(user, str(exc))
                 continue
             try:
-                out = await self._library.render(ref_id, reply.name, reply.code, kind, tier, kit=kit)
+                out = await self._library.render(ref_id, reply.name, reply.code, kind, detail, kit=kit)
             except InvalidIllustrationError as exc:
                 last_err = exc
                 turn = failed_code_turn(user, reply.code, str(exc))
@@ -259,15 +262,15 @@ class IllustrationDrawer:
         kind = kind_or_figure(req.kind)
         if not req.ref_id:
             raise RefStyleRequiredError()
-        tier = tier_or_support(req.tier)
+        detail = detail_for_tier(tier_or_support(req.tier))
         kit = await self._library.kit_for(req.ref_id)
         style = await self._references.get_style(req.ref_id)
-        system, role = await self._system_prompt(req.folder_id, "", kind, style, tier)
-        reply, out = await self._draw(system, role, user, req.model, req.ref_id, kit, kind, tier)
+        system, role = await self._system_prompt(req.folder_id, "", kind, style, DrawingBuild(detail=detail))
+        reply, out = await self._draw(system, role, user, req.model, req.ref_id, kit, kind, detail)
         row = normalize_illustration(Illustration(
             name=reply.name, title=reply.title, folder_id=req.folder_id,
             tags=tuple(reply.tags.split(",")), description=reply.description, usage=reply.usage,
-            code=reply.code, kind=kind, ref_id=req.ref_id, detail_level=detail_for_tier(tier)))
+            code=reply.code, kind=kind, ref_id=req.ref_id, detail_level=detail))
         saved = await self._library.repo.create_illustration(row.with_(
             status=IllustrationStatus.DRAFT, version=1, warnings=tuple(out.warnings)))
         await self._library.save_preview(saved.id, saved.version, out)
@@ -290,11 +293,12 @@ class IllustrationDrawer:
         style_ref = existing.ref_id or ref_id
         if not style_ref:
             raise RefStyleRequiredError()
-        tier = tier_for_detail(existing.detail_level)
+        detail = detail_or_medium(existing.detail_level)
         kit = await self._library.kit_for(style_ref)
         style = await self._references.get_style(style_ref)
-        system, role = await self._system_prompt(existing.folder_id, existing.id, existing.kind, style, tier)
-        reply, out = await self._draw(system, role, user, model, style_ref, kit, existing.kind, tier)
+        system, role = await self._system_prompt(
+            existing.folder_id, existing.id, existing.kind, style, DrawingBuild(detail=detail))
+        reply, out = await self._draw(system, role, user, model, style_ref, kit, existing.kind, detail)
         if reply.name != existing.name:
             raise IllustrationError(
                 f"AI đổi tên component thành {reply.name} — vẽ lại phải giữ tên {existing.name}")
@@ -317,7 +321,6 @@ class IllustrationDrawer:
         if not req.ref_id:
             raise RefStyleRequiredError()
         kind = kind_or_figure(req.kind)
-        tier = tier_or_support(req.tier)
         if req.current_code.strip():
             user = (
                 f"Vẽ lại hình {req.name}: {description}\n"
@@ -336,7 +339,7 @@ class IllustrationDrawer:
                 f"### {label} (hình gốc của tài sản: chỉnh từ hình này thay vì vẽ lại từ đầu)\n"
                 f"```tsx\n{req.base_code}```\n\n")
         style = await self._references.get_style(req.ref_id)
-        system, _ = await self._system_prompt("", "", kind, style, tier, base)
+        system, _ = await self._system_prompt("", "", kind, style, req.build, base)
         return system, user
 
     async def check_reply(self, reply_text: str, req: CodeCheckRequest) -> CheckedDrawing:
@@ -368,7 +371,8 @@ class IllustrationDrawer:
                 line, code_snippet(code, line))
         try:
             out = await self._library.render(
-                "", req.name, code, kind_or_figure(req.kind), tier_or_support(req.tier), kit=req.kit)
+                "", req.name, code, kind_or_figure(req.kind), req.build.detail, kit=req.kit,
+                views=req.build.views, parts=req.build.parts)
         except InvalidIllustrationError as exc:
             raise draw_check_error(code, exc.diagnostics) from exc
         return CheckedDrawing(code=code, rendered=out)

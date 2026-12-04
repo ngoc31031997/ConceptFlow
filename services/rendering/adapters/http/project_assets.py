@@ -20,7 +20,16 @@ from adapters.http.illustrations import illustration_error
 from application.project_assets import ProjectAssets
 from domain.illustration import DrawCheckError, DrawErrorKind, IllustrationError
 from domain.kit import InvalidKitError
-from domain.project_asset import AssetNoDetailError, AssetNotFoundError, AssetStateError, ProjectAsset
+from domain.project_asset import (
+    DEFAULT_VIEWS,
+    KIND_PROP,
+    AssetArticulation,
+    AssetInteraction,
+    AssetNoDetailError,
+    AssetNotFoundError,
+    AssetStateError,
+    ProjectAsset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,15 +38,33 @@ class _Body(BaseModel):
     """Thân tolerant: trường lạ bị bỏ, trường thiếu lấy mặc định, kiểu sai là "invalid JSON body"."""
 
 
+class InteractionBody(_Body):
+    verb: str = ""
+    target: str = ""
+    part: str = ""
+
+
+class ArticulationBody(_Body):
+    part: str = ""
+    pivot: str = ""
+
+
 class AssetBody(_Body):
+    """Thân lập/sửa tài sản. `closest_view` trống lấy mặc định theo hạng; `views` thiếu là `["front"]` còn
+    `views` rỗng bị từ chối. `detail_level` do máy tính, gửi lên thì bị bỏ qua."""
+
     concept_id: str = ""
     name: str = ""
-    kind: str = "figure"
+    kind: str = KIND_PROP
     tier: str = "support"
+    closest_view: str = ""
+    interactions: list[InteractionBody] | None = None
+    views: list[str] | None = None
     portrayal: str = ""
     must_not_imply: list[str] | None = None
     palette_tokens: list[str] | None = None
     expressions: list[str] | None = None
+    articulation: list[ArticulationBody] | None = None
     base_illustration_id: str = ""
     units: list[str] | None = None
     to_library: bool = True
@@ -114,8 +141,14 @@ async def _decode(request: Request, model: type[_Body]) -> Any:
 def _asset_from(project_id: str, body: AssetBody) -> ProjectAsset:
     return ProjectAsset(
         project_id=project_id, concept_id=body.concept_id, name=body.name, kind=body.kind, tier=body.tier,
+        closest_view=body.closest_view,
+        interactions=tuple(
+            AssetInteraction(verb=i.verb, target=i.target, part=i.part) for i in body.interactions or ()),
+        views=DEFAULT_VIEWS if body.views is None else tuple(body.views),
         portrayal=body.portrayal, must_not_imply=tuple(body.must_not_imply or ()),
         palette_tokens=tuple(body.palette_tokens or ()), expressions=tuple(body.expressions or ()),
+        articulation=tuple(
+            AssetArticulation(part=a.part, pivot=a.pivot) for a in body.articulation or ()),
         base_illustration_id=body.base_illustration_id, units=tuple(body.units or ()),
         to_library=body.to_library, library_folder_id=body.library_folder_id)
 

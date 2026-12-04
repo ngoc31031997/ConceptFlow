@@ -34,7 +34,7 @@ type findingFixReply struct {
 // when the layout fails checkShotLayout
 // against approvedAssets. The composition comes back with split_screen turned
 // into the two halves of a split frame.
-func ParseFindingFixReply(raw []byte, approvedAssets map[string]bool) (FindingFix, error) {
+func ParseFindingFixReply(raw []byte, approvedAssets map[string]StoryboardAsset) (FindingFix, error) {
 	var r findingFixReply
 	if err := decodeReply(raw, &r); err != nil {
 		return FindingFix{}, err

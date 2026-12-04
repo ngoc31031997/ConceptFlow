@@ -21,6 +21,7 @@ from domain.storyboard import (
     FrameRequest,
     InvalidFrameRequestError,
     MissingFramesError,
+    Placement,
     ShotFrame,
     StoryboardVersion,
     VersionConflictError,
@@ -208,6 +209,8 @@ class Storyboard:
         background = found.get(request.background_asset_id)
         if background is not None and background.kind != "backdrop":
             raise InvalidFrameRequestError(f"nền {background.asset_id} không phải tài sản backdrop")
+        for placement in request.placements:
+            placement_angle(placement, found[placement.asset_id])
         return found
 
     async def _record_failure(self, request: FrameRequest, message: str) -> None:
@@ -217,8 +220,23 @@ class Storyboard:
             drawn_at="", error=message))
 
 
+def placement_angle(placement: Placement, asset: ProjectAsset) -> str:
+    """Góc nhìn mà khung dựng tài sản của `placement`: góc đã gửi, hoặc góc đầu của `views` của tài sản.
+
+    Góc không có trong `views` của tài sản là lỗi cứng (InvalidFrameRequestError, 400): component chỉ có nhánh
+    vẽ cho các góc đó. Xem ADR-0057.
+    """
+    if not placement.angle:
+        return asset.views[0]
+    if placement.angle not in asset.views:
+        allowed = ", ".join(asset.views)
+        raise InvalidFrameRequestError(
+            f"tài sản {asset.asset_id} không có góc nhìn {placement.angle!r}: chỉ có {allowed}")
+    return placement.angle
+
+
 def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dict:
-    """Thân lệnh `frame` của bộ dựng: mã, code, vị trí và hạng của từng tài sản, nhãn chữ và nền."""
+    """Thân lệnh `frame` của bộ dựng: mã, code, vị trí, hạng và góc nhìn của từng tài sản, nhãn chữ và nền."""
     background: dict = {"color": request.background_color}
     if request.background_asset_id:
         backdrop = assets[request.background_asset_id]
@@ -228,7 +246,8 @@ def _preview_spec(request: FrameRequest, assets: dict[str, ProjectAsset]) -> dic
         "background": background,
         "placements": [
             {"asset_id": p.asset_id, "code": assets[p.asset_id].code, "name": assets[p.asset_id].name,
-             "position": p.position, "tier": assets[p.asset_id].tier}
+             "position": p.position, "tier": assets[p.asset_id].tier,
+             "angle": placement_angle(p, assets[p.asset_id])}
             for p in request.placements],
         "camera_view": request.camera_view,
         "on_screen_text": [

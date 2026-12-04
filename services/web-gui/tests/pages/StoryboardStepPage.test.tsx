@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { StoryboardStepPage } from "../../src/pages/StoryboardStepPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -38,8 +38,13 @@ function asset(id: string, over: Partial<StoryboardAsset> = {}): StoryboardAsset
     asset_id: id,
     concept_id: "characters.astronaut",
     name: id.split("-")[1].charAt(0) + id.split("-")[1].slice(1).toLowerCase(),
-    kind: "figure",
+    kind: "character",
     tier: "hero",
+    closest_view: "close",
+    interactions: [],
+    views: ["front"],
+    articulation: [],
+    detail_level: "rich",
     portrayal: `Cảm giác ${id}`,
     must_not_imply: ["không gợi sự hoảng loạn"],
     palette_tokens: ["accent"],
@@ -82,6 +87,8 @@ function shot(id: string, unitId: string, over: Partial<StoryboardShot> = {}): S
       subject_position: "lower_left",
       main_object: "",
       main_object_position: "",
+      subject_angle: "",
+      main_object_angle: "",
       camera_view: "wide",
     },
     action_summary: `Hành động ${id}`,
@@ -504,22 +511,19 @@ describe("StoryboardStepPage", () => {
   });
 
   describe("tab Tài sản", () => {
-    it("folds an approved asset to one line and opens it on demand", async () => {
+    it("shows the library choice of an asset in its info dialog", async () => {
       renderPage();
-      expect(await screen.findByTestId("sb-asset-AST-HERO-001-open")).toBeInTheDocument();
+      expect(await screen.findByTestId("sb-asset-AST-HERO-001-info")).toBeInTheDocument();
       expect(screen.queryByTestId("sb-asset-AST-HERO-001-library")).toBeNull();
-      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-open"));
       fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-info"));
       const info = await screen.findByTestId("sb-asset-AST-HERO-001-info-dialog");
       expect(within(info).getByTestId("sb-asset-AST-HERO-001-library")).toBeInTheDocument();
       expect(within(info).getByTestId("sb-asset-AST-HERO-001-tokens")).toHaveTextContent("accent · trôi");
       fireEvent.click(within(info).getByText("Đóng"));
       await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-HERO-001-info-dialog")).toBeNull());
-      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-fold"));
-      await waitFor(() => expect(screen.queryByTestId("sb-asset-AST-HERO-001-library")).toBeNull());
     });
 
-    it("approves a drawn asset, sends the video's title, and folds it at once", async () => {
+    it("approves a drawn asset, sends the video's title, and offers to take the approval back", async () => {
       const approve = vi.spyOn(apiClient, "approveStoryboardAsset").mockResolvedValue(
         baseState({
           assets: {
@@ -533,7 +537,7 @@ describe("StoryboardStepPage", () => {
       renderPage();
       fireEvent.click(await screen.findByTestId("sb-asset-AST-OBSERVER-001-approve"));
       await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", "AST-OBSERVER-001", "Hố đen"));
-      expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-open")).toBeInTheDocument();
+      expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-unapprove")).toBeInTheDocument();
     });
 
     it("approves every drawn asset with one button and sends the video's title", async () => {
@@ -565,8 +569,7 @@ describe("StoryboardStepPage", () => {
         }),
       );
       renderPage();
-      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-open"));
-      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-unapprove"));
+      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-unapprove"));
       await waitFor(() => expect(unapprove).toHaveBeenCalledWith("p1", "AST-HERO-001"));
       expect(await screen.findByTestId("sb-asset-AST-HERO-001-redraw")).toBeInTheDocument();
     });
@@ -864,8 +867,12 @@ describe("StoryboardStepPage", () => {
         expect(add).toHaveBeenCalledWith("p1", {
           name: "BlackHole",
           concept_id: "scientific_concepts.bh",
-          kind: "figure",
+          kind: "character",
           tier: "support",
+          closest_view: "medium",
+          interactions: [],
+          views: ["front"],
+          articulation: [],
           portrayal: "Vùng tối uy nghi",
           must_not_imply: ["không có miệng", "không có mắt"],
           palette_tokens: [],
@@ -881,8 +888,7 @@ describe("StoryboardStepPage", () => {
     it("sends only the changed fields of an asset and warns that shots using it get stale frames", async () => {
       const edit = vi.spyOn(apiClient, "editStoryboardAsset").mockResolvedValue(state);
       renderPage();
-      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-open"));
-      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-edit"));
+      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-edit"));
       await screen.findByTestId("sb-asset-dialog");
       expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeDisabled();
       fireEvent.change(screen.getByTestId("sb-asset-portrayal"), { target: { value: "Mới" } });
@@ -891,11 +897,165 @@ describe("StoryboardStepPage", () => {
       await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "AST-HERO-001", { portrayal: "Mới" }));
     });
 
+    it("saves two interactions, two moving parts and three angles, and shows them all when reopened", async () => {
+      const add = vi.spyOn(apiClient, "addStoryboardAsset").mockResolvedValue(state);
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-add"));
+      await screen.findByTestId("sb-asset-dialog");
+      fireEvent.change(screen.getByTestId("sb-asset-name"), { target: { value: "Hand" } });
+      fireEvent.change(screen.getByTestId("sb-asset-concept"), { target: { value: "characters.hand" } });
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "prop" } });
+      fireEvent.change(screen.getByTestId("sb-asset-closest-view"), { target: { value: "extreme_close" } });
+      fireEvent.click(screen.getByTestId("sb-asset-view-three_quarter"));
+      fireEvent.click(screen.getByTestId("sb-asset-view-side"));
+      fireEvent.click(screen.getByTestId("sb-asset-interaction-add"));
+      fireEvent.change(screen.getByTestId("sb-asset-interaction-0-verb"), { target: { value: "pinch" } });
+      fireEvent.change(screen.getByTestId("sb-asset-interaction-0-target"), { target: { value: "AST-DISK-001" } });
+      fireEvent.change(screen.getByTestId("sb-asset-interaction-0-part"), { target: { value: " thumb " } });
+      fireEvent.click(screen.getByTestId("sb-asset-interaction-add"));
+      fireEvent.change(screen.getByTestId("sb-asset-interaction-1-verb"), { target: { value: "point" } });
+      fireEvent.change(screen.getByTestId("sb-asset-interaction-1-part"), { target: { value: "index" } });
+      fireEvent.click(screen.getByTestId("sb-asset-part-add"));
+      fireEvent.change(screen.getByTestId("sb-asset-part-0-name"), { target: { value: "thumb" } });
+      fireEvent.change(screen.getByTestId("sb-asset-part-0-pivot"), { target: { value: "gốc ngón cái" } });
+      fireEvent.click(screen.getByTestId("sb-asset-part-add"));
+      fireEvent.change(screen.getByTestId("sb-asset-part-1-name"), { target: { value: "index" } });
+      fireEvent.change(screen.getByTestId("sb-asset-part-1-pivot"), { target: { value: "khớp ngón trỏ" } });
+      fireEvent.click(screen.getByTestId("sb-asset-dialog-confirm"));
+      await waitFor(() =>
+        expect(add).toHaveBeenCalledWith(
+          "p1",
+          expect.objectContaining({
+            kind: "prop",
+            closest_view: "extreme_close",
+            views: ["front", "three_quarter", "side"],
+            interactions: [
+              { verb: "pinch", target: "AST-DISK-001", part: "thumb" },
+              { verb: "point", target: "", part: "index" },
+            ],
+            articulation: [
+              { part: "thumb", pivot: "gốc ngón cái" },
+              { part: "index", pivot: "khớp ngón trỏ" },
+            ],
+          }),
+        ),
+      );
+
+      const stored = asset("AST-HAND-001", {
+        name: "Hand",
+        kind: "prop",
+        closest_view: "extreme_close",
+        views: ["front", "three_quarter", "side"],
+        interactions: [
+          { verb: "pinch", target: "AST-DISK-001", part: "thumb" },
+          { verb: "point", target: "", part: "index" },
+        ],
+        articulation: [
+          { part: "thumb", pivot: "gốc ngón cái" },
+          { part: "index", pivot: "khớp ngón trỏ" },
+        ],
+      });
+      state = {
+        ...state,
+        assets: { ...state.assets, items: [...state.assets.items, stored] },
+      };
+      cleanup();
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-AST-HAND-001-edit"));
+      await screen.findByTestId("sb-asset-dialog");
+      expect(screen.getByTestId("sb-asset-closest-view")).toHaveValue("extreme_close");
+      expect(screen.getByTestId("sb-asset-view-front")).toBeChecked();
+      expect(screen.getByTestId("sb-asset-view-three_quarter")).toBeChecked();
+      expect(screen.getByTestId("sb-asset-view-side")).toBeChecked();
+      expect(screen.getByTestId("sb-asset-view-back")).not.toBeChecked();
+      expect(screen.getByTestId("sb-asset-interaction-0-verb")).toHaveValue("pinch");
+      expect(screen.getByTestId("sb-asset-interaction-0-target")).toHaveValue("AST-DISK-001");
+      expect(screen.getByTestId("sb-asset-interaction-0-part")).toHaveValue("thumb");
+      expect(screen.getByTestId("sb-asset-interaction-1-verb")).toHaveValue("point");
+      expect(screen.getByTestId("sb-asset-part-0-pivot")).toHaveValue("gốc ngón cái");
+      expect(screen.getByTestId("sb-asset-part-1-name")).toHaveValue("index");
+    });
+
+    it("names the tier by the kind and will not save an asset with no angle", async () => {
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-add"));
+      await screen.findByTestId("sb-asset-dialog");
+      fireEvent.change(screen.getByTestId("sb-asset-name"), { target: { value: "Cup" } });
+      fireEvent.change(screen.getByTestId("sb-asset-concept"), { target: { value: "props.cup" } });
+      const tier = screen.getByTestId("sb-asset-tier");
+      expect(tier).toHaveTextContent("B phụ");
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "prop" } });
+      expect(tier).toHaveTextContent("Trang trí");
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "graphic" } });
+      expect(tier).toHaveTextContent("Phụ trợ");
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "backdrop" } });
+      expect(tier).toHaveTextContent("Xa");
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "prop" } });
+      expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeEnabled();
+      fireEvent.click(screen.getByTestId("sb-asset-view-front"));
+      expect(screen.getByTestId("sb-asset-views-error")).toBeInTheDocument();
+      expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeDisabled();
+    });
+
+    it("keeps a backdrop to one angle", async () => {
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-add"));
+      await screen.findByTestId("sb-asset-dialog");
+      fireEvent.click(screen.getByTestId("sb-asset-view-side"));
+      fireEvent.change(screen.getByTestId("sb-asset-kind"), { target: { value: "backdrop" } });
+      expect(screen.getByTestId("sb-asset-view-front")).toBeChecked();
+      expect(screen.getByTestId("sb-asset-view-side")).not.toBeChecked();
+      fireEvent.click(screen.getByTestId("sb-asset-view-top"));
+      expect(screen.getByTestId("sb-asset-view-top")).toBeChecked();
+      expect(screen.getByTestId("sb-asset-view-front")).not.toBeChecked();
+    });
+
+    it("will not save an interaction without a part or a moving part without a pivot", async () => {
+      renderPage();
+      fireEvent.click(await screen.findByTestId("sb-asset-add"));
+      await screen.findByTestId("sb-asset-dialog");
+      fireEvent.change(screen.getByTestId("sb-asset-name"), { target: { value: "Cup" } });
+      fireEvent.change(screen.getByTestId("sb-asset-concept"), { target: { value: "props.cup" } });
+      fireEvent.click(screen.getByTestId("sb-asset-interaction-add"));
+      expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeDisabled();
+      fireEvent.click(screen.getByTestId("sb-asset-interaction-0-remove"));
+      expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeEnabled();
+      fireEvent.click(screen.getByTestId("sb-asset-part-add"));
+      fireEvent.change(screen.getByTestId("sb-asset-part-0-name"), { target: { value: "lid" } });
+      expect(screen.getByTestId("sb-asset-dialog-confirm")).toBeDisabled();
+    });
+
+    it("shows kind, tier, closest view, computed detail level, interactions by target name, parts and angles", async () => {
+      state = {
+        ...state,
+        assets: {
+          ...state.assets,
+          items: state.assets.items.map((a) =>
+            a.asset_id === "AST-HERO-001"
+              ? {
+                  ...a,
+                  closest_view: "extreme_close" as const,
+                  detail_level: "rich" as const,
+                  views: ["front" as const, "side" as const],
+                  interactions: [{ verb: "grip" as const, target: "AST-DISK-001", part: "thumb" }],
+                  articulation: [{ part: "thumb", pivot: "gốc ngón cái" }],
+                }
+              : a,
+          ),
+        },
+      };
+      renderPage();
+      const row = await screen.findByTestId("sb-asset-AST-HERO-001-kind");
+      expect(row).toHaveTextContent("Nhân vật · A chính · Cận đặc tả · Chi tiết kỹ");
+      expect(screen.getByTestId("sb-asset-AST-HERO-001-views")).toHaveTextContent("Chính diện, Cạnh bên");
+      expect(screen.getByTestId("sb-asset-AST-HERO-001-interactions")).toHaveTextContent("Nắm Disk bằng thumb");
+      expect(screen.getByTestId("sb-asset-AST-HERO-001-parts")).toHaveTextContent("thumb (gốc ngón cái)");
+    });
+
     it("will not delete an asset a shot uses, and asks before deleting one nobody uses", async () => {
       const del = vi.spyOn(apiClient, "deleteStoryboardAsset").mockResolvedValue(state);
       renderPage();
-      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-open"));
-      expect(screen.getByTestId("sb-asset-AST-HERO-001-delete")).toBeDisabled();
+      expect(await screen.findByTestId("sb-asset-AST-HERO-001-delete")).toBeDisabled();
       fireEvent.click(screen.getByTestId("sb-asset-AST-DISK-001-delete"));
       expect(await screen.findByTestId("sb-asset-delete-impact")).toHaveTextContent("Chưa shot nào dùng");
       expect(del).not.toHaveBeenCalled();
@@ -1036,8 +1196,7 @@ describe("StoryboardStepPage", () => {
     it("lets the Creator tick the units of an asset and sends them with the other changes", async () => {
       const edit = vi.spyOn(apiClient, "editStoryboardAsset").mockResolvedValue(state);
       renderPage();
-      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-open"));
-      fireEvent.click(screen.getByTestId("sb-asset-AST-HERO-001-edit"));
+      fireEvent.click(await screen.findByTestId("sb-asset-AST-HERO-001-edit"));
       await screen.findByTestId("sb-asset-dialog");
       expect(screen.getByTestId("sb-asset-unit-VP-001")).toBeChecked();
       expect(screen.getByTestId("sb-asset-unit-VP-002")).not.toBeChecked();
@@ -1241,6 +1400,8 @@ describe("StoryboardStepPage", () => {
             subject_position: "lower_left",
             main_object: "",
             main_object_position: "",
+            subject_angle: "",
+            main_object_angle: "",
             camera_view: "close",
           },
           on_screen_text: [{ text: "Góc nhìn A", target: "AST-HERO-001", style: "callout" }],
@@ -1359,6 +1520,17 @@ describe("StoryboardStepPage", () => {
         expect(await screen.findByTestId("sb-shot-SH-003-fix")).toBeEnabled();
       });
 
+      it("shows the soft closest-view warning without blocking the edit", async () => {
+        const detail = "SH-003: chủ thể quá gần so với cỡ cảnh tối đa của tài sản";
+        withShot003({ problems: [{ check: "m-asset-closest-view", detail }] });
+        renderPage();
+        await openShotsTab();
+        const problems = await screen.findByTestId("sb-shot-SH-003-problems");
+        expect(problems).toHaveAttribute("role", "status");
+        expect(problems).toHaveTextContent(detail);
+        expect(screen.getByTestId("sb-shot-SH-003-edit")).toBeEnabled();
+      });
+
       it("is disabled while assets are missing, like the redraw button", async () => {
         withShot003({ frame: failedFrame, missing_assets: ["AST-DISK-001"] });
         renderPage();
@@ -1377,11 +1549,11 @@ describe("StoryboardStepPage", () => {
           .mockResolvedValue(aiRun({ channel: "manual", status: "waiting", path: fixPath }));
         const preview = {
           before: {
-            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "lower_left", camera_view: "wide" },
+            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "lower_left", subject_angle: "", main_object_angle: "", camera_view: "wide" },
             asset_refs: ["AST-HERO-001"],
           },
           after: {
-            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "upper_right", camera_view: "medium" },
+            composition: { subject: "AST-HERO-001", subject_position: "lower_left", main_object: "AST-OBSERVER-001", main_object_position: "upper_right", subject_angle: "", main_object_angle: "", camera_view: "medium" },
             asset_refs: ["AST-HERO-001"],
           },
           creator_kept: ["SH-003.asset_refs"],

@@ -1,6 +1,9 @@
 /**
  * Preview host for one illustration of the library.
  *
+ * An asset with several viewing angles is previewed as a turnaround sheet: the same component drawn once per
+ * angle, given the angle as its `angle` prop (see ADR-0057).
+ *
  * Bundled ONCE by illustration_preview.mjs; each preview hands the figure in as
  * input props — already-compiled JavaScript for a library drawing, or the name
  * of a built-in kit component — so a preview costs a render, not a webpack build.
@@ -39,7 +42,81 @@ type HostProps = {
   background?: string;
   /** "figure" (default) or "backdrop": a backdrop is drawn in a Scene's layers. */
   kind?: 'figure' | 'backdrop';
+  /**
+   * The asset's viewing angles, in order. Empty: one drawing without an `angle` prop (a library drawing).
+   * One angle: one drawing given that `angle`. Several (figures only): a turnaround sheet, one cell per angle.
+   */
+  views?: string[];
 };
+
+/**
+ * Closed vocabulary of the angle a drawing is seen from, passed to it as the `angle` prop (same table as
+ * `ANGLES` in domain/project_asset.py). See ADR-0057.
+ */
+export const ANGLES = ['front', 'three_quarter', 'side', 'back', 'top'] as const;
+export type Angle = (typeof ANGLES)[number];
+
+/** Side of one square cell of a turnaround sheet. */
+export const SHEET_CELL = 480;
+/** Height of the strip under each cell that carries the angle's name. */
+const SHEET_LABEL_HEIGHT = 44;
+const SHEET_LABEL_FONT_SIZE = 22;
+/** Share of a cell the drawing's `size` takes, as in the single preview. */
+const PREVIEW_FILL = 0.8;
+
+/** Throws when `angle` is not in the closed vocabulary `ANGLES`. */
+function checkAngle(angle: string): Angle {
+  if (!(ANGLES as readonly string[]).includes(angle)) {
+    throw new Error(`angle '${angle}' is not in the closed vocabulary (${ANGLES.join(', ')})`);
+  }
+  return angle as Angle;
+}
+
+/**
+ * Grid of a turnaround sheet of `count` cells: up to three cells fill one row, four make two rows of two, five
+ * make a row of three over a row of two, so the rows stay as even as the count allows.
+ */
+export function sheetGrid(count: number): {columns: number; rows: number; width: number; height: number} {
+  const columns = count <= 3 ? count : Math.ceil(count / 2);
+  const rows = Math.ceil(count / columns);
+  return {columns, rows, width: columns * SHEET_CELL, height: rows * (SHEET_CELL + SHEET_LABEL_HEIGHT)};
+}
+
+/**
+ * Turnaround sheet of one figure: the same component drawn once per angle, each in its own cell with the angle's
+ * name in a small strip under it. A shorter last row is centred.
+ */
+function TurnaroundSheet({Figure, props, background, views}: {
+  Figure: React.ComponentType<Record<string, unknown>>; props: Record<string, unknown>; background: string;
+  views: Angle[];
+}) {
+  const {columns, rows} = sheetGrid(views.length);
+  const ink = luminance(background) > 0.5 ? '#1F2430' : '#F4F6FA';
+  return (
+    <AbsoluteFill style={{backgroundColor: background}}>
+      {views.map((angle, i) => {
+        const row = Math.floor(i / columns);
+        const inRow = row === rows - 1 ? views.length - row * columns : columns;
+        const left = (i % columns) * SHEET_CELL + ((columns - inRow) * SHEET_CELL) / 2;
+        const top = row * (SHEET_CELL + SHEET_LABEL_HEIGHT);
+        return (
+          <div key={angle} style={{position: 'absolute', left, top, width: SHEET_CELL, height: SHEET_CELL + SHEET_LABEL_HEIGHT}}>
+            <div style={{position: 'absolute', left: 0, top: 0, width: SHEET_CELL, height: SHEET_CELL, overflow: 'hidden'}}>
+              <Figure x={SHEET_CELL / 2} y={SHEET_CELL / 2} size={SHEET_CELL * PREVIEW_FILL} {...props} angle={angle} />
+            </div>
+            <div style={{
+              position: 'absolute', left: 0, top: SHEET_CELL, width: SHEET_CELL, height: SHEET_LABEL_HEIGHT,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: LABEL_FONT,
+              fontSize: SHEET_LABEL_FONT_SIZE, fontWeight: 700, color: ink,
+            }}>
+              {angle}
+            </div>
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+}
 
 const MODULES: Record<string, unknown> = {
   react: ReactNS,
@@ -69,7 +146,12 @@ function load(js: string): Record<string, unknown> {
 }
 
 function Preview() {
-  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure'} = getInputProps() as HostProps;
+  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure', views = []} = getInputProps() as HostProps;
+  const angles = views.map(checkAngle);
+  if (kind === 'backdrop' && angles.length > 1) {
+    throw new Error('a backdrop is previewed from one angle only; a turnaround sheet is drawn for figures');
+  }
+  const angleProp = angles.length === 1 ? {angle: angles[0]} : {};
   const builtin = {...(Kit as unknown as Record<string, unknown>), ...(Backdrops as unknown as Record<string, unknown>)};
   const kit = currentKit();
   const exports = js ? load(js) : builtin;
@@ -81,17 +163,24 @@ function Preview() {
     // A loaded drawing's props are unknown to the type system; the style check
     // already required it to take `layer`.
     const backdrop = Figure as React.ComponentType<SceneKit.BackdropInput>;
-    const colors = props as Omit<SceneKit.BackdropInput, 'layer'>;
+    const colors = {...props, ...angleProp} as Omit<SceneKit.BackdropInput, 'layer'>;
     return (
       <LookProvider look={kit.previewLook}>
         <SceneKit.Scene duration={PREVIEW_FRAMES} backdrop={backdrop} backdropProps={colors} />
       </LookProvider>
     );
   }
+  if (angles.length > 1) {
+    return (
+      <LookProvider look={kit.previewLook}>
+        <TurnaroundSheet Figure={Figure} props={props} background={background} views={angles} />
+      </LookProvider>
+    );
+  }
   return (
     <LookProvider look={kit.previewLook}>
       <AbsoluteFill style={{backgroundColor: background}}>
-        <Figure x={PREVIEW_SIZE / 2} y={PREVIEW_SIZE / 2} size={PREVIEW_SIZE * 0.8} {...props} />
+        <Figure x={PREVIEW_SIZE / 2} y={PREVIEW_SIZE / 2} size={PREVIEW_SIZE * PREVIEW_FILL} {...props} {...angleProp} />
       </AbsoluteFill>
     </LookProvider>
   );
@@ -146,6 +235,8 @@ const LABEL_LINE_HEIGHT = 1.15;
 type Placement = {
   asset_id: string; js?: string; name: string; props?: Record<string, unknown>;
   position: FramePosition; tier?: string;
+  /** Angle the drawing is seen from, passed to it as the `angle` prop; absent for a drawing without angles. */
+  angle?: string;
 };
 /** One label: `target` is the `asset_id` of the placement it names; it is drawn at `min_px`, never smaller. */
 type Label = {text: string; min_px: number; target: string; style: LabelStyle};
@@ -280,8 +371,11 @@ function StoryboardFrame() {
     const Figure = (pl.js ? load(pl.js) : (Kit as unknown as Record<string, unknown>))[pl.name] as
       React.ComponentType<Record<string, unknown>> | undefined;
     if (typeof Figure !== 'function') throw new Error(`component '${pl.name}' is not exported`);
+    if (pl.angle !== undefined) checkAngle(pl.angle);
     return Figure;
   });
+  /** A placement's own props plus its `angle`, the same for the measuring pass and the drawn frame. */
+  const figureProps = (pl: Placement) => ({...(pl.props ?? {}), ...(pl.angle !== undefined ? {angle: pl.angle} : {})});
   on_screen_text.forEach((label) => {
     if (!LABEL_STYLES.includes(label.style)) throw new Error(`label style '${label.style}' is not in the closed vocabulary`);
     if (!placements.some((pl) => pl.asset_id === label.target)) {
@@ -324,7 +418,7 @@ function StoryboardFrame() {
   const drawn = laidOut ? placements.map((pl, i) => {
     const Figure = figures[i];
     const {unit, size, frameBox} = laidOut[i];
-    return <Figure key={i} x={frameBox.cx - unit.dx * size} y={frameBox.cy - unit.dy * size} size={size} {...(pl.props ?? {})} />;
+    return <Figure key={i} x={frameBox.cx - unit.dx * size} y={frameBox.cy - unit.dy * size} size={size} {...figureProps(pl)} />;
   }) : null;
 
   const placedBoxes = new Map<string, FrameBox>();
@@ -364,7 +458,7 @@ function StoryboardFrame() {
         const Figure = figures[i];
         return (
           <div key={i} ref={(el) => { probes.current[i] = el; }} style={{position: 'absolute', left: 0, top: 0}}>
-            <Figure x={MEASURE_ANCHOR} y={MEASURE_ANCHOR} size={MEASURE_SIZE} {...(pl.props ?? {})} />
+            <Figure x={MEASURE_ANCHOR} y={MEASURE_ANCHOR} size={MEASURE_SIZE} {...figureProps(pl)} />
           </div>
         );
       })}
@@ -402,8 +496,13 @@ registerRoot(() => (
     fps={30}
     durationInFrames={PREVIEW_FRAMES}
     calculateMetadata={({props}) => {
-      const {kind} = props as HostProps;
-      return kind === 'backdrop' ? BACKDROP_PREVIEW : {width: PREVIEW_SIZE, height: PREVIEW_SIZE};
+      const {kind, views = []} = props as HostProps;
+      if (kind === 'backdrop') return BACKDROP_PREVIEW;
+      if (views.length > 1) {
+        const {width, height} = sheetGrid(views.length);
+        return {width, height};
+      }
+      return {width: PREVIEW_SIZE, height: PREVIEW_SIZE};
     }}
   />
   </>

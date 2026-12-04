@@ -12,7 +12,7 @@ func shotFixBody(comp, assets string) string {
 }
 
 func TestParseShotFixReply(t *testing.T) {
-	approved := map[string]bool{astAstronaut: true, astBlackHole: true}
+	approved := sbApproved(astAstronaut, astBlackHole)
 	comp := `{"subject":"AST-ASTRONAUT-001","subject_position":"lower_left","main_object":"AST-BLACKHOLE-001","main_object_position":"upper_right","camera_view":"wide"}`
 	both := `["AST-ASTRONAUT-001","AST-BLACKHOLE-001"]`
 
@@ -28,6 +28,13 @@ func TestParseShotFixReply(t *testing.T) {
 			shotFixBody(strings.NewReplacer("lower_left", "split_screen", "upper_right", "split_screen", "wide", "comparison").Replace(comp), both),
 			ShotFix{
 				Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "split_left", MainObject: astBlackHole, MainObjectPosition: "split_right", CameraView: "comparison"},
+				AssetRefs:   []string{astAstronaut, astBlackHole},
+			},
+		},
+		"angles among the views are kept": {
+			shotFixBody(strings.Replace(comp, `"camera_view"`, `"subject_angle":"side","main_object_angle":"front","camera_view"`, 1), both),
+			ShotFix{
+				Composition: ShotComposition{Subject: astAstronaut, SubjectPosition: "lower_left", SubjectAngle: "side", MainObject: astBlackHole, MainObjectPosition: "upper_right", MainObjectAngle: "front", CameraView: "wide"},
 				AssetRefs:   []string{astAstronaut, astBlackHole},
 			},
 		},
@@ -61,6 +68,8 @@ func TestParseShotFixReply(t *testing.T) {
 		"placed asset missing from refs": shotFixBody(comp, `["AST-ASTRONAUT-001"]`),
 		"split_screen with one object":   shotFixBody(`{"subject":"AST-ASTRONAUT-001","subject_position":"split_screen","main_object":"","main_object_position":"","camera_view":"comparison"}`, `["AST-ASTRONAUT-001"]`),
 		"no subject":                     shotFixBody(strings.Replace(comp, `"subject":"AST-ASTRONAUT-001"`, `"subject":""`, 1), both),
+		"subject angle not in its views": shotFixBody(strings.Replace(comp, `"camera_view"`, `"subject_angle":"back","camera_view"`, 1), both),
+		"main angle not in its views":    shotFixBody(strings.Replace(comp, `"camera_view"`, `"main_object_angle":"side","camera_view"`, 1), both),
 	}
 	for name, raw := range refused {
 		if _, err := ParseShotFixReply([]byte(raw), approved); !errors.Is(err, ErrUnreadableReply) {
@@ -125,5 +134,20 @@ func TestApplyShotFix(t *testing.T) {
 		if !reflect.DeepEqual(kept, c.wantKept) {
 			t.Errorf("%s: kept Creator fields %v, want %v", name, kept, c.wantKept)
 		}
+	}
+}
+
+func TestApplyShotFix_KeepsTheAnglesOfTheFix(t *testing.T) {
+	stored := sbShot("SH-001", "b1.1")
+	fix := ShotFix{Composition: stored.Composition, AssetRefs: stored.AssetRefs}
+	fix.Composition.SubjectAngle, fix.Composition.MainObjectAngle = "side", "front"
+	got, _, err := ApplyShotFix(stored, fix, nil)
+	if err != nil || got.Composition.SubjectAngle != "side" || got.Composition.MainObjectAngle != "front" {
+		t.Errorf("both angles of the fix are stored: %+v %v", got.Composition, err)
+	}
+	stored.Composition.SubjectAngle = "front"
+	kept, creator, err := ApplyShotFix(stored, fix, []string{"SH-001.composition"})
+	if err != nil || kept.Composition.SubjectAngle != "front" || len(creator) != 1 {
+		t.Errorf("a composition the Creator wrote keeps its angle: %+v %v %v", kept.Composition, creator, err)
 	}
 }

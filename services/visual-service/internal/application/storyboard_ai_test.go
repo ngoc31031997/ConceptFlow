@@ -15,7 +15,7 @@ func assetJSON(sameAs, concept, name, kind, tier string, units ...string) string
 	if len(units) > 0 {
 		us = `["` + strings.Join(units, `","`) + `"]`
 	}
-	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"kind":%q,"tier":%q,"base_illustration_id":"","units":%s}`,
+	return fmt.Sprintf(`{"same_as":%q,"concept_id":%q,"name":%q,"kind":%q,"tier":%q,"closest_view":"medium","interactions":[],"views":["front"],"base_illustration_id":"","units":%s}`,
 		sameAs, concept, name, kind, tier, us)
 }
 
@@ -33,7 +33,7 @@ func TestStoryboardAI_TheAssetListIsCreatedFromAReplyWithoutDetailAndKeepsWhatTh
 	f := newSbFixture(t)
 	f.rendering.library = []LibraryDrawing{{ID: "lib1", Kind: "figure", Name: "Nguoi", Tags: []string{"người"}, DetailLevel: "rich"}}
 	f.queue(domain.PromptRoleStoryboardAssets, assetsReply(
-		assetJSON("", "astro", "Astro", "figure", "hero", "VP-001", "VP-002"),
+		assetJSON("", "astro", "Astro", "character", "hero", "VP-001", "VP-002"),
 		assetJSON("", "", "Space", "backdrop", "background", "VP-001")))
 	st := f.must(f.desk.GenerateAssets(f.ctx, project, "ít thôi"))
 	if len(st.Assets.Items) != 2 || st.Assets.Items[0].AssetID != "AST-ASTRO-001" || st.Assets.Approved {
@@ -62,7 +62,7 @@ func TestStoryboardAI_TheAssetListIsCreatedFromAReplyWithoutDetailAndKeepsWhatTh
 	f.must(f.desk.EditAsset(f.ctx, project, "AST-ASTRO-001", jfields(t, map[string]any{"units": []string{"VP-003"}})))
 	f.rendering.updated = nil
 	f.queue(domain.PromptRoleStoryboardAssets, assetsReply(
-		assetJSON("AST-ASTRO-001", "astro", "Astro", "figure", "hero", "VP-001"),
+		assetJSON("AST-ASTRO-001", "astro", "Astro", "character", "hero", "VP-001"),
 		assetJSON("AST-SPACE-001", "", "Space", "backdrop", "background", "VP-001")))
 	st = f.must(f.desk.GenerateAssets(f.ctx, project, ""))
 	if got := st.Assets.Items[0]; len(got.Units) != 1 || got.Units[0] != "VP-003" {
@@ -78,13 +78,13 @@ func TestStoryboardAI_TheAssetListIsCreatedFromAReplyWithoutDetailAndKeepsWhatTh
 
 func TestStoryboardAI_AnAssetReplyThatDoesNotFitChangesNothing(t *testing.T) {
 	cases := map[string]string{
-		"concept outside the rules":     assetsReply(assetJSON("", "ghost", "Astro", "figure", "hero")),
-		"unit outside the plan":         assetsReply(assetJSON("", "astro", "Astro", "figure", "hero", "VP-099")),
-		"name not PascalCase":           assetsReply(assetJSON("", "astro", "astro x", "figure", "hero")),
+		"concept outside the rules":     assetsReply(assetJSON("", "ghost", "Astro", "character", "hero")),
+		"unit outside the plan":         assetsReply(assetJSON("", "astro", "Astro", "character", "hero", "VP-099")),
+		"name not PascalCase":           assetsReply(assetJSON("", "astro", "astro x", "character", "hero")),
 		"kind outside the vocabulary":   assetsReply(assetJSON("", "astro", "Astro", "monster", "hero")),
-		"same_as of an unknown asset":   assetsReply(assetJSON("AST-GHOST-001", "astro", "Astro", "figure", "hero")),
-		"base illustration not in lib":  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "figure", "hero")), `"base_illustration_id":""`, `"base_illustration_id":"lib9"`, 1),
-		"a detail key":                  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "figure", "hero")), `"units"`, `"portrayal":"p","units"`, 1),
+		"same_as of an unknown asset":   assetsReply(assetJSON("AST-GHOST-001", "astro", "Astro", "character", "hero")),
+		"base illustration not in lib":  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "character", "hero")), `"base_illustration_id":""`, `"base_illustration_id":"lib9"`, 1),
+		"a detail key":                  strings.Replace(assetsReply(assetJSON("", "astro", "Astro", "character", "hero")), `"units"`, `"portrayal":"p","units"`, 1),
 		"not JSON the writer may write": `{"assets":[],"x":1}`,
 	}
 	for name, reply := range cases {
@@ -117,7 +117,7 @@ func TestStoryboardAI_AnAssetShotsUseCannotBeLeftOutOfTheList(t *testing.T) {
 func TestStoryboardAI_ALeftOutAssetNothingUsesIsDeleted(t *testing.T) {
 	f := newSbFixture(t)
 	f.approvedAssets()
-	f.queue(domain.PromptRoleStoryboardAssets, assetsReply(assetJSON("AST-ASTRO-001", "astro", "Astro", "figure", "hero")))
+	f.queue(domain.PromptRoleStoryboardAssets, assetsReply(assetJSON("AST-ASTRO-001", "astro", "Astro", "character", "hero")))
 	st := f.must(f.desk.GenerateAssets(f.ctx, project, ""))
 	if len(st.Assets.Items) != 1 || len(f.rendering.deleted) != 1 || f.rendering.deleted[0] != "AST-SPACE-001" {
 		t.Errorf("assets %d deleted %v", len(st.Assets.Items), f.rendering.deleted)
@@ -535,7 +535,7 @@ func TestStoryboardAI_ARefusalOfRenderingWhenLockingSurfaces(t *testing.T) {
 func (f *sbFixture) listedAssets() {
 	f.t.Helper()
 	f.queue(domain.PromptRoleStoryboardAssets, assetsReply(
-		assetJSON("", "astro", "Astro", "figure", "hero", "VP-001", "VP-002"),
+		assetJSON("", "astro", "Astro", "character", "hero", "VP-001", "VP-002"),
 		assetJSON("", "", "Space", "backdrop", "background", "VP-002")))
 	f.must(f.desk.GenerateAssets(f.ctx, project, ""))
 	f.llm.calls = nil
@@ -688,7 +688,7 @@ func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesB
 		t.Fatalf("one turn per asset in list order: %d calls", len(f.llm.calls))
 	}
 	second := f.llm.calls[1].System
-	if !strings.Contains(second, "Astro · figure · hero · màu: ink") {
+	if !strings.Contains(second, "Astro · character · hero · màu: ink") {
 		t.Error("the second asset reads the colours of the first")
 	}
 	if strings.Contains(second, "nhân vật") {

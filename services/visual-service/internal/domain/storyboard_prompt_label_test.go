@@ -42,11 +42,11 @@ func fillTemplate(t *testing.T, sample string, values ...string) string {
 func TestShotWritingTemplateParsesWithTheShotsParser(t *testing.T) {
 	sample := templateJSON(t, PromptRoleStoryboardUnit, `{"shots":`)
 	filled := fillTemplate(t, sample,
-		`"b2.1"`, `"so sánh"`, `"`+astAstronaut+`"`, `"lower_left"`, `"wide"`, `"hai cảnh"`,
+		`"b2.1"`, `"so sánh"`, `"`+astAstronaut+`"`, `"lower_left"`, `"front"`, `"wide"`, `"hai cảnh"`,
 		`"Phi hành gia"`, `"`+astAstronaut+`"`, `"sign"`, `"`+astAstronaut+`"`)
 	shots, err := ParseShotsReply([]byte(filled), ShotsReplyContext{
 		UnitRefs:       []string{"b2.1"},
-		ApprovedAssets: map[string]bool{astAstronaut: true},
+		ApprovedAssets: sbApproved(astAstronaut),
 		Typography:     Typography{Labels: Labels{MaxWords: 3}},
 	})
 	if err != nil {
@@ -61,14 +61,55 @@ func TestShotWritingTemplateParsesWithTheShotsParser(t *testing.T) {
 func TestFindingFixTemplateParsesWithTheFixParser(t *testing.T) {
 	sample := templateJSON(t, PromptRoleStoryboardFindingFix, `{"shot_purpose"`)
 	filled := fillTemplate(t, sample,
-		`"so sánh"`, `"`+astAstronaut+`"`, `"lower_left"`, `"wide"`, `"hai cảnh"`,
+		`"so sánh"`, `"`+astAstronaut+`"`, `"lower_left"`, `"front"`, `"wide"`, `"hai cảnh"`,
 		`"Phi hành gia"`, `"`+astAstronaut+`"`, `"sign"`, `"`+astAstronaut+`"`)
-	fix, err := ParseFindingFixReply([]byte(filled), map[string]bool{astAstronaut: true})
+	fix, err := ParseFindingFixReply([]byte(filled), sbApproved(astAstronaut))
 	if err != nil {
 		t.Fatalf("the template with a valid shot is refused: %v", err)
 	}
 	want := []ShotLabel{{Text: "Phi hành gia", Target: astAstronaut, Style: LabelStyleSign}}
 	if !reflect.DeepEqual(fix.OnScreenText, want) {
 		t.Errorf("labels %+v, want %+v", fix.OnScreenText, want)
+	}
+}
+
+func TestAssetListTemplateParsesWithTheAssetsParser(t *testing.T) {
+	sample := templateJSON(t, PromptRoleStoryboardAssets, `{"assets":`)
+	filled := fillTemplate(t, sample, `"astronaut"`, `"Astronaut"`, `""`, `"thumb"`)
+	got, err := ParseAssetsReply([]byte(filled), AssetsReplyContext{
+		ConceptIDs: map[string]bool{"astronaut": true},
+		PlanUnits:  map[string]bool{"VP-001": true, "VP-002": true},
+	})
+	if err != nil {
+		t.Fatalf("the template with valid values is refused: %v", err)
+	}
+	if len(got) != 1 || got[0].ClosestView != ShotSizeMedium || got[0].Interactions[0].Part != "thumb" || !reflect.DeepEqual(got[0].Views, []string{"front"}) {
+		t.Errorf("the template keys are read: %+v", got)
+	}
+}
+
+func TestAssetDetailTemplateParsesWithTheDetailParser(t *testing.T) {
+	sample := templateJSON(t, PromptRoleStoryboardAssetDetail, `{"detail":`)
+	filled := fillTemplate(t, sample, `"nhỏ bé"`, `"anh hùng"`, `"ink"`, `"ngước nhìn"`, `"thumb"`, `"gốc ngón cái"`)
+	d, err := ParseAssetDetailReply([]byte(filled), map[string]bool{"ink": true})
+	if err != nil {
+		t.Fatalf("the template with valid values is refused: %v", err)
+	}
+	want := []AssetArticulation{{Part: "thumb", Pivot: "gốc ngón cái"}}
+	if !reflect.DeepEqual(d.Articulation, want) {
+		t.Errorf("articulation %+v, want %+v", d.Articulation, want)
+	}
+}
+
+func TestShotFixTemplateParsesWithTheShotFixParser(t *testing.T) {
+	sample := templateJSON(t, PromptRoleStoryboardShotFix, `{"composition":`)
+	filled := fillTemplate(t, sample,
+		`"`+astAstronaut+`"`, `"lower_left"`, `"front"`, `"wide"`, `"`+astAstronaut+`"`)
+	fix, err := ParseShotFixReply([]byte(filled), sbApproved(astAstronaut))
+	if err != nil {
+		t.Fatalf("the template with a valid layout is refused: %v", err)
+	}
+	if fix.Composition.SubjectAngle != "front" {
+		t.Errorf("subject_angle is read: %+v", fix.Composition)
 	}
 }

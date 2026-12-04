@@ -263,14 +263,14 @@ class FakePreview:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.calls = result, error, []
 
-    def run(self, kit, name, code, props, gif, kind, tier):
-        self.calls.append((kit, name, code, props, gif, kind, tier))
+    def run(self, kit, name, code, props, gif, kind, detail, views=(), parts=()):
+        self.calls.append((kit, name, code, props, gif, kind, detail, views, parts))
         if self.error:
             raise self.error
         return self.result
 
 
-async def test_the_renderer_decodes_the_images_and_passes_kind_and_tier():
+async def test_the_renderer_decodes_the_images_and_passes_kind_and_detail():
     result = IllustrationPreview(
         True,
         png=base64.b64encode(b"PNG").decode(),
@@ -279,19 +279,26 @@ async def test_the_renderer_decodes_the_images_and_passes_kind_and_tier():
     )
     fake = FakePreview(result)
     out = await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(
-        phatsang_kit(), "Bus", "code", "backdrop", "hero"
+        phatsang_kit(), "Bus", "code", "backdrop", "rich"
     )
     assert out.ok and out.png == b"PNG" and out.gif == b"GIF" and out.warnings[0].line == 4
-    assert fake.calls[0][1:] == ("Bus", "code", None, True, "backdrop", "hero")
+    assert fake.calls[0][1:] == ("Bus", "code", None, True, "backdrop", "rich", (), ())
 
 
 async def test_the_renderer_reports_rejected_code_and_an_unavailable_engine():
     rejected = IllustrationPreview(False, diagnostics=[{"message": "TS2304", "line": 3}])
     out = await InProcessIllustrationRenderer(FakePreview(rejected), asyncio.Semaphore(1)).render(
-        phatsang_kit(), "Bus", "code", "figure", "support"
+        phatsang_kit(), "Bus", "code", "figure", "medium"
     )
     assert not out.ok and out.diagnostics[0].line == 3
     with pytest.raises(RendererUnavailableError, match="dựng xem trước"):
         await InProcessIllustrationRenderer(
             FakePreview(error=IllustrationPreviewError("node chết")), asyncio.Semaphore(1)
-        ).render(phatsang_kit(), "Bus", "code", "figure", "support")
+        ).render(phatsang_kit(), "Bus", "code", "figure", "medium")
+
+
+async def test_the_renderer_passes_the_asset_views_and_parts_to_the_preview():
+    fake = FakePreview(IllustrationPreview(True, png=base64.b64encode(b"PNG").decode()))
+    await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(
+        phatsang_kit(), "Hand", "code", "figure", "medium", ("front", "side", "back"), ("thumb",))
+    assert fake.calls[0][-2:] == (("front", "side", "back"), ("thumb",))

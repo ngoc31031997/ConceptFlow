@@ -222,7 +222,7 @@ async def test_try_renders_without_saving_and_returns_base64_with_warnings():
         and base64.b64decode(body["png"]).startswith(b"PNG:Bus")
         and body["warnings"] == []
     )
-    assert env.rend.last["kind"] == "backdrop" and env.rend.last["tier"] == "background"
+    assert env.rend.last["kind"] == "backdrop" and env.rend.last["detail"] == "silhouette"
     assert len(env.repo.rows) == len(builtin_illustrations())
     assert (
         await env.client.post("/v1/illustration-tries", json={"name": "bad name", "code": "x", "ref_id": REF})

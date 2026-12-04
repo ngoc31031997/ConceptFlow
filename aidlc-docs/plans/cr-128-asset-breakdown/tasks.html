@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-128: Bảng phân rã tài sản theo quy trình studio</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-128: Bảng phân rã tài sản theo quy trình studio",
+  "summary": "Tài sản storyboard có đủ thông tin như bảng phân rã tài sản của studio: loại (character/prop/graphic/backdrop), hạng (giữ hero/support/background, nhãn theo loại), cỡ cảnh gần nhất 5 mức, thao tác (interactions), bộ phận cử động (articulation), tư thế và góc nhìn (views). Mức chi tiết khi vẽ = mức cao hơn giữa hạng và cỡ cảnh; bộ vẽ dựng <Part> cho từng bộ phận và prop angle cho từng góc; ảnh xem trước thành bảng turnaround; shot chọn góc (sai góc là lỗi cứng) và được cảnh báo mềm khi đưa tài sản vào gần hơn cỡ cảnh của nó. Bắt đầu SAU khi CR-127 đã giao (cùng sửa migration rendering).",
+  "branch": "feature/cr-128-asset-breakdown",
+  "created": "2026-12-02",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "ADR-0057 và hợp đồng storyboard-v1",
+      "service": "docs",
+      "goal": "ADR-0057 ghi đủ các quyết định đã chốt; storyboard-v1.md mô tả đúng dạng tài sản và shot mới, để các task code theo đúng tài liệu, không tự suy diễn.",
+      "steps": [
+        "Kiểm trước: CR-127 đã merge vào main và nhánh này tách từ main sau đó; số ADR tiếp theo là 0057 (0056 thuộc CR-127) — nếu khác thì dừng và báo.",
+        "Viết aidlc-docs/decisions/ADR-0057-asset-breakdown-shot-size-interaction-views.md: bối cảnh (bàn tay vai phụ nhưng cận cảnh và cầm nắm bị vẽ găng liền khối; tier đang quyết định cả cỡ hình lẫn mức chi tiết); quyết định: (1) kind ∈ character|prop|graphic|backdrop, ánh xạ sang bộ vẽ figure/backdrop ở rendering, thư viện hình giữ figure/backdrop; (2) tier giữ hero|support|background, chỉ quyết định cỡ hình trong khung, nhãn theo loại (nhân vật A/B/C, đạo cụ hero/phụ/trang trí, graphic chính/phụ/phụ trợ, nền chính/phụ/xa); (3) closest_view ∈ extreme_close|close|medium|wide|extreme_wide theo diện tích chiếm màn hình; (4) mức chi tiết = max(theo hạng, theo cỡ cảnh): extreme_close/close→rich, medium/wide→medium, extreme_wide→silhouette, extreme_close thêm yêu cầu chi tiết bề mặt cho bộ phận được cận; (5) interactions [{verb,target,part}], verb ∈ grip|pinch|press|turn|insert|lift|pull|push|open|close|point|carry, target là asset_id của cùng dự án hoặc \"\"; (6) articulation [{part,pivot}] do pha 2 viết, mỗi mục một <Part>; (7) views ⊆ front|three_quarter|side|back|top, không rỗng, component nhận prop angle; xem trước là bảng turnaround; (8) composition của shot có subject_angle/main_object_angle, góc ngoài views là lỗi cứng; (9) cảnh báo mềm khi diện tích ước lượng từ camera_view + tier (bảng CAMERA_SCALE) vượt closest_view; (10) xung đột với phong cách đã chốt: pha 2 giữ phong cách nhưng ghi bộ phận tối thiểu cho thao tác; (11) dữ liệu cũ: backdrop giữ, figure→prop rồi backfill character theo danh sách nhân vật của Ngôn ngữ hình ảnh, closest_view theo hạng (hero→close, support→medium, background→wide), interactions/articulation rỗng, views [front], không vẽ lại. Hệ quả và rủi ro (lượt vẽ dài hơn, giới hạn số hình con khi nhiều góc).",
+        "Thêm dòng ADR-0057 vào aidlc-docs/decisions/README.md.",
+        "docs/contracts/storyboard-v1.md: cập nhật khối JSON ProjectAsset (kind mới, closest_view, interactions, views, articulation, detail_level do máy tính và trả về); mục Chi tiết: phần khung gồm thêm closest_view, interactions, views; phần chi tiết gồm thêm articulation; danh sách trường mà sửa thì đưa tài sản về planned; route POST …/assets thêm trường; lỗi 400 cho verb lạ, view lạ, views rỗng, target không phải tài sản của dự án; composition của khung/shot thêm subject_angle, main_object_angle và lỗi 400 khi góc không có trong views của tài sản; ảnh xem trước tài sản là bảng turnaround.",
+        "docs/contracts/README.md: dẫn ADR-0057 ở dòng bước 11."
+      ],
+      "files": [
+        "aidlc-docs/decisions/ADR-0057-asset-breakdown-shot-size-interaction-views.md",
+        "aidlc-docs/decisions/README.md",
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "ADR-0057 ghi đủ 11 quyết định ở trên, khớp từng giá trị từ vựng đóng",
+        "storyboard-v1.md không còn mô tả kind chỉ có figure|backdrop, và có đủ trường mới, lỗi mới, subject_angle/main_object_angle",
+        "Không có số CR trong phần mô tả hành vi của hợp đồng (chỉ dẫn ADR)"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Tài liệu nhưng phải chuyển nhiều quyết định thiết kế thành hợp đồng chính xác mà mọi task sau dựa vào.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "ADR-0057 + storyboard-v1 cập nhật; dòng 409 hạng (background tính như support) để T4/T6 đối chiếu"
+    },
+    {
+      "id": "T2",
+      "title": "Soạn câu chữ 4 prompt để Creator duyệt",
+      "service": "docs",
+      "goal": "Có bản nháp câu chữ thay đổi của 4 prompt (storyboard_assets, storyboard_asset_detail, prompt viết shot của bước 11, illustration_drawer.txt cùng khối yêu cầu dựng thay cho _TIER_TEXT) trong prompt-wording.md; KHÔNG sửa seed nào. Creator duyệt trong chat trước khi T5 và T8 chạy.",
+      "steps": [
+        "Đọc nguyên văn hiện tại: storyboardAssetsVI và storyboardAssetDetailVI cùng prompt viết shot trong services/visual-service/internal/domain/storyboard_prompt_seeds.go; services/rendering/domain/system_prompts/illustration_drawer.txt; _TIER_TEXT/_TIER_SUPPORT_TEXT trong services/rendering/domain/drawer_prompts.py; describe_for_drawing trong services/rendering/domain/project_asset.py.",
+        "storyboard_assets (pha 1): định nghĩa kind 4 giá trị (character, prop, graphic, backdrop) kèm cách phân biệt; tier theo vai TRONG VIDEO NÀY, nhãn theo loại; closest_view 5 mức theo diện tích tài sản chiếm màn hình ở shot gần nhất mà các unit cần; interactions (verb từ bộ từ đóng, target là tên tài sản khác trong danh sách, part); views (góc cần có để diễn các unit, ít nhất một). Cập nhật mẫu JSON đầu ra.",
+        "storyboard_asset_detail (pha 2): đầu vào hiển thị kind, tier, closest_view, interactions, views; trường mới articulation [{part,pivot}] đủ cho mọi interactions; expressions phải liệt kê đủ tư thế mỗi thao tác cần; luật: giữ cách vẽ đã chốt của mục khái niệm, nhưng khi cách vẽ đó làm mất bộ phận cần cho thao tác thì ghi rõ bộ phận tối thiểu (ví dụ ngón cái tách khỏi khối ngón) vẫn trong phong cách. Cập nhật mẫu JSON.",
+        "Prompt viết shot: danh sách tài sản đầu vào có views và closest_view; composition thêm subject_angle, main_object_angle (chỉ chọn trong views của tài sản); nhắc không đưa tài sản vào gần hơn closest_view của nó.",
+        "Bộ vẽ: thay {{tier}} bằng khối {{build}} (tên biến chốt cùng T5) gồm: mức chi tiết tính ra (số hình con, gradient), hướng dẫn theo loại (character dựng <Rig>/<Bone>; prop dùng vật liệu, <Mechanism>/<Part> khi có bộ phận chạy; graphic phẳng, chính xác, không mặt; backdrop giữ như cũ), danh sách articulation thành <Part> có tên, prop angle với đúng các góc trong views, yêu cầu chi tiết bề mặt cho extreme_close; sửa câu tự soát cuối file cho khớp. Không đưa số cứng hay ca chủ đề vào luật ngoài các khoảng của mức chi tiết đã có.",
+        "Ghi tất cả vào aidlc-docs/plans/cr-128-asset-breakdown/prompt-wording.md dạng trước/sau theo từng prompt, rồi dừng: báo Creator duyệt."
+      ],
+      "files": [
+        "aidlc-docs/plans/cr-128-asset-breakdown/prompt-wording.md"
+      ],
+      "acceptance": [
+        "prompt-wording.md có đủ 4 prompt, mỗi prompt có câu chữ trước và sau nguyên văn",
+        "Không file seed hay code nào bị sửa",
+        "Creator đã trả lời duyệt (hoặc sửa) trong chat trước khi T5, T8 bắt đầu"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Câu chữ prompt AI quyết định chất lượng vẽ và phải nhất quán qua 4 prompt; theo luật phải để Creator duyệt trước khi sửa seed.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "Creator duyệt 2026-12-02; Q2 tên bộ phận ASCII tiếng Anh, Q3 {{build}}, Q4 <Mechanism> trong <Bone>, Q5 giữ câu phông nền một góc, Q6 giữ không mặt ở mức dáng"
+    },
+    {
+      "id": "T3",
+      "title": "rendering: mô hình tài sản, migration, HTTP",
+      "service": "rendering",
+      "goal": "ProjectAsset của rendering lưu và kiểm đủ trường mới, tính detail_level và draw kind, migration chuyển dữ liệu cũ đúng luật ADR-0057, HTTP nhận và trả trường mới.",
+      "steps": [
+        "domain/project_asset.py: kind ∈ character|prop|graphic|backdrop; thêm closest_view, interactions (dataclass verb/target/part), views, articulation (part/pivot); kiểm từ vựng đóng, views không rỗng và không trùng, target rỗng hoặc là asset_id khác của cùng dự án (kiểm ở application khi có danh sách), lỗi tiếng Việt.",
+        "Hàm thuần: draw_kind(kind) → IllustrationKind (backdrop→BACKDROP, còn lại FIGURE); detail_for_asset(tier, closest_view) = max của detail_for_tier và mức theo cỡ cảnh; đặt cạnh detail_for_tier trong domain/illustration.py hoặc project_asset.py, không lặp bảng.",
+        "Sửa các trường khung/chi tiết mới của tài sản drawn/approved đưa về planned như các trường hiện có (_EDIT fields dòng ~114).",
+        "describe_for_drawing: thay dòng hạng bằng các dòng loại, hạng, cỡ cảnh, thao tác, bộ phận cử động, góc cần có (câu chữ cuối cùng do T5 thay theo bản đã duyệt; ở đây chỉ dựng dữ liệu, không bịa câu prompt mới).",
+        "adapters/persistence/db.py: migration thêm cột closest_view, interactions (jsonb), views (jsonb), articulation (jsonb); đổi kind 'figure'→'prop'; closest_view theo tier; views ['front']; giữ nguyên status, code, version. Migration chạy lặp lại không đổi gì thêm. Theo đúng cách đánh số migration hiện có (sau migration của CR-127).",
+        "Repository đọc/ghi trường mới; adapters/http/project_assets.py nhận và trả trường mới cùng detail_level; to_library dùng draw_kind; base_illustration_id kiểm cùng draw_kind.",
+        "Test domain, repository, HTTP cho mỗi luật kiểm, migration dữ liệu cũ và tính detail_level (bảng 3 hạng × 5 cỡ cảnh)."
+      ],
+      "files": [
+        "services/rendering/domain/project_asset.py",
+        "services/rendering/domain/illustration.py",
+        "services/rendering/adapters/persistence/db.py",
+        "services/rendering/adapters/persistence/project_asset_repository.py",
+        "services/rendering/adapters/http/project_assets.py",
+        "services/rendering/application/project_assets.py",
+        "services/rendering/tests/domain/test_project_asset.py",
+        "services/rendering/tests/adapters/test_project_asset_http.py",
+        "services/rendering/tests/adapters/test_project_asset_repository.py"
+      ],
+      "acceptance": [
+        "pytest của rendering qua; có test cho đủ 15 ô hạng × cỡ cảnh",
+        "Migration trên DB có dữ liệu cũ: figure→prop, closest_view theo tier, views ['front'], status/code/version không đổi; chạy lần hai không đổi gì",
+        "API trả detail_level và từ chối verb/view lạ, views rỗng, target lạ bằng 400 tiếng Việt"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Migration dữ liệu thật của Creator và đổi giá trị kind đang dùng ở nhiều nơi; cần cẩn thận để không mất trạng thái tài sản.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "748 pass; describe_for_drawing + truyền detail_level cho bộ vẽ để T5; volume test chưa xoá (bị chặn quyền)"
+    },
+    {
+      "id": "T4",
+      "title": "rendering: xem trước turnaround và góc trong khung shot",
+      "service": "rendering",
+      "goal": "Ảnh xem trước tài sản là bảng turnaround (mỗi góc trong views một ô, có nhãn góc); khung shot truyền prop angle cho từng tài sản và từ chối góc không có trong views.",
+      "steps": [
+        "remotion_project/src/illustration-preview/host.tsx và illustration_preview.mjs: chế độ sheet dựng cùng component nhiều lần với angle khác nhau, xếp lưới đều, nhãn góc nhỏ dưới mỗi ô; placement nhận angle và truyền thành prop angle.",
+        "application/preview_illustration.py và adapters/rendering/library_renderer.py: truyền views để dựng sheet; một góc thì giữ ảnh đơn như cũ.",
+        "domain/storyboard.py, application/storyboard.py (_preview_spec) và adapters/http/storyboard.py: placement có angle (mặc định góc đầu tiên trong views); góc ngoài views → lỗi 400 tiếng Việt.",
+        "Dùng graphify affected để tìm mọi chỗ khác dựng tài sản từ shot (bản chốt, bàn giao sang bước sau) và truyền angle ở đó; nếu có chỗ nằm ngoài rendering thì dừng và báo, không tự mở rộng phạm vi.",
+        "Test: sheet nhiều góc, placement có/không angle, góc sai; kit_tests nếu host có test."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/illustration-preview/host.tsx",
+        "services/rendering/remotion_project/illustration_preview.mjs",
+        "services/rendering/application/preview_illustration.py",
+        "services/rendering/adapters/rendering/library_renderer.py",
+        "services/rendering/adapters/rendering/illustration_previewer.py",
+        "services/rendering/domain/storyboard.py",
+        "services/rendering/application/storyboard.py",
+        "services/rendering/adapters/http/storyboard.py",
+        "services/rendering/tests/**"
+      ],
+      "acceptance": [
+        "Tài sản views [front, side, back] cho ảnh xem trước 3 ô có nhãn; tài sản một góc cho ảnh như trước",
+        "Khung shot với subject_angle 'side' dựng component với angle='side'; góc không có trong views trả 400",
+        "pytest rendering và tsc của remotion_project qua"
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "difficulty": 4,
+      "reason": "Đụng bộ dựng Remotion, đường dựng khung shot và có thể cả bàn giao sang bước sau.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "726 pass, tsc + kit 30 pass; nền nhiều góc chỉ xem trước góc đầu (khớp Q5)"
+    },
+    {
+      "id": "T5",
+      "title": "rendering: bộ vẽ theo khối yêu cầu dựng và bộ kiểm hình",
+      "service": "rendering",
+      "goal": "Bộ vẽ nhận khối yêu cầu dựng (mức chi tiết tính ra, hướng dẫn theo loại, articulation, angle theo views) đúng câu chữ Creator đã duyệt ở T2; bộ kiểm hình kiểm theo mức chi tiết tính ra, đủ <Part> cho articulation và prop angle xử lý đủ các góc.",
+      "steps": [
+        "Chỉ bắt đầu khi Creator đã duyệt prompt-wording.md (T2); nếu chưa thì dừng.",
+        "domain/drawer_prompts.py: thay tier_instruction bằng hàm dựng khối yêu cầu từ (kind, detail_level, closest_view, articulation, views) theo câu chữ đã duyệt; FIGURE_VARIABLES đổi biến tier thành biến đã chốt; giữ tier_or_support chỉ nơi còn cần.",
+        "domain/system_prompts/illustration_drawer.txt: sửa theo bản đã duyệt (biến mới, câu tự soát).",
+        "domain/project_asset.py describe_for_drawing: dùng câu chữ đã duyệt cho các dòng loại, cỡ cảnh, thao tác, bộ phận, góc.",
+        "domain/illustration_style.py: check_style nhận detail level thay cho tier (SHAPE_RANGE, MAX_GRADIENTS theo mức), articulation (đếm <Part> ≥ số mục, báo tên bộ phận thiếu nếu đọc được tên), views (component có prop angle và nhắc tới từng giá trị góc khi views > 1); luật mới có mã riêng, thông báo tiếng Việt.",
+        "application/illustration_drawer.py, adapters/http/check_server.py: truyền yêu cầu dựng của tài sản thay cho tier; vẽ hình thư viện không gắn tài sản giữ hành vi hiện có (tier_for_detail).",
+        "Cập nhật tests/illustration_fakes.py và test bộ vẽ, bộ kiểm hình, prompt (AI giả lập, không gọi model thật)."
+      ],
+      "files": [
+        "services/rendering/domain/drawer_prompts.py",
+        "services/rendering/domain/system_prompts/illustration_drawer.txt",
+        "services/rendering/domain/project_asset.py",
+        "services/rendering/domain/illustration_style.py",
+        "services/rendering/application/illustration_drawer.py",
+        "services/rendering/adapters/http/check_server.py",
+        "services/rendering/tests/illustration_fakes.py",
+        "services/rendering/tests/domain/test_illustration_style.py",
+        "services/rendering/tests/domain/test_drawer_prompts.py",
+        "services/rendering/tests/application/test_illustration_drawer.py"
+      ],
+      "acceptance": [
+        "Câu chữ trong seed và khối yêu cầu dựng trùng từng chữ với bản Creator đã duyệt",
+        "AttackHand (prop, support, close, articulation 2 mục, views 2 góc) cho khối yêu cầu mức rich, 2 <Part>, angle 2 góc; hình thiếu <Part> hoặc thiếu góc bị báo lỗi",
+        "Hình thư viện vẽ độc lập vẫn kiểm như trước; pytest rendering qua"
+      ],
+      "depends_on": [
+        "T2",
+        "T4"
+      ],
+      "difficulty": 4,
+      "reason": "Logic prompt AI và luật kiểm tĩnh trên code TSX do AI viết; đặt sau T4 vì cùng đụng project_asset.py và luồng preview.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "783 pass; luật P1 (Part) G1 (angle); target đã xoá → 400 khi draw-prompt"
+    },
+    {
+      "id": "T6",
+      "title": "visual-service domain: tài sản và composition mới",
+      "service": "visual-service",
+      "goal": "Domain Go của bước 11 có đủ trường mới, đọc reply pha 1/pha 2 có kiểm, composition có subject_angle/main_object_angle, kiểm shot: góc sai là lỗi cứng, cỡ cảnh vượt closest_view là cảnh báo mềm.",
+      "steps": [
+        "domain/storyboard.go: AssetKinds 4 giá trị; hằng closest_view, verb, view; kiểu AssetInteraction, AssetArticulation; StoryboardAsset thêm trường; composition thêm SubjectAngle, MainObjectAngle.",
+        "domain/storyboard_reply.go: pha 1 đọc closest_view, interactions (target là tên tài sản trong cùng danh sách → ánh xạ asset_id sau khi cấp, hoặc giữ tên nếu luồng hiện có làm vậy với same_as), views; pha 2 đọc articulation; từ vựng lạ → unreadable tiếng Việt như tier hiện tại.",
+        "domain/storyboard_document.go, storyboard_input.go: đưa trường mới vào tài liệu và đầu vào prompt (danh sách tài sản cho shot có views, closest_view).",
+        "domain/storyboard_checks.go: góc ngoài views của tài sản → lỗi; bảng diện tích theo camera_view × tier (cùng số với CAMERA_SCALE của host.tsx, ghi rõ nguồn trong comment) quy ra cỡ cảnh; vượt closest_view → cảnh báo mềm, không chặn.",
+        "storyboard_finding_fix.go/storyboard_shot_fix.go: giữ hai trường angle khi AI sửa shot.",
+        "Test domain cho reply hợp lệ/lỗi, kiểm góc, cảnh báo cỡ cảnh."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/storyboard.go",
+        "services/visual-service/internal/domain/storyboard_reply.go",
+        "services/visual-service/internal/domain/storyboard_document.go",
+        "services/visual-service/internal/domain/storyboard_input.go",
+        "services/visual-service/internal/domain/storyboard_checks.go",
+        "services/visual-service/internal/domain/storyboard_finding_fix.go",
+        "services/visual-service/internal/domain/storyboard_shot_fix.go",
+        "services/visual-service/internal/domain/storyboard_test.go",
+        "services/visual-service/internal/domain/storyboard_finding_fix_test.go",
+        "services/visual-service/internal/domain/storyboard_shot_fix_test.go"
+      ],
+      "acceptance": [
+        "go test ./... của visual-service qua",
+        "Reply pha 1 có verb/view lạ bị từ chối với thông báo tiếng Việt; reply hợp lệ giữ đủ trường",
+        "Shot dùng góc không có trong views → lỗi; shot close với tài sản closest_view wide → cảnh báo, không lỗi"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Hợp đồng reply AI và luật kiểm shot giữa hai service, phải khớp bảng của host.tsx.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "go test qua; check m-shot-angle (chặn), m-asset-closest-view (cảnh báo, không chặn khoá); nối dây để T7"
+    },
+    {
+      "id": "T7",
+      "title": "visual-service application và HTTP",
+      "service": "visual-service",
+      "goal": "visual-service chuyển đủ trường mới sang rendering, ghép đầu vào prompt pha 2 và prompt shot có trường mới, giữ trường Creator đã sửa tay.",
+      "steps": [
+        "application/storyboard_ports.go: AssetInput, ProjectAsset, AssetInputOf thêm trường mới và detail_level đọc từ rendering.",
+        "application/storyboard_actions.go: assetInputFields thêm trường; giá trị mặc định khi Creator thêm tài sản tay (kind prop, closest_view medium, views [front]).",
+        "application/storyboard_writer.go: pha 1 ghi closest_view, interactions, views; pha 2 ghi articulation; creator_fields bao gồm trường mới.",
+        "Ghép biến {{asset}}, {{other_assets}} của pha 2 và danh sách tài sản của prompt shot có trường mới (định dạng dòng như hiện có).",
+        "Adapter HTTP sang rendering và route của visual-service (qua api-gateway nếu có lọc trường) nhận/trả trường mới.",
+        "Test application và adapter."
+      ],
+      "files": [
+        "services/visual-service/internal/application/storyboard_ports.go",
+        "services/visual-service/internal/application/storyboard_actions.go",
+        "services/visual-service/internal/application/storyboard_writer.go",
+        "services/visual-service/internal/application/*_test.go",
+        "services/visual-service/internal/adapters/**"
+      ],
+      "acceptance": [
+        "go test ./... của visual-service qua",
+        "Tạo, sửa, đọc tài sản qua visual-service giữ đủ trường mới tới rendering và ngược lại",
+        "Trường Creator sửa tay không bị lượt AI ghi đè"
+      ],
+      "depends_on": [
+        "T6",
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "Nối dây theo mẫu có sẵn trong một service, có test.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "go test qua; other_assets giữ nguyên; AI review finding trên articulation không áp dụng được (ApplyFix chỉ chuỗi)"
+    },
+    {
+      "id": "T8",
+      "title": "visual-service prompt seed bước 11",
+      "service": "visual-service",
+      "goal": "Ba seed storyboard_assets, storyboard_asset_detail và prompt viết shot trùng từng chữ với bản Creator đã duyệt, mẫu JSON khớp parser của T6.",
+      "steps": [
+        "Chỉ bắt đầu khi Creator đã duyệt prompt-wording.md (T2); nếu chưa thì dừng.",
+        "Sửa services/visual-service/internal/domain/storyboard_prompt_seeds.go theo bản đã duyệt.",
+        "Test prompt: biến {{...}} trong seed khớp biến được ghép; mẫu JSON trong seed đọc được bằng parser T6.",
+        "Kiểm trong llm-db/visual-db xem Creator có prompt đang bật đè lên seed này không; nếu có thì báo Creator, không tự đổi."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/storyboard_prompt_seeds.go",
+        "services/visual-service/internal/domain/storyboard_prompt_test.go",
+        "services/visual-service/internal/domain/storyboard_prompt_label_test.go"
+      ],
+      "acceptance": [
+        "Câu chữ seed trùng bản đã duyệt",
+        "go test ./... của visual-service qua",
+        "Đã báo kết quả kiểm prompt Creator đang bật"
+      ],
+      "depends_on": [
+        "T2",
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Chép câu chữ đã duyệt và giữ test khớp parser.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "seed chép nguyên văn bản duyệt; go test qua; không có prompt Creator đè"
+    },
+    {
+      "id": "T9",
+      "title": "web-gui: hộp thoại và bảng tài sản",
+      "service": "web-gui",
+      "goal": "Creator xem và sửa đủ trường mới của tài sản: loại, hạng có nhãn theo loại, cỡ cảnh, góc nhìn, danh sách thao tác, danh sách bộ phận cử động; thấy mức chi tiết tính ra và ảnh turnaround.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và docs/code-standards-rules.md trước khi sửa.",
+        "api/client.ts: kiểu StoryboardAsset thêm trường; StoryboardAssetKind 4 giá trị; nhãn cỡ cảnh, góc, động từ; detailEnough dùng detail_level của tài sản thay cho tier khi chọn hình gốc.",
+        "storyboardModel.ts: ASSET_KIND_LABELS 4 loại; nhãn hạng theo loại (nhân vật A/B/C, đạo cụ hero/phụ/trang trí, graphic chính/phụ/phụ trợ, nền chính/phụ/xa).",
+        "AssetDialog.tsx: chọn loại, hạng (nhãn đổi theo loại), cỡ cảnh; chọn nhiều góc (ít nhất một); bảng thao tác (động từ chọn, tài sản đích chọn trong dự án hoặc trống, bộ phận gõ chữ) thêm/xoá dòng; bảng bộ phận cử động (bộ phận, điểm xoay).",
+        "StoryboardAssetSections.tsx, StoryboardAssetDetailCard.tsx: hiện loại · hạng · cỡ cảnh · mức chi tiết, thao tác, bộ phận, góc; ảnh xem trước turnaround hiển thị vừa khung.",
+        "StoryboardRunPreview.tsx: xem trước lượt AI pha 1/pha 2 hiện trường mới.",
+        "Test component cho hộp thoại và bảng."
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/components/storyboard/storyboardModel.ts",
+        "services/web-gui/src/components/storyboard/AssetDialog.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardAssetSections.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardAssetDetailCard.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardRunPreview.tsx",
+        "services/web-gui/src/components/storyboard/storyboard.module.css",
+        "services/web-gui/tests/**"
+      ],
+      "acceptance": [
+        "Test web-gui và typecheck qua",
+        "Lưu tài sản với 2 thao tác, 2 bộ phận, 3 góc rồi mở lại thấy đủ",
+        "Nhãn hạng đổi theo loại; không lưu được khi chưa chọn góc nào"
+      ],
+      "depends_on": [
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Giao diện trong một service theo mẫu có sẵn, khối lượng vừa.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "938 test + tsc qua; sửa 6 test cũ lỗi sẵn (open/fold)"
+    },
+    {
+      "id": "T10",
+      "title": "web-gui: góc nhìn và cảnh báo cỡ cảnh trên shot",
+      "service": "web-gui",
+      "goal": "Trong hộp thoại shot, Creator chọn góc của chủ thể và vật chính trong views của tài sản; thấy cảnh báo mềm khi shot đưa tài sản vào gần hơn cỡ cảnh của nó.",
+      "steps": [
+        "ShotDialog.tsx: hai ô chọn subject_angle, main_object_angle, danh sách lấy theo views của tài sản đang chọn, tự về góc đầu khi đổi tài sản.",
+        "StoryboardShotsTab.tsx: hiện cảnh báo cỡ cảnh từ visual-service như các cảnh báo hiện có.",
+        "Test component."
+      ],
+      "files": [
+        "services/web-gui/src/components/storyboard/ShotDialog.tsx",
+        "services/web-gui/src/components/storyboard/StoryboardShotsTab.tsx",
+        "services/web-gui/tests/**"
+      ],
+      "acceptance": [
+        "Test web-gui và typecheck qua",
+        "Chỉ chọn được góc có trong views của tài sản",
+        "Cảnh báo cỡ cảnh hiện trên shot, không chặn lưu"
+      ],
+      "depends_on": [
+        "T9",
+        "T6"
+      ],
+      "difficulty": 2,
+      "reason": "Hai ô chọn và một dòng cảnh báo theo mẫu có sẵn; đặt sau T9 vì cùng dùng client.ts và thư mục tests.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "943 test + tsc qua (1 test ScriptWrite chập chờn lần đầu)"
+    },
+    {
+      "id": "T11",
+      "title": "Script backfill loại nhân vật cho tài sản cũ",
+      "service": "rendering",
+      "goal": "Có script idempotent đổi kind 'prop' → 'character' cho tài sản cũ có concept_id nằm trong danh sách nhân vật của Ngôn ngữ hình ảnh của dự án, chỉ đổi kind, không đụng status/code/version.",
+      "steps": [
+        "Tìm nơi visual-service lưu Ngôn ngữ hình ảnh (characters.items và concept_id của chúng) qua docs/contracts/README.md và graphify, không đoán tên bảng.",
+        "Viết scripts/backfill-asset-character-kind.sh: đọc cặp (project_id, concept_id) nhân vật từ visual-db, cập nhật project_assets ở rendering-db chỉ những dòng kind='prop' khớp cặp đó; in số dòng đổi theo dự án; có chế độ --dry-run.",
+        "Chạy --dry-run trên stack local, báo Creator danh sách sẽ đổi; chỉ chạy thật khi Creator đồng ý (gộp vào T12)."
+      ],
+      "files": [
+        "scripts/backfill-asset-character-kind.sh"
+      ],
+      "acceptance": [
+        "--dry-run liệt kê đúng tài sản sẽ đổi, không ghi gì",
+        "Chạy hai lần không đổi gì thêm; status, code, version của tài sản không đổi"
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "difficulty": 3,
+      "reason": "Đọc chéo hai DB và sửa dữ liệu thật của Creator; cần dry-run và chỉ đổi đúng một cột.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "dry-run: 2 tài sản (ban_tay_nguoi_dung, ban_tay_tan_cong) sẽ thành character; --apply chạy ở T12 sau migration, cần Creator đồng ý"
+    },
+    {
+      "id": "T12",
+      "title": "Rebuild, backfill và kiểm trên stack",
+      "service": "visual-service, rendering, web-gui",
+      "goal": "Ba service chạy bản mới và healthy, seed đã nạp lại, dữ liệu cũ đã chuyển đúng, luồng tài sản → vẽ → xem trước turnaround → shot chọn góc chạy được bằng AI giả lập; dữ liệu thử đã dọn.",
+      "steps": [
+        "scripts/worktree.sh rebuild visual-service rendering web-gui từ worktree của nhánh; xác nhận healthy.",
+        "Kiểm migration trên DB local: kind, closest_view, views của tài sản cũ đúng luật; status/code/version không đổi.",
+        "Chạy T11 --dry-run, đưa Creator xem; được đồng ý thì chạy thật và báo số dòng đã đổi.",
+        "Kiểm seed đã được đẩy sang llm-service và không có prompt Creator đang bật đè lên.",
+        "Kiểm tay bằng project thử riêng (không dùng project của Creator): tạo tài sản prop/close/2 thao tác/3 góc, vẽ bằng reply giả lập, xem ảnh turnaround, tạo shot chọn góc side, shot close với tài sản closest_view wide thấy cảnh báo.",
+        "Chạy thật với model chỉ khi Creator cho phép (Ollama), báo kết quả.",
+        "Dọn mọi dòng DB, file ảnh, thư mục /shared của project thử; báo đã dọn gì."
+      ],
+      "files": [],
+      "acceptance": [
+        "Ba container healthy",
+        "Luồng kiểm tay chạy đúng như mô tả; mọi lỗi được báo nguyên văn",
+        "Dữ liệu thử đã dọn và được liệt kê trong báo cáo"
+      ],
+      "depends_on": [
+        "T4",
+        "T5",
+        "T8",
+        "T10",
+        "T11"
+      ],
+      "difficulty": 3,
+      "reason": "Vận hành theo quy trình có sẵn, nhưng có bước sửa dữ liệu thật cần Creator đồng ý.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "3 service healthy; migration 24 dòng đúng; seed nạp lại; kiểm tay qua, đã dọn project thử; backfill --apply chờ Creator"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

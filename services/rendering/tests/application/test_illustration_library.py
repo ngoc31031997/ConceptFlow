@@ -248,7 +248,7 @@ async def test_try_render_saves_nothing():
     lib, repo, files, rend, _ = make_library()
     out = await lib.try_render("Bus", BUS_CODE, "figure", "rich", REF)
     assert out.png and len(repo.rows) == len(builtin_illustrations()) and not files.files
-    assert rend.last["tier"] == "hero"
+    assert rend.last["detail"] == "rich"
     with pytest.raises(RefStyleRequiredError):
         await lib.try_render("Bus", BUS_CODE, "figure", "", "")
 

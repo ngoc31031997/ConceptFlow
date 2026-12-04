@@ -165,9 +165,10 @@ class FakeRenderer:
         #: Cảnh báo style kèm theo một lần dựng đạt.
         self.warnings: list[CodeFinding] = []
 
-    async def render(self, kit, name, code, kind, tier):
+    async def render(self, kit, name, code, kind, detail, views=(), parts=()):
         self.calls.append(f"{name}|{code}")
-        self.last = {"kit": kit, "kind": kind, "tier": tier}
+        self.last = {
+            "kit": kit, "kind": kind, "detail": detail, "views": tuple(views), "parts": tuple(parts)}
         if self.unreachable:
             raise RendererUnavailableError("dựng xem trước: rendering unreachable")
         if self.fail or "BROKEN" in code:
@@ -231,7 +232,7 @@ FIGURE_TEMPLATE = (
     "{{drawing_shading}} / {{drawing_light}} / {{drawing_depth}} / {{drawing_perspective}} / "
     "{{drawing_texture}}\n"
     "BỐ CỤC: {{layout_structure}} / {{layout_layering}} / {{layout_persistent_elements}}\n"
-    "HẠNG: {{tier}}\nLINH KIỆN:\n{{helpers}}\nTHAM CHIẾU:\n{{references}}\n"
+    "DỰNG: {{build}}\nLINH KIỆN:\n{{helpers}}\nTHAM CHIẾU:\n{{references}}\n"
     "CÁCH GỌI: backdropProps={{color, ground}}"
 )
 BACKDROP_TEMPLATE = (

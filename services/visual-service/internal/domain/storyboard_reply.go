@@ -12,13 +12,16 @@ import (
 // the list, no description. The id and the status are the machine's: the AI names
 // an existing asset through same_as, and a reply with an asset_id key is refused.
 type assetReply struct {
-	SameAs             string   `json:"same_as"`
-	ConceptID          string   `json:"concept_id"`
-	Name               string   `json:"name"`
-	Kind               string   `json:"kind"`
-	Tier               string   `json:"tier"`
-	BaseIllustrationID string   `json:"base_illustration_id"`
-	Units              []string `json:"units"`
+	SameAs             string             `json:"same_as"`
+	ConceptID          string             `json:"concept_id"`
+	Name               string             `json:"name"`
+	Kind               string             `json:"kind"`
+	Tier               string             `json:"tier"`
+	ClosestView        string             `json:"closest_view"`
+	Interactions       []AssetInteraction `json:"interactions"`
+	Views              []string           `json:"views"`
+	BaseIllustrationID string             `json:"base_illustration_id"`
+	Units              []string           `json:"units"`
 }
 
 type assetsReply struct {
@@ -27,14 +30,38 @@ type assetsReply struct {
 
 // AssetDraft is an asset the AI proposed in the first phase, checked, not yet
 // stored. SameAs is the id of the asset it keeps or revises, empty for a new one.
+// The target of an interaction is as the AI wrote it: the name of another asset
+// of the list, the id of an asset the list keeps, or ""; ResolveInteractionTargets
+// turns names into asset ids once every asset has one.
 type AssetDraft struct {
-	SameAs             string   `json:"same_as"`
-	ConceptID          string   `json:"concept_id"`
-	Name               string   `json:"name"`
-	Kind               string   `json:"kind"`
-	Tier               string   `json:"tier"`
-	BaseIllustrationID string   `json:"base_illustration_id"`
-	Units              []string `json:"units"`
+	SameAs             string             `json:"same_as"`
+	ConceptID          string             `json:"concept_id"`
+	Name               string             `json:"name"`
+	Kind               string             `json:"kind"`
+	Tier               string             `json:"tier"`
+	ClosestView        string             `json:"closest_view"`
+	Interactions       []AssetInteraction `json:"interactions"`
+	Views              []string           `json:"views"`
+	BaseIllustrationID string             `json:"base_illustration_id"`
+	Units              []string           `json:"units"`
+}
+
+// ResolveInteractionTargets returns interactions with every target that is an
+// asset name turned into the asset id idByName gives it. A target that is
+// already an asset id, or "", stays. It is an error when a name has no id.
+func ResolveInteractionTargets(interactions []AssetInteraction, idByName map[string]string) ([]AssetInteraction, error) {
+	out := make([]AssetInteraction, 0, len(interactions))
+	for _, it := range interactions {
+		if it.Target != "" && !IsAssetID(it.Target) {
+			id, ok := idByName[it.Target]
+			if !ok {
+				return nil, fmt.Errorf("thao tác %s nhắm vào «%s», không có tài sản tên này", it.Verb, it.Target)
+			}
+			it.Target = id
+		}
+		out = append(out, it)
+	}
+	return out, nil
 }
 
 // AssetsReplyContext is what the asset list reply is checked against.
@@ -91,9 +118,13 @@ func nonNil(l []string) []string {
 // is stored, when it has an unknown key, no asset, a concept_id outside the
 // representation rules (a backdrop may have none), a unit outside the plan or
 // listed twice, a base illustration that is not an approved library drawing of
-// the asset's kind, a kind or tier outside its list, a name that is not a
-// PascalCase component name, a same_as naming no current asset or one twice, or
-// when it drops an asset that shots use.
+// the asset's drawer kind (DrawKind), a kind, tier or closest_view outside its
+// list, views that are empty, repeated or outside the angles, an interaction
+// with an unknown verb, an empty part or a target that is neither "", the name
+// of another asset of the list (named by one asset only) nor the id of an asset
+// the list keeps through same_as, a name that is not a PascalCase component
+// name, a same_as naming no current asset or one twice, or when it drops an
+// asset that shots use.
 func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) {
 	var r assetsReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -111,6 +142,20 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 		}
 		if !contains(AssetTiers, ra.Tier) {
 			return nil, unreadable("tài sản %d có tier lạ «%s»", n, ra.Tier)
+		}
+		if !contains(ShotSizes, ra.ClosestView) {
+			return nil, unreadable("tài sản %d có closest_view lạ «%s», phải là một trong: %s", n, ra.ClosestView, strings.Join(ShotSizes, ", "))
+		}
+		if p := viewsProblem(ra.Views); p != "" {
+			return nil, unreadable("tài sản %d: %s", n, p)
+		}
+		for _, it := range ra.Interactions {
+			if !contains(InteractionVerbs, it.Verb) {
+				return nil, unreadable("tài sản %d có thao tác lạ «%s», phải là một trong: %s", n, it.Verb, strings.Join(InteractionVerbs, ", "))
+			}
+			if strings.TrimSpace(it.Part) == "" {
+				return nil, unreadable("tài sản %d có thao tác %s không ghi bộ phận (part)", n, it.Verb)
+			}
 		}
 		if !assetNamePattern.MatchString(ra.Name) {
 			return nil, unreadable("tài sản %d có tên «%s» không phải tên thành phần PascalCase", n, ra.Name)
@@ -135,8 +180,8 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 			if !ok {
 				return nil, unreadable("tài sản %d (%s) lấy hình gốc «%s» không có trong thư viện đã duyệt", n, ra.Name, ra.BaseIllustrationID)
 			}
-			if kind != ra.Kind {
-				return nil, unreadable("tài sản %d (%s) là %s nhưng hình gốc «%s» là %s", n, ra.Name, ra.Kind, ra.BaseIllustrationID, kind)
+			if kind != DrawKind(ra.Kind) {
+				return nil, unreadable("tài sản %d (%s) là %s, vẽ bằng bộ vẽ %s, nhưng hình gốc «%s» là %s", n, ra.Name, ra.Kind, DrawKind(ra.Kind), ra.BaseIllustrationID, kind)
 			}
 		}
 		if ra.SameAs != "" {
@@ -150,8 +195,12 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 		}
 		out = append(out, AssetDraft{
 			SameAs: ra.SameAs, ConceptID: ra.ConceptID, Name: ra.Name, Kind: ra.Kind, Tier: ra.Tier,
+			ClosestView: ra.ClosestView, Interactions: nonNilInteractions(ra.Interactions), Views: ra.Views,
 			BaseIllustrationID: ra.BaseIllustrationID, Units: nonNil(ra.Units),
 		})
+	}
+	if err := checkInteractionTargets(out, kept); err != nil {
+		return nil, err
 	}
 	for id := range ctx.InUse {
 		if ctx.Current[id] && !kept[id] {
@@ -161,15 +210,40 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 	return out, nil
 }
 
+// checkInteractionTargets checks the target of every interaction of the drafts:
+// "", the name of a draft that no other draft shares, or the id of an asset the
+// list keeps.
+func checkInteractionTargets(drafts []AssetDraft, kept map[string]bool) error {
+	names := map[string]int{}
+	for _, d := range drafts {
+		names[d.Name]++
+	}
+	for i, d := range drafts {
+		for _, it := range d.Interactions {
+			t := it.Target
+			switch {
+			case t == "", kept[t], names[t] == 1:
+			case names[t] > 1:
+				return unreadable("tài sản %d (%s) có thao tác %s nhắm vào «%s», tên này trùng ở nhiều tài sản", i+1, d.Name, it.Verb, t)
+			default:
+				return unreadable("tài sản %d (%s) có thao tác %s nhắm vào «%s», không phải tên một tài sản trong danh sách hay mã một tài sản được giữ", i+1, d.Name, it.Verb, t)
+			}
+		}
+	}
+	return nil
+}
+
 // --- the detail of one asset -----------------------------------------------------
 
 // AssetDetail is what the second phase writes for one asset: how it looks and
-// feels, what it must not imply, its colours and the expressions it needs.
+// feels, what it must not imply, its colours, the expressions and poses it
+// needs, and its moving parts.
 type AssetDetail struct {
-	Portrayal     string   `json:"portrayal"`
-	MustNotImply  []string `json:"must_not_imply"`
-	PaletteTokens []string `json:"palette_tokens"`
-	Expressions   []string `json:"expressions"`
+	Portrayal     string              `json:"portrayal"`
+	MustNotImply  []string            `json:"must_not_imply"`
+	PaletteTokens []string            `json:"palette_tokens"`
+	Expressions   []string            `json:"expressions"`
+	Articulation  []AssetArticulation `json:"articulation"`
 }
 
 type assetDetailReply struct {
@@ -178,7 +252,8 @@ type assetDetailReply struct {
 
 // ParseAssetDetailReply reads the AI's detail of one asset. The reply is
 // unusable, and nothing is stored, when it has an unknown key (at any depth),
-// no detail object, an empty portrayal, or a palette token outside the palette.
+// no detail object, an empty portrayal, a palette token outside the palette, or
+// a moving part with an empty part or pivot.
 func ParseAssetDetailReply(raw []byte, palette map[string]bool) (AssetDetail, error) {
 	var r assetDetailReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -196,7 +271,13 @@ func ParseAssetDetailReply(raw []byte, palette map[string]bool) (AssetDetail, er
 			return AssetDetail{}, unreadable("detail dùng token màu lạ «%s», không có trong bảng màu", t)
 		}
 	}
+	for _, a := range d.Articulation {
+		if strings.TrimSpace(a.Part) == "" || strings.TrimSpace(a.Pivot) == "" {
+			return AssetDetail{}, unreadable("detail có bộ phận cử động thiếu part hoặc pivot («%s» @ «%s»)", a.Part, a.Pivot)
+		}
+	}
 	d.MustNotImply, d.PaletteTokens, d.Expressions = nonNil(d.MustNotImply), nonNil(d.PaletteTokens), nonNil(d.Expressions)
+	d.Articulation = nonNilArticulation(d.Articulation)
 	return d, nil
 }
 
@@ -222,8 +303,8 @@ type shotsReply struct {
 type ShotsReplyContext struct {
 	// UnitRefs are the script line ids of the unit.
 	UnitRefs []string
-	// ApprovedAssets are the ids of the approved assets.
-	ApprovedAssets map[string]bool
+	// ApprovedAssets are the approved assets by id.
+	ApprovedAssets map[string]StoryboardAsset
 	// Typography holds the word limit of on-screen text.
 	Typography Typography
 }
@@ -234,7 +315,8 @@ type ShotsReplyContext struct {
 // shot; a shot covers no line, a line outside the unit, or leaves a line of the
 // unit with no shot; names an asset that is not approved; has a position or
 // camera view outside the vocabularies, a split_screen without exactly two
-// objects, or an asset id as subject that asset_refs lacks; or has an on-screen
+// objects, an asset id as subject that asset_refs lacks, or an angle outside the
+// views of the asset it is set for; or has an on-screen
 // label that is not a {text, target, style} object, has empty text, a target
 // that is not drawn in the frame or a style outside sign, print and callout.
 func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
@@ -289,12 +371,13 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 // composition with split_screen turned into the two halves of a split frame. It
 // is an error when asset_refs names an asset that is not approved, the
 // composition is outside the vocabularies or misses a part (see
-// compositionProblems), split_screen lacks two objects, or an asset id placed as
-// subject or main object is missing from asset_refs. A free name (a character
-// that is not an asset) needs no asset reference.
-func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]bool) (ShotComposition, error) {
+// compositionProblems), split_screen lacks two objects, an asset id placed as
+// subject or main object is missing from asset_refs, or an angle is not one of
+// the views of the asset it is set for (anglesProblems). A free name (a
+// character that is not an asset) needs no asset reference.
+func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]StoryboardAsset) (ShotComposition, error) {
 	for _, id := range assetRefs {
-		if !approved[id] {
+		if _, ok := approved[id]; !ok {
 			return c, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", id)
 		}
 	}
@@ -307,6 +390,9 @@ func checkShotLayout(c ShotComposition, assetRefs []string, approved map[string]
 	}
 	if missing := placedAssetMissing(comp, assetRefs); missing != "" {
 		return c, fmt.Errorf("đặt %s vào bố cục nhưng asset_refs không có nó", missing)
+	}
+	if bad := anglesProblems(comp, approved); len(bad) > 0 {
+		return c, errors.New(bad[0])
 	}
 	return comp, nil
 }

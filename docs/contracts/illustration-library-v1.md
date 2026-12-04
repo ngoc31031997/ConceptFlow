@@ -24,7 +24,7 @@ Thiết kế: [cr-116-visuals-to-rendering-design.md](../../aidlc-docs/construct
 
 `code`, `source_id`, `home_folder_id` bỏ khỏi JSON khi trống (hình có sẵn không có `code`). `name` là component được export: PascalCase, 2–41 ký tự chữ/số, duy nhất toàn thư viện. `folder_id` là slug chữ thường không dấu. Thẻ được cắt khoảng trắng, hạ chữ thường, bỏ trùng.
 
-- `detail_level` quyết hạng mà bộ kiểm tra tĩnh dùng: `rich` → `hero`, `medium` → `support`, `silhouette` → `background`.
+- `detail_level` là mức chi tiết mà bộ kiểm tra tĩnh dùng (số hình con, số gradient tự viết) và là đoạn mức chi tiết của khối `{{build}}` trong prompt bộ vẽ; hình thư viện vẽ độc lập chỉ có đoạn này. Hình của tài sản dự án còn được kiểm một `<Part>` cho mỗi mục `articulation` (luật P1) và, khi `views` có nhiều góc, prop `angle` xử lý đủ các góc (luật G1); xem [storyboard-v1.md](storyboard-v1.md).
 - **Hình có sẵn** (`builtin`, id `builtin-<Tên>`): 34 hình và 6 nền của kit, nạp lại mỗi lần khởi động; **Hình mẫu** (`exemplar`): hình AI học theo, ở thư mục `hinh-mau`, tối đa 5. Cả hai chỉ đọc: sửa/vẽ lại/duyệt/xoá → `403`.
 - Đổi `code` hoặc `name` của một hình → về `draft`, `version` + 1, dựng lại ảnh. Chỉ đổi thư mục/tiêu đề/thẻ/mô tả thì giữ trạng thái và không dựng.
 - Thư mục `hinh-mau` không nhận hình bằng tay (tạo/sửa/vẽ vào đó → `422`).

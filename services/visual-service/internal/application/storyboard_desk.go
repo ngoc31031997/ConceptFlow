@@ -562,7 +562,7 @@ func (data *storyboardData) unitView(u domain.DocumentUnit, st domain.Storyboard
 	for _, sh := range stored.Shots {
 		ctx := st.ShotContextFor(data.in, u.UnitID, sh)
 		sv := ShotView{Shot: sh, UnitID: u.UnitID, BeatID: u.BeatID, CreatorFields: shotCreatorFields(row, sh.ShotID),
-			Problems: domain.CheckShot(sh, ctx), MissingAssets: []string{}}
+			Problems: append(domain.CheckShot(sh, ctx), domain.ShotWarnings(sh, ctx)...), MissingAssets: []string{}}
 		if sv.Problems == nil {
 			sv.Problems = []domain.ShotProblem{}
 		}

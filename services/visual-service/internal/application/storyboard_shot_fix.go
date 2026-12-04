@@ -89,11 +89,11 @@ func (d *StoryboardDesk) fixShot(ctx context.Context, projectID string, data *st
 	if err := previewStillStands(ctx, cur); err != nil {
 		return err
 	}
-	approvedIDs := map[string]bool{}
+	approvedIDs := map[string]domain.StoryboardAsset{}
 	var approved []domain.StoryboardAsset
 	for _, a := range data.assets {
 		if a.Status == domain.AssetApproved {
-			approvedIDs[a.AssetID] = true
+			approvedIDs[a.AssetID] = a.StoryboardAsset
 			approved = append(approved, a.StoryboardAsset)
 		}
 	}

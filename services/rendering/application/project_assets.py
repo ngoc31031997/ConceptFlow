@@ -21,16 +21,15 @@ from application.illustration_drawer import (
 )
 from application.illustration_library import IllustrationLibrary
 from application.illustration_ports import RenderedIllustration
+from domain.drawer_prompts import build_for_asset
 from domain.illustration import (
     DrawCheckError,
     FolderTakenError,
     Illustration,
     IllustrationError,
     IllustrationFolder,
-    IllustrationKind,
     IllustrationStatus,
     RefStyleRequiredError,
-    detail_for_tier,
     normalize_tags,
     rename_export,
     validate_illustration_name,
@@ -117,12 +116,14 @@ class ProjectAssets:
         """Lập tài sản mới ở `planned`; mã do máy cấp."""
         asset = normalize_asset(asset)
         await self._check_base(asset)
+        await self._check_targets(asset)
         return await self._repo.create_asset(asset)
 
     async def update(self, project_id: str, asset_id: str, edited: ProjectAsset) -> ProjectAsset:
         existing = await self.get(project_id, asset_id)
         merged = apply_edit(existing, edited.with_(project_id=project_id))
         await self._check_base(merged)
+        await self._check_targets(merged)
         return await self._repo.update_asset(merged)
 
     async def delete(self, project_id: str, asset_id: str) -> None:
@@ -149,9 +150,10 @@ class ProjectAssets:
         if not redraw:
             ensure_can_draw(asset)
         base_code, base_label = await self._base_reference(asset)
+        names = {a.asset_id: a.name for a in await self._repo.list_assets(project_id)}
         return await self._drawer.code_prompt(CodePromptRequest(
-            description=describe_for_drawing(asset), name=asset.name, ref_id=ref_id,
-            kind=IllustrationKind(asset.kind), tier=asset.tier,
+            description=describe_for_drawing(asset, names), name=asset.name, ref_id=ref_id,
+            kind=asset.draw_kind, build=build_for_asset(asset),
             current_code=asset.code if redraw else "", note=note, base_code=base_code,
             base_label=base_label, fix_code=fix_code, fix_error=fix_error))
 
@@ -193,16 +195,30 @@ class ProjectAssets:
 
     @staticmethod
     def _check_request(asset: ProjectAsset, kit: dict) -> CodeCheckRequest:
-        return CodeCheckRequest(name=asset.name, kit=kit, kind=IllustrationKind(asset.kind), tier=asset.tier)
+        return CodeCheckRequest(
+            name=asset.name, kit=kit, kind=asset.draw_kind, build=build_for_asset(asset))
 
     async def _check_base(self, asset: ProjectAsset) -> None:
-        """Hình gốc phải có trong thư viện và cùng loại với tài sản."""
+        """Hình gốc phải có trong thư viện và cùng loại bộ vẽ với tài sản."""
         if not asset.base_illustration_id:
             return
         base = await self._library.get(asset.base_illustration_id)
-        if base.kind.value != asset.kind:
+        if base.kind != asset.draw_kind:
             raise IllustrationError(
-                f"hình gốc {base.name} là {base.kind.value}, tài sản là {asset.kind}: phải cùng loại")
+                f"hình gốc {base.name} là {base.kind.value}, tài sản {asset.kind} vẽ bằng bộ vẽ "
+                f"{asset.draw_kind.value}: phải cùng loại bộ vẽ")
+
+    async def _check_targets(self, asset: ProjectAsset) -> None:
+        """Mỗi `target` không trống của thao tác phải là mã của một tài sản khác trong cùng dự án."""
+        targets = {i.target for i in asset.interactions if i.target}
+        if not targets:
+            return
+        known = {a.asset_id for a in await self._repo.list_assets(asset.project_id)} - {asset.asset_id}
+        for interaction in asset.interactions:
+            if interaction.target and interaction.target not in known:
+                raise IllustrationError(
+                    f'target "{interaction.target}" của thao tác "{interaction.verb}" không phải tài sản '
+                    "khác của dự án này")
 
     async def _base_reference(self, asset: ProjectAsset) -> tuple[str, str]:
         """Code và nhãn của hình gốc làm Hình mẫu; hình có sẵn của kit không có code thì không dùng được."""
@@ -261,8 +277,8 @@ class ProjectAssets:
         row = Illustration(
             name=lib_name, title=f"{asset.name}-{short}", folder_id=folder_id,
             tags=normalize_tags(["du-an", asset.concept_id]), description=description, usage=usage,
-            code=code, kind=IllustrationKind(asset.kind), ref_id=ref_id,
-            detail_level=detail_for_tier(asset.tier), status=IllustrationStatus.APPROVED, version=1,
+            code=code, kind=asset.draw_kind, ref_id=ref_id,
+            detail_level=asset.detail_level, status=IllustrationStatus.APPROVED, version=1,
             warnings=asset.warnings)
         out = RenderedIllustration(ok=True, png=png)
         existing = await self._existing_library_row(asset)

@@ -322,7 +322,7 @@ func TestAIRuns_AnAssetListIsPreviewedBeforeRenderingChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err = runs.Reply(f.ctx, project, run.ID, assetsReply(assetJSON("", "astro", "Astro", "figure", "hero", "VP-001")))
+	run, err = runs.Reply(f.ctx, project, run.ID, assetsReply(assetJSON("", "astro", "Astro", "character", "hero", "VP-001")))
 	if err != nil || run.Status != AIRunReady || !strings.Contains(string(run.Preview), `"name":"Astro"`) {
 		t.Fatalf("preview %+v %v", run, err)
 	}
