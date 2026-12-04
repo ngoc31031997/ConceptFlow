@@ -26,6 +26,7 @@ const { visualConceptRouter } = require('./routes/visualConcept');
 const { visualPlanRouter } = require('./routes/visualPlan');
 const { visualSequenceRouter } = require('./routes/visualSequence');
 const { visualStoryboardRouter } = require('./routes/visualStoryboard');
+const { visualAssetManifestRouter } = require('./routes/visualAssetManifest');
 
 const logger = pino({ level: 'warn' });
 
@@ -98,6 +99,7 @@ function main() {
   app.use(visualPlanRouter(visualClient, visualAiClient));
   app.use(visualSequenceRouter(visualClient, visualAiClient));
   app.use(visualStoryboardRouter(visualClient, visualAiClient));
+  app.use(visualAssetManifestRouter(visualClient, visualAiClient));
   app.use(progressRouter(progress));
   app.use(healthRouter());
 

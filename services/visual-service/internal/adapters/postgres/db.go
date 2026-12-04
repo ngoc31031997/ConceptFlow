@@ -69,6 +69,20 @@ CREATE TABLE IF NOT EXISTS visual_sequence_versions (
     locked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, version)
 );
+-- The locked versions of a video's asset manifest: an immutable document the
+-- motion steps read, with the visual-concept, visual-plan and storyboard
+-- versions it was built from.
+CREATE TABLE IF NOT EXISTS asset_manifest_versions (
+    project_id         TEXT NOT NULL,
+    version            INTEGER NOT NULL,
+    concept_version    INTEGER NOT NULL,
+    plan_version       INTEGER NOT NULL,
+    storyboard_version INTEGER NOT NULL,
+    document           JSONB NOT NULL,
+    note               TEXT NOT NULL DEFAULT '',
+    locked_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, version)
+);
 -- The next number of a video's visual-plan unit (VP-001, VP-002...); a number
 -- is handed out once and never reused.
 CREATE TABLE IF NOT EXISTS visual_plan_seq (

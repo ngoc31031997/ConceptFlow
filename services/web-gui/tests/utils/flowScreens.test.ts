@@ -9,6 +9,8 @@ import {
   VIEW_VISUAL_CONCEPT,
   VIEW_VISUAL_PLAN,
   VIEW_STORYBOARD,
+  VIEW_ASSET_DESIGN,
+  assetDesignRoute,
   VIEW_VISUAL_SEQUENCE,
   beatsRoute,
   comingRoute,
@@ -48,7 +50,7 @@ describe("steps with a screen of their own", () => {
 
   it("leaves the steps nobody has built as not built", () => {
     const notBuilt = FLOW_VIEW.filter((v) => !isBuilt(v)).map((v) => v.n);
-    expect(notBuilt).toEqual([12, 13, 14, 15, 16, 20]);
+    expect(notBuilt).toEqual([13, 14, 15, 16, 20]);
   });
 
   it("addresses the research screen under its video and a not-developed step under a video or alone", () => {
@@ -57,7 +59,7 @@ describe("steps with a screen of their own", () => {
     expect(comingRoute(7, "")).toBe("/create/coming/7");
   });
 
-  const none = { researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false };
+  const none = { researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false };
   const researched = { ...none, researchResolved: true };
   const storied = { ...researched, storyApproved: true };
   const beaten = { ...storied, beatsApproved: true };
@@ -124,7 +126,7 @@ describe("steps with a screen of their own", () => {
 
 describe("the visual concept step", () => {
   const concept = FLOW_VIEW[VIEW_VISUAL_CONCEPT - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false };
 
   it("is step 8 with a screen of its own", () => {
     expect(concept.label).toBe("Ngôn ngữ hình ảnh");
@@ -143,7 +145,7 @@ describe("the visual concept step", () => {
 
 describe("the visual plan step", () => {
   const plan = FLOW_VIEW[VIEW_VISUAL_PLAN - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false };
 
   it("is step 9 with a screen of its own", () => {
     expect(plan.label).toBe("Kế hoạch hình");
@@ -162,7 +164,7 @@ describe("the visual plan step", () => {
 
 describe("the visual sequence step", () => {
   const seq = FLOW_VIEW[VIEW_VISUAL_SEQUENCE - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: false, sequenceLocked: false, storyboardLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false };
 
   it("is step 10 with a screen of its own", () => {
     expect(seq.label).toBe("Chuỗi hình");
@@ -181,7 +183,7 @@ describe("the visual sequence step", () => {
 
 describe("the storyboard step", () => {
   const board = FLOW_VIEW[VIEW_STORYBOARD - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: false, storyboardLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false };
 
   it("is step 11 with a screen of its own, and keeps the running step it shows", () => {
     expect(board.label).toBe("Storyboard");
@@ -197,5 +199,23 @@ describe("the storyboard step", () => {
     expect(screenStatus(board, 3, none)).toBe("pending");
     expect(screenStatus(board, 3, { ...none, sequenceLocked: true })).toBe("waiting");
     expect(screenStatus(board, 3, { ...none, sequenceLocked: true, storyboardLocked: true })).toBe("done");
+  });
+});
+
+describe("the asset design step (12)", () => {
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: false, assetManifestLocked: false };
+  const assets = FLOW_VIEW[VIEW_ASSET_DESIGN - 1];
+
+  it("has a screen of its own", () => {
+    expect(assets.screen).toBe("asset-design");
+    expect(isBuilt(assets)).toBe(true);
+    expect(screenRoute(assets, "p1")).toBe("/projects/p1/asset-design");
+    expect(assetDesignRoute("p1")).toBe("/projects/p1/asset-design");
+  });
+
+  it("opens once the storyboard is locked and passes once a manifest is locked", () => {
+    expect(screenStatus(assets, 3, none)).toBe("pending");
+    expect(screenStatus(assets, 3, { ...none, storyboardLocked: true })).toBe("waiting");
+    expect(screenStatus(assets, 3, { ...none, storyboardLocked: true, assetManifestLocked: true })).toBe("done");
   });
 });

@@ -194,6 +194,13 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
         except Exception as exc:
             return _failure(exc)
 
+    @router.get(base + "/code-check")
+    async def code_check(project_id: str):
+        try:
+            return {"assets": await assets.code_check(project_id)}
+        except Exception as exc:
+            return _failure(exc)
+
     @router.post(base)
     async def create_asset(project_id: str, request: Request):
         body = await _decode(request, AssetBody)

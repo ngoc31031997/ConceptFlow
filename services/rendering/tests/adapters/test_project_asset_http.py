@@ -550,3 +550,44 @@ async def test_editing_the_states_of_a_drawn_asset_sends_it_back_to_planned():
     r = await env.client.put(f"{BASE}/{made['asset_id']}", json={
         **NEW_ASSET, "states": [{"state_id": "night", "description": "đêm"}]})
     assert r.status_code == 200 and r.json()["status"] == "planned"
+
+
+TWO_STATES = [{"state_id": "open", "description": "mở"}, {"state_id": "closed", "description": "đóng"}]
+DOOR_FULL = (
+    "export function Door({state, ...fig}) { return <Figure {...fig} size vw vh>"
+    "{state === 'open' ? <g/> : state === 'closed' ? <g/> : null}</Figure>; }")
+DOOR_NO_CLOSED = (
+    "export function Door({state, ...fig}) { return <Figure {...fig} size vw vh>"
+    "{state === 'open' ? <g/> : null}</Figure>; }")
+
+
+async def test_code_check_reports_each_asset_and_changes_nothing():
+    env = Env()
+    kit = {"concept_id": "C1", "kind": "prop", "tier": "support", "portrayal": "Cửa", "states": TWO_STATES}
+    full = await env.create(**kit, name="Door")
+    short = await env.create(**kit, name="Gate")
+    blank = await env.create(**kit, name="Wall")
+    for aid, name, code in ((full["asset_id"], "Door", DOOR_FULL),
+                            (short["asset_id"], "Gate", DOOR_NO_CLOSED.replace("Door", "Gate"))):
+        env.repo.rows[(PROJECT, aid)] = env.repo.rows[(PROJECT, aid)].with_(code=code)
+    before = dict(env.repo.rows)
+
+    r = await env.client.get(f"{BASE}/code-check")
+
+    assert r.status_code == 200
+    rows = {x["asset_id"]: x for x in r.json()["assets"]}
+    assert rows[full["asset_id"]]["status"] == "ok"
+    assert rows[full["asset_id"]]["states"] == {"found": 2, "required": 2}
+    assert rows[full["asset_id"]]["errors"] == []
+    bad = rows[short["asset_id"]]
+    assert bad["status"] == "has_errors" and bad["states"] == {"found": 1, "required": 2}
+    assert any("closed" in e for e in bad["errors"])
+    assert rows[blank["asset_id"]]["status"] == "not_drawn"
+    assert rows[blank["asset_id"]]["states"] == {"found": 0, "required": 2}
+    assert env.repo.rows == before
+
+
+async def test_code_check_of_a_project_without_assets_is_empty():
+    env = Env()
+    r = await env.client.get(f"{BASE}/code-check")
+    assert r.status_code == 200 and r.json() == {"assets": []}

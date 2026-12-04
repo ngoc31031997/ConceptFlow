@@ -291,6 +291,14 @@ func (d *StoryboardDesk) writeAssetDetail(ctx context.Context, projectID string,
 		return domain.ErrUnknownAsset
 	}
 	creatorFields := unitCreatorFields(data.listRow, assetID)
+	machineNote := ""
+	if d.detailNotes != nil {
+		var err error
+		if machineNote, err = d.detailNotes.AssetDetailNote(ctx, projectID, assetID); err != nil {
+			return err
+		}
+		note = joinNotes(machineNote, note)
+	}
 	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardAssetDetail, assetDetailVars(data, cur, creatorFields, note))
 	if err != nil {
 		return err
@@ -346,9 +354,26 @@ func (d *StoryboardDesk) writeAssetDetail(ctx context.Context, projectID string,
 				data.assets[i] = updated
 			}
 		}
-		return d.saveAssetList(ctx, data, data.listEntries(assetID, domain.UnitPending), data.listRow.CreatorFields)
+		if err := d.saveAssetList(ctx, data, data.listEntries(assetID, domain.UnitPending), data.listRow.CreatorFields); err != nil {
+			return err
+		}
+	}
+	if machineNote != "" {
+		return d.detailNotes.ClearAssetDetailNote(ctx, projectID, assetID)
 	}
 	return nil
+}
+
+// joinNotes puts the machine's note for an asset before the Creator's note.
+func joinNotes(machine, creator string) string {
+	machine, creator = strings.TrimSpace(machine), strings.TrimSpace(creator)
+	switch {
+	case machine == "":
+		return creator
+	case creator == "":
+		return machine
+	}
+	return machine + "\n" + creator
 }
 
 // GenerateAssetDetail has the AI write the detail of one asset, with the
