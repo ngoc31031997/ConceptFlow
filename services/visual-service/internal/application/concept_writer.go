@@ -128,11 +128,12 @@ func (d *ConceptDesk) GenerateUnit(ctx context.Context, projectID, key, note str
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, key) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, key); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, key)
-	err = d.writeUnit(ctx, projectID, data, key, note)
+	runCtx, finish := d.running.start(ctx, projectID, key)
+	defer finish()
+	err = d.writeUnit(runCtx, projectID, data, key, note)
 	finish()
 	if err != nil {
 		return nil, err
@@ -151,17 +152,17 @@ func (d *ConceptDesk) Generate(ctx context.Context, projectID, note string, rewr
 	}
 	var keys []string
 	for _, spec := range domain.ConceptUnits {
-		if d.running.has(projectID, spec.Key) {
-			return nil, domain.ErrUnitRunning
+		if err := d.running.busy(projectID, spec.Key); err != nil {
+			return nil, err
 		}
 		if u, ok := data.units[spec.Key]; rewriteAll || !ok || len(u.Content) == 0 {
 			keys = append(keys, spec.Key)
 		}
 	}
-	finish := d.running.start(projectID, keys...)
+	runCtx, finish := d.running.start(ctx, projectID, keys...)
 	defer finish()
 	for _, k := range keys {
-		if err := d.writeUnit(ctx, projectID, data, k, note); err != nil {
+		if err := d.writeUnit(runCtx, projectID, data, k, note); err != nil {
 			return nil, fmt.Errorf("phần %d: %w", domain.UnitNumber(k), err)
 		}
 		d.running.done(projectID, k)

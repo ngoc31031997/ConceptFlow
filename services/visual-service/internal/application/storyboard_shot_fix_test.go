@@ -169,7 +169,7 @@ func TestStoryboardShotFix_GuardsRunBeforeAnyModelCall(t *testing.T) {
 	if _, err := f.desk.FixShot(f.ctx, project, "VP-002", "SH-001", ""); !errors.Is(err, domain.ErrUnknownShot) {
 		t.Errorf("a shot of another unit: want ErrUnknownShot, got %v", err)
 	}
-	finish := f.desk.running.start(project, "VP-001")
+	_, finish := f.desk.running.start(context.Background(), project, "VP-001")
 	if _, err := f.desk.FixShot(f.ctx, project, "VP-001", "SH-001", ""); !errors.Is(err, domain.ErrUnitRunning) {
 		t.Errorf("a run under way: want ErrUnitRunning, got %v", err)
 	}

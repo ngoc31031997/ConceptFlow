@@ -92,14 +92,36 @@ type codedError struct {
 	Code  string `json:"code,omitempty"`
 }
 
+// unitRunningBody is the 409 answer when an AI command holds the part,
+// naming the command so the Creator can stop it.
+type unitRunningBody struct {
+	Error   string                  `json:"error"`
+	Code    string                  `json:"code"`
+	Running application.RunningWork `json:"running"`
+}
+
+// errRunCancelled is the answer of a command the Creator stopped.
+var errRunCancelled = errors.New("lượt AI đã bị dừng")
+
 func writeConceptError(w http.ResponseWriter, err error) {
 	var refused *application.RenderingError
 	if errors.As(err, &refused) {
 		writeRenderingError(w, err, refused)
 		return
 	}
+	var busy *domain.UnitRunningError
+	if errors.As(err, &busy) {
+		writeJSON(w, http.StatusConflict, unitRunningBody{Error: busy.Error(), Code: "unit_running", Running: application.RunningWork{
+			Scope: busy.Scope, Key: busy.Key, RunID: busy.RunID, StartedAt: busy.StartedAt}})
+		return
+	}
 	status, code := http.StatusInternalServerError, ""
 	switch {
+	case errors.Is(err, context.Canceled):
+		status, code = http.StatusConflict, "run_cancelled"
+		err = errRunCancelled
+	case errors.Is(err, application.ErrNotRunning):
+		status, code = http.StatusNotFound, "not_running"
 	case errors.Is(err, domain.ErrSequenceNotLocked):
 		status, code = http.StatusConflict, "sequence_not_locked"
 	case errors.Is(err, domain.ErrSequenceOutdated):

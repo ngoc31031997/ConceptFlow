@@ -234,7 +234,7 @@ func TestPlanAI_RefusesWhatItCannotRunNow(t *testing.T) {
 	if _, err := g.desk.GenerateBeat(ctx, project, "b9", ""); !errors.Is(err, domain.ErrUnknownPlanBeat) {
 		t.Errorf("a beat the script lacks: %v", err)
 	}
-	finish := g.desk.running.start(project, "b1")
+	_, finish := g.desk.running.start(context.Background(), project, "b1")
 	if _, err := g.desk.GenerateBeat(ctx, project, "b1", ""); !errors.Is(err, domain.ErrUnitRunning) {
 		t.Errorf("a beat the AI is writing: %v", err)
 	}

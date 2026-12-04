@@ -18,8 +18,8 @@ func (d *PlanDesk) Review(ctx context.Context, projectID, note string) (*PlanSta
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, domain.ReviewUnitKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, domain.ReviewUnitKey); err != nil {
+		return nil, err
 	}
 	unitIDs := map[string]bool{}
 	for _, p := range data.plans {
@@ -36,8 +36,9 @@ func (d *PlanDesk) Review(ctx context.Context, projectID, note string) (*PlanSta
 	vars["previous_findings"] = planPreviousFindings(data.review)
 	vars["note"] = orNone(note)
 
-	finish := d.running.start(projectID, domain.ReviewUnitKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRolePlanReview, vars)
+	runCtx, finish := d.running.start(ctx, projectID, domain.ReviewUnitKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRolePlanReview, vars)
 	finish()
 	if err != nil {
 		return nil, err

@@ -336,3 +336,44 @@ func TestAIRuns_AnAssetListIsPreviewedBeforeRenderingChanges(t *testing.T) {
 		t.Fatalf("applying creates the asset, got %d", n)
 	}
 }
+
+func TestAIRuns_CancellingARunningAPIRunStopsTheModelCallAndKeepsNothing(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	reg := NewRunRegistry(time.Second)
+	f.desk.WithRunRegistry(reg)
+	f.llm.entered = make(chan struct{}, 1)
+	store := &fakeAIRunStore{}
+	runs := NewAIRuns(deskReplayer{f}, store).WithRunRegistry(reg)
+
+	run, err := runs.Start(f.ctx, project, "", unitReq("VP-001", ""), AIRunAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-f.llm.entered
+	held := reg.List(project)
+	if len(held) != 1 || held[0].RunID != run.ID || held[0].Key != "VP-001" {
+		t.Fatalf("the model call holds its unit under the run: %+v", held)
+	}
+
+	got, stopped, err := runs.Cancel(f.ctx, project, run.ID)
+	if err != nil || !stopped || got.Status != AIRunCancelled {
+		t.Fatalf("the cancel stops the call: %+v %v %v", got, stopped, err)
+	}
+	if len(reg.List(project)) != 0 {
+		t.Error("the unit is free once the cancel answers")
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		runs.mu.Lock()
+		left := len(runs.inflight)
+		runs.mu.Unlock()
+		if left == 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if cur, _ := store.AIRun(f.ctx, project, run.ID); cur.Status != AIRunCancelled || len(f.store.units) != 0 {
+		t.Fatalf("a cancelled run stays cancelled and stores nothing: %+v", cur)
+	}
+}

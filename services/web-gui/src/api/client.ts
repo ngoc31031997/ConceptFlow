@@ -30,14 +30,34 @@ export class ApiError extends Error {
   readonly status?: number;
   /** Hình và tài sản còn dùng thứ bị xoá, khi máy chủ từ chối xoá vật liệu (409). */
   readonly usedBy?: MaterialUsage[];
+  /** Lệnh AI đang giữ phần việc, khi bước từ chối vì phần đó đang chạy (409 `unit_running`). */
+  readonly running?: RunningWork;
 
-  constructor(message: string, code?: string, diagnostics?: CodeDiagnostic[], status?: number, usedBy?: MaterialUsage[]) {
+  constructor(
+    message: string,
+    code?: string,
+    diagnostics?: CodeDiagnostic[],
+    status?: number,
+    usedBy?: MaterialUsage[],
+    running?: RunningWork,
+  ) {
     super(message);
     this.code = code;
     this.diagnostics = diagnostics;
     this.status = status;
     this.usedBy = usedBy;
+    this.running = running;
   }
+}
+
+/** Một phần việc đang có lệnh AI chạy ở visual-service. */
+export interface RunningWork {
+  /** Bước giữ phần việc: concept, plan, sequence hay storyboard. */
+  scope: string;
+  key: string;
+  /** Lượt chạy của lệnh; rỗng khi lệnh không đi qua lượt chạy. */
+  run_id: string;
+  started_at: string;
 }
 
 export interface CodeDiagnostic {
@@ -165,13 +185,14 @@ export async function uploadMusic(projectId: string, file: File): Promise<MusicU
 
 async function parseError(
   response: Response,
-): Promise<{ message: string; code?: string; diagnostics?: CodeDiagnostic[]; usedBy?: MaterialUsage[] }> {
+): Promise<{ message: string; code?: string; diagnostics?: CodeDiagnostic[]; usedBy?: MaterialUsage[]; running?: RunningWork }> {
   try {
     const body = await response.json();
     const code = typeof body?.code === "string" ? body.code : undefined;
     const diagnostics = Array.isArray(body?.diagnostics) ? (body.diagnostics as CodeDiagnostic[]) : undefined;
     const usedBy = Array.isArray(body?.used_by) ? (body.used_by as MaterialUsage[]) : undefined;
-    if (typeof body?.error === "string") return { message: body.error, code, diagnostics, usedBy };
+    const running = body?.running && typeof body.running.key === "string" ? (body.running as RunningWork) : undefined;
+    if (typeof body?.error === "string") return { message: body.error, code, diagnostics, usedBy, running };
     return {
       message: body?.error?.message ?? body?.error_message ?? GENERIC_CONNECTION_ERROR,
       code,
@@ -201,8 +222,8 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     if (init?.signal?.aborted) throw new RequestCancelledError();
-    const { message, code, diagnostics, usedBy } = await parseError(response);
-    throw new ApiError(message, code, diagnostics, response.status, usedBy);
+    const { message, code, diagnostics, usedBy, running } = await parseError(response);
+    throw new ApiError(message, code, diagnostics, response.status, usedBy, running);
   }
   // 202 (a job accepted) carries no body either.
   if (response.status === 204 || response.status === 202) {
@@ -4753,12 +4774,24 @@ export function applyAiRun(service: AiRunService, projectId: string, runId: stri
 }
 
 /** Drops a run that was not applied. */
-export function cancelAiRun(service: AiRunService, projectId: string, runId: string): Promise<AiRun> {
-  return apiFetch<AiRun>(`${aiRunsPath(service, projectId)}/${runId}/cancel`, {
+/**
+ * Drops a run. On visual-service a run still running is stopped too; `stopped` says whether its work
+ * let go within the server's wait (absent on services that do not report it).
+ */
+export function cancelAiRun(service: AiRunService, projectId: string, runId: string): Promise<AiRun & { stopped?: boolean }> {
+  return apiFetch<AiRun & { stopped?: boolean }>(`${aiRunsPath(service, projectId)}/${runId}/cancel`, {
     method: "POST",
     headers: JSON_HEADERS,
     body: "{}",
   });
+}
+
+/** Stops the visual-service AI command holding one part; `stopped` says whether it let go within the server's wait. */
+export function cancelRunningWork(projectId: string, work: Pick<RunningWork, "scope" | "key">): Promise<{ stopped: boolean }> {
+  return apiFetch<{ stopped: boolean }>(
+    `/v1/projects/${projectId}/visual/running/${encodeURIComponent(work.scope)}/${encodeURIComponent(work.key)}/cancel`,
+    { method: "POST", headers: JSON_HEADERS, body: "{}" },
+  );
 }
 
 /** The request the AI Bridge extension posts a fixed-prompt item's answer to, as `{raw}`. */

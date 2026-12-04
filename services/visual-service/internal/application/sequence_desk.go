@@ -31,7 +31,7 @@ type SequenceDesk struct {
 
 // NewSequenceDesk wires the desk without an AI.
 func NewSequenceDesk(authoring AuthoringInputPort, store SequenceStorePort) *SequenceDesk {
-	return &SequenceDesk{authoring: authoring, store: store, now: time.Now, running: &runningSet{m: map[string]map[string]bool{}}}
+	return &SequenceDesk{authoring: authoring, store: store, now: time.Now, running: NewRunRegistry(0).Scope(RunScopeSequence)}
 }
 
 // WithAI gives the desk the model, the prompt library and the model catalog it
@@ -559,4 +559,11 @@ func (d *SequenceDesk) LatestDocument(ctx context.Context, projectID string) (js
 		return nil, err
 	}
 	return v.Document, nil
+}
+
+// WithRunRegistry makes the desk take its parts in the service's shared
+// register, where they can be listed and stopped. See ADR-0058.
+func (d *SequenceDesk) WithRunRegistry(reg *RunRegistry) *SequenceDesk {
+	d.running = reg.Scope(RunScopeSequence)
+	return d
 }

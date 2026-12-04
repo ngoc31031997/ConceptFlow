@@ -147,11 +147,12 @@ func (d *StoryboardDesk) FixShot(ctx context.Context, projectID, unitID, shotID,
 	if !data.list.AllApproved() {
 		return nil, domain.ErrAssetListNotApproved
 	}
-	if d.running.has(projectID, unitID) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, unitID); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, unitID)
-	err = d.fixShot(ctx, projectID, data, unitID, at, note)
+	runCtx, finish := d.running.start(ctx, projectID, unitID)
+	defer finish()
+	err = d.fixShot(runCtx, projectID, data, unitID, at, note)
 	finish()
 	if err != nil {
 		return nil, err

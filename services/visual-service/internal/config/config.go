@@ -22,6 +22,9 @@ type Config struct {
 	MaxOutputTokens int
 	// RenderingURL is where the fonts rendering draws text in are listed.
 	RenderingURL string
+	// RunCancelWaitSeconds bounds how long a cancel waits for a stopped AI
+	// command to let go of its parts.
+	RunCancelWaitSeconds int
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -53,6 +56,10 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("LLM_TIMEOUT_SECONDS must be a non-negative integer, got %q", v)
 		}
 	}
+	cancelWait, err := intEnvOrDefault("RUN_CANCEL_WAIT_SECONDS", 10)
+	if err != nil {
+		return nil, err
+	}
 	maxConns, err := intEnvOrDefault("DATABASE_MAX_CONNS", 10)
 	if err != nil {
 		return nil, err
@@ -64,7 +71,7 @@ func Load() (*Config, error) {
 	return &Config{
 		DatabaseURL: databaseURL, DatabaseMaxConns: int32(maxConns), HTTPPort: httpPort,
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
-		MaxOutputTokens: maxTokens, RenderingURL: renderingURL,
+		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
 	}, nil
 }
 

@@ -33,8 +33,8 @@ func (d *ConceptDesk) Review(ctx context.Context, projectID, note string) (*Conc
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, domain.ReviewUnitKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, domain.ReviewUnitKey); err != nil {
+		return nil, err
 	}
 	written := 0
 	for _, spec := range domain.ConceptUnits {
@@ -72,8 +72,9 @@ func (d *ConceptDesk) Review(ctx context.Context, projectID, note string) (*Conc
 		vars["previous_findings"] = strings.Join(prev, "\n")
 	}
 
-	finish := d.running.start(projectID, domain.ReviewUnitKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleReview, vars)
+	runCtx, finish := d.running.start(ctx, projectID, domain.ReviewUnitKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRoleReview, vars)
 	finish()
 	if err != nil {
 		return nil, err

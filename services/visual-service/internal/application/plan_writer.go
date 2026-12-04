@@ -120,11 +120,12 @@ func (d *PlanDesk) GenerateBeat(ctx context.Context, projectID, beatKey, note st
 	if _, ok := data.in.Beat(beatKey); !ok {
 		return nil, domain.ErrUnknownPlanBeat
 	}
-	if d.running.has(projectID, beatKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, beatKey); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, beatKey)
-	err = d.writeBeat(ctx, projectID, data, beatKey, note)
+	runCtx, finish := d.running.start(ctx, projectID, beatKey)
+	defer finish()
+	err = d.writeBeat(runCtx, projectID, data, beatKey, note)
 	finish()
 	if err != nil {
 		return nil, err
@@ -145,17 +146,17 @@ func (d *PlanDesk) Generate(ctx context.Context, projectID, note string) (*PlanS
 	}
 	var keys []string
 	for _, b := range data.in.Script.Beats {
-		if d.running.has(projectID, b.Key) {
-			return nil, domain.ErrUnitRunning
+		if err := d.running.busy(projectID, b.Key); err != nil {
+			return nil, err
 		}
 		if len(data.plans[b.Key].Units) == 0 {
 			keys = append(keys, b.Key)
 		}
 	}
-	finish := d.running.start(projectID, keys...)
+	runCtx, finish := d.running.start(ctx, projectID, keys...)
 	defer finish()
 	for _, k := range keys {
-		if err := d.writeBeat(ctx, projectID, data, k, note); err != nil {
+		if err := d.writeBeat(runCtx, projectID, data, k, note); err != nil {
 			b, _ := data.in.Beat(k)
 			return nil, fmt.Errorf("beat %d: %w", b.Number, err)
 		}

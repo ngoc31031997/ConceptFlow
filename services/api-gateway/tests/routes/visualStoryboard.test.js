@@ -45,6 +45,8 @@ describe('storyboard routing', () => {
     ['get', `${runs}`],
     ['get', `${runs}/r1`],
     ['post', `${runs}/r1/cancel`],
+    ['get', '/v1/projects/test-sb-gw/visual/running'],
+    ['post', '/v1/projects/test-sb-gw/visual/running/storyboard/AST-HERO-001/cancel'],
   ])('%s %s goes to visual-service', async (method, path) => {
     const plain = ok();
     const res = await request(buildApp(plain))[method](path).send({});

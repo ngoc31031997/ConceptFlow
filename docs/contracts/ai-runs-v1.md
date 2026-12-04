@@ -29,7 +29,7 @@ Request được phát lại ở bốn chế độ `ExternalAIRun` (`application
 | GET | `/{rid}` | | một lượt; `404` khi không có |
 | POST | `/{rid}/reply` | `{raw}` | câu trả lời (extension mục `kind: "prompt"`, hoặc ô dán, hoặc bản sửa). Chỉ khi `waiting`, `ready`, `unreadable`, `failed`; khác → `409 code ai_run_state`. Trả `200` với lượt `ready` (có `preview`) hoặc `unreadable` (có `error`). |
 | POST | `/{rid}/apply` | | chỉ khi `ready`. Phát lại ở `paste`; trả `{run, state}`, `state` là thân trả về của request bước. Bước từ chối → status, thân của bước; lượt về `unreadable`. |
-| POST | `/{rid}/cancel` | | bỏ lượt chưa áp dụng. Ở visual-service, lượt đang chạy bị dừng thật: lệnh gọi model nền và mọi lệnh đang giữ cờ với cùng `run_id` bị huỷ; server chờ tối đa `RUN_CANCEL_WAIT` (mặc định 10 giây) cho lệnh nhả cờ. Trả lượt `cancelled` kèm `stopped: true\|false` (`false`: lệnh chưa nhả cờ trong thời gian chờ). Kết quả về sau lúc huỷ bị bỏ, không lưu. |
+| POST | `/{rid}/cancel` | | bỏ lượt chưa áp dụng. Ở visual-service, lượt đang chạy bị dừng thật: lệnh gọi model nền và mọi lệnh đang giữ cờ với cùng `run_id` bị huỷ; server chờ tối đa `RUN_CANCEL_WAIT_SECONDS` (mặc định 10 giây) cho lệnh nhả cờ. Trả lượt `cancelled` kèm `stopped: true\|false` (`false`: lệnh chưa nhả cờ trong thời gian chờ). Kết quả về sau lúc huỷ bị bỏ, không lưu. |
 
 ## Lệnh đang chạy (visual-service)
 

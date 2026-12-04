@@ -69,6 +69,11 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
   router.post(`${runs}/:run/reply`, ai);
   router.post(`${runs}/:run/apply`, ai);
   router.post(`${runs}/:run/cancel`, plain);
+  // The AI commands visual-service is running now, and stopping one of them by
+  // the part it holds (ADR-0058).
+  const running = '/v1/projects/:id/visual/running';
+  router.get(running, plain);
+  router.post(`${running}/:scope/:key/cancel`, plain);
   return router;
 }
 

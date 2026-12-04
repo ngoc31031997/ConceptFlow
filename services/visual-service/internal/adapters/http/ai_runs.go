@@ -18,7 +18,7 @@ type aiRunsDesk interface {
 	Start(ctx context.Context, projectID, label string, req application.AIRunRequest, channel application.AIRunChannel) (application.AIRun, error)
 	Reply(ctx context.Context, projectID, id, reply string) (application.AIRun, error)
 	Apply(ctx context.Context, projectID, id string) (application.AIRun, json.RawMessage, error)
-	Cancel(ctx context.Context, projectID, id string) (application.AIRun, error)
+	Cancel(ctx context.Context, projectID, id string) (application.AIRun, bool, error)
 	Get(ctx context.Context, projectID, id string) (application.AIRun, error)
 	Latest(ctx context.Context, projectID string) ([]application.AIRun, error)
 }
@@ -135,6 +135,13 @@ func (rt *Router) aiRunApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Router) aiRunCancel(w http.ResponseWriter, r *http.Request) {
-	run, err := rt.aiRuns.Cancel(r.Context(), pid(r), chi.URLParam(r, "rid"))
-	writeConcept(w, run, err)
+	run, stopped, err := rt.aiRuns.Cancel(r.Context(), pid(r), chi.URLParam(r, "rid"))
+	writeConcept(w, cancelledRun{AIRun: run, Stopped: stopped}, err)
+}
+
+// cancelledRun is a cancelled run with whether its running work let go of its
+// parts within the wait.
+type cancelledRun struct {
+	application.AIRun
+	Stopped bool `json:"stopped"`
 }

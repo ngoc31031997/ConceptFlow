@@ -117,9 +117,17 @@ type fakeLLM struct {
 	// are only the turns that reached the model.
 	calls []ChatRequest
 	asked []ChatRequest
+	// entered, when set, makes Chat signal on it and then hang until its
+	// context ends, the way a slow model does.
+	entered chan struct{}
 }
 
-func (f *fakeLLM) Chat(_ context.Context, req ChatRequest) (ChatResult, error) {
+func (f *fakeLLM) Chat(ctx context.Context, req ChatRequest) (ChatResult, error) {
+	if f.entered != nil {
+		f.entered <- struct{}{}
+		<-ctx.Done()
+		return ChatResult{}, ctx.Err()
+	}
 	f.calls = append(f.calls, req)
 	f.asked = append(f.asked, req)
 	q := f.replies[req.Role]

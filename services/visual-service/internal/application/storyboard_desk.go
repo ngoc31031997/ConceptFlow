@@ -34,7 +34,7 @@ type StoryboardDesk struct {
 // NewStoryboardDesk wires the desk without an AI.
 func NewStoryboardDesk(authoring AuthoringInputPort, store StoryboardStorePort, rendering StoryboardRenderingPort, kits ProjectKitPort) *StoryboardDesk {
 	return &StoryboardDesk{authoring: authoring, store: store, rendering: rendering, kits: kits, now: time.Now,
-		running: &runningSet{m: map[string]map[string]bool{}}}
+		running: NewRunRegistry(0).Scope(RunScopeStoryboard)}
 }
 
 // WithAI gives the desk the model, the prompt library and the model catalog it
@@ -694,4 +694,11 @@ func (d *StoryboardDesk) FrameImage(ctx context.Context, projectID, shotID strin
 		return nil, ErrNoProjectID
 	}
 	return d.rendering.FrameImage(ctx, projectID, shotID)
+}
+
+// WithRunRegistry makes the desk take its parts in the service's shared
+// register, where they can be listed and stopped. See ADR-0058.
+func (d *StoryboardDesk) WithRunRegistry(reg *RunRegistry) *StoryboardDesk {
+	d.running = reg.Scope(RunScopeStoryboard)
+	return d
 }

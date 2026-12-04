@@ -242,7 +242,7 @@ func TestStoryboardFindingFix_GuardsRunBeforeAnyModelCall(t *testing.T) {
 	if _, err := f.desk.FixFinding(f.ctx, project, "f3", ""); !errors.Is(err, domain.ErrFindingNotApplicable) {
 		t.Errorf("a finding on a unit: want ErrFindingNotApplicable, got %v", err)
 	}
-	finish := f.desk.running.start(project, "VP-001")
+	_, finish := f.desk.running.start(context.Background(), project, "VP-001")
 	if _, err := f.desk.FixFinding(f.ctx, project, "f1", ""); !errors.Is(err, domain.ErrUnitRunning) {
 		t.Errorf("a run under way: want ErrUnitRunning, got %v", err)
 	}

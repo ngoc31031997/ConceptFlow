@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -139,11 +140,24 @@ type AIRuns struct {
 	store  AIRunStorePort
 	// background starts the call to the system's model; tests run it inline.
 	background func(func())
+	// running is the service's register of parts held by AI commands.
+	running *RunRegistry
+	mu      sync.Mutex
+	// inflight stops the background model call of each API run under way.
+	inflight map[string]context.CancelFunc
 }
 
 // NewAIRuns wires the runs over the replayer and the store.
 func NewAIRuns(replay AIRunReplayer, store AIRunStorePort) *AIRuns {
-	return &AIRuns{replay: replay, store: store, background: func(f func()) { go f() }}
+	return &AIRuns{replay: replay, store: store, background: func(f func()) { go f() },
+		running: NewRunRegistry(0), inflight: map[string]context.CancelFunc{}}
+}
+
+// WithRunRegistry makes Cancel stop the commands a run holds in the service's
+// shared register. See ADR-0058.
+func (s *AIRuns) WithRunRegistry(reg *RunRegistry) *AIRuns {
+	s.running = reg
+	return s
 }
 
 // WithInlineCalls makes the model call of an API run inside Start; for tests.
@@ -244,7 +258,14 @@ func (s *AIRuns) Start(ctx context.Context, projectID, label string, req AIRunRe
 	}
 	if channel == AIRunAPI {
 		started := run
-		s.background(func() { s.capture(context.WithoutCancel(ctx), started) })
+		callCtx, stop := context.WithCancel(WithRunID(context.WithoutCancel(ctx), run.ID))
+		s.mu.Lock()
+		s.inflight[run.ID] = stop
+		s.mu.Unlock()
+		s.background(func() {
+			defer s.forget(started.ID)
+			s.capture(callCtx, started)
+		})
 	}
 	return run, nil
 }
@@ -266,6 +287,17 @@ func (s *AIRuns) cancelOpen(ctx context.Context, projectID, path string) error {
 	return nil
 }
 
+// forget drops the stop of an API run whose model call ended.
+func (s *AIRuns) forget(id string) {
+	s.mu.Lock()
+	stop, ok := s.inflight[id]
+	delete(s.inflight, id)
+	s.mu.Unlock()
+	if ok {
+		stop()
+	}
+}
+
 // capture asks the system's model, then reads and checks the reply without
 // storing it. A run cancelled meanwhile stays cancelled.
 func (s *AIRuns) capture(ctx context.Context, run AIRun) {
@@ -274,10 +306,11 @@ func (s *AIRuns) capture(ctx context.Context, run AIRun) {
 	reply, answered := cr.Captured()
 	run.Reply = reply
 	settle(&run, cr, err, answered)
-	if cur, gerr := s.store.AIRun(ctx, run.ProjectID, run.ID); gerr == nil && cur.Status == AIRunCancelled {
+	store := context.WithoutCancel(ctx)
+	if cur, gerr := s.store.AIRun(store, run.ProjectID, run.ID); gerr == nil && cur.Status == AIRunCancelled {
 		return
 	}
-	_ = s.store.SaveAIRun(ctx, run)
+	_ = s.store.SaveAIRun(store, run)
 }
 
 // settle sets the run's status from how reading its reply ended. A step that
@@ -319,7 +352,10 @@ func (s *AIRuns) Reply(ctx context.Context, projectID, id, reply string) (AIRun,
 		return AIRun{}, fmt.Errorf("%w: lượt đang %s", ErrAIRunState, run.Status)
 	}
 	pr := NewExternalAIRun(ExternalAIPreview, reply)
-	err = s.call(WithExternalAI(ctx, pr), run.request())
+	err = s.call(WithExternalAI(WithRunID(ctx, run.ID), pr), run.request())
+	if cur, gerr := s.store.AIRun(ctx, projectID, id); gerr == nil && cur.Status == AIRunCancelled {
+		return cur, nil
+	}
 	run.Reply = reply
 	settle(&run, pr, err, true)
 	if err := s.store.SaveAIRun(ctx, run); err != nil {
@@ -359,21 +395,31 @@ func (s *AIRuns) Apply(ctx context.Context, projectID, id string) (AIRun, json.R
 	return run, json.RawMessage(body), nil
 }
 
-// Cancel drops a run that was not applied. A reply that arrives for it later
-// is refused; a model call already under way finishes but is not kept.
-func (s *AIRuns) Cancel(ctx context.Context, projectID, id string) (AIRun, error) {
+// Cancel drops a run that was not applied and stops what it has running: the
+// background model call of an API run and every command holding parts under
+// the run. It waits, within the register's bound, for those commands to let
+// go of their parts and answers whether they did. Whatever the stopped work
+// returns later is not kept. See ADR-0058.
+func (s *AIRuns) Cancel(ctx context.Context, projectID, id string) (AIRun, bool, error) {
 	run, err := s.store.AIRun(ctx, projectID, id)
 	if err != nil {
-		return AIRun{}, err
+		return AIRun{}, false, err
 	}
 	if run.Status == AIRunApplied {
-		return AIRun{}, fmt.Errorf("%w: lượt đã áp dụng", ErrAIRunState)
+		return AIRun{}, false, fmt.Errorf("%w: lượt đã áp dụng", ErrAIRunState)
 	}
 	run.Status = AIRunCancelled
 	if err := s.store.SaveAIRun(ctx, run); err != nil {
-		return AIRun{}, err
+		return AIRun{}, false, err
 	}
-	return run, nil
+	s.mu.Lock()
+	stop := s.inflight[id]
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	_, stopped := s.running.CancelRun(id)
+	return run, stopped, nil
 }
 
 // Get returns one run of the video.

@@ -86,15 +86,16 @@ func (d *StoryboardDesk) GenerateAssets(ctx context.Context, projectID, note str
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, assetsRunKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, assetsRunKey); err != nil {
+		return nil, err
 	}
 	library, err := d.rendering.ApprovedLibrary(ctx)
 	if err != nil {
 		return nil, err
 	}
-	finish := d.running.start(projectID, assetsRunKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardAssets, assetsVars(data, library, note))
+	runCtx, finish := d.running.start(ctx, projectID, assetsRunKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRoleStoryboardAssets, assetsVars(data, library, note))
 	finish()
 	if err != nil {
 		return nil, err
@@ -333,11 +334,12 @@ func (d *StoryboardDesk) GenerateAssetDetail(ctx context.Context, projectID, ass
 	if _, ok := data.findAsset(assetID); !ok {
 		return nil, domain.ErrUnknownAsset
 	}
-	if d.running.has(projectID, assetsRunKey) || d.running.has(projectID, assetID) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, assetsRunKey, assetID); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, assetID)
-	err = d.writeAssetDetail(ctx, projectID, data, assetID, note)
+	runCtx, finish := d.running.start(ctx, projectID, assetID)
+	defer finish()
+	err = d.writeAssetDetail(runCtx, projectID, data, assetID, note)
 	finish()
 	if err != nil {
 		return nil, err
@@ -356,22 +358,22 @@ func (d *StoryboardDesk) GenerateAllAssetDetails(ctx context.Context, projectID,
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, assetsRunKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, assetsRunKey); err != nil {
+		return nil, err
 	}
 	var todo []string
 	for _, a := range data.assets {
-		if d.running.has(projectID, a.AssetID) {
-			return nil, domain.ErrUnitRunning
+		if err := d.running.busy(projectID, a.AssetID); err != nil {
+			return nil, err
 		}
 		if !a.HasDetail() {
 			todo = append(todo, a.AssetID)
 		}
 	}
-	finish := d.running.start(projectID, todo...)
+	runCtx, finish := d.running.start(ctx, projectID, todo...)
 	defer finish()
 	for _, id := range todo {
-		if err := d.writeAssetDetail(ctx, projectID, data, id, note); err != nil {
+		if err := d.writeAssetDetail(runCtx, projectID, data, id, note); err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
 		d.running.done(projectID, id)
@@ -495,11 +497,12 @@ func (d *StoryboardDesk) GenerateUnit(ctx context.Context, projectID, unitID, no
 	if err := data.assetsReady(); err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, unitID) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, unitID); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, unitID)
-	err = d.writeUnit(ctx, projectID, data, unitID, note)
+	runCtx, finish := d.running.start(ctx, projectID, unitID)
+	defer finish()
+	err = d.writeUnit(runCtx, projectID, data, unitID, note)
 	finish()
 	if err != nil {
 		return nil, err
@@ -518,8 +521,8 @@ func (d *StoryboardDesk) Review(ctx context.Context, projectID, beatID, note str
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, domain.ReviewUnitKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, domain.ReviewUnitKey); err != nil {
+		return nil, err
 	}
 	if _, ok := data.in.Seq.Beat(beatID); !ok {
 		return nil, domain.ErrUnknownPlanBeat
@@ -531,8 +534,9 @@ func (d *StoryboardDesk) Review(ctx context.Context, projectID, beatID, note str
 	}
 	scope := data.review.BeatFindings(beats, i)
 	vars := reviewVars(data, projectID, beats, i, scope, note)
-	finish := d.running.start(projectID, domain.ReviewUnitKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleStoryboardReview, vars)
+	runCtx, finish := d.running.start(ctx, projectID, domain.ReviewUnitKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRoleStoryboardReview, vars)
 	finish()
 	if err != nil {
 		return nil, err

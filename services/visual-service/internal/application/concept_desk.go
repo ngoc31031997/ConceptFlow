@@ -6,7 +6,6 @@ import (
 
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"visual/internal/domain"
@@ -39,44 +38,7 @@ type ConceptDesk struct {
 func NewConceptDesk(authoring AuthoringInputPort, store ConceptStorePort, refs ReferenceReader, llm LLMPort, prompts PromptLibraryPort,
 	models ModelCatalogPort, fonts FontCatalogPort, maxTokens int) *ConceptDesk {
 	return &ConceptDesk{authoring: authoring, store: store, refs: refs, llm: llm, prompts: prompts, models: models, fonts: fonts,
-		maxTokens: maxTokens, now: time.Now, running: &runningSet{m: map[string]map[string]bool{}}}
-}
-
-// runningSet holds the parts the AI is writing now, per video. It lives in the
-// process: a unit is stored only once the AI's answer is in (ADR-0047).
-type runningSet struct {
-	mu sync.Mutex
-	m  map[string]map[string]bool
-}
-
-func (r *runningSet) start(projectID string, keys ...string) func() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.m[projectID] == nil {
-		r.m[projectID] = map[string]bool{}
-	}
-	for _, k := range keys {
-		r.m[projectID][k] = true
-	}
-	return func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		for _, k := range keys {
-			delete(r.m[projectID], k)
-		}
-	}
-}
-
-func (r *runningSet) done(projectID, key string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.m[projectID], key)
-}
-
-func (r *runningSet) has(projectID, key string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.m[projectID][key]
+		maxTokens: maxTokens, now: time.Now, running: NewRunRegistry(0).Scope(RunScopeConcept)}
 }
 
 // --- loading -------------------------------------------------------------------
@@ -546,8 +508,8 @@ func (d *ConceptDesk) unitOf(data *deskData, projectID, key string) (domain.Revi
 	if _, ok := domain.UnitSpecOf(key); !ok {
 		return domain.ReviewUnit{}, domain.ErrUnknownUnit
 	}
-	if d.running.has(projectID, key) {
-		return domain.ReviewUnit{}, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, key); err != nil {
+		return domain.ReviewUnit{}, err
 	}
 	u, ok := data.units[key]
 	if !ok || len(u.Content) == 0 {
@@ -566,8 +528,8 @@ func (d *ConceptDesk) Edit(ctx context.Context, projectID, key string, fields ma
 	if _, ok := domain.UnitSpecOf(key); !ok {
 		return nil, domain.ErrUnknownUnit
 	}
-	if d.running.has(projectID, key) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, key); err != nil {
+		return nil, err
 	}
 	if len(fields) == 0 {
 		return nil, fmt.Errorf("%w: không có trường nào", domain.ErrInvalidEdit)
@@ -800,4 +762,11 @@ func sortedNames(names []string) []string {
 		}
 	}
 	return out
+}
+
+// WithRunRegistry makes the desk take its parts in the service's shared
+// register, where they can be listed and stopped. See ADR-0058.
+func (d *ConceptDesk) WithRunRegistry(reg *RunRegistry) *ConceptDesk {
+	d.running = reg.Scope(RunScopeConcept)
+	return d
 }

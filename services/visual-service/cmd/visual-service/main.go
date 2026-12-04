@@ -52,6 +52,7 @@ func main() {
 	router := httpadapter.NewRouter(deleteProject)
 	router.WithReferenceLibrary(referenceLibrary)
 
+	runRegistry := application.NewRunRegistry(time.Duration(cfg.RunCancelWaitSeconds) * time.Second)
 	llmClient := llm.NewClient(cfg.LLMServiceURL, time.Duration(cfg.LLMTimeoutSeconds)*time.Second)
 	conceptRepo := postgres.NewConceptRepository(pool)
 	conceptDesk := application.NewConceptDesk(
@@ -59,15 +60,16 @@ func main() {
 		conceptRepo, conceptRepo,
 		application.NewExternalAIProvider(llmClient, llmClient),
 		llmClient, llmClient, rendering.NewClient(cfg.RenderingURL, 10*time.Second), cfg.MaxOutputTokens,
-	)
+	).WithRunRegistry(runRegistry)
 	router.WithConcept(conceptDesk)
 	router.WithPlan(application.NewPlanDesk(authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second), postgres.NewPlanRepository(pool)).
-		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens))
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	router.WithSequence(application.NewSequenceDesk(authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second), postgres.NewSequenceRepository(pool)).
-		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens))
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	storyboardDesk := application.NewStoryboardDesk(authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second), postgres.NewStoryboardRepository(pool),
 		storyboardRendering, referenceLibrary).
-		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens)
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).
+		WithRunRegistry(runRegistry)
 	router.WithStoryboard(storyboardDesk)
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
@@ -75,7 +77,8 @@ func main() {
 	} else if n > 0 {
 		logger.Info("marked interrupted AI runs as failed", "count", n)
 	}
-	router.WithAIRuns(application.NewAIRuns(router, aiRunRepo))
+	router.WithAIRuns(application.NewAIRuns(router, aiRunRepo).WithRunRegistry(runRegistry))
+	router.WithRunning(runRegistry)
 	go pushSystemPrompts(ctx, logger, llmClient)
 
 	server := &http.Server{Addr: ":" + cfg.HTTPPort, Handler: router.Handler(), ReadHeaderTimeout: 10 * time.Second}

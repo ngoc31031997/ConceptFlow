@@ -25,6 +25,7 @@ type Router struct {
 	sequence         sequenceDesk
 	storyboard       storyboardDesk
 	aiRuns           aiRunsDesk
+	running          runningRegister
 	handler          http.Handler
 	referenceLibrary referenceLibraryUseCase
 }
@@ -54,6 +55,9 @@ func (rt *Router) Handler() http.Handler {
 	rt.mountReferenceLibrary(r)
 	if rt.aiRuns != nil {
 		rt.mountAIRuns(r)
+	}
+	if rt.running != nil {
+		rt.mountRunning(r)
 	}
 	rt.handler = r
 	return r

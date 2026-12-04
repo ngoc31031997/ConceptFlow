@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ApiError,
   applyAiRun,
   cancelAiRun,
+  cancelRunningWork,
   replyAiRun,
   type AiChannel,
   type AiRun,
   type ExternalRequest,
+  type RunningWork,
 } from "../../api/client";
 import { messageOf } from "../../hooks/useQueuedExternalRun";
 import { providerName, type AiBridgeProvider } from "../../hooks/useAiBridge";
@@ -34,6 +37,18 @@ const DEFAULT_PROVIDER = "";
 /** The server's reason, or the reason the page itself gave (no extension, queue refused). */
 function reasonOf(err: unknown): string {
   return err instanceof Error && err.message && !(err instanceof TypeError) ? err.message : messageOf(err);
+}
+
+/** The hour and minute an AI command started, as the Creator reads it. */
+function startedAt(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** What the page says after a stop, from whether the server saw the work let go. */
+function stopNotice(stopped: boolean | undefined): string | null {
+  if (stopped === false) return "Lượt AI chưa dừng hẳn sau thời gian chờ. Đợi vài giây rồi thử lại.";
+  return null;
 }
 
 /** The run's status in a few words, with a tone for its colour. */
@@ -227,6 +242,9 @@ export function AiRunDialog({
   const [tab, setTab] = useState<"prompt" | "reply">("reply");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The AI command that holds the part when a run was refused as busy; the Creator can stop it. */
+  const [holder, setHolder] = useState<RunningWork | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [lastChannel, setLastChannel] = useState<AiChannel | null>(null);
   const [provider, setProvider] = useState<string>(DEFAULT_PROVIDER);
   const [starting, setStarting] = useState(autoChannel !== undefined);
@@ -238,6 +256,8 @@ export function AiRunDialog({
     const showRun = isOpen(current);
     setComposing(!showRun);
     setNote("");
+    setHolder(null);
+    setNotice(null);
     setProvider(DEFAULT_PROVIDER);
     setError(null);
     setReply(current?.reply ?? "");
@@ -280,6 +300,8 @@ export function AiRunDialog({
   async function run(channel: AiChannel) {
     setBusy(true);
     setError(null);
+    setHolder(null);
+    setNotice(null);
     setLastChannel(channel);
     try {
       const r = await ai.start(await describe(note.trim()), channel, title, (provider || null) as AiBridgeProvider | null);
@@ -289,6 +311,7 @@ export function AiRunDialog({
     } catch (err) {
       setComposing(false);
       setError(reasonOf(err));
+      if (err instanceof ApiError && err.code === "unit_running" && err.running) setHolder(err.running);
     } finally {
       setBusy(false);
     }
@@ -329,12 +352,42 @@ export function AiRunDialog({
     if (!current) return;
     setBusy(true);
     try {
-      ai.put(await cancelAiRun(ai.service, ai.projectId, current.id));
+      const { stopped, ...run } = await cancelAiRun(ai.service, ai.projectId, current.id);
+      ai.put(run);
+      setNotice(stopNotice(stopped));
       setComposing(true);
       onDropped?.();
       onSettled?.();
     } catch (err) {
       setError(reasonOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Stops the command that holds the part; the Creator runs again by hand. */
+  async function stopHolder() {
+    if (!holder) return;
+    setBusy(true);
+    try {
+      let stopped: boolean | undefined;
+      if (holder.run_id) {
+        const out = await cancelAiRun(ai.service, ai.projectId, holder.run_id);
+        stopped = out.stopped;
+        await ai.refresh().catch(() => undefined);
+      } else {
+        stopped = (await cancelRunningWork(ai.projectId, holder)).stopped;
+      }
+      if (stopped === false) {
+        setNotice(stopNotice(stopped));
+      } else {
+        setHolder(null);
+        setError(null);
+        setNotice("Đã dừng lượt đó. Bấm Chạy AI để chạy lại.");
+      }
+    } catch (err) {
+      setError(reasonOf(err));
+      setHolder(null);
     } finally {
       setBusy(false);
     }
@@ -355,7 +408,7 @@ export function AiRunDialog({
       </Button>
       {current.status !== "applied" && (
         <Button variant="ghost" onClick={() => void drop()} disabled={busy} data-testid={`${testId}-drop`}>
-          Bỏ lượt này
+          {current.status === "running" ? "Dừng lượt này" : "Bỏ lượt này"}
         </Button>
       )}
       <Button
@@ -444,8 +497,20 @@ export function AiRunDialog({
           </p>
           {error && (
             <div className={styles.alert} role="alert" data-testid={`${testId}-error`}>
-              <span>{error}</span>
+              <span>{holder ? `Đang có lượt AI khác chạy phần này từ ${startedAt(holder.started_at)}.` : error}</span>
+              {holder && (
+                <div className={styles.row}>
+                  <Button variant="ghost" onClick={() => void stopHolder()} disabled={busy} data-testid={`${testId}-stop-holder`}>
+                    {busy ? "Đang dừng…" : "Dừng lượt đó"}
+                  </Button>
+                </div>
+              )}
             </div>
+          )}
+          {notice && (
+            <p className={styles.previewSub} role="status" data-testid={`${testId}-notice`}>
+              {notice}
+            </p>
           )}
         </>
       )}

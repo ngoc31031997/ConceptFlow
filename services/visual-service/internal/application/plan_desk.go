@@ -34,7 +34,7 @@ type PlanDesk struct {
 
 // NewPlanDesk wires the desk without an AI.
 func NewPlanDesk(authoring AuthoringInputPort, store PlanStorePort) *PlanDesk {
-	return &PlanDesk{authoring: authoring, store: store, now: time.Now, running: &runningSet{m: map[string]map[string]bool{}}}
+	return &PlanDesk{authoring: authoring, store: store, now: time.Now, running: NewRunRegistry(0).Scope(RunScopePlan)}
 }
 
 // WithAI gives the desk the model, the prompt library and the model catalog it
@@ -482,4 +482,11 @@ func (d *PlanDesk) LatestDocument(ctx context.Context, projectID string) (json.R
 		return nil, err
 	}
 	return v.Document, nil
+}
+
+// WithRunRegistry makes the desk take its parts in the service's shared
+// register, where they can be listed and stopped. See ADR-0058.
+func (d *PlanDesk) WithRunRegistry(reg *RunRegistry) *PlanDesk {
+	d.running = reg.Scope(RunScopePlan)
+	return d
 }

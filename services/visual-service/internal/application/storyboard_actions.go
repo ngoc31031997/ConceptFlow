@@ -588,11 +588,12 @@ func (d *StoryboardDesk) drawAsset(ctx context.Context, projectID, assetID strin
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, assetsRunKey) || d.running.has(projectID, assetID) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, assetsRunKey, assetID); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, assetID)
-	err = d.drawTurn(ctx, projectID, assetID, draw, turn)
+	runCtx, finish := d.running.start(ctx, projectID, assetID)
+	defer finish()
+	err = d.drawTurn(runCtx, projectID, assetID, draw, turn)
 	finish()
 	if err != nil {
 		return nil, err

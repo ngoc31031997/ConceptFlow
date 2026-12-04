@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiChannel, AiRun } from "../../src/api/client";
+import { ApiError, type AiChannel, type AiRun, type RunningWork } from "../../src/api/client";
 
 const h = vi.hoisted(() => ({
   ai: {} as Record<string, unknown>,
   apply: vi.fn(),
   cancel: vi.fn(),
+  cancelWork: vi.fn(),
   requeue: vi.fn(),
 }));
 
@@ -18,6 +19,7 @@ vi.mock("../../src/api/client", async (orig) => ({
   ...(await orig<typeof import("../../src/api/client")>()),
   applyAiRun: h.apply,
   cancelAiRun: h.cancel,
+  cancelRunningWork: h.cancelWork,
 }));
 
 import { AiRunDialog } from "../../src/components/airun/AiRunDialog";
@@ -173,5 +175,62 @@ describe("AiRunDialog auto channel and settling", () => {
     const p = dialog();
     fireEvent.click(screen.getByTestId("d-apply"));
     await waitFor(() => expect(p.onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("AiRunDialog stopping a running AI command", () => {
+  const holder: RunningWork = { scope: "storyboard", key: "A-001", run_id: "r9", started_at: "2026-12-04T09:30:00Z" };
+  const busy = (work: RunningWork) =>
+    new ApiError("AI đang viết phần này", "unit_running", undefined, 409, undefined, work);
+
+  beforeEach(() => {
+    h.cancel.mockReset();
+    h.cancelWork.mockReset();
+  });
+
+  it("offers to stop a run that is still running", async () => {
+    setup({ [PATH]: runWith("running") });
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
+    dialog();
+    fireEvent.click(screen.getByTestId("d-drop"));
+    expect(screen.getByTestId("d-drop")).toHaveTextContent("Dừng lượt này");
+    await waitFor(() => expect(h.cancel).toHaveBeenCalledWith("authoring", "p1", "r1"));
+  });
+
+  it("says which run holds the part and stops it by its run", async () => {
+    const start = setup({});
+    h.ai.service = "visual";
+    start.mockRejectedValue(busy(holder));
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), id: "r9", stopped: true });
+    dialog();
+    fireEvent.click(screen.getByTestId("d-run"));
+    expect(await screen.findByTestId("d-error")).toHaveTextContent("Đang có lượt AI khác chạy phần này từ");
+    fireEvent.click(screen.getByTestId("d-stop-holder"));
+    await waitFor(() => expect(h.cancel).toHaveBeenCalledWith("visual", "p1", "r9"));
+    expect(await screen.findByTestId("d-notice")).toHaveTextContent("Đã dừng lượt đó");
+    expect(screen.queryByTestId("d-error")).not.toBeInTheDocument();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a command outside any run by its part", async () => {
+    const start = setup({});
+    start.mockRejectedValue(busy({ ...holder, run_id: "" }));
+    h.cancelWork.mockResolvedValue({ stopped: true });
+    dialog();
+    fireEvent.click(screen.getByTestId("d-run"));
+    fireEvent.click(await screen.findByTestId("d-stop-holder"));
+    await waitFor(() => expect(h.cancelWork).toHaveBeenCalledWith("p1", expect.objectContaining({ scope: "storyboard", key: "A-001" })));
+    expect(h.cancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stop button when the command did not let go in time", async () => {
+    const start = setup({});
+    start.mockRejectedValue(busy({ ...holder, run_id: "" }));
+    h.cancelWork.mockResolvedValue({ stopped: false });
+    dialog();
+    fireEvent.click(screen.getByTestId("d-run"));
+    fireEvent.click(await screen.findByTestId("d-stop-holder"));
+    expect(await screen.findByTestId("d-notice")).toHaveTextContent("chưa dừng hẳn");
+    expect(screen.getByTestId("d-stop-holder")).toBeInTheDocument();
   });
 });

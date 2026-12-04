@@ -11,7 +11,11 @@ Trạng thái: thiết kế, chờ Creator duyệt (2026-12-04). Yêu cầu: [cr
 | Lỗi đang bận | `domain.UnitRunningError{Scope, Key, RunID, StartedAt}`, `Is(ErrUnitRunning)`; các chỗ trả `ErrUnitRunning` trả lỗi này qua `holder`. |
 | `AIRuns` | Đặt `run_id` vào ctx khi phát lại request; `capture` dùng ctx huỷ được và đăng ký `run_id → cancel`; `Cancel` gọi hàm huỷ, `cancelRun` trên sổ, trả `stopped`. |
 | HTTP | `GET /visual/running`, `POST /visual/running/{scope}/{key}/cancel`; `409 unit_running` có `running`; `context.Canceled` → `409 run_cancelled`. |
-| Cấu hình | `RUN_CANCEL_WAIT` (mặc định `10s`). |
+| Cấu hình | `RUN_CANCEL_WAIT_SECONDS` (mặc định `10`). |
+
+## api-gateway
+
+Thêm hai route chuyển thẳng tới visual-service: `GET /v1/projects/:id/visual/running` và `POST /v1/projects/:id/visual/running/:scope/:key/cancel` (gateway khai báo từng route, không chuyển tiếp theo tiền tố).
 
 ## web-gui
 
@@ -31,7 +35,7 @@ Theo `docs/ux-ui-design-rules.md`:
 
 ## Dịch vụ rebuild
 
-`visual-service`, `web-gui`.
+`visual-service`, `api-gateway`, `web-gui`.
 
 ## Phụ thuộc
 

@@ -95,11 +95,12 @@ func (d *SequenceDesk) GenerateMotifs(ctx context.Context, projectID, note strin
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, motifsRunKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, motifsRunKey); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, motifsRunKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleSequenceMotifs, motifsVars(data, note))
+	runCtx, finish := d.running.start(ctx, projectID, motifsRunKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRoleSequenceMotifs, motifsVars(data, note))
 	finish()
 	if err != nil {
 		return nil, err
@@ -194,11 +195,12 @@ func (d *SequenceDesk) GenerateUnit(ctx context.Context, projectID, unitID, note
 	if err := data.motifsReady(); err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, unitID) || d.running.has(projectID, beatKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, unitID, beatKey); err != nil {
+		return nil, err
 	}
-	finish := d.running.start(projectID, unitID)
-	err = d.writeUnit(ctx, projectID, data, beatKey, unitID, note)
+	runCtx, finish := d.running.start(ctx, projectID, unitID)
+	defer finish()
+	err = d.writeUnit(runCtx, projectID, data, beatKey, unitID, note)
 	finish()
 	if err != nil {
 		return nil, err
@@ -225,18 +227,18 @@ func (d *SequenceDesk) GenerateBeat(ctx context.Context, projectID, beatKey, not
 	if err := data.motifsReady(); err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, beatKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, beatKey); err != nil {
+		return nil, err
 	}
 	for _, u := range b.Units {
-		if d.running.has(projectID, u.UnitID) {
-			return nil, domain.ErrUnitRunning
+		if err := d.running.busy(projectID, u.UnitID); err != nil {
+			return nil, err
 		}
 	}
-	finish := d.running.start(projectID, beatKey)
+	runCtx, finish := d.running.start(ctx, projectID, beatKey)
 	defer finish()
 	for _, u := range b.Units {
-		if err := d.writeUnit(ctx, projectID, data, beatKey, u.UnitID, note); err != nil {
+		if err := d.writeUnit(runCtx, projectID, data, beatKey, u.UnitID, note); err != nil {
 			return nil, fmt.Errorf("%s: %w", u.UnitID, err)
 		}
 	}
@@ -266,17 +268,17 @@ func (d *SequenceDesk) Generate(ctx context.Context, projectID, note string) (*S
 	var todo []domain.DocumentUnit
 	var keys []string
 	for _, u := range data.in.Plan.Units {
-		if d.running.has(projectID, u.UnitID) || d.running.has(projectID, u.BeatID) {
-			return nil, domain.ErrUnitRunning
+		if err := d.running.busy(projectID, u.UnitID, u.BeatID); err != nil {
+			return nil, err
 		}
 		if data.beats[u.BeatID].Index(u.UnitID) < 0 {
 			todo, keys = append(todo, u), append(keys, u.UnitID)
 		}
 	}
-	finish := d.running.start(projectID, keys...)
+	runCtx, finish := d.running.start(ctx, projectID, keys...)
 	defer finish()
 	for _, u := range todo {
-		if err := d.writeUnit(ctx, projectID, data, u.BeatID, u.UnitID, note); err != nil {
+		if err := d.writeUnit(runCtx, projectID, data, u.BeatID, u.UnitID, note); err != nil {
 			return nil, fmt.Errorf("%s: %w", u.UnitID, err)
 		}
 		d.running.done(projectID, u.UnitID)
@@ -295,8 +297,8 @@ func (d *SequenceDesk) Review(ctx context.Context, projectID, note string) (*Seq
 	if err != nil {
 		return nil, err
 	}
-	if d.running.has(projectID, domain.ReviewUnitKey) {
-		return nil, domain.ErrUnitRunning
+	if err := d.running.busy(projectID, domain.ReviewUnitKey); err != nil {
+		return nil, err
 	}
 	written := 0
 	for _, s := range data.beats {
@@ -318,8 +320,9 @@ func (d *SequenceDesk) Review(ctx context.Context, projectID, note string) (*Seq
 	vars["previous_findings"] = planPreviousFindings(data.review)
 	vars["note"] = orNone(note)
 
-	finish := d.running.start(projectID, domain.ReviewUnitKey)
-	reply, err := d.ask(ctx, projectID, domain.PromptRoleSequenceReview, vars)
+	runCtx, finish := d.running.start(ctx, projectID, domain.ReviewUnitKey)
+	defer finish()
+	reply, err := d.ask(runCtx, projectID, domain.PromptRoleSequenceReview, vars)
 	finish()
 	if err != nil {
 		return nil, err
