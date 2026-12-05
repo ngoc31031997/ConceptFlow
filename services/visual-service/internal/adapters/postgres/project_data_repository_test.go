@@ -41,6 +41,8 @@ func TestDeleteProjectData_RemovesOnlyThatProjectAndKeepsTheLibrary(t *testing.T
 			`INSERT INTO visual_plan_versions (project_id, version, script_version, concept_version, document) VALUES ($1, 1, 1, 1, '{}')`,
 			`INSERT INTO visual_plan_seq (project_id, next) VALUES ($1, 2)`,
 			`INSERT INTO visual_sequence_versions (project_id, version, plan_version, concept_version, script_version, document) VALUES ($1, 1, 1, 1, 1, '{}')`,
+			`INSERT INTO asset_manifest_versions (project_id, version, concept_version, plan_version, storyboard_version, document) VALUES ($1, 1, 1, 1, 1, '{}')`,
+			`INSERT INTO motion_spec_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
 			`INSERT INTO project_visual (project_id) VALUES ($1)`,
 			`INSERT INTO project_reference_picks (project_id, ref_id) VALUES ($1, '` + ref + `')`,
 			`INSERT INTO ai_runs (project_id, channel, status, method, path) VALUES ($1, 'api', 'applied', 'POST', '/v1/projects/' || $1 || '/storyboard/review')`,

@@ -74,9 +74,10 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "difficulty": 3,
       "reason": "Thiết kế màn hình mới nhưng dùng lại mẫu storyboard/CR-136",
       "model": "sonnet",
-      "effort": "medium",
+      "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Dùng mockup bước 13 trong flow-21-steps-ui-mockup.html (v2, Creator chốt 05/12)"
     },
     {
       "id": "T2",
@@ -105,12 +106,13 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Design + contract motion-spec-v1; Creator duyệt trước"
     },
     {
       "id": "T3",
       "title": "Draft prompt seed motion-spec để Creator duyệt",
-      "service": "authoring-service",
+      "service": "visual-service",
       "goal": "Câu chữ system prompt soạn motion-spec theo beat được Creator duyệt (chưa sửa seed).",
       "steps": [
         "Soạn prompt: input là shot của beat + asset parts/states + concept chuyển động + sequence + lời đọc + duration ước lượng",
@@ -130,7 +132,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Prompt cuối ở cr-137-motion-prompt-draft.md"
     },
     {
       "id": "T4",
@@ -156,14 +159,15 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "difficulty": 4,
       "reason": "Migration + validator nhiều luật",
       "model": "opus",
-      "effort": "medium",
+      "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "go test pass (cả test DB trên Postgres tạm); thiếu route api-gateway → T6"
     },
     {
       "id": "T5",
       "title": "Chạy AI theo beat có hàng đợi",
-      "service": "authoring-service / llm-service",
+      "service": "visual-service / llm-service",
       "goal": "Nút chạy AI theo mẫu CR-119, hàng đợi từng beat như CR-123, kết quả xem trước rồi áp dụng vào motion-spec; seed prompt đã duyệt.",
       "steps": [
         "Thêm seed prompt đã duyệt (upsert)",
@@ -171,7 +175,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Test giả lập reply AI (không gọi model thật)"
       ],
       "files": [
-        "services/authoring-service/",
+        "services/visual-service/",
         "services/llm-service/"
       ],
       "acceptance": [
@@ -185,9 +189,10 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "difficulty": 4,
       "reason": "Xuyên service, state hàng đợi",
       "model": "opus",
-      "effort": "medium",
+      "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Seed motion_spec_beat, route generate + model, llm visual_motion; test fake AI pass"
     },
     {
       "id": "T6",
@@ -216,9 +221,10 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "difficulty": 3,
       "reason": "UI một service theo mẫu có sẵn",
       "model": "sonnet",
-      "effort": "medium",
+      "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Màn hình /motion + route gateway; gateway 353/353, tsc 0 lỗi, vitest 1065/1067 (2 lỗi có sẵn trên HEAD)"
     },
     {
       "id": "T7",
@@ -243,7 +249,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "haiku",
       "effort": "low",
       "default_model": "haiku",
-      "status": "pending"
+      "status": "done",
+      "note": "4 service healthy; smoke GET đạt; bảng motion_spec_versions có trong visual-db; không tạo dữ liệu"
     }
   ]
 }

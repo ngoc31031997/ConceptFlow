@@ -5101,3 +5101,249 @@ export async function setAiChannelStep(step: string, channel: AiChannel | ""): P
     body: JSON.stringify({ channel }),
   });
 }
+
+// --- Step 13 "Thiết kế chuyển động" (docs/contracts/motion-spec-v1.md) -------------------
+
+/** The kinds of action a shot's timeline holds. */
+export const MOTION_ACTION_TYPES = ["translate", "scale", "rotate", "fade_in", "fade_out", "deform", "state_change"] as const;
+export type MotionActionType = (typeof MOTION_ACTION_TYPES)[number];
+
+/** How an action speeds up and slows down. */
+export const MOTION_EASINGS = ["linear", "ease-in", "ease-out", "ease-in-out"] as const;
+export type MotionEasing = (typeof MOTION_EASINGS)[number];
+
+/** How a shot hands over to the next one. */
+export const MOTION_TRANSITIONS = ["cut", "fade", "dissolve"] as const;
+export type MotionTransitionType = (typeof MOTION_TRANSITIONS)[number];
+
+/** A start or end state: flat snake_case keys to a string, number or bool. */
+export type MotionStateMap = Record<string, string | number | boolean>;
+
+/** One action on a shot's timeline; the server gives `action_id` to a new action. */
+export interface MotionAction {
+  action_id?: string;
+  target_asset_id: string;
+  type: MotionActionType;
+  description: string;
+  start_time_seconds: number;
+  end_time_seconds: number;
+  easing: MotionEasing;
+  /** A part of the asset (`parts[].name`); "" moves the whole asset. */
+  part: string;
+  /** The target `state_id` of a `state_change`; "" for every other type. */
+  to_state: string;
+}
+
+/** A narration line (`b1.2`) that starts at `sync_point_seconds` from the start of the shot. */
+export interface MotionSyncMark {
+  script_ref: string;
+  sync_point_seconds: number;
+  purpose: string;
+}
+
+/** How the shot hands over to the next; null on the last shot of the video. */
+export interface MotionTransition {
+  type: MotionTransitionType;
+  target_shot_id: string;
+  /** 0 for a cut, > 0 for a fade or a dissolve. */
+  duration_seconds: number;
+  /** The next shot's unit when it is another unit; "" inside one unit. */
+  sequence_ref: string;
+}
+
+/** One shot of motion-spec.json. */
+export interface MotionShot {
+  shot_id: string;
+  beat_id: string;
+  unit_id: string;
+  frame_path: string;
+  script_refs: string[];
+  is_static: boolean;
+  duration_seconds: number;
+  start_state: MotionStateMap;
+  actions: MotionAction[];
+  end_state: MotionStateMap;
+  narration_sync: MotionSyncMark[];
+  transition_out: MotionTransition | null;
+  technical_risks: string[];
+}
+
+/** One finding of the deterministic checks of step 13. */
+export interface MotionCheck {
+  code: string;
+  level: "error" | "warning";
+  shot_id: string;
+  beat_id: string;
+  unit_id: string;
+  text: string;
+}
+
+/** A shot on the screen: the document's fields, the fields the Creator edited, and its findings. */
+export interface MotionShotView extends MotionShot {
+  creator_fields: string[] | null;
+  checks: MotionCheck[] | null;
+}
+
+/** One beat of the screen. */
+export interface MotionBeatView {
+  beat_id: string;
+  state: "empty" | "applied" | "stale" | "running";
+  shots: MotionShotView[];
+}
+
+/** One unit's durations: the shots' sum against the visual plan. */
+export interface MotionUnitTiming {
+  unit_id: string;
+  beat_id: string;
+  shot_ids: string[];
+  narration_min_s: number;
+  planned_s: number;
+  duration_seconds: number;
+}
+
+/** The durations of the whole video and of each unit, computed by the server. */
+export interface MotionTiming {
+  total_duration_seconds: number;
+  total_planned_seconds: number;
+  units: MotionUnitTiming[];
+}
+
+/** One input of step 13 and the version the draft uses. */
+export interface MotionInputView {
+  input: string;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+/** The whole screen of step 13. */
+export interface MotionState {
+  inputs: MotionInputView[];
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  beats: MotionBeatView[];
+  timing: MotionTiming | null;
+  checks: MotionCheck[];
+  error_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  locked_version: number;
+  locked_at: string | null;
+  versions: { version: number; note: string; locked_at: string | null }[];
+  model: string;
+  default_model: string;
+  models: { id: string; label: string; local: boolean }[];
+}
+
+/** What "Dùng bản mới" of the inputs changes in the draft. */
+export interface MotionInputsImpact {
+  changes: { input: string; from: number; to: number }[];
+  beats: string[];
+  shots_added: string[];
+  shots_removed: string[];
+  units_retimed: {
+    unit_id: string;
+    from_planned_s: number;
+    to_planned_s: number;
+    from_narration_min_s: number;
+    to_narration_min_s: number;
+  }[];
+}
+
+/** What applying a beat's AI run would store. */
+export interface MotionBeatPreview {
+  beat_id: string;
+  shots: MotionShot[];
+  checks: MotionCheck[] | null;
+  /** The fields of each shot the Creator edited, which the run kept. */
+  creator_kept: Record<string, string[]> | null;
+  revision: number;
+}
+
+/** The fields of a shot the Creator can edit. */
+export type MotionShotFields = Pick<
+  MotionShot,
+  | "duration_seconds"
+  | "is_static"
+  | "start_state"
+  | "actions"
+  | "end_state"
+  | "narration_sync"
+  | "transition_out"
+  | "technical_risks"
+>;
+
+const motionPath = (projectId: string) => `/v1/projects/${projectId}/motion-spec`;
+
+function sendMotion(projectId: string, method: string, sub: string, body: object = {}, call?: AiCall): Promise<MotionState> {
+  const init = operationInit(call);
+  return apiFetch<MotionState>(`${motionPath(projectId)}${sub}`, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 13. */
+export function getMotionSpec(projectId: string): Promise<MotionState> {
+  return apiFetch<MotionState>(motionPath(projectId));
+}
+
+/** What moving the draft to the newest locked inputs would change. */
+export function getMotionInputsImpact(projectId: string): Promise<MotionInputsImpact> {
+  return apiFetch<MotionInputsImpact>(`${motionPath(projectId)}/inputs/impact`);
+}
+
+/** Moves the draft to the newest locked inputs; with no version yet it creates draft v1. */
+export function refreshMotionInputs(projectId: string): Promise<MotionState> {
+  return sendMotion(projectId, "POST", "/inputs/refresh");
+}
+
+/** Sets the model of step 13 for this video; "" is the step default. */
+export function setMotionModel(projectId: string, model: string): Promise<MotionState> {
+  return sendMotion(projectId, "PUT", "/model", { model });
+}
+
+/** The path of a beat's AI request, which is also the key of its AI run. */
+export function motionBeatGeneratePath(projectId: string, beatId: string): string {
+  return `${motionPath(projectId)}/beats/${encodeURIComponent(beatId)}/generate`;
+}
+
+/** Has the AI write the motion of one beat; an AI run replays this request and previews it. */
+export function generateMotionBeat(projectId: string, beatId: string, note: string, call?: AiCall): Promise<MotionState> {
+  return sendMotion(projectId, "POST", `/beats/${encodeURIComponent(beatId)}/generate`, { note }, call);
+}
+
+/** Keeps a beat written from older inputs as it is: the beat takes the current inputs' hash. */
+export function confirmMotionBeat(projectId: string, beatId: string): Promise<MotionState> {
+  return sendMotion(projectId, "POST", `/beats/${encodeURIComponent(beatId)}/confirm`);
+}
+
+/** Saves the Creator's version of a shot; every field sent becomes the Creator's. */
+export function saveMotionShot(projectId: string, shotId: string, fields: MotionShotFields): Promise<MotionState> {
+  return sendMotion(projectId, "PUT", `/shots/${encodeURIComponent(shotId)}`, { fields });
+}
+
+/** Locks the draft as the next version. */
+export function lockMotionSpec(projectId: string, note: string): Promise<MotionState> {
+  return sendMotion(projectId, "POST", "/lock", { note });
+}
+
+/** Opens a new draft copied from the latest locked version. */
+export function unlockMotionSpec(projectId: string): Promise<MotionState> {
+  return sendMotion(projectId, "POST", "/unlock");
+}
+
+/** motion-spec.json: the latest locked version, or the current draft with `draft`. */
+export function getMotionSpecDocument(projectId: string, draft: boolean): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/v1/projects/${projectId}/documents/motion-spec.json${draft ? "?draft=true" : ""}`,
+  );
+}
