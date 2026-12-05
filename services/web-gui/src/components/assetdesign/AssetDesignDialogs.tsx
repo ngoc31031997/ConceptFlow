@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getProposalImpact, type AssetProposal, type ManifestAsset, type ProposalImpact } from "../../api/client";
 import { visualErrorText } from "../../hooks/useVisualConcept";
+import type { StoryboardFocus } from "../../utils/flow";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, FormField, TextArea } from "../ui";
@@ -24,8 +25,8 @@ function Tags({ items, fresh = false }: { items: string[]; fresh?: boolean }) {
 interface AssetInfoDialogProps {
   asset: ManifestAsset | null;
   onClose: () => void;
-  /** Opens step 11 to edit the asset. */
-  onOpenStep11: () => void;
+  /** Opens step 11 at the asset's row of the asset list, where its type, parts and states are edited. */
+  onOpenStep11: (focus: StoryboardFocus) => void;
 }
 
 /** "Chi tiết" of an asset: read-only; the type, parts and states are edited in step 11. */
@@ -43,8 +44,12 @@ export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialo
           <Button variant="ghost" onClick={onClose} data-testid="ad-info-close">
             Đóng
           </Button>
-          <Button variant="view" onClick={onOpenStep11} data-testid="ad-info-step11">
-            Mở ở bước 11 để sửa
+          <Button
+            variant="view"
+            onClick={() => asset && onOpenStep11({ block: "list", assetId: asset.asset_id })}
+            data-testid="ad-info-step11"
+          >
+            Sửa ở 11.1
           </Button>
         </>
       }

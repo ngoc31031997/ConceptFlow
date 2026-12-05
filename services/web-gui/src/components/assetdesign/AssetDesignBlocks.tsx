@@ -21,14 +21,25 @@ import { Button, CopyBox, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./assetdesign.module.css";
 import { AcceptFindingDialog, ApproveProposalDialog, AssetInfoDialog } from "./AssetDesignDialogs";
-import { cardNotes, codeCounts, groupLabel, groupOf, pendingProposals, proposalTitle } from "./assetDesignModel";
+import type { StoryboardFocus } from "../../utils/flow";
+import {
+  cardNotes,
+  cardTargets,
+  codeCounts,
+  findingTargets,
+  groupLabel,
+  groupOf,
+  pendingProposals,
+  proposalTitle,
+  type Step11Target,
+} from "./assetDesignModel";
 
 interface BlockProps {
   manifest: AssetManifestControls;
   state: ManifestState;
   readOnly: boolean;
-  /** Opens step 11. */
-  onOpenStep11: () => void;
+  /** Opens step 11; with `focus` it lands on the block, asset and shot where a problem is fixed. */
+  onOpenStep11: (focus?: StoryboardFocus) => void;
 }
 
 /** The chip of a count: green when the work is settled, amber otherwise. */
@@ -43,8 +54,54 @@ export function countChip(ok: boolean, text: string, testId: string) {
   );
 }
 
-function AssetCard({ asset, onInfo, onOpenStep11 }: { asset: ManifestAsset; onInfo: () => void; onOpenStep11: () => void }) {
+/** The name of each block of step 11 a button can land on. */
+const BLOCK_NAMES: Record<StoryboardFocus["block"], string> = {
+  list: "khối 1 · Danh sách tài sản cần vẽ",
+  draw: "khối 2 · Vẽ tài sản",
+  shots: "khối 3 · Shot theo từng unit",
+};
+
+/** The buttons that open step 11 at each place a problem is fixed in; `testId` prefixes each one. */
+function Step11Buttons({
+  targets,
+  onOpenStep11,
+  testId,
+}: {
+  targets: Step11Target[];
+  onOpenStep11: (focus: StoryboardFocus) => void;
+  testId: string;
+}) {
+  return (
+    <>
+      {targets.map((t) => {
+        const suffix = t.shotId ? `${t.block}-${t.shotId}` : t.block;
+        return (
+          <Button
+            key={suffix}
+            variant="view"
+            onClick={() => onOpenStep11(t)}
+            title={`Mở bước 11 ở ${BLOCK_NAMES[t.block]}`}
+            data-testid={`${testId}-${suffix}`}
+          >
+            {t.label}
+          </Button>
+        );
+      })}
+    </>
+  );
+}
+
+function AssetCard({
+  asset,
+  onInfo,
+  onOpenStep11,
+}: {
+  asset: ManifestAsset;
+  onInfo: () => void;
+  onOpenStep11: (focus: StoryboardFocus) => void;
+}) {
   const notes = cardNotes(asset);
+  const targets = cardTargets(notes);
   const counts = codeCounts(asset);
   return (
     <article className={storyboardStyles.card} data-testid={`ad-card-${asset.asset_id}`}>
@@ -107,19 +164,15 @@ function AssetCard({ asset, onInfo, onOpenStep11 }: { asset: ManifestAsset; onIn
         <dd>{counts ?? "—"}</dd>
       </dl>
       {notes.map((n) => (
-        <p key={n} className={styles.find}>
-          {n}
+        <p key={n.text} className={styles.find}>
+          {n.text}
         </p>
       ))}
       <div className={storyboardStyles.foot}>
         <Button variant="ghost" onClick={onInfo} data-testid={`ad-info-${asset.asset_id}`}>
           Chi tiết
         </Button>
-        {notes.length > 0 && (
-          <Button variant="view" onClick={onOpenStep11} data-testid={`ad-open11-${asset.asset_id}`}>
-            Mở ở bước 11
-          </Button>
-        )}
+        <Step11Buttons targets={targets} onOpenStep11={onOpenStep11} testId={`ad-open11-${asset.asset_id}`} />
       </div>
     </article>
   );
@@ -237,9 +290,11 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
                   </td>
                   <td>
                     <div className={storyboardStyles.foot}>
-                      <Button variant="view" onClick={onOpenStep11} data-testid={`ad-finding-open-${f.id}`}>
-                        Mở bước 11
-                      </Button>
+                      <Step11Buttons
+                        targets={findingTargets(f, state.assets.find((a) => a.asset_id === f.asset_id))}
+                        onOpenStep11={onOpenStep11}
+                        testId={`ad-finding-open-${f.id}`}
+                      />
                       {f.level === "warning" && !f.accepted && (
                         <Button
                           variant="ghost"

@@ -1,4 +1,5 @@
 import type { AssetProposal, ManifestAsset, ManifestFinding, ManifestState, ProposalsView } from "../../api/client";
+import type { StoryboardFocus } from "../../utils/flow";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
 /** The name a group of the asset type catalog is shown with; an unknown group shows as it is. */
@@ -40,14 +41,113 @@ export function codeCounts(a: ManifestAsset): string | null {
   return `${a.code.parts.found}/${a.code.parts.required} bộ phận · ${a.code.states.found}/${a.code.states.required} trạng thái`;
 }
 
+/** Where in step 11 a problem of step 12 is fixed, and the label of the button that goes there. */
+export interface Step11Target extends StoryboardFocus {
+  label: string;
+}
+
+/** The finding checks of visual-service's asset manifest (domain.ManifestCheck*). */
+export const CHECK_NO_SPEC = "no_type_or_states";
+export const CHECK_REF_MISSING = "ref_missing";
+export const CHECK_NOT_APPROVED = "drawing_not_approved";
+export const CHECK_CODE = "code_incomplete";
+export const CHECK_SHOT_STATE = "shot_state_missing";
+export const CHECK_STATE_UNUSED = "state_unused";
+export const CHECK_ASSET_UNUSED = "asset_unused";
+
+/** The key a finding's id carries after `<check>:<asset id>:` (a shot, a state, "parent" or a rule ref), or "". */
+export function findingKey(f: ManifestFinding): string {
+  const prefix = `${f.check}:${f.asset_id}:`;
+  return f.id.startsWith(prefix) ? f.id.slice(prefix.length) : "";
+}
+
+/**
+ * Where each finding is fixed in step 11. An asset's type, parent, visual rules and
+ * states are edited in block 1; its drawing is redone and approved in block 2; which
+ * shots use the asset, and in which state, is set in block 3. A finding that can be
+ * fixed either way gets both places. A code check rendering did not answer (the
+ * asset's `code` is null) is not the Creator's to fix in step 11: it has no target and
+ * is run again with "Kiểm lại".
+ */
+export function findingTargets(f: ManifestFinding, asset: ManifestAsset | undefined): Step11Target[] {
+  const id = f.asset_id;
+  const key = findingKey(f);
+  switch (f.check) {
+    case CHECK_NO_SPEC:
+      return [{ block: "list", assetId: id, label: "Sửa loại ở 11.1" }];
+    case CHECK_REF_MISSING:
+      return [
+        { block: "list", assetId: id, label: key === "parent" ? "Sửa tài sản cha ở 11.1" : "Sửa mục quy tắc ở 11.1" },
+      ];
+    case CHECK_NOT_APPROVED:
+      return [{ block: "draw", assetId: id, label: "Vẽ / duyệt ở 11.2" }];
+    case CHECK_CODE:
+      if (asset && asset.code === null) return [];
+      return [{ block: "draw", assetId: id, label: "Vẽ lại ở 11.2" }];
+    case CHECK_SHOT_STATE:
+      return [
+        { block: "list", assetId: id, label: "Thêm trạng thái ở 11.1" },
+        key
+          ? { block: "shots", assetId: id, shotId: key, label: `Mở shot ${key} ở 11.3` }
+          : { block: "shots", assetId: id, label: "Mở shot ở 11.3" },
+      ];
+    case CHECK_STATE_UNUSED:
+      return [
+        { block: "shots", assetId: id, label: "Gắn vào shot ở 11.3" },
+        { block: "list", assetId: id, label: "Bỏ trạng thái ở 11.1" },
+      ];
+    case CHECK_ASSET_UNUSED:
+      return [
+        { block: "shots", assetId: id, label: "Dùng trong shot ở 11.3" },
+        { block: "list", assetId: id, label: "Xoá tài sản ở 11.1" },
+      ];
+    default:
+      return [{ block: "list", assetId: id, label: "Mở ở bước 11" }];
+  }
+}
+
+/** A note shown on a card and where in step 11 it is fixed. */
+export interface CardNote {
+  text: string;
+  targets: Step11Target[];
+}
+
 /** The notes shown on a card: untyped asset, open findings and unused states. */
-export function cardNotes(a: ManifestAsset): string[] {
-  const notes: string[] = [];
-  if (!a.type) notes.push("Chưa có loại và trạng thái: bổ sung ở bước 11.");
-  for (const f of openFindings(a)) notes.push(f.text);
+export function cardNotes(a: ManifestAsset): CardNote[] {
+  const notes: CardNote[] = [];
+  if (!a.type) {
+    notes.push({
+      text: "Chưa có loại và trạng thái: bổ sung ở bước 11.",
+      targets: [{ block: "list", assetId: a.asset_id, label: "Sửa loại ở 11.1" }],
+    });
+  }
+  for (const f of openFindings(a)) notes.push({ text: f.text, targets: findingTargets(f, a) });
   const unused = unusedStates(a);
-  if (unused.length > 0) notes.push(`Trạng thái không shot nào dùng: ${unused.join(", ")}.`);
+  if (unused.length > 0) {
+    notes.push({
+      text: `Trạng thái không shot nào dùng: ${unused.join(", ")}.`,
+      targets: [
+        { block: "shots", assetId: a.asset_id, label: "Gắn vào shot ở 11.3" },
+        { block: "list", assetId: a.asset_id, label: "Bỏ trạng thái ở 11.1" },
+      ],
+    });
+  }
   return notes;
+}
+
+/** The places a card's notes are fixed in, each place once, in the order the notes name them. */
+export function cardTargets(notes: CardNote[]): Step11Target[] {
+  const seen = new Set<string>();
+  const out: Step11Target[] = [];
+  for (const n of notes) {
+    for (const t of n.targets) {
+      const k = `${t.block}:${t.shotId ?? ""}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(t);
+    }
+  }
+  return out;
 }
 
 /** Whether the proposals still wait for the Creator. */

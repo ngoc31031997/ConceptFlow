@@ -287,9 +287,41 @@ export function assetDesignRoute(projectId: string): string {
   return `/projects/${projectId}/asset-design`;
 }
 
-/** The screen of the storyboard step. */
-export function storyboardRoute(projectId: string): string {
-  return `/projects/${projectId}/storyboard`;
+/** The query parameters that make the storyboard screen land on one asset to fix. */
+export const STORYBOARD_FOCUS_PARAM = "focus";
+export const STORYBOARD_BLOCK_PARAM = "block";
+export const STORYBOARD_SHOT_PARAM = "shot";
+
+/** The block of the storyboard screen a fix is made in: asset list, drawing, or shots. */
+export type StoryboardFocusBlock = "list" | "draw" | "shots";
+
+/** What the storyboard screen opens on arrival: an asset, in a block, and maybe one shot. */
+export interface StoryboardFocus {
+  assetId: string;
+  block: StoryboardFocusBlock;
+  shotId?: string;
+}
+
+/**
+ * The screen of the storyboard step; with `focus` the screen opens that block, scrolls
+ * to the asset's row or card (or opens the shot) and highlights it.
+ */
+export function storyboardRoute(projectId: string, focus?: StoryboardFocus): string {
+  const base = `/projects/${projectId}/storyboard`;
+  if (!focus) return base;
+  const q = new URLSearchParams({ [STORYBOARD_FOCUS_PARAM]: focus.assetId, [STORYBOARD_BLOCK_PARAM]: focus.block });
+  if (focus.shotId) q.set(STORYBOARD_SHOT_PARAM, focus.shotId);
+  return `${base}?${q.toString()}`;
+}
+
+/** The focus a storyboard URL carries, or null; an unknown block falls back to the drawing. */
+export function storyboardFocusOf(params: URLSearchParams): StoryboardFocus | null {
+  const assetId = params.get(STORYBOARD_FOCUS_PARAM);
+  if (!assetId) return null;
+  const raw = params.get(STORYBOARD_BLOCK_PARAM);
+  const block: StoryboardFocusBlock = raw === "list" || raw === "shots" ? raw : "draw";
+  const shotId = params.get(STORYBOARD_SHOT_PARAM) || undefined;
+  return shotId ? { assetId, block, shotId } : { assetId, block };
 }
 
 /** The screen of the visual sequence step. */

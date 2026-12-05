@@ -155,7 +155,7 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
   const requirement = typeRequirementText(asset, catalog);
 
   return (
-    <tr data-testid={`sb-asset-row-${id}`}>
+    <tr id={`sb-asset-row-${id}`} data-testid={`sb-asset-row-${id}`}>
       <td>
         <b>{asset.name}</b> <span className={styles.mono}>{id}</span>
         <div className={researchStyles.hint} data-testid={`${testId}-portrayal`}>
