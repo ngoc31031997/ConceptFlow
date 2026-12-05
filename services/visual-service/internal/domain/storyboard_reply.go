@@ -333,11 +333,12 @@ type assetDetailReply struct {
 // ParseAssetDetailReply reads the AI's detail of one asset. The reply is
 // unusable, and nothing is stored, when it has an unknown key (at any depth),
 // no detail object, an empty portrayal, a palette token outside the palette, a
-// visual rule ref the locked concept does not have or lists twice, a state whose
-// id is not snake_case, repeats or has no description, a moving part with an
-// empty part or pivot; and, for an asset that has a type, no state, no moving
-// part where the type needs them, or an interaction part that has no moving part
-// of its name.
+// visual rule ref the locked concept does not have or lists twice, no state, a
+// state whose id is not snake_case, repeats or has no description, a moving part
+// with an empty part or pivot; and, for an asset that has a type, no moving part
+// where the type needs them, or an interaction part that has no moving part of
+// its name. Every asset is drawn in its first state, so it needs one whatever
+// its type.
 func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, error) {
 	var r assetDetailReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -358,6 +359,9 @@ func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, err
 	if p := RuleRefsProblem(d.VisualRuleRefs, ctx.VisualRules); p != "" {
 		return AssetDetail{}, unreadable("detail: %s", p)
 	}
+	if len(d.States) == 0 {
+		return AssetDetail{}, unreadable("detail thiếu states: tài sản cần ít nhất một trạng thái")
+	}
 	if p := StatesProblem(d.States); p != "" {
 		return AssetDetail{}, unreadable("detail: %s", p)
 	}
@@ -369,9 +373,6 @@ func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, err
 		parts[a.Part] = true
 	}
 	if t := ctx.Type; t != nil {
-		if len(d.States) == 0 {
-			return AssetDetail{}, unreadable("detail thiếu states: tài sản loại %s cần ít nhất một trạng thái", t.TypeID)
-		}
 		if t.NeedsArticulation && len(d.Articulation) == 0 {
 			return AssetDetail{}, unreadable("detail thiếu articulation: tài sản loại %s cần bộ phận cử động", t.TypeID)
 		}
