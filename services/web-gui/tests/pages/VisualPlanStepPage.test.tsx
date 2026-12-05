@@ -457,7 +457,10 @@ describe("VisualPlanStepPage", () => {
     expect(screen.getByTestId("plan-finding-state-f3")).toHaveTextContent("Đã sửa");
     fireEvent.click(screen.getByTestId("plan-finding-apply-f1"));
     await waitFor(() => expect(apply).toHaveBeenCalledWith("p1", "f1"));
-    fireEvent.click(screen.getByTestId("plan-finding-accept-quick-f2"));
+    // An applied fix lands on the unit it changed; the review tab is one click away again.
+    expect(await screen.findByTestId("plan-unit-VP-003")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("plan-tab-review"));
+    fireEvent.click(await screen.findByTestId("plan-finding-accept-quick-f2"));
     await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "f2", ""));
   });
 
