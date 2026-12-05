@@ -78,6 +78,9 @@ func main() {
 	storyboardDesk.WithDetailNotes(proposalDesk)
 	router.WithAssetManifest(manifestDesk)
 	router.WithAssetProposals(proposalDesk)
+	router.WithMotionSpec(application.NewMotionSpecDesk(postgres.NewMotionSpecRepository(pool), storyboardRendering,
+		authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second)).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

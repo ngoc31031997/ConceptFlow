@@ -22,7 +22,7 @@ import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useAssetManifest } from "../hooks/useAssetManifest";
 import {
   VIEW_ASSET_DESIGN,
-  comingRoute,
+  motionRoute,
   readOnlyReason,
   storyboardRoute,
   type StoryboardFocus,
@@ -259,7 +259,7 @@ export function AssetDesignStepPage() {
             : "Chốt asset-manifest để sang bước sau."
         }
         onBack={() => navigate(storyboardRoute(projectId))}
-        onNext={() => navigate(comingRoute(VIEW_ASSET_DESIGN + 1, projectId))}
+        onNext={() => navigate(motionRoute(projectId))}
         nextDisabled={!state || state.locked_version === 0}
         nextLabel="Sang Thiết kế chuyển động"
         nextTestId="ad-next"

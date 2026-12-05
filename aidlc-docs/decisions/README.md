@@ -55,3 +55,4 @@
 | [ADR-0056](ADR-0056-material-profiles-and-drawer-guides-in-rendering-db.md) | Hồ sơ vật liệu mượn kênh kit và hướng dẫn bộ vẽ lưu ở rendering-db; rendering tiêm `materials` vào mọi lần dựng | Proposed | Construction (CR-127) | 2026-12-02 |
 | [ADR-0057](ADR-0057-asset-breakdown-shot-size-interaction-views.md) | Bảng phân rã tài sản: loại (character/prop/graphic/backdrop), hạng, cỡ cảnh gần nhất, thao tác, bộ phận cử động, góc nhìn; mức chi tiết = max(hạng, cỡ cảnh) | Proposed | Construction (CR-128) | 2026-12-02 |
 | [ADR-0059](ADR-0059-21-step-film-pipeline-view.md) | Luồng nhìn 21 bước theo quy trình làm phim; màn cũ rời khỏi luồng, backend cũ giữ lại để dùng lại (thay phần đánh số nhìn của ADR-0042) | Accepted | Application Design (CR-138) | 2026-12-05 |
+| [ADR-0060](ADR-0060-versions-table-holds-draft.md) | Bảng `<tài liệu>_versions` giữ cả bản nháp và các bản chốt (bước 13 trở đi); không event khi chốt | Accepted | Construction (CR-137) | 2026-12-05 |

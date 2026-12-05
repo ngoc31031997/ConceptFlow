@@ -21,6 +21,8 @@ function open(path: string, project: Project | null) {
   else vi.spyOn(apiClient, "getProject").mockRejectedValue(new apiClient.ApiError("not found"));
   vi.spyOn(apiClient, "listProjectErrors").mockResolvedValue([]);
   vi.spyOn(apiClient, "listProjects").mockResolvedValue([]);
+  vi.spyOn(apiClient, "getMotionSpec").mockRejectedValue(new apiClient.ApiError("offline"));
+  vi.spyOn(apiClient, "getAssetManifest").mockRejectedValue(new apiClient.ApiError("offline"));
   return render(<App />);
 }
 
@@ -35,15 +37,11 @@ describe("links to the former screens of running steps 5-13", () => {
   });
 
   it.each(["validate", "render", "result", "publish", "preview/9", "resume"])(
-    "opens the step 13 page from /projects/p1/%s for a project past the storyboard",
+    "opens the step 13 screen from /projects/p1/%s for a project past the storyboard",
     async (tail) => {
       open(`/projects/p1/${tail}`, atStep(10));
-      await waitFor(() => expect(here()).toBe("/projects/p1/coming/13"));
-      expect(await screen.findByTestId("coming-step-page")).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Thiết kế chuyển động");
-      expect(screen.getByTestId("coming-step-output")).toHaveTextContent(
-        "Kết quả của bước: motion-spec.json",
-      );
+      await waitFor(() => expect(here()).toBe("/projects/p1/motion"));
+      expect(await screen.findByTestId("motion-page")).toBeInTheDocument();
     },
   );
 
@@ -57,7 +55,7 @@ describe("links to the former screens of running steps 5-13", () => {
 
   it.each([22, 23])("opens the current step from /projects/p1/coming/%i", async (n) => {
     open(`/projects/p1/coming/${n}`, atStep(12));
-    await waitFor(() => expect(here()).toBe("/projects/p1/coming/13"));
+    await waitFor(() => expect(here()).toBe("/projects/p1/motion"));
   });
 
   it("sends a link to a missing project home", async () => {

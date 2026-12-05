@@ -2,12 +2,12 @@
 
 Quyết định: [ADR-0052](../../aidlc-docs/decisions/ADR-0052-ai-runs-preview-before-apply.md).
 
-Mỗi lượt AI một-prompt của bước 1–11 chạy qua một **lượt chạy**. Lượt chạy giữ chính request AI của bước (method, path, body như web-gui gửi) và phát lại request đó bên trong service sở hữu bước:
+Mỗi lượt AI một-prompt của bước 1–13 chạy qua một **lượt chạy**. Lượt chạy giữ chính request AI của bước (method, path, body như web-gui gửi) và phát lại request đó bên trong service sở hữu bước:
 
 | Bước | Service | Gốc route |
 |---|---|---|
 | 1–7 | authoring-service | `/v1/projects/{id}/ai-runs` |
-| 8–11 | visual-service | `/v1/projects/{id}/visual/ai-runs` |
+| 8–13 | visual-service | `/v1/projects/{id}/visual/ai-runs` |
 
 Request được phát lại ở bốn chế độ `ExternalAIRun` (`application/external_ai.go` của mỗi service):
 
@@ -33,7 +33,7 @@ Request được phát lại ở bốn chế độ `ExternalAIRun` (`application
 
 ## Lệnh đang chạy (visual-service)
 
-Mỗi phần việc AI có một cờ "đang chạy" trong bộ nhớ, khoá `{scope, key}` (`scope` ∈ `concept\|plan\|sequence\|storyboard`). Quyết định: [ADR-0058](../../aidlc-docs/decisions/ADR-0058-cancel-running-ai-work.md).
+Mỗi phần việc AI có một cờ "đang chạy" trong bộ nhớ, khoá `{scope, key}` (`scope` ∈ `concept\|plan\|sequence\|storyboard\|motion`). Quyết định: [ADR-0058](../../aidlc-docs/decisions/ADR-0058-cancel-running-ai-work.md).
 
 | Method | Path | Body | Trả |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Vẽ, vẽ lại kèm ghi chú và gửi lại kèm lỗi của một tài sản
 
 ## Kênh mặc định
 
-llm-service `GET /v1/settings/ai-channel` (xem [`prompt-library-v1.md`](prompt-library-v1.md)): khoá bước `idea`, `brief`, `research`, `story`, `beats`, `script`, `lock`, `visual_concept`, `visual_plan`, `visual_sequence`, `visual_storyboard`.
+llm-service `GET /v1/settings/ai-channel` (xem [`prompt-library-v1.md`](prompt-library-v1.md)): khoá bước `idea`, `brief`, `research`, `story`, `beats`, `script`, `lock`, `visual_concept`, `visual_plan`, `visual_sequence`, `visual_storyboard`, `visual_motion`.
 
 ## Web-gui
 

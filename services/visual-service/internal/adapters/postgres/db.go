@@ -83,6 +83,29 @@ CREATE TABLE IF NOT EXISTS asset_manifest_versions (
     locked_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, version)
 );
+-- The draft and the locked versions of a video's motion-spec (step 13), one
+-- row each (ADR-0060). doc is motion-spec.json; input_refs the input versions
+-- the row pins and the hash of every beat with motion; creator_fields the shot
+-- fields the Creator wrote (SH-001.duration_seconds); next_action_seq the next
+-- ACT-nnn number; revision grows with every write of the draft. A locked row is
+-- never written again; at most one draft per video.
+CREATE TABLE IF NOT EXISTS motion_spec_versions (
+    project_id      TEXT        NOT NULL,
+    version         INTEGER     NOT NULL,
+    status          TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc             JSONB       NOT NULL,
+    input_refs      JSONB       NOT NULL,
+    creator_fields  JSONB       NOT NULL DEFAULT '[]',
+    next_action_seq INTEGER     NOT NULL DEFAULT 1,
+    revision        INTEGER     NOT NULL DEFAULT 0,
+    note            TEXT        NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at       TIMESTAMPTZ NULL,
+    locked_by       TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS motion_spec_one_draft ON motion_spec_versions (project_id) WHERE status = 'draft';
 -- The next number of a video's visual-plan unit (VP-001, VP-002...); a number
 -- is handed out once and never reused.
 CREATE TABLE IF NOT EXISTS visual_plan_seq (
@@ -183,6 +206,8 @@ ALTER TABLE reference_styles ADD COLUMN IF NOT EXISTS detail JSONB NOT NULL DEFA
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS plan_model TEXT NOT NULL DEFAULT '';
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS sequence_model TEXT NOT NULL DEFAULT '';
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS storyboard_model TEXT NOT NULL DEFAULT '';
+-- '' = the default model of step 13 (visual_motion).
+ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS motion_model TEXT NOT NULL DEFAULT '';
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

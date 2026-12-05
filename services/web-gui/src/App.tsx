@@ -29,6 +29,7 @@ import { VisualPlanStepPage } from "./pages/VisualPlanStepPage";
 import { VisualSequenceStepPage } from "./pages/VisualSequenceStepPage";
 import { StoryboardStepPage } from "./pages/StoryboardStepPage";
 import { AssetDesignStepPage } from "./pages/AssetDesignStepPage";
+import { MotionStepPage } from "./pages/MotionStepPage";
 import { CurrentStepRedirect } from "./components/CurrentStepRedirect";
 import { VIEW_FIRST_COMING, comingRoute } from "./utils/flow";
 
@@ -106,6 +107,7 @@ export function App() {
             <Route path="/projects/:id/visual-sequence" element={<VisualSequenceStepPage />} />
             <Route path="/projects/:id/storyboard" element={<StoryboardStepPage />} />
             <Route path="/projects/:id/asset-design" element={<AssetDesignStepPage />} />
+            <Route path="/projects/:id/motion" element={<MotionStepPage />} />
             <Route path="/projects/:id/coming/:n" element={<ComingStepPage />} />
             <Route path="/create/coming/:n" element={<ComingStepPage />} />
             <Route path="/projects/:id/resume" element={<ResumeProjectPage />} />

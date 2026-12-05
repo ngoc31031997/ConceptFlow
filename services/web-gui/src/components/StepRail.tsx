@@ -161,7 +161,7 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                   const auto = !ownScreen && !coming && view.server.every((step) => AUTO_STEPS.has(step));
                   const hint = coming
                     ? `${view.n}. ${view.label} · sắp có, chưa phát triển${isHere ? " · video đang ở đây" : ""}`
-                    : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}`;
+                    : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}${isHere ? " · video đang ở đây" : ""}`;
                   // A step opens only once the one before it is done or skipped. A step
                   // with a screen of its own, and one not developed yet, open without a
                   // running step behind them; the first needs a project that got that far.

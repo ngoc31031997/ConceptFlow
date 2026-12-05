@@ -40,31 +40,31 @@ describe("ComingStepPage", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("says the step is not developed, what it is for, and where it sits in the flow", async () => {
-    renderAt("/projects/p1/coming/13", draft);
+    renderAt("/projects/p1/coming/14", draft);
     expect(await screen.findByTestId("coming-step-page")).toBeInTheDocument();
     expect(screen.getByTestId("coming-step-notice")).toHaveTextContent("Bước này chưa phát triển");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Thiết kế chuyển động");
-    expect(screen.getByTestId("step-role")).toHaveTextContent(/timing, đồng bộ lời đọc và chuyển cảnh theo từng shot/);
-    await waitFor(() => expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 13/21"));
-    expect(screen.getByTestId("rail-step-13")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Animatic & duyệt tiền kỳ");
+    expect(screen.getByTestId("step-role")).toHaveTextContent(/giọng đọc tạm/);
+    await waitFor(() => expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 14/21"));
+    expect(screen.getByTestId("rail-step-14")).toHaveAttribute("aria-current", "step");
   });
 
   it("names the step before it", async () => {
-    renderAt("/projects/p1/coming/13", draft);
-    expect(await screen.findByTestId("coming-step-back")).toHaveTextContent("Bước trước: Thiết kế tài nguyên");
+    renderAt("/projects/p1/coming/14", draft);
+    expect(await screen.findByTestId("coming-step-back")).toHaveTextContent("Bước trước: Thiết kế chuyển động");
   });
 
   it("offers another not-developed step as the step before, when that is what precedes it", async () => {
-    renderAt("/projects/p1/coming/14", draft);
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Animatic & duyệt tiền kỳ");
+    renderAt("/projects/p1/coming/15", draft);
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Sản xuất hình");
     fireEvent.click(screen.getByTestId("coming-step-back"));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Thiết kế chuyển động"));
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Bước 13/21");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Animatic & duyệt tiền kỳ"));
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Bước 14/21");
   });
 
   it("names the file a step will produce next to what it is for", async () => {
-    renderAt("/projects/p1/coming/13", draft);
-    expect(await screen.findByTestId("coming-step-output")).toHaveTextContent("Kết quả của bước: motion-spec.json");
+    renderAt("/projects/p1/coming/14", draft);
+    expect(await screen.findByTestId("coming-step-output")).toHaveTextContent("Kết quả của bước: animatic-review.json");
     cleanup();
     renderAt("/projects/p1/coming/21", draft);
     expect(await screen.findByTestId("coming-step-output")).toHaveTextContent("delivery-manifest.json");
@@ -73,9 +73,9 @@ describe("ComingStepPage", () => {
   });
 
   it("works before a video exists", async () => {
-    renderAt("/create/coming/13");
+    renderAt("/create/coming/14");
     expect(await screen.findByTestId("coming-step-notice")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Thiết kế chuyển động");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Animatic & duyệt tiền kỳ");
   });
 
   it("sends a number outside the flow home", async () => {
@@ -97,21 +97,23 @@ describe("ComingStepPage", () => {
     await waitFor(() => expect(screen.getAllByTestId("where").some((el) => el.textContent === "/projects/p1/storyboard")).toBe(true));
     renderAt("/projects/p1/coming/12", draft);
     await waitFor(() => expect(screen.getAllByTestId("where").some((el) => el.textContent === "/projects/p1/asset-design")).toBe(true));
+    renderAt("/projects/p1/coming/13", draft);
+    await waitFor(() => expect(screen.getAllByTestId("where").some((el) => el.textContent === "/projects/p1/motion")).toBe(true));
   });
 
-  it("says every step from 13 to 21 is not developed, with no running step behind it", async () => {
-    for (let n = 13; n <= 21; n += 1) {
+  it("says every step from 14 to 21 is not developed, with no running step behind it", async () => {
+    for (let n = 14; n <= 21; n += 1) {
       cleanup();
       renderAt(`/projects/p1/coming/${n}`, draft);
       await waitFor(() => expect(screen.getByTestId("coming-step-notice")).toBeInTheDocument());
     }
   });
 
-  it("opens the step the project stands at for the numbers of the former 23-step view", async () => {
+  it("opens the motion design screen, where the project stands, for the numbers of the former 23-step view", async () => {
     for (const n of [22, 23]) {
       cleanup();
       renderAt(`/projects/p1/coming/${n}`, { ...draft, flow_step: 10 } as Project);
-      await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Thiết kế chuyển động"));
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/motion"));
     }
   });
 });

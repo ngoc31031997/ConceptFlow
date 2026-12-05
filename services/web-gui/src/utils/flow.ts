@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -114,7 +114,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 10, phase: 1, label: "Chuỗi hình", gate: true, server: [], screen: "visual-sequence", note: "Vai trò trong mạch, nhịp, chuyển cảnh và motif của từng đơn vị hình" },
   { n: 11, phase: 1, label: "Storyboard", gate: true, server: [4], screen: "storyboard", note: "Cảnh, shot, lời đọc, hình trên màn" },
   { n: 12, phase: 1, label: "Thiết kế tài nguyên", gate: true, server: [], screen: "asset-design", note: "Nhân vật, vật thể, bối cảnh dùng chung cả video" },
-  { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
+  { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], screen: "motion", output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
   { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
   { n: 15, phase: 2, label: "Sản xuất hình", server: [], output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
   { n: 16, phase: 2, label: "Sản xuất animation", server: [], output: "animation-production.json", note: "Từng shot: code cảnh Remotion, tự kiểm, preview, render" },
@@ -137,7 +137,10 @@ export function viewStepOf(step: number): FlowViewStep | undefined {
 /** The last running step that a step of the 21-step flow shows (the storyboard). */
 export const LAST_VIEWED_RUNNING_STEP = 4;
 
-/** The number of the first step of the 21-step flow with no screen, where a project past the storyboard stands. */
+/**
+ * The step of the 21-step flow where a project past the storyboard stands: the motion design step,
+ * whose not-developed link forwards to its screen.
+ */
 export const VIEW_FIRST_COMING = 13;
 
 /** The highest step number a saved link to a step page may carry. */
@@ -216,6 +219,8 @@ export interface ScreenStanding {
   storyboardLocked: boolean;
   /** A version of the asset manifest is locked. */
   assetManifestLocked: boolean;
+  /** A version of the motion spec is locked. */
+  motionLocked: boolean;
 }
 
 /**
@@ -255,6 +260,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "asset-design":
       if (!standing.storyboardLocked) return "pending";
       return standing.assetManifestLocked ? "done" : "waiting";
+    case "motion":
+      if (!standing.assetManifestLocked) return "pending";
+      return standing.motionLocked ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -281,6 +289,14 @@ export const VIEW_STORYBOARD = 11;
 
 /** The number, in the 21-step flow, of the asset design step. */
 export const VIEW_ASSET_DESIGN = 12;
+
+/** The number, in the 21-step flow, of the motion design step. */
+export const VIEW_MOTION = 13;
+
+/** The screen of the motion design step. */
+export function motionRoute(projectId: string): string {
+  return `/projects/${projectId}/motion`;
+}
 
 /** The screen of the asset design step. */
 export function assetDesignRoute(projectId: string): string {
