@@ -3,8 +3,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono&display=swap">
 <style>
 /* VOICE work: a product screen mockup in the app's own Neubrutalism system
-   IDEA the real step-12 page of ConceptFlow, numbered blocks top to bottom like step 11
-   PICTURE the asset cards themselves: type chip, layers, pivots, states, shots
+   IDEA the real step-12 page: a read-only manifest built from step 11, then checks, proposals, lock
+   PICTURE asset cards showing which shot uses which state, with gaps marked
    COLOUR app tokens: cream ground, mustard accent, purple run, orange impact, blue view
    TYPE Space Grotesk + Inter + Space Mono (app tokens)
    LAYOUT one column of blocks; cards in a responsive grid; modals centred */
@@ -82,26 +82,29 @@ textarea{font:13px/1.5 var(--fm);min-height:96px}
 
 <div class="wrap">
  <div class="demo row" aria-label="Chỉ trong mockup">
-  <span class="muted">Mockup · xem trang ở trạng thái:</span>
+  <span class="muted">Mockup v2 · xem trang ở trạng thái:</span>
   <button data-demo="a" aria-pressed="true">Mới vào</button>
-  <button data-demo="b" aria-pressed="false">Đang duyệt phân loại</button>
-  <button data-demo="c" aria-pressed="false">Đề xuất tài sản mới</button>
-  <button data-demo="d" aria-pressed="false">Chờ vẽ lại ở bước 11</button>
+  <button data-demo="o" aria-pressed="false">Dự án cũ (thiếu loại)</button>
+  <button data-demo="c" aria-pressed="false">Có đề xuất</button>
+  <button data-demo="d" aria-pressed="false">Chờ bước 11 (manifest cũ)</button>
   <button data-demo="e" aria-pressed="false">Sẵn sàng chốt</button>
+  <button data-demo="f" aria-pressed="false">Đã chốt</button>
  </div>
 
  <header class="row between" style="align-items:flex-start">
   <div style="flex:1 1 420px">
-   <h1>Bước 12 · Thiết kế tài sản</h1>
-   <p class="muted">Xếp loại từng tài sản của storyboard, ghi lớp tách, điểm xoay và trạng thái cho khâu dựng chuyển động. Làm lần lượt từ trên xuống.</p>
+   <h1>Bước 12 · Thiết kế tài nguyên</h1>
+   <p class="muted">Gom mọi tài sản đã chốt ở bước 11 thành asset-manifest cho bước 13 Thiết kế chuyển động: shot nào dùng tài sản nào, ở trạng thái nào, với bộ phận và điểm xoay nào. Loại, bộ phận và trạng thái được sửa ở bước 11, không sửa ở đây.</p>
   </div>
-  <div class="row"><span class="chip mono">nguồn: concept v3 · plan v2 · storyboard v4</span><span class="chip" id="status"></span></div>
+  <div class="row"><span class="chip mono" id="src"></span><span class="chip" id="status"></span></div>
  </header>
+
+ <div id="stale"></div>
 
  <section class="sec" id="s1">
   <div class="sec-h"><span class="num">1</span>
-   <div class="txt"><h2>Loại và yêu cầu chuyển động</h2>
-    <p>Máy dựng sẵn khung từ tài sản và storyboard đã chốt (shot dùng, màu, hình). AI điền nhóm, loại, tài sản cha, quy tắc áp dụng, lớp tách, điểm xoay và trạng thái. Duyệt từng tài sản.</p></div>
+   <div class="txt"><h2>Tổng hợp tài sản</h2>
+    <p>Máy dựng manifest từ storyboard, tài sản, visual concept và visual plan đã chốt. Không gọi AI. Mỗi thẻ cho biết shot nào dùng tài sản và dùng ở trạng thái nào.</p></div>
    <span class="chip" id="s1-chip"></span><button class="view fold" data-sec="s1" hidden>Mở</button></div>
   <p class="lockwhy" id="s1-why"></p><div class="body" id="s1-body"></div>
  </section>
@@ -109,8 +112,8 @@ textarea{font:13px/1.5 var(--fm);min-height:96px}
 
  <section class="sec" id="s2">
   <div class="sec-h"><span class="num">2</span>
-   <div class="txt"><h2>Đề xuất tài sản mới</h2>
-    <p>AI chỉ ra hiệu ứng, bộ phận hay ký hiệu đang nằm lẫn trong mô tả của tài sản khác và nên tách thành tài sản riêng. Bạn duyệt hoặc bỏ từng đề xuất.</p></div>
+   <div class="txt"><h2>Máy kiểm tra</h2>
+    <p>Code có đủ bộ phận và nhánh trạng thái; trạng thái nào không shot nào dùng; shot nào cần trạng thái chưa có; tài sản không ai dùng hoặc chưa duyệt hình. Mỗi phát hiện có nút mở đúng chỗ ở bước 11.</p></div>
    <span class="chip" id="s2-chip"></span><button class="view fold" data-sec="s2" hidden>Mở</button></div>
   <p class="lockwhy" id="s2-why"></p><div class="body" id="s2-body"></div>
  </section>
@@ -118,8 +121,8 @@ textarea{font:13px/1.5 var(--fm);min-height:96px}
 
  <section class="sec" id="s3">
   <div class="sec-h"><span class="num">3</span>
-   <div class="txt"><h2>Áp dụng vào tài sản và vẽ lại</h2>
-    <p>Ghi loại, lớp tách, điểm xoay, trạng thái và tài sản mới về bước 11. Tài sản đổi yêu cầu được vẽ lại ở bước 11, các shot dùng nó được sửa, rồi storyboard chốt lại. Máy kiểm tra code vẽ lại có đủ lớp và trạng thái.</p></div>
+   <div class="txt"><h2>Đề xuất tài sản và trạng thái</h2>
+    <p>AI đề xuất tài sản mới (hiệu ứng, bộ phận, ký hiệu đang nằm lẫn) hoặc trạng thái còn thiếu. Duyệt một đề xuất là ghi ngay về bước 11 và mở lại storyboard.</p></div>
    <span class="chip" id="s3-chip"></span><button class="view fold" data-sec="s3" hidden>Mở</button></div>
   <p class="lockwhy" id="s3-why"></p><div class="body" id="s3-body"></div>
  </section>
@@ -127,165 +130,164 @@ textarea{font:13px/1.5 var(--fm);min-height:96px}
 
  <section class="sec" id="s4">
   <div class="sec-h"><span class="num">4</span>
-   <div class="txt"><h2>Rà soát và chốt</h2>
-    <p>Máy kiểm tra các điều kiện; AI rà soát khi bạn bấm. Chốt tạo phiên bản <span class="mono">asset-manifest-v1</span> cho bước 13 Thiết kế chuyển động.</p></div>
+   <div class="txt"><h2>Chốt manifest</h2>
+    <p>Chốt tạo phiên bản <span class="mono">asset-manifest</span> mới. Khi storyboard, concept hoặc plan được chốt lại, bản này bị đánh dấu cũ và cần dựng lại.</p></div>
    <span class="chip" id="s4-chip"></span></div>
   <p class="lockwhy" id="s4-why"></p><div class="body" id="s4-body"></div>
  </section>
 
- <p class="note">Dữ liệu lấy theo dự án PRNG (8 trong 24 tài sản) để minh hoạ. Nút "▶ Chạy AI" mở hộp thoại chạy AI chung (quy tắc 10), mockup không vẽ lại hộp thoại đó. Các modal Sửa tài sản và Áp dụng có vẽ.</p>
+ <p class="note">Dữ liệu minh hoạ theo dự án mẫu (6 tài sản). Nút "▶ Chạy AI" mở hộp thoại chạy AI chung có xem trước rồi mới áp dụng; mockup không vẽ lại hộp thoại đó. Modal "Duyệt đề xuất" và "Chi tiết tài sản" có vẽ.</p>
 </div>
 
-<dialog id="dEdit" aria-labelledby="dEditT">
- <div class="dh"><h2 id="dEditT">Sửa tài sản</h2><button data-close>×</button></div>
- <div class="db" id="dEditB"></div>
- <div class="df"><button data-close>Huỷ</button><button class="primary" data-close>Lưu</button></div>
+<dialog id="dInfo" aria-labelledby="dInfoT">
+ <div class="dh"><h2 id="dInfoT">Tài sản</h2><button data-close>×</button></div>
+ <div class="db" id="dInfoB"></div>
+ <div class="df"><button data-close>Đóng</button><button class="view" data-close>Mở ở bước 11 để sửa</button></div>
 </dialog>
 
-<dialog id="dApply" class="sm" aria-labelledby="dApplyT">
- <div class="dh"><h2 id="dApplyT">Áp dụng vào tài sản?</h2><button data-close>×</button></div>
- <div class="db">
-  <p>Ghi loại, lớp tách, điểm xoay và trạng thái của 8 tài sản, cùng 2 tài sản mới đã duyệt, về bước 11.</p>
-  <div class="impact"><b>Ảnh hưởng (theo bộ theo dõi phụ thuộc)</b><ul>
-   <li>Vẽ lại 6 tài sản đổi lớp hoặc trạng thái: PRNGMachine, SeedKey, StateBox, EntropyGauge, ReproArrow, AttackHand.</li>
-   <li>Vẽ mới 2 tài sản: CrackFx, NoiseSignal.</li>
-   <li>Về nháp 14 shot dùng các tài sản trên. Ảnh khung dựng lại khi hình mới được duyệt.</li>
-   <li>Storyboard v4 giữ nguyên cho tới khi chốt v5. Manifest này chờ storyboard v5.</li>
-   <li>Giữ nguyên: LaboratoryBackdrop, UniformChart (chỉ đổi loại, cùng kind, không vẽ lại).</li></ul></div>
-  <p class="muted">Không hoàn tác được: hình hiện có của 6 tài sản sẽ được thay khi vẽ lại.</p>
- </div>
- <div class="df"><button data-close>Huỷ</button><button class="impact" data-close data-go="d">Áp dụng và gửi vẽ lại</button></div>
+<dialog id="dApprove" class="sm" aria-labelledby="dApproveT">
+ <div class="dh"><h2 id="dApproveT">Duyệt đề xuất?</h2><button data-close>×</button></div>
+ <div class="db" id="dApproveB"></div>
+ <div class="df"><button data-close>Huỷ</button><button class="impact" data-close data-go="d">Duyệt và ghi về bước 11</button></div>
 </dialog>
 
 <script>
 {
-const G={character:"Nhân vật",prop:"Đạo cụ",scene:"Bối cảnh",info:"Đồ hoạ thông tin",guide:"Dẫn hướng",fx:"Hiệu ứng",concept:"Khái niệm"};
+const G={character:"Nhân vật",prop:"Đạo cụ",scene:"Bối cảnh",info:"Đồ hoạ thông tin",fx:"Hiệu ứng"};
 const A=[
- {id:"AST-PRNGMACHINE-003",n:"PRNGMachine",g:"prop",t:"device",k:"prop",tier:"hero",c:"#93A3B1",parent:"",shots:["SH-012","SH-013","SH-014","SH-019","SH-031"],refs:["objects.prng","color_system","shape_rules"],
-  layers:["body","front_panel","gears","state_window","output_slot","lock_slot"],pivots:["gears: tâm cụm","front_panel: bản lề trái"],states:["idle_empty","seed_inserted","panel_open","running","detached"],redraw:true,find:""},
- {id:"AST-SEEDKEY-001",n:"SeedKey",g:"prop",t:"metaphor_object",k:"prop",tier:"hero",c:"#D8A43C",parent:"",shots:["SH-013","SH-014","SH-020","SH-027"],refs:["objects.seed","color_system"],
-  layers:["bow","blade"],pivots:["toàn hình: đầu chìa"],states:["lying","inserted","turned","lifted"],redraw:true,find:""},
- {id:"AST-STATEBOX-001",n:"StateBox",g:"prop",t:"component",k:"prop",tier:"support",c:"#D8A43C",parent:"AST-PRNGMACHINE-003",shots:["SH-014","SH-015"],refs:["invisible.state"],
-  layers:["frame","value"],pivots:["value: tâm ô"],states:["blank","value_a","value_b"],redraw:true,find:""},
- {id:"AST-ENTROPYGAUGE-003",n:"EntropyGauge",g:"info",t:"gauge",k:"graphic",tier:"support",c:"#2E7D8C",parent:"",shots:["SH-022","SH-023"],refs:["scientific_concepts.entropy","labels"],
-  layers:["vessel","level"],pivots:["level: đáy bình"],states:["full","low"],redraw:true,find:"Đang là kind prop; loại gauge cần kind graphic: đổi kind thì phải vẽ lại."},
- {id:"AST-UNIFORMCHART-001",n:"UniformChart",g:"info",t:"chart",k:"graphic",tier:"support",c:"#D8A43C",parent:"",shots:["SH-024"],refs:["labels","color_system"],
-  layers:["axis","bars"],pivots:["bars: chân cột"],states:["static"],redraw:false,find:""},
- {id:"AST-REPROARROW-001",n:"ReproArrow",g:"guide",t:"arrow",k:"graphic",tier:"support",c:"#2E3440",parent:"",shots:["SH-016","SH-017","SH-018"],refs:["layout_rules"],
-  layers:["path","head"],pivots:["path: đuôi mũi tên"],states:["drawing","closed"],redraw:true,find:""},
- {id:"AST-ATTACKHAND-001",n:"AttackHand",g:"character",t:"hand",k:"character",tier:"support",c:"#C26A4A",parent:"",shots:["SH-026","SH-027","SH-028"],refs:["characters","must_not_imply"],
-  layers:["palm","thumb","index","fingers"],pivots:["index: khớp gốc","thumb: khớp gốc"],states:["reach","grip","pinch","withdraw"],redraw:true,find:"Có 8 mô tả biểu cảm nhưng chỉ 4 tư thế khác nhau: đã gộp."},
- {id:"AST-LABORATORYBACKDROP-001",n:"LaboratoryBackdrop",g:"scene",t:"backdrop",k:"backdrop",tier:"background",c:"#5B6B7A",parent:"",shots:["(67 shot)"],refs:["visual_language.depth_rules"],
-  layers:["far","mid","table"],pivots:[],states:["static"],redraw:false,find:""}
+ {id:"AST-PRNGMACHINE-003",n:"PRNGMachine",g:"prop",t:"device",tl:"thiết bị",k:"prop",tier:"hero",c:"#93A3B1",parent:"",refs:["representation_rules.objects.prng","visual_language.shape_rules"],
+  parts:[["gears","tâm cụm"],["front_panel","bản lề trái"],["lock_slot","miệng khe"]],
+  states:[["idle_empty","đứng yên, khe khoá trống",["SH-012"]],["seed_inserted","chìa đã cắm",["SH-013","SH-014"]],["running","bánh răng quay",["SH-019","SH-031"]],["panel_open","nắp trước mở",[]]],
+  code:{parts:"3/3",states:"4/4"},draw:"approved"},
+ {id:"AST-SEEDKEY-001",n:"SeedKey",g:"prop",t:"metaphor_object",tl:"vật ẩn dụ",k:"prop",tier:"hero",c:"#D8A43C",parent:"",refs:["representation_rules.objects.seed"],
+  parts:[["blade","đầu chìa"]],states:[["lying","nằm trên bàn",["SH-013"]],["inserted","cắm trong khe",["SH-014","SH-020"]]],
+  code:{parts:"1/1",states:"2/2"},draw:"approved",need:"SH-027 cần trạng thái \"turned\" (chìa xoay), đang dùng \"inserted\"."},
+ {id:"AST-STATEBOX-001",n:"StateBox",g:"prop",t:"component",tl:"bộ phận gắn",k:"prop",tier:"support",c:"#D8A43C",parent:"PRNGMachine",refs:["representation_rules.invisible.state"],
+  parts:[["value","tâm ô"]],states:[["blank","ô trống",["SH-014"]],["value_a","hiện giá trị A",["SH-015"]]],code:{parts:"1/1",states:"1/2"},draw:"approved",codeErr:"Code thiếu nhánh trạng thái \"value_a\"."},
+ {id:"AST-ENTROPYGAUGE-003",n:"EntropyGauge",g:"info",t:"gauge",tl:"đồng hồ đo",k:"graphic",tier:"support",c:"#2E7D8C",parent:"",refs:["representation_rules.scientific_concepts.entropy"],
+  parts:[["level","đáy bình"]],states:[["full","bình đầy",["SH-022"]],["low","bình cạn",["SH-023"]]],code:{parts:"1/1",states:"2/2"},draw:"planned"},
+ {id:"AST-ATTACKHAND-001",n:"AttackHand",g:"character",t:"hand",tl:"bàn tay",k:"character",tier:"support",c:"#C26A4A",parent:"",refs:["representation_rules.characters.attacker"],
+  parts:[["index","khớp gốc"],["thumb","khớp gốc"]],states:[["reach","vươn tới",["SH-026"]],["grip","nắm",["SH-027","SH-028"]]],code:{parts:"2/2",states:"2/2"},draw:"approved"},
+ {id:"AST-LABORATORYBACKDROP-001",n:"LaboratoryBackdrop",g:"scene",t:"backdrop",tl:"phông nền",k:"backdrop",tier:"background",c:"#5B6B7A",parent:"",refs:["visual_language.depth_rules"],
+  parts:[],states:[],code:null,draw:"approved",unused:false}
 ];
+const OLD={id:"AST-TRNGTUBE-001",n:"TRNGTube",g:"",t:"",tl:"",k:"prop",tier:"hero",c:"#7A8C99",parent:"",refs:[],parts:[],states:[],code:null,draw:"approved",old:true};
 const P=[
- {id:"NEW-1",n:"CrackFx",t:"impact_fx",g:"fx",why:"Vết nứt rust_warning đang được mô tả trong trạng thái của SecurityLock và CoreSecurityPrinciple.",from:"AST-SECURITYSIDE-003, AST-CORESECURITYPRINCIPLE-003",shots:["SH-029","SH-030"]},
- {id:"NEW-2",n:"NoiseSignal",t:"signal_fx",g:"fx",why:"Đường nhiễu teal_noise đổi hình mỗi lần đo, đang nằm trong trạng thái của TRNGTube.",from:"AST-TRNGTUBE-001",shots:["SH-033","SH-034"]},
- {id:"NEW-3",n:"ResultBadge",t:"result_badge",g:"info",why:"Ô «đậu/trượt» xuất hiện ở 6 shot của StatisticalSieve.",from:"AST-STATISTICALSIEVE-001",shots:["SH-024","SH-025","SH-026"]}
+ {id:"PR-1",kind:"asset",n:"CrackFx",t:"impact_fx · hiệu ứng va chạm",why:"Vết nứt màu rust_warning đang được tả trong trạng thái của SecurityLock ở 2 shot.",from:"SecurityLock",shots:["SH-029","SH-030"],states:["hairline","split"]},
+ {id:"PR-2",kind:"state",n:"SeedKey · thêm trạng thái \"turned\"",t:"trạng thái mới",why:"SH-027 ghi trong notes: cần chìa xoay trong khe, đang dùng tạm \"inserted\".",from:"SeedKey",shots:["SH-027"],states:["turned"]},
+ {id:"PR-3",kind:"asset",n:"ResultBadge",t:"result_badge · nhãn kết quả",why:"Ô «đậu/trượt» lặp lại ở 3 shot của StatisticalSieve.",from:"StatisticalSieve",shots:["SH-024","SH-025","SH-026"],states:["pass","fail"]}
 ];
 const S={
- a:{status:"Chưa bắt đầu",st:["current","locked","locked","locked"],done:0,prop:"none",draw:"none"},
- b:{status:"Đang duyệt loại",st:["current","locked","locked","locked"],done:3,prop:"none",draw:"none"},
- c:{status:"Đang xét đề xuất",st:["done","current","locked","locked"],done:8,prop:"some",draw:"none"},
- d:{status:"Chờ vẽ lại",st:["done","done","current","locked"],done:8,prop:"all",draw:"half"},
- e:{status:"Chờ chốt",st:["done","done","done","current"],done:8,prop:"all",draw:"all"}
+ a:{status:"Đang xem",st:["current","current","current","locked"],old:false,prop:"none",stale:false,locked:false,src:"concept v3 · plan v2 · storyboard v4"},
+ o:{status:"Đang xem",st:["current","current","current","locked"],old:true,prop:"none",stale:false,locked:false,src:"concept v3 · plan v2 · storyboard v4"},
+ c:{status:"Đang xét đề xuất",st:["done","done","current","locked"],old:false,prop:"some",stale:false,locked:false,src:"concept v3 · plan v2 · storyboard v4"},
+ d:{status:"Chờ bước 11",st:["done","done","done","locked"],old:false,prop:"some",stale:true,locked:false,src:"concept v3 · plan v2 · storyboard v4 (đang mở lại)"},
+ e:{status:"Sẵn sàng chốt",st:["done","done","done","current"],old:false,prop:"all",stale:false,locked:false,fixed:true,src:"concept v3 · plan v2 · storyboard v5"},
+ f:{status:"Đã chốt v1",st:["done","done","done","done"],old:false,prop:"all",stale:false,locked:true,fixed:true,src:"concept v3 · plan v2 · storyboard v5"}
 };
-const WHY=["","Mở khi mọi tài sản ở khối 1 đã duyệt.","Mở khi mọi đề xuất ở khối 2 đã duyệt hoặc bỏ.","Mở khi mọi tài sản đã vẽ lại khớp yêu cầu và storyboard đã chốt lại."];
+const WHY=["","","","Mở khi máy kiểm tra không còn lỗi chặn, mọi đề xuất đã duyệt hoặc bỏ, và storyboard đang ở bản chốt."];
 let demo="a",filter="all";const open={};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const tags=(a,cls="")=>`<div class="tags">${a.map(x=>`<span class="${cls}">${esc(x)}</span>`).join("")||'<span>—</span>'}</div>`;
 const thumb=c=>`<svg class="thumb" viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="18" width="36" height="32" rx="3" fill="${c}" stroke="currentColor" stroke-width="2"/><circle cx="32" cy="34" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
 const runBtn=l=>`<button class="run">▶ ${l} (Extension)</button><button class="run" aria-label="Chọn kênh khác" style="padding:6px 8px">▾</button>`;
+const list=d=>d.old?[...A,OLD]:A;
 
 function card(a,i,d){
- const ok=i<d.done;
- return `<article class="item${ok?" ok":""}">
+ const fixed=d.fixed;
+ const flags=[];
+ if(a.old) flags.push("Chưa có loại và trạng thái: bổ sung ở bước 11.");
+ if(a.codeErr&&!fixed) flags.push(a.codeErr);
+ if(a.need&&!fixed) flags.push(a.need);
+ if(a.draw==="planned"&&!fixed) flags.push("Hình chưa vẽ hoặc chưa duyệt.");
+ const unusedSt=a.states.filter(s=>!s[2].length).map(s=>s[0]);
+ if(unusedSt.length) flags.push(`Trạng thái không shot nào dùng: ${unusedSt.join(", ")}.`);
+ return `<article class="item${flags.length?"":" ok"}">
   <div class="head">${thumb(a.c)}<div>
-   <div class="row between"><b>${esc(a.n)}</b><span class="chip ${ok?"ok":"acc"}">${ok?"Đã duyệt":"Chờ duyệt"}</span></div>
+   <div class="row between"><b>${esc(a.n)}</b><span class="chip ${flags.length?"warn":"ok"}">${flags.length?flags.length+" cần xem":"Đủ"}</span></div>
    <span class="mono">${esc(a.id)}</span>
-   <div class="row" style="margin-top:4px"><span class="chip">${G[a.g]}</span><span class="chip acc">${a.t}</span><span class="chip mono">kind: ${a.k}</span><span class="chip mono">${a.tier}</span></div></div></div>
+   <div class="row" style="margin-top:4px">${a.g?`<span class="chip">${G[a.g]}</span><span class="chip acc">${a.t} · ${a.tl}</span>`:`<span class="chip warn">chưa có loại</span>`}<span class="chip mono">kind: ${a.k}</span><span class="chip mono">${a.tier}</span></div></div></div>
   <dl class="kv">
-   ${a.parent?`<dt>Gắn vào</dt><dd class="mono">${esc(a.parent)}</dd>`:""}
-   <dt>Shot dùng</dt><dd>${tags(a.shots)}</dd>
-   <dt>Quy tắc</dt><dd>${tags(a.refs)}</dd>
-   <dt>Lớp tách</dt><dd>${tags(a.layers)}</dd>
-   <dt>Điểm xoay</dt><dd>${tags(a.pivots)}</dd>
-   <dt>Trạng thái</dt><dd>${tags(a.states)}</dd></dl>
-  ${a.find?`<p class="find">${esc(a.find)}</p>`:""}
-  ${ok?`<div class="row"><button data-edit="${i}">Sửa</button></div>`:`<div class="row"><button data-edit="${i}">Sửa</button><button class="run">Làm lại kèm ghi chú</button><button class="primary">Duyệt</button></div>`}
+   ${a.parent?`<dt>Gắn vào</dt><dd>${esc(a.parent)}</dd>`:""}
+   <dt>Bộ phận</dt><dd>${tags(a.parts.map(p=>p[0]+" · "+p[1]))}</dd>
+   <dt>Trạng thái → shot</dt><dd>${a.states.length?`<div class="tags">${a.states.map(s=>`<span class="${s[2].length?"":"new"}">${esc(s[0])} → ${s[2].length?esc(s[2].join(", ")):"không dùng"}</span>`).join("")}</div>`:a.g==="scene"?"Một trạng thái (phông nền)":"—"}</dd>
+   <dt>Code</dt><dd>${a.code?`${a.code.parts} bộ phận · ${fixed&&a.codeErr?"2/2":a.code.states} trạng thái`:"—"}</dd></dl>
+  ${flags.map(f=>`<p class="find">${esc(f)}</p>`).join("")}
+  <div class="row"><button data-info="${i}">Chi tiết</button>${flags.length?`<button class="view">Mở ở bước 11</button>`:""}</div>
  </article>`;
 }
 function s1(d){
- if(!d.done&&demo==="a") return `<div class="missing">Chưa có loại và yêu cầu chuyển động. Khung đã dựng sẵn cho 24 tài sản từ storyboard v4.</div>
-  <div class="actions">${runBtn("Chạy AI cho 24 tài sản")}</div>`;
- const gs=["all",...new Set(A.map(a=>a.g))];
- const list=A.map((a,i)=>[a,i]).filter(([a])=>filter==="all"||a.g===filter);
- return `<div class="bar filter row" role="group" aria-label="Lọc theo nhóm"><span class="muted">Nhóm:</span>${gs.map(g=>`<button data-f="${g}" aria-pressed="${filter===g}">${g==="all"?"Tất cả":G[g]} (${g==="all"?A.length:A.filter(a=>a.g===g).length})</button>`).join("")}</div>
-  <div class="grid">${list.map(([a,i])=>card(a,i,d)).join("")}</div>
-  <div class="actions">${runBtn("Chạy lại AI cho tài sản chưa duyệt")}<button class="primary" ${d.done<A.length?"disabled":""}>Duyệt tất cả còn lại</button></div>`;
+ const L=list(d);
+ const gs=["all",...new Set(L.map(a=>a.g||"none"))];
+ const sh=L.filter((a)=>filter==="all"||(a.g||"none")===filter);
+ return `<div class="bar filter row" role="group" aria-label="Lọc theo nhóm"><span class="muted">Nhóm:</span>${gs.map(g=>`<button data-f="${g}" aria-pressed="${filter===g}">${g==="all"?"Tất cả":g==="none"?"Chưa có loại":G[g]} (${g==="all"?L.length:L.filter(a=>(a.g||"none")===g).length})</button>`).join("")}</div>
+  <div class="grid">${sh.map(a=>card(a,L.indexOf(a),d)).join("")}</div>
+  <div class="actions"><button class="primary">Dựng lại manifest</button></div>`;
+}
+function findings(d){
+ if(d.fixed) return [];
+ const f=[
+  ["chặn","StateBox","Code thiếu nhánh trạng thái \"value_a\" (SH-015 dùng nó).","Vẽ lại ở bước 11"],
+  ["chặn","EntropyGauge","Hình chưa vẽ hoặc chưa duyệt.","Vẽ ở bước 11"],
+  ["cảnh báo","SeedKey","SH-027 cần trạng thái \"turned\", đang dùng tạm \"inserted\".","Xem đề xuất ở khối 3"],
+  ["cảnh báo","PRNGMachine","Trạng thái \"panel_open\" không shot nào dùng.","Bỏ trạng thái ở bước 11 hoặc chấp nhận"]];
+ if(d.old) f.unshift(["cảnh báo","TRNGTube","Chưa có loại và trạng thái (dự án làm trước khi có loại).","Bổ sung ở bước 11 hoặc chấp nhận"]);
+ return f;
 }
 function s2(d){
+ const f=findings(d);
+ if(!f.length) return `<ul class="check"><li><span class="chip ok">✓</span>Code mọi tài sản có đủ bộ phận và nhánh trạng thái</li><li><span class="chip ok">✓</span>Mọi trạng thái được ít nhất một shot dùng hoặc đã chấp nhận</li><li><span class="chip ok">✓</span>Không shot nào cần trạng thái chưa có</li><li><span class="chip ok">✓</span>Mọi tài sản đã duyệt hình và được dùng</li><li><span class="chip ok">✓</span>Tài sản cha và mục quy tắc đều có thật</li></ul>`;
+ return `<div class="scroll"><table><thead><tr><th>Mức</th><th>Tài sản</th><th>Phát hiện</th><th>Cách xử lý</th><th></th></tr></thead><tbody>
+  ${f.map(r=>`<tr><td><span class="chip ${r[0]==="chặn"?"imp":"warn"}">${r[0]}</span></td><td><b>${esc(r[1])}</b></td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td class="row" style="flex-wrap:nowrap">${r[3].startsWith("Xem")?"":`<button class="view">Mở bước 11</button>`}${r[0]==="cảnh báo"&&!r[3].startsWith("Xem")?`<button>Chấp nhận…</button>`:""}</td></tr>`).join("")}</tbody></table></div>
+  <div class="actions"><button class="primary">Kiểm lại</button></div>`;
+}
+function s3(d){
+ if(d.prop==="none") return `<div class="missing">Chưa có đề xuất. AI đọc manifest, storyboard (cả notes của shot) và visual plan để tìm tài sản hoặc trạng thái còn thiếu.</div><div class="actions">${runBtn("Tìm đề xuất")}</div>`;
  return `<div class="grid">${P.map((p,i)=>{
   const st=d.prop==="all"?(i<2?"ok":"drop"):(i===0?"ok":"wait");
   return `<article class="item${st==="ok"?" ok":""}">
-   <div class="row between"><b>${esc(p.n)}</b><span class="chip ${st==="ok"?"ok":st==="drop"?"":"acc"}">${st==="ok"?"Đã duyệt":st==="drop"?"Đã bỏ":"Chờ xét"}</span></div>
-   <div class="row"><span class="chip">${G[p.g]}</span><span class="chip acc">${p.t}</span></div>
-   <dl class="kv"><dt>Lý do</dt><dd>${esc(p.why)}</dd><dt>Tách từ</dt><dd class="mono">${esc(p.from)}</dd><dt>Shot dùng</dt><dd>${tags(p.shots,"new")}</dd></dl>
-   ${st==="wait"?`<div class="row"><button>Sửa</button><button>Bỏ</button><button class="primary">Duyệt đề xuất</button></div>`:""}
+   <div class="row between"><b>${esc(p.n)}</b><span class="chip ${st==="ok"?"ok":st==="drop"?"":"acc"}">${st==="ok"?"Đã duyệt · đã ghi về bước 11":st==="drop"?"Đã bỏ":"Chờ xét"}</span></div>
+   <div class="row"><span class="chip ${p.kind==="asset"?"run":"acc"}">${p.kind==="asset"?"Tài sản mới":"Trạng thái mới"}</span><span class="chip">${esc(p.t)}</span></div>
+   <dl class="kv"><dt>Lý do</dt><dd>${esc(p.why)}</dd><dt>Liên quan</dt><dd>${esc(p.from)}</dd><dt>Trạng thái</dt><dd>${tags(p.states,"new")}</dd><dt>Shot dùng</dt><dd>${tags(p.shots,"new")}</dd></dl>
+   ${st==="wait"?`<div class="row"><button>Bỏ</button><button class="primary" data-approve="${i}">Duyệt…</button></div>`:""}
   </article>`}).join("")}</div>
-  <p class="muted" style="font-size:13px">Đề xuất được duyệt chưa đổi gì ở bước 11. Thay đổi chỉ ghi về khi bấm "Áp dụng" ở khối 3.</p>
   <div class="actions">${runBtn("Tìm thêm đề xuất")}</div>`;
 }
-function s3(d){
- const rows=[...A.map(a=>({n:a.n,ch:a.redraw?(a.find&&a.k==="graphic"&&a.t==="gauge"?"Loại, kind prop → graphic, lớp, trạng thái":"Loại, lớp, điểm xoay, trạng thái"):"Chỉ loại",redraw:a.redraw,parts:a.layers.length,states:a.states.length})),
-  {n:"CrackFx (mới)",ch:"Tài sản mới",redraw:true,parts:2,states:2},{n:"NoiseSignal (mới)",ch:"Tài sản mới",redraw:true,parts:1,states:3}];
- const st=(r,i)=>{
-  if(!r.redraw) return `<span class="chip ok">Không cần vẽ lại</span>`;
-  if(d.draw==="all"||(d.draw==="half"&&i%2===0)) return `<span class="chip ok">Code khớp · ${r.parts}/${r.parts} lớp · ${r.states}/${r.states} trạng thái</span>`;
-  if(d.draw==="half"&&i===3) return `<span class="chip imp">Thiếu lớp "level", thiếu trạng thái "low"</span>`;
-  return `<span class="chip warn">Chờ vẽ ở bước 11</span>`;
- };
- return `<div class="scroll"><table><thead><tr><th>Tài sản</th><th>Thay đổi</th><th>Hình</th></tr></thead><tbody>
-  ${rows.map((r,i)=>`<tr><td><b>${esc(r.n)}</b></td><td>${r.ch}</td><td>${st(r,i)}</td></tr>`).join("")}</tbody></table></div>
-  <div class="row between"><span class="chip ${d.draw==="all"?"ok":"warn"}">Storyboard: ${d.draw==="all"?"đã chốt v5":"v5 đang nháp · 14 shot chờ duyệt lại"}</span>
-   <span class="row"><button class="view">Mở bước 11 · Vẽ tài sản</button><button class="view">Mở bước 11 · Shot</button></span></div>
-  <div class="actions"><button class="primary">Kiểm lại code</button><button class="impact" data-apply ${d.draw!=="none"?"disabled":""}>Áp dụng vào tài sản…</button></div>`;
-}
 function s4(d){
- const json=JSON.stringify({schema_version:"1.0",document_id:"asset-manifest-v1",status:"in_review",source_versions:{visual_concept:3,visual_plan:2,storyboard:5},
-  assets:[{asset_id:A[0].id,concept_id:"prng",name:A[0].n,group:"prop",type:A[0].t,kind:A[0].k,tier:"hero",parent_asset_id:"",used_by:[{shot_id:"SH-012",unit_id:"U-07"}],
-   visual_rule_refs:A[0].refs,animation_requirements:{layers:A[0].layers.map(l=>({layer_id:l,moves:["gears","front_panel"].includes(l)})),anchor_points:[{id:"gears_center",layer:"gears",at:"center"}],states:A[0].states.map(s=>({state_id:s}))},
-   render:{format:"tsx-kit",code_version:5,status:"approved"},status:"approved",review_notes:[]}]},null,1);
- return `<div class="split">
-  <div><h3>Điều kiện để chốt</h3><ul class="check" style="margin-top:8px">
-   <li><span class="chip ok">✓</span>26 tài sản có loại khớp kind</li>
-   <li><span class="chip ok">✓</span>Mọi quy tắc trỏ tới mục có thật trong visual concept v3</li>
-   <li><span class="chip ok">✓</span>Mọi điểm xoay thuộc một lớp có thật</li>
-   <li><span class="chip ok">✓</span>Mọi trạng thái được ít nhất một shot dùng</li>
-   <li><span class="chip ok">✓</span>Code của mọi tài sản có đủ lớp và trạng thái</li>
-   <li><span class="chip ok">✓</span>Manifest đọc storyboard v5 (bản chốt mới nhất)</li></ul></div>
-  <div><h3>Ghi chú của AI</h3><p class="muted" style="margin-top:8px;font-size:13px">Chưa rà soát. Không bắt buộc.</p></div></div>
-  <div class="copybox"><div class="cb row"><button>⧉ Sao chép</button><span class="muted" style="font-size:12px">asset-manifest (1/26 tài sản hiển thị)</span></div><pre>${esc(json)}</pre></div>
-  <div class="actions">${runBtn("Rà soát bằng AI")}<button class="primary">Chốt asset-manifest-v1</button></div>`;
+ if(d.locked) return `<div class="row between"><span class="chip ok">asset-manifest v1 · chốt lúc 05/12 14:20 · storyboard v5</span><span class="row"><button>⧉ Sao chép JSON</button><button class="impact">Mở lại để sửa…</button></span></div>`;
+ const json=JSON.stringify({schema_version:"1.0",document_id:"asset-manifest",version:1,status:"draft",source_versions:{visual_concept:3,visual_plan:2,storyboard:5},
+  assets:[{asset_id:A[1].id,name:A[1].n,group:A[1].g,type:A[1].t,kind:A[1].k,tier:A[1].tier,parent_asset_id:"",visual_rule_refs:A[1].refs,
+   parts:A[1].parts.map(p=>({name:p[0],pivot:p[1]})),states:[...A[1].states.map(s=>({state_id:s[0],description:s[1],used_by_shots:s[2]})),{state_id:"turned",description:"chìa xoay trong khe",used_by_shots:["SH-027"]}],
+   used_by:[{shot_id:"SH-013",unit_id:"VP-011",state:"lying"},{shot_id:"SH-027",unit_id:"VP-024",state:"turned"}],
+   render:{format:"tsx-kit",code_version:3,status:"approved"}}]},null,1);
+ return `<div class="copybox"><div class="cb row"><button>⧉ Sao chép</button><span class="muted" style="font-size:12px">asset-manifest (1/27 tài sản hiển thị)</span></div><pre>${esc(json)}</pre></div>
+  <div class="actions"><button class="primary">Chốt asset-manifest v1</button></div>`;
 }
-function editBody(a){
- return `<div class="form">
-  <label>Nhóm<select id="fg">${Object.entries(G).map(([k,v])=>`<option ${k===a.g?"selected":""}>${v}</option>`).join("")}</select></label>
-  <label>Loại<select id="ft"><option>${a.t}</option></select></label>
-  <label>Gắn vào tài sản<select id="fp"><option>${a.parent||"— không —"}</option></select></label></div>
-  <label>Quy tắc áp dụng<textarea id="fr">${esc(a.refs.join("\n"))}</textarea></label>
-  <div class="form"><label>Lớp tách (mỗi dòng một lớp)<textarea id="fl">${esc(a.layers.join("\n"))}</textarea></label>
-  <label>Điểm xoay (lớp: vị trí)<textarea id="fv">${esc(a.pivots.join("\n"))}</textarea></label>
-  <label>Trạng thái (mỗi dòng: mã: mô tả)<textarea id="fs">${esc(a.states.join("\n"))}</textarea></label></div>
-  <div class="impact">Lưu bản sửa: tài sản quay về chờ duyệt ở khối 1. Chưa đổi gì ở bước 11 cho tới khi bấm "Áp dụng" ở khối 3.</div>`;
+function infoBody(a){
+ return `<dl class="kv"><dt>Mã</dt><dd class="mono">${esc(a.id)}</dd><dt>Loại</dt><dd>${a.g?esc(G[a.g]+" · "+a.t+" · "+a.tl):"—"}</dd><dt>Gắn vào</dt><dd>${esc(a.parent||"—")}</dd>
+  <dt>Quy tắc</dt><dd>${tags(a.refs)}</dd><dt>Bộ phận</dt><dd>${tags(a.parts.map(p=>p[0]+" · xoay ở "+p[1]))}</dd></dl>
+  <div class="scroll"><table><thead><tr><th>Trạng thái</th><th>Mô tả</th><th>Shot dùng</th></tr></thead><tbody>${a.states.map(s=>`<tr><td class="mono">${esc(s[0])}</td><td>${esc(s[1])}</td><td>${s[2].length?esc(s[2].join(", ")):"<i>không dùng</i>"}</td></tr>`).join("")||'<tr><td colspan="3">—</td></tr>'}</tbody></table></div>
+  <p class="muted" style="font-size:13px">Chỉ xem. Sửa loại, bộ phận, trạng thái ở bước 11; manifest dựng lại sau khi storyboard chốt lại.</p>`;
+}
+function approveBody(p){
+ const asset=p.kind==="asset";
+ return `<p><b>${esc(p.n)}</b>: ${esc(p.why)}</p>
+  <div class="impact"><b>Ghi ngay về bước 11</b><ul>
+   ${asset?`<li>Tạo tài sản mới ${esc(p.n.split(" ")[0])} ở trạng thái "planned" với ${p.states.length} trạng thái; cần vẽ ở bước 11.</li><li>Gỡ phần mô tả lẫn trong ${esc(p.from)}; ${esc(p.from)} quay về "planned" và vẽ lại.</li>`
+    :`<li>Thêm trạng thái "${esc(p.states[0])}" vào ${esc(p.from)}; ${esc(p.from)} quay về "planned" và vẽ lại.</li>`}
+   <li>${p.shots.length} shot (${esc(p.shots.join(", "))}) được thêm hoặc đổi tài sản và quay về nháp.</li>
+   <li>Storyboard v4 mở lại; manifest này thành bản cũ cho tới khi storyboard chốt v5.</li></ul></div>
+  <p class="muted">Không tự hoàn tác. Muốn bỏ thì sửa lại ở bước 11.</p>`;
 }
 const BODY=[s1,s2,s3,s4];
-const CHIP=[d=>d.done?[d.done===8?"ok":"acc",`${d.done}/8 đã duyệt`]:["warn","Chưa chạy"],
- d=>d.prop==="all"?["ok","2 duyệt · 1 bỏ"]:d.prop==="some"?["acc","1/3 đã xét"]:["","—"],
- d=>d.draw==="all"?["ok","10/10 khớp"]:d.draw==="half"?["warn","5/10 khớp"]:d.prop==="all"?["acc","Chưa áp dụng"]:["","—"],
- d=>d.draw==="all"?["acc","Sẵn sàng chốt"]:["","—"]];
+const CHIP=[
+ d=>[d.fixed?"ok":"acc",`${list(d).length} tài sản · ${d.fixed?"đủ":"có chỗ cần xem"}`],
+ d=>d.fixed?["ok","Không còn lỗi"]:["warn",`2 chặn · ${d.old?3:2} cảnh báo`],
+ d=>d.prop==="all"?["ok","2 duyệt · 1 bỏ"]:d.prop==="some"?["acc","1/3 đã xét"]:["","Chưa chạy"],
+ d=>d.locked?["ok","Đã chốt v1"]:d.st[3]==="current"?["acc","Sẵn sàng chốt"]:["","—"]];
 function render(){
- const d=S[demo];document.getElementById("status").textContent=d.status;
+ const d=S[demo];document.getElementById("status").textContent=d.status;document.getElementById("src").textContent="nguồn: "+d.src;
+ document.getElementById("stale").innerHTML=d.stale?`<div class="impact row between"><span><b>Manifest đang là bản cũ.</b> Storyboard v4 đã mở lại vì vừa duyệt đề xuất CrackFx. Vẽ tài sản, sửa shot rồi chốt storyboard v5 ở bước 11; sau đó bấm "Dựng lại manifest".</span><button class="view">Mở bước 11</button></div>`:"";
  d.st.forEach((st,i)=>{const id="s"+(i+1),el=document.getElementById(id);el.dataset.state=st;
   el.classList.toggle("folded",st==="done"&&!open[id]);el.querySelector(".num").textContent=st==="done"?"✓":i+1;
   const [c,t]=CHIP[i](d),ch=document.getElementById(id+"-chip");ch.className="chip "+c;ch.textContent=t;
@@ -300,11 +302,11 @@ document.addEventListener("click",e=>{
  if(t.dataset.demo)return setDemo(t.dataset.demo);
  if(t.classList.contains("fold")){open[t.dataset.sec]=!open[t.dataset.sec];return render();}
  if(t.dataset.f){filter=t.dataset.f;return render();}
- if(t.dataset.edit){const a=A[+t.dataset.edit];document.getElementById("dEditT").textContent="Sửa tài sản "+a.n;document.getElementById("dEditB").innerHTML=editBody(a);document.getElementById("dEdit").showModal();return;}
- if(t.hasAttribute("data-apply")){document.getElementById("dApply").showModal();return;}
+ if(t.dataset.info){const a=list(S[demo])[+t.dataset.info];document.getElementById("dInfoT").textContent="Tài sản "+a.n;document.getElementById("dInfoB").innerHTML=infoBody(a);document.getElementById("dInfo").showModal();return;}
+ if(t.dataset.approve){const p=P[+t.dataset.approve];document.getElementById("dApproveB").innerHTML=approveBody(p);document.getElementById("dApprove").showModal();return;}
  if(t.hasAttribute("data-close")){t.closest("dialog").close();if(t.dataset.go)setDemo(t.dataset.go);}
 });
-document.getElementById("dApply").addEventListener("click",e=>{if(e.target.id==="dApply")e.target.close();});
+document.querySelectorAll("dialog").forEach(dl=>dl.addEventListener("click",e=>{if(e.target===dl)dl.close();}));
 render();
 }
 </script>

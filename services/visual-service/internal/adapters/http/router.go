@@ -24,6 +24,8 @@ type Router struct {
 	plan             planDesk
 	sequence         sequenceDesk
 	storyboard       storyboardDesk
+	manifest         assetManifestDesk
+	proposals        assetProposalDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -51,6 +53,12 @@ func (rt *Router) Handler() http.Handler {
 	}
 	if rt.storyboard != nil {
 		rt.mountStoryboard(r)
+	}
+	if rt.manifest != nil {
+		rt.mountAssetManifest(r)
+	}
+	if rt.proposals != nil {
+		rt.mountAssetProposals(r)
 	}
 	rt.mountReferenceLibrary(r)
 	if rt.aiRuns != nil {

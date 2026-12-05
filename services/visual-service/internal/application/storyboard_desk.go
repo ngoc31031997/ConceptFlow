@@ -29,6 +29,26 @@ type StoryboardDesk struct {
 	prompts   PromptLibraryPort
 	models    ModelCatalogPort
 	maxTokens int
+
+	// detailNotes holds the machine's notes for the detail pass of an asset;
+	// unset, the pass has only the Creator's note.
+	detailNotes AssetDetailNotePort
+}
+
+// AssetDetailNotePort keeps a note the machine wrote for the next detail pass
+// of an asset, such as the part of its description to take out after a piece
+// of it became an asset of its own. The pass reads it as the Creator's note and
+// clears it once the detail is stored.
+type AssetDetailNotePort interface {
+	// AssetDetailNote returns the asset's waiting note, "" when there is none.
+	AssetDetailNote(ctx context.Context, projectID, assetID string) (string, error)
+	ClearAssetDetailNote(ctx context.Context, projectID, assetID string) error
+}
+
+// WithDetailNotes gives the detail pass the machine's notes.
+func (d *StoryboardDesk) WithDetailNotes(notes AssetDetailNotePort) *StoryboardDesk {
+	d.detailNotes = notes
+	return d
 }
 
 // NewStoryboardDesk wires the desk without an AI.

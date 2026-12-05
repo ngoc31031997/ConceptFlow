@@ -4738,6 +4738,216 @@ export function getStoryboardVersion(projectId: string, version: number): Promis
   return apiFetch<StoryboardVersion>(`${storyboardPath(projectId)}/versions/${version}`);
 }
 
+/** The locked versions an asset manifest is built from. */
+export interface ManifestSources {
+  visual_concept: number;
+  visual_plan: number;
+  storyboard: number;
+}
+
+/** One source that was locked again after the manifest was built. */
+export interface ManifestStaleSource {
+  source: string;
+  built_version: number;
+  current_version: number;
+}
+
+/** What the code check of the rendering service found for one asset. */
+export interface ManifestAssetCode {
+  asset_id: string;
+  status: string;
+  parts: { found: number; required: number };
+  states: { found: number; required: number };
+  errors: string[];
+}
+
+/** One state of an asset and the shots that use it. */
+export interface ManifestAssetState {
+  state_id: string;
+  description: string;
+  used_by_shots: string[];
+}
+
+/** A warning or blocking error of the manifest checks. */
+export interface ManifestFinding {
+  id: string;
+  check: string;
+  level: "blocking" | "warning";
+  asset_id: string;
+  text: string;
+  label: string;
+  accepted: boolean;
+  why: string;
+}
+
+/** One asset of the manifest draft. */
+export interface ManifestAsset {
+  asset_id: string;
+  concept_id: string;
+  name: string;
+  group: string;
+  type: string;
+  kind: string;
+  tier: string;
+  parent_asset_id: string;
+  visual_rule_refs: string[];
+  palette_tokens: string[];
+  must_not_imply: string[];
+  parts: { name: string; pivot: string }[];
+  states: ManifestAssetState[];
+  used_by: { shot_id: string; unit_id: string; state: string }[];
+  render: { format: string; code_version: number; status: string };
+  /** null when the rendering service has not checked the asset's code. */
+  code: ManifestAssetCode | null;
+  findings: ManifestFinding[];
+}
+
+/** One locked asset manifest in the list of versions. */
+export interface ManifestVersionRow {
+  version: number;
+  concept_version?: number;
+  plan_version?: number;
+  storyboard_version?: number;
+  note?: string;
+  locked_at: string;
+}
+
+/** The whole screen of step 12 (docs/contracts/asset-manifest-v1.md). */
+export interface ManifestState {
+  sources: ManifestSources;
+  built: boolean;
+  built_from: ManifestSources | null;
+  stale: boolean;
+  stale_sources: ManifestStaleSource[];
+  assets: ManifestAsset[];
+  findings: ManifestFinding[];
+  blocking_count: number;
+  warning_count: number;
+  accepted_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  versions: ManifestVersionRow[];
+  locked_version: number;
+}
+
+/** One locked asset manifest with its document. */
+export interface ManifestVersion {
+  version: number;
+  concept_version: number;
+  plan_version: number;
+  storyboard_version: number;
+  document: Record<string, unknown>;
+  note: string;
+  locked_at: string;
+}
+
+/** One AI proposal for a new asset or for a new state of an asset. */
+export interface AssetProposal {
+  proposal_id: string;
+  kind: "asset" | "state";
+  status: "pending" | "approved" | "dropped";
+  status_label: string;
+  type_label: string;
+  reason: string;
+  name?: string;
+  concept_id?: string;
+  type?: string;
+  parent?: string;
+  tier?: string;
+  closest_view?: string;
+  views?: string[];
+  related_asset_id?: string;
+  held_in?: string[];
+  states?: { state_id: string; description: string }[];
+  created_asset_id?: string;
+  asset_id?: string;
+  state_id?: string;
+  description?: string;
+  shots?: { shot_id: string; state?: string }[];
+  units?: string[];
+}
+
+/** The proposals of step 12. */
+export interface ProposalsView {
+  proposals: AssetProposal[];
+  pending_count: number;
+  storyboard_reopened: boolean;
+  reopened_from: number;
+  detail_notes: Record<string, string>;
+}
+
+/** What approving a proposal changes in step 11. */
+export interface ProposalImpact {
+  proposal_id: string;
+  assets: { asset_id: string; name: string; action: "draw" | "redraw"; why: string }[];
+  shots_to_draft: { shot_id: string; unit_id: string; change: string }[];
+  storyboard_reopened: boolean;
+  storyboard_version: number;
+  manifest_stale: boolean;
+}
+
+const manifestPath = (projectId: string) => `/v1/projects/${projectId}/asset-manifest`;
+
+function postManifest<T>(projectId: string, sub: string, body: object = {}, call?: AiCall): Promise<T> {
+  const init = operationInit(call);
+  return apiFetch<T>(`${manifestPath(projectId)}${sub}`, {
+    method: "POST",
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 12; rejects with code `storyboard_not_locked` while step 11 has no locked version. */
+export function getAssetManifest(projectId: string): Promise<ManifestState> {
+  return apiFetch<ManifestState>(manifestPath(projectId));
+}
+
+/** Builds the draft again from the locked concept, plan and storyboard. */
+export function rebuildAssetManifest(projectId: string): Promise<ManifestState> {
+  return postManifest(projectId, "/rebuild");
+}
+
+/** Accepts a warning with a reason; a blocking error is refused with code `finding_blocking`. */
+export function acceptManifestFinding(projectId: string, findingId: string, why: string): Promise<ManifestState> {
+  return postManifest(projectId, `/findings/${encodeURIComponent(findingId)}/accept`, { why });
+}
+
+/** Locks the manifest as the next version. */
+export function lockAssetManifest(projectId: string, note: string): Promise<ManifestState> {
+  return postManifest(projectId, "/lock", { note });
+}
+
+/** One locked version with its document. */
+export function getAssetManifestVersion(projectId: string, version: number): Promise<ManifestVersion> {
+  return apiFetch<ManifestVersion>(`${manifestPath(projectId)}/versions/${version}`);
+}
+
+/** The AI proposals of the step. */
+export function getAssetProposals(projectId: string): Promise<ProposalsView> {
+  return apiFetch<ProposalsView>(`${manifestPath(projectId)}/proposals`);
+}
+
+/** Has the AI propose the assets and states the manifest lacks; an AI run replays this request. */
+export function generateAssetProposals(projectId: string, note: string, call?: AiCall): Promise<ProposalsView> {
+  return postManifest(projectId, "/proposals/generate", { note }, call);
+}
+
+/** What approving a proposal changes in step 11. */
+export function getProposalImpact(projectId: string, proposalId: string): Promise<ProposalImpact> {
+  return apiFetch<ProposalImpact>(`${manifestPath(projectId)}/proposals/${encodeURIComponent(proposalId)}/impact`);
+}
+
+/** Drops a pending proposal. */
+export function dropAssetProposal(projectId: string, proposalId: string): Promise<ProposalsView> {
+  return postManifest(projectId, `/proposals/${encodeURIComponent(proposalId)}/drop`);
+}
+
+/** Approves a pending proposal: it is written to step 11, which is reopened. */
+export function approveAssetProposal(projectId: string, proposalId: string): Promise<ProposalsView> {
+  return postManifest(projectId, `/proposals/${encodeURIComponent(proposalId)}/approve`);
+}
+
 /** Where an AI turn's reply comes from: the system's model, the AI Bridge extension, or a paste. */
 export type AiChannel = "api" | "extension" | "manual";
 

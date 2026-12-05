@@ -28,12 +28,15 @@ from domain.illustration import (
     Illustration,
     IllustrationError,
     IllustrationFolder,
+    IllustrationKind,
     IllustrationStatus,
     RefStyleRequiredError,
+    kind_or_figure,
     normalize_tags,
     rename_export,
     validate_illustration_name,
 )
+from domain.illustration_style import PART_NAME_RE, PART_RE, check_style
 from domain.kit import validate_kit
 from domain.project_asset import (
     PROJECT_FOLDER_ID,
@@ -79,6 +82,31 @@ class ProjectAssetFilesPort(Protocol):
 
 def _short_project_id(project_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", project_id)[:PROJECT_SHORT_ID_LEN]
+
+
+def _code_check_row(asset: ProjectAsset) -> dict:
+    build = build_for_asset(asset)
+    figure = asset.draw_kind == IllustrationKind.FIGURE
+    parts = build.parts if figure else ()
+    states = build.state_ids if figure else ()
+    row = {
+        "asset_id": asset.asset_id, "status": "not_drawn",
+        "parts": {"found": 0, "required": len(parts)}, "states": {"found": 0, "required": len(states)},
+        "errors": [],
+    }
+    if not asset.code.strip():
+        return row
+    errors, _ = check_style(
+        asset.code, kind_or_figure(asset.draw_kind), build.detail, None, parts, build.views, states,
+        build.type_id)
+    tags = (PART_NAME_RE.search(t.group(1)) for t in PART_RE.finditer(asset.code))
+    named = {next(g for g in m.groups() if g) for m in tags if m}
+    row["parts"]["found"] = sum(1 for p in parts if p in named)
+    row["states"]["found"] = sum(
+        1 for s in states if re.search(rf"['\"`]{re.escape(s)}['\"`]", asset.code))
+    row["errors"] = [e.text() for e in errors]
+    row["status"] = "has_errors" if errors else "ok"
+    return row
 
 
 class ProjectAssets:
@@ -133,6 +161,17 @@ class ProjectAssets:
         await self.get(project_id, asset_id)
         await self._repo.delete_asset(project_id, asset_id)
         await asyncio.to_thread(self._files.remove, project_id, asset_id)
+
+    async def code_check(self, project_id: str) -> list[dict]:
+        """Kiểm code đang lưu của mọi tài sản theo luật style (bộ phận, góc nhìn, trạng thái, loại);
+        không vẽ lại, không gọi model, không ghi gì.
+
+        Mỗi dòng: `asset_id`, `status` (`not_drawn` khi chưa có code, `ok`, `has_errors`), `parts` và
+        `states` dạng `{found, required}`, `errors` là thông báo của luật. Nền không có bộ phận và
+        trạng thái nên `required` là 0.
+        """
+        validate_project_id(project_id)
+        return [_code_check_row(a) for a in await self._repo.list_assets(project_id)]
 
     # --- vẽ ---
 

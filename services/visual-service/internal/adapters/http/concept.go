@@ -163,6 +163,22 @@ func writeConceptError(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "plan_not_locked"
 	case errors.Is(err, domain.ErrPlanOutdated):
 		status, code = http.StatusConflict, "plan_outdated"
+	case errors.Is(err, domain.ErrStoryboardNotLocked):
+		status, code = http.StatusConflict, "storyboard_not_locked"
+	case errors.Is(err, domain.ErrManifestNotBuilt):
+		status, code = http.StatusConflict, "manifest_not_built"
+	case errors.Is(err, domain.ErrFindingBlocking):
+		status, code = http.StatusConflict, "finding_blocking"
+	case errors.Is(err, domain.ErrAcceptReasonMissing):
+		status = http.StatusBadRequest
+	case errors.Is(err, domain.ErrUnknownProposal):
+		status = http.StatusNotFound
+	case errors.Is(err, domain.ErrProposalNotPending):
+		status, code = http.StatusConflict, "proposal_not_pending"
+	case errors.Is(err, domain.ErrProposalOutdated):
+		status, code = http.StatusConflict, "proposal_outdated"
+	case errors.Is(err, domain.ErrManifestStale):
+		status, code = http.StatusConflict, "manifest_stale"
 	case errors.Is(err, domain.ErrMotifsNotApproved):
 		status, code = http.StatusConflict, "motifs_not_approved"
 	case errors.Is(err, domain.ErrUnknownUnit), errors.Is(err, domain.ErrUnknownFinding), errors.Is(err, domain.ErrNoVersion),

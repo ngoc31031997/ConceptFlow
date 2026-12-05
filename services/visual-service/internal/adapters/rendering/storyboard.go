@@ -276,3 +276,20 @@ func (c *Client) StoryboardVersion(ctx context.Context, projectID string, versio
 func (c *Client) PurgeStoryboard(ctx context.Context, projectID string) error {
 	return c.do(ctx, http.MethodDelete, storyboardPath(projectID), nil, nil)
 }
+
+var _ application.ManifestRenderingPort = (*Client)(nil)
+
+// AssetCodeCheck reads rendering's check of every asset's stored code against
+// its parts and states.
+func (c *Client) AssetCodeCheck(ctx context.Context, projectID string) ([]domain.AssetCodeCheck, error) {
+	var out struct {
+		Assets []domain.AssetCodeCheck `json:"assets"`
+	}
+	if err := c.do(ctx, http.MethodGet, assetsPath(projectID)+"/code-check", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Assets == nil {
+		out.Assets = []domain.AssetCodeCheck{}
+	}
+	return out.Assets, nil
+}

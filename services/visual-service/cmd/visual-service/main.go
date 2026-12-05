@@ -71,6 +71,13 @@ func main() {
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).
 		WithRunRegistry(runRegistry)
 	router.WithStoryboard(storyboardDesk)
+	manifestRepo := postgres.NewAssetManifestRepository(pool)
+	manifestDesk := application.NewAssetManifestDesk(manifestRepo, storyboardRendering)
+	proposalDesk := application.NewAssetProposalDesk(manifestRepo, storyboardDesk, manifestDesk)
+	manifestDesk.WithLockGate(proposalDesk)
+	storyboardDesk.WithDetailNotes(proposalDesk)
+	router.WithAssetManifest(manifestDesk)
+	router.WithAssetProposals(proposalDesk)
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)
