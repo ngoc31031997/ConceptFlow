@@ -8,8 +8,12 @@
  * A provider is described only by four CSS selectors (see
  * src/providers/<id>/selectors.js and the settings page): the chat box, the
  * send button, an answer and the Copy button. Each is looked up on the whole
- * page. The answer to a run is the last answer once there are more answers
- * than before the prompt was sent; its Copy button is the first Copy match
+ * page. Before the prompt is sent the run waits for the page to stop changing
+ * (a conversation still loading its history) and notes the answers already
+ * there. The answer to a run is the last answer once there are more answers
+ * than before, and only when that answer is not one noted before and comes
+ * after the last one noted, so an earlier answer that the page renders late or
+ * loads again is never taken. Its Copy button is the first Copy match
  * inside that answer or after where it starts, so a button of an earlier
  * answer never counts. The answer is complete when its Copy button is there
  * and its text has stopped changing; with no Copy selector set, when its text
@@ -34,6 +38,13 @@
     SEND_ENABLE_MS: 3 * 1000,
     SEND_CHECK_MS: 5 * 1000,
     TYPE_SETTLE_MS: 300,
+    /**
+     * Before the prompt is sent the page must stay unchanged this long, so a
+     * conversation that is still rendering its history is noted in full; it
+     * waits at most PAGE_SETTLE_MAX_MS for a page that never stops changing.
+     */
+    PAGE_SETTLE_MS: 2000,
+    PAGE_SETTLE_MAX_MS: 15 * 1000,
     COPY_WAIT_MS: 3000,
     ARM_SETTLE_MS: 50,
     TICK_MS: 1000,
@@ -168,9 +179,48 @@
       return S.copyButton ? queryAll(S.copyButton, "copyButton") : [];
     }
 
-    /** What is counted before the prompt is sent: answers, or Copy buttons when the provider has no answer selector. */
-    function countOf(S) {
-      return S.answer ? answers(S).length : copies(S).length;
+    /** What marks an answer: answers, or Copy buttons when the provider has no answer selector. */
+    function marks(S) {
+      return S.answer ? answers(S) : copies(S);
+    }
+
+    /** The marks on the page before the prompt is sent: each element, how many, and the last one. */
+    function noteBefore(S) {
+      const all = marks(S);
+      return { seen: new Set(all), count: all.length, last: all.length ? all[all.length - 1] : null };
+    }
+
+    /**
+     * The newest of `all` when it belongs to this run: there are more than
+     * before, it is not one noted before, and it comes after the last one noted
+     * (while that one is still on the page). Else null.
+     */
+    function newest(all, before) {
+      if (all.length <= before.count) return null;
+      const last = all[all.length - 1];
+      if (before.seen.has(last)) return null;
+      const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+      if (before.last && before.last.isConnected && (before.last.compareDocumentPosition(last) & FOLLOWING) === 0) return null;
+      return last;
+    }
+
+    /** Waits until the page has not changed for PAGE_SETTLE_MS, or PAGE_SETTLE_MAX_MS has passed. */
+    async function waitForQuiet() {
+      let changedAt = Date.now();
+      const until = changedAt + T.PAGE_SETTLE_MAX_MS;
+      const observer = new win.MutationObserver(function () {
+        changedAt = Date.now();
+      });
+      observer.observe(doc.body, { childList: true, subtree: true, characterData: true });
+      try {
+        while (Date.now() - changedAt < T.PAGE_SETTLE_MS && Date.now() < until) {
+          if (cancelled) throw new RunError("cancelled");
+          await wait(Math.min(T.TICK_MS, T.PAGE_SETTLE_MS));
+        }
+      } finally {
+        observer.disconnect();
+      }
+      if (Date.now() - changedAt < T.PAGE_SETTLE_MS) log("trang chưa đứng yên sau", Math.round(T.PAGE_SETTLE_MAX_MS / 1000) + "s, vẫn gửi");
     }
 
     /** The Copy button of `answer`: the first Copy match inside it or after where it starts. */
@@ -231,10 +281,9 @@
       throw new RunError("ui_changed", button ? "gửi prompt (đã bấm nút gửi và Enter)" : "nút gửi (" + (S.sendButton || "để trống, đã thử Enter") + ")");
     }
 
-    /** The answer to this run: the last answer when there are more answers than before the prompt was sent, else null. */
-    function findAnswer(S, countBefore) {
-      const all = answers(S);
-      return all.length > countBefore ? all[all.length - 1] : null;
+    /** The answer to this run (see `newest`), else null. */
+    function findAnswer(S, before) {
+      return newest(answers(S), before);
     }
 
     function copyViaButton(button) {
@@ -287,11 +336,11 @@
 
     /**
      * For a provider with no answer selector: the answer is complete when a Copy
-     * button newer than the ones before the prompt was sent is on the page, is
+     * button of this run (see `newest`) is on the page, is
      * not one already rejected (`skip`), and the page has stopped changing.
      * The last Copy button is the one under the newest answer.
      */
-    async function waitForCopy(S, countBefore, deadline, skip) {
+    async function waitForCopy(S, before, deadline, skip) {
       let changedAt = Date.now();
       let loggedAt = 0;
       const observer = new win.MutationObserver(function () {
@@ -302,7 +351,7 @@
         for (;;) {
           checkStillRunning(deadline);
           const all = copies(S);
-          const last = all.length > countBefore ? all[all.length - 1] : null;
+          const last = newest(all, before);
           const quietMs = Date.now() - changedAt;
           if (last && !skip.has(last) && quietMs >= T.STABLE_MS) {
             log("câu trả lời xong, đã có nút Copy mới");
@@ -312,13 +361,14 @@
             loggedAt = Date.now();
             log(
               "đang chờ:",
-              "nút Copy=" + all.length + " (trước khi gửi " + countBefore + ")",
+              "nút Copy=" + all.length + " (trước khi gửi " + before.count + ")",
+              last ? "đã có nút Copy mới" : "chưa có nút Copy mới",
               "trang đứng yên " + Math.round(quietMs / 1000) + "s",
               "tab " + (doc.hidden ? "nền" : "đang xem"),
             );
           }
           if (!last && quietMs >= T.STALLED_MS) {
-            throw new RunError("ui_changed", "không thấy \"Nút Copy\" (" + S.copyButton + ") mới sau khi gửi; trên trang có " + all.length + " nút khớp, trước khi gửi có " + countBefore);
+            throw new RunError("ui_changed", "không thấy \"Nút Copy\" (" + S.copyButton + ") mới sau khi gửi; trên trang có " + all.length + " nút khớp, trước khi gửi có " + before.count);
           }
           await waitForPageChange(T.TICK_MS);
         }
@@ -327,13 +377,13 @@
       }
     }
 
-    async function waitForAnswer(S, countBefore, deadline) {
+    async function waitForAnswer(S, before, deadline) {
       let lastText = "";
       let changedAt = Date.now();
       let loggedAt = 0;
       for (;;) {
         checkStillRunning(deadline);
-        const answer = findAnswer(S, countBefore);
+        const answer = findAnswer(S, before);
         const text = answer ? textOf(answer) : "";
         if (text !== lastText) {
           lastText = text;
@@ -350,7 +400,8 @@
           loggedAt = Date.now();
           log(
             "đang chờ:",
-            "câu trả lời=" + answers(S).length + " (trước khi gửi " + countBefore + ")",
+            "câu trả lời=" + answers(S).length + " (trước khi gửi " + before.count + ")",
+            answer ? "đã có câu trả lời mới" : "chưa có câu trả lời mới",
             "độ dài=" + text.length,
             "đứng yên " + Math.round(quietMs / 1000) + "s",
             S.copyButton ? "nút Copy " + (copy ? "đã có" : "chưa có") : "không đặt nút Copy",
@@ -367,10 +418,10 @@
      * newest button can still be the one under the Creator's own prompt; its text
      * is the prompt, so that button is skipped and the wait goes on.
      */
-    async function readByCopy(S, countBefore, work) {
+    async function readByCopy(S, before, work) {
       const skip = new Set();
       for (;;) {
-        const done = await waitForCopy(S, countBefore, work.deadline, skip);
+        const done = await waitForCopy(S, before, work.deadline, skip);
         report({ kind: "progress", requestId: work.requestId, stage: "reading" });
         const text = await copyViaButton(done.copy);
         if (text.trim() === "") throw new RunError("ui_changed", "nội dung câu trả lời (nút Copy " + S.copyButton + " không đưa văn bản)");
@@ -392,7 +443,8 @@
       if (!input) throw new RunError("not_logged_in");
       log("ô chat:", input.outerHTML.slice(0, 200));
       report({ kind: "progress", requestId: work.requestId, stage: "sending" });
-      const countBefore = countOf(S);
+      await waitForQuiet();
+      const before = noteBefore(S);
       typeInto(input, work.prompt);
       await wait(T.TYPE_SETTLE_MS);
       if (inputText(input).trim() === "") throw new RunError("ui_changed", "ghi prompt vào ô chat");
@@ -401,8 +453,8 @@
       log("đã gửi");
 
       report({ kind: "progress", requestId: work.requestId, stage: "answering" });
-      if (!S.answer) return readByCopy(S, countBefore, work);
-      const done = await waitForAnswer(S, countBefore, work.deadline);
+      if (!S.answer) return readByCopy(S, before, work);
+      const done = await waitForAnswer(S, before, work.deadline);
 
       report({ kind: "progress", requestId: work.requestId, stage: "reading" });
       if (!done.copy) {

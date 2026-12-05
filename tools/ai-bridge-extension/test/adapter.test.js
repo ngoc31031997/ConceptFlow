@@ -98,6 +98,48 @@ test("a Gemini answer is not taken from the turn that was there before the promp
   page.close();
 });
 
+test("an earlier answer the page renders only after the chat box is up is not taken as the answer", async () => {
+  const page = makePage(GROK_HTML.replace(/<main id="chat">[\s\S]*<\/main>/, '<main id="chat"></main>'), "https://grok.com/");
+  // The conversation's history shows up a moment after the chat box, as on a page that is still loading.
+  let oldCopy = null;
+  setTimeout(() => {
+    page.doc.getElementById("chat").insertAdjacentHTML(
+      "beforeend",
+      '<div data-testid="assistant-message"><p>câu trả lời cũ</p><div data-testid="response-footer-actions"><div role="toolbar"><button id="late-copy">copy</button></div></div></div>',
+    );
+    oldCopy = copyOnClick(page, page.doc.getElementById("late-copy"), "CŨ", P.SOURCE);
+  }, 30);
+  page.doc.getElementById("send").addEventListener("click", () => {
+    page.doc.querySelector(".ProseMirror").textContent = "";
+    grokAnswers(page, 150, ANSWER);
+  });
+  const { runner } = runnerFor(grok, page);
+  assert.equal(await runner.run(work("p")), ANSWER);
+  assert.equal(oldCopy.count, 0, "the late old answer's Copy button was never pressed");
+  page.close();
+});
+
+test("an earlier answer the page loads above the others after the prompt was sent is not taken as the answer", async () => {
+  const page = makePage(GROK_HTML, "https://grok.com/");
+  const oldCopy = copyOnClick(page, page.doc.querySelector('[data-testid="response-footer-actions"] button'), "CŨ", P.SOURCE);
+  page.doc.getElementById("send").addEventListener("click", () => {
+    page.doc.querySelector(".ProseMirror").textContent = "";
+    // Older history is loaded at the top: one more answer than before, but none of this run yet.
+    page.doc.getElementById("chat").insertAdjacentHTML(
+      "afterbegin",
+      '<div data-testid="assistant-message"><p>cũ hơn</p><div data-testid="response-footer-actions"><div role="toolbar"><button id="older-copy">copy</button></div></div></div>',
+    );
+    const olderCopy = copyOnClick(page, page.doc.getElementById("older-copy"), "CŨ HƠN", P.SOURCE);
+    page.olderCopy = olderCopy;
+    setTimeout(() => grokAnswers(page, 100, ANSWER), 200);
+  });
+  const { runner } = runnerFor(grok, page);
+  assert.equal(await runner.run(work("p")), ANSWER);
+  assert.equal(oldCopy.count, 0, "the earlier answer's Copy button was never pressed");
+  assert.equal(page.olderCopy.count, 0, "the older answer's Copy button was never pressed");
+  page.close();
+});
+
 test("a Grok run waits for the footer actions of the new turn and copies through its Copy button", async () => {
   const page = makePage(GROK_HTML, "https://grok.com/");
   page.doc.getElementById("send").addEventListener("click", () => {

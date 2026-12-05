@@ -133,7 +133,7 @@ Lỗi "Giao diện … đã đổi (tên phần)" cho biết phần nào không 
 Mẹo:
 
 - Selector do "Copy selector" sinh ra thường chứa class mã băm, nên sẽ hỏng khi trang cập nhật. Nếu được, rút gọn lại còn id, `data-testid`, tên thẻ hoặc `role`.
-- Cả bốn ô đều tìm trên cả trang. Ô **Câu trả lời** khớp mọi câu trả lời của AI; extension lấy câu cuối. Ô **Nút Copy** có thể khớp nút Copy của mọi câu trả lời; extension lấy nút đầu tiên nằm trong hoặc sau câu trả lời mới. Vì vậy selector không cần nằm trong câu trả lời, ví dụ `[data-testid="response-footer-actions"] > div:first-of-type > button:first-of-type` hay `button[aria-label="Copy response"]`.
+- Cả bốn ô đều tìm trên cả trang. Ô **Câu trả lời** khớp mọi câu trả lời của AI; extension lấy câu cuối, nhưng chỉ khi đó là câu chưa có trên trang lúc gửi prompt và nằm sau mọi câu đã có. Trước khi gửi, extension chờ trang đứng yên (tối đa 15 giây) để cuộc chat đang tải lịch sử được ghi nhận đủ, nên câu trả lời cũ hiện ra muộn không bị lấy nhầm. Ô **Nút Copy** có thể khớp nút Copy của mọi câu trả lời; extension lấy nút đầu tiên nằm trong hoặc sau câu trả lời mới. Vì vậy selector không cần nằm trong câu trả lời, ví dụ `[data-testid="response-footer-actions"] > div:first-of-type > button:first-of-type` hay `button[aria-label="Copy response"]`.
 - **Nút gửi** để trống thì gửi bằng Enter. **Nút Copy** để trống thì chờ chữ đứng yên 20 giây rồi đọc câu trả lời từ trang (mặc định của DeepSeek).
 
 Selector mặc định nằm trong `src/providers/<id>/selectors.js`. Nếu một selector bạn dán chạy ổn, hãy báo để cập nhật mặc định cho mọi người.
