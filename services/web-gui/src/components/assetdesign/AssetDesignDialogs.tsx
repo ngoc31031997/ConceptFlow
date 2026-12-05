@@ -7,7 +7,14 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, FormField, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./assetdesign.module.css";
-import { groupLabel, groupOf, proposalTitle } from "./assetDesignModel";
+import { cardNotes, cardTargets, groupLabel, groupOf, proposalTitle } from "./assetDesignModel";
+
+/** Step 11's asset list for `asset`, with the notes of the problems fixed there. */
+function listFocus(asset: ManifestAsset): StoryboardFocus {
+  const list = cardTargets(cardNotes(asset)).find((t) => t.block === "list");
+  const fixes = list?.fixes ?? [];
+  return fixes.length > 0 ? { block: "list", assetId: asset.asset_id, fixes } : { block: "list", assetId: asset.asset_id };
+}
 
 function Tags({ items, fresh = false }: { items: string[]; fresh?: boolean }) {
   if (items.length === 0) return <span>—</span>;
@@ -46,7 +53,7 @@ export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialo
           </Button>
           <Button
             variant="view"
-            onClick={() => asset && onOpenStep11({ block: "list", assetId: asset.asset_id })}
+            onClick={() => asset && onOpenStep11(listFocus(asset))}
             data-testid="ad-info-step11"
           >
             Sửa ở 11.1
