@@ -23,7 +23,7 @@ vi.mock("../../src/hooks/useAiQueue", () => ({
 
 function Where() {
   const l = useLocation();
-  return <span data-testid="where">{l.pathname}</span>;
+  return <span data-testid="where">{l.pathname + l.search}</span>;
 }
 
 function asset(id: string, name: string, over: Partial<ManifestAsset> = {}): ManifestAsset {
@@ -225,13 +225,32 @@ describe("AssetDesignStepPage", () => {
     expect(dialog).toHaveTextContent("xoay ở tâm cụm");
     expect(dialog).toHaveTextContent("không dùng");
     fireEvent.click(screen.getByTestId("ad-info-step11"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard?focus=AST-PRNG-001&block=list");
   });
 
-  it("opens step 11 from a card that needs a look", async () => {
+  it("opens step 11 at the block where a card's problem is fixed", async () => {
     renderPage();
-    fireEvent.click(await screen.findByTestId("ad-open11-AST-PRNG-001"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard");
+    // An unused state is fixed by using it in a shot (11.3) or by dropping it in the asset list (11.1).
+    expect(await screen.findByTestId("ad-open11-AST-PRNG-001-list")).toHaveTextContent("Bỏ trạng thái ở 11.1");
+    fireEvent.click(screen.getByTestId("ad-open11-AST-PRNG-001-shots"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard?focus=AST-PRNG-001&block=shots");
+  });
+
+  it("has no step-11 button for a code check rendering did not answer", async () => {
+    renderPage();
+    expect(await screen.findByTestId("ad-finding-F-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("ad-finding-open-F-2-draw")).toBeNull();
+  });
+
+  it("opens step 11 at the drawing for a code finding", async () => {
+    manifest = baseState();
+    manifest.assets[1] = {
+      ...manifest.assets[1],
+      code: { asset_id: "AST-KEY-001", status: "has_errors", parts: { found: 0, required: 0 }, states: { found: 1, required: 2 }, errors: [] },
+    };
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ad-finding-open-F-2-draw"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard?focus=AST-KEY-001&block=draw");
   });
 
   it("rebuilds the manifest and shows the answer", async () => {

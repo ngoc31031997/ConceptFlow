@@ -48,7 +48,7 @@ export function StoryboardSection({
 }: StoryboardSectionProps) {
   const done = state === "done";
   return (
-    <section className={styles.section} data-state={state} data-testid={testId} aria-label={title}>
+    <section id={testId} className={styles.section} data-state={state} data-testid={testId} aria-label={title}>
       <div className={styles.sectionHead}>
         <span className={styles.sectionNum} aria-hidden="true">
           {done ? "✓" : number}

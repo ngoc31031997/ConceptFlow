@@ -1,5 +1,5 @@
-import { useCallback, useContext, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { StoryboardState } from "../api/client";
 import { AiRunsProvider } from "../components/airun/AiRunsContext";
 import { AppShell } from "../components/AppShell";
@@ -33,7 +33,12 @@ import {
   type StoryboardNotOpen,
 } from "../hooks/useStoryboard";
 import {
+  STORYBOARD_BLOCK_PARAM,
+  STORYBOARD_FOCUS_PARAM,
+  STORYBOARD_SHOT_PARAM,
   VIEW_STORYBOARD,
+  storyboardFocusOf,
+  type StoryboardFocus,
   comingRoute,
   lockRoute,
   readOnlyReason,
@@ -139,6 +144,19 @@ const GATES: Record<
 };
 
 /** Where the step stands and what comes next, for the line under the heading. */
+/** What to do here, in order, when a link from asset design (step 12) lands on a block. */
+function arrivalText(f: StoryboardFocus): string {
+  const back = "chốt lại bước 11 ở khối 4 rồi bấm “Dựng lại manifest” ở bước 12";
+  if (f.block === "list") {
+    return `Từ bước 12: bấm “Sửa” ở dòng ${f.assetId} (khối 1) để sửa loại, trạng thái, tài sản cha hoặc mục quy tắc; sau đó “AI viết lại chi tiết”, duyệt lại danh sách, vẽ lại và duyệt hình ở khối 2, ${back}.`;
+  }
+  if (f.block === "draw") {
+    return `Từ bước 12: vẽ lại hoặc duyệt hình ${f.assetId} ở khối 2, ${back}.`;
+  }
+  const where = f.shotId ? `shot ${f.shotId}` : `các shot dùng ${f.assetId}`;
+  return `Từ bước 12: chỉnh ${where} ở khối 3 (tài sản và trạng thái trong shot), duyệt shot, ${back}.`;
+}
+
 function stripOf(s: StoryboardState, running: boolean): StepStripProps {
   if (running) {
     return {
@@ -233,6 +251,74 @@ export function StoryboardStepPage() {
     });
   }, []);
 
+  /** Shows a section's body whether it is done (opened) or not (no longer folded). */
+  const openSection = useCallback(
+    (sectionKey: string) => {
+      toggle(sectionKey, true);
+      toggle(foldedKey(sectionKey), false);
+    },
+    [toggle],
+  );
+
+  /** Opens the asset-drawing section, then scrolls to the asset's card and highlights it. */
+  const revealAsset = useCallback(
+    (assetId: string) => {
+      openSection(SECTION_KEYS[1]);
+      toggle(assetId, true);
+      revealElement(`sb-asset-${assetId}`);
+    },
+    [openSection, toggle],
+  );
+
+  /** Lands on what a link from another step points to: the asset's row, its card, or the shots. */
+  const revealFocus = useCallback(
+    (focus: StoryboardFocus) => {
+      if (focus.block === "list") {
+        openSection(SECTION_KEYS[0]);
+        revealElement(`sb-asset-row-${focus.assetId}`, "center");
+        return;
+      }
+      if (focus.block === "draw") {
+        revealAsset(focus.assetId);
+        return;
+      }
+      openSection(SECTION_KEYS[2]);
+      if (focus.shotId) setFocusShot(focus.shotId);
+      else revealElement("sb-section-shots");
+    },
+    [openSection, revealAsset],
+  );
+
+  // Asset design (step 12) links here with `?focus=<asset id>&block=list|draw|shots[&shot=<id>]`
+  // so the Creator lands where the problem is fixed. The parameters are consumed once the
+  // asset list has loaded; the arrival note stays until the Creator closes it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlFocus = useMemo(() => storyboardFocusOf(searchParams), [searchParams]);
+  const assetItems = storyboard.state?.assets.items;
+  const [arrival, setArrival] = useState<StoryboardFocus | null>(null);
+  const [missingFocus, setMissingFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!urlFocus || !assetItems) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(STORYBOARD_FOCUS_PARAM);
+        next.delete(STORYBOARD_BLOCK_PARAM);
+        next.delete(STORYBOARD_SHOT_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    if (assetItems.some((a) => a.asset_id === urlFocus.assetId)) {
+      setMissingFocus(null);
+      setArrival(urlFocus);
+      revealFocus(urlFocus);
+    } else {
+      setArrival(null);
+      setMissingFocus(urlFocus.assetId);
+    }
+  }, [urlFocus, assetItems, setSearchParams, revealFocus]);
+
   if (!projectId) return <Navigate to="/" replace />;
 
   const state = storyboard.state;
@@ -244,19 +330,11 @@ export function StoryboardStepPage() {
     draft.authoringTopic.trim() ||
     projectId.slice(0, 8);
 
-  /** Shows a section's body whether it is done (opened) or not (no longer folded). */
-  function openSection(sectionKey: string) {
-    toggle(sectionKey, true);
-    toggle(foldedKey(sectionKey), false);
-  }
-
   /** Opens what a finding or a pending unit points to, in the section that holds it. */
   function open(key: string) {
     const target = keyTarget(key);
     if (target === "asset") {
-      openSection(SECTION_KEYS[1]);
-      toggle(key, true);
-      revealElement(`sb-asset-${key}`);
+      revealAsset(key);
       return;
     }
     openSection(SECTION_KEYS[2]);
@@ -278,6 +356,19 @@ export function StoryboardStepPage() {
           <p className={researchStyles.banner} role="status" data-testid="sb-read-only">
             {readOnlyReason(flow.status)}
           </p>
+        )}
+        {missingFocus && (
+          <p className={researchStyles.banner} role="status" data-testid="sb-focus-missing">
+            Không tìm thấy tài sản {missingFocus} trong danh sách tài sản của bước 11.
+          </p>
+        )}
+        {arrival && state && (
+          <div className={researchStyles.banner} role="status" data-testid="sb-arrival">
+            <span>{arrivalText(arrival)}</span>{" "}
+            <Button variant="ghost" onClick={() => setArrival(null)} data-testid="sb-arrival-close">
+              Đóng
+            </Button>
+          </div>
         )}
         {gate && (
           <>

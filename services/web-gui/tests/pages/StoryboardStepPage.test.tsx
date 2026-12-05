@@ -276,10 +276,10 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function renderPage() {
+function renderPage(entry = "/projects/p1/storyboard") {
   return render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={["/projects/p1/storyboard"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <ProjectDraftProvider>
           <ProjectFlowProvider>
             <Routes>
@@ -304,6 +304,31 @@ async function openShot(shotId: string) {
 }
 
 describe("StoryboardStepPage", () => {
+  it("lands on an asset's row in the asset list from a step-12 link and says what to do next", async () => {
+    state = baseState();
+    state.assets = { ...state.assets, approved: true };
+    renderPage("/projects/p1/storyboard?focus=AST-HERO-001&block=list");
+    // The approved list is folded; the link opens it on the asset's row.
+    expect(await screen.findByTestId("sb-asset-row-AST-HERO-001")).toBeInTheDocument();
+    expect(screen.getByTestId("sb-arrival")).toHaveTextContent("dòng AST-HERO-001 (khối 1)");
+    fireEvent.click(screen.getByTestId("sb-arrival-close"));
+    expect(screen.queryByTestId("sb-arrival")).toBeNull();
+  });
+
+  it("opens the shot a step-12 link names", async () => {
+    state = baseState();
+    renderPage("/projects/p1/storyboard?focus=AST-HERO-001&block=shots&shot=SH-001");
+    expect(await screen.findByTestId("sb-shot-SH-001")).toBeInTheDocument();
+    expect(screen.getByTestId("sb-arrival")).toHaveTextContent("shot SH-001 ở khối 3");
+  });
+
+  it("says so when a step-12 link names an asset step 11 does not have", async () => {
+    state = baseState();
+    renderPage("/projects/p1/storyboard?focus=AST-GONE-009&block=draw");
+    expect(await screen.findByTestId("sb-focus-missing")).toHaveTextContent("AST-GONE-009");
+    expect(screen.queryByTestId("sb-arrival")).toBeNull();
+  });
+
   it("says to lock the sequence first when step 10 is not locked, and leads there", async () => {
     vi.spyOn(apiClient, "getStoryboard").mockRejectedValue(
       new apiClient.ApiError("Chốt Chuỗi hình ở bước 10 trước", "sequence_not_locked", undefined, 409),

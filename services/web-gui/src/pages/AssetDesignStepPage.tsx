@@ -25,6 +25,7 @@ import {
   comingRoute,
   readOnlyReason,
   storyboardRoute,
+  type StoryboardFocus,
 } from "../utils/flow";
 
 const SUBTITLE =
@@ -95,7 +96,7 @@ export function AssetDesignStepPage() {
 
   const state = manifest.state;
   const readOnly = !flow.editable;
-  const openStep11 = () => navigate(storyboardRoute(projectId));
+  const openStep11 = (focus?: StoryboardFocus) => navigate(storyboardRoute(projectId, focus));
   const pending = pendingProposals(manifest.proposals).length;
   const plan = state ? blocksOf(state, manifest.proposals) : null;
 
@@ -132,7 +133,7 @@ export function AssetDesignStepPage() {
               Chốt Storyboard ở bước 11 trước.
             </p>
             <div className={researchStyles.actions}>
-              <Button variant="ghost" onClick={openStep11} data-testid="ad-go-back">
+              <Button variant="ghost" onClick={() => openStep11()} data-testid="ad-go-back">
                 ← Storyboard
               </Button>
             </div>
@@ -172,7 +173,7 @@ export function AssetDesignStepPage() {
                     : ""}
                   Chốt lại storyboard ở bước 11 rồi bấm “Dựng lại manifest”.
                 </span>
-                <Button variant="view" onClick={openStep11} data-testid="ad-stale-open">
+                <Button variant="view" onClick={() => openStep11()} data-testid="ad-stale-open">
                   Mở bước 11
                 </Button>
               </div>
