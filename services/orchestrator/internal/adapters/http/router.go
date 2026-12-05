@@ -117,6 +117,17 @@ func (rt *Router) WithDraftVoice(d draftVoiceUseCase) *Router {
 	return rt
 }
 
+type animaticUseCase interface {
+	Dispatch(ctx context.Context, projectID string, buildNo int, plan map[string]interface{}) error
+}
+
+// WithAnimatic enables POST /internal/v1/projects/{id}/animatic, the call
+// visual-service makes to have an animatic built.
+func (rt *Router) WithAnimatic(a animaticUseCase) *Router {
+	rt.animatic = a
+	return rt
+}
+
 // WithDeleteProject switches DELETE /v1/projects/{id} to the delete saga.
 func (rt *Router) WithDeleteProject(d deleteProjectUseCase) *Router {
 	rt.deleteProject = d
@@ -130,6 +141,7 @@ type Router struct {
 	retryStep          retryStepUseCase
 	deleteProject      deleteProjectUseCase
 	draftVoice         draftVoiceUseCase
+	animatic           animaticUseCase
 	reviewOutline      reviewOutlineUseCase
 	projects           projectStore
 	channelAssets      channelAssetsUseCase
@@ -311,6 +323,7 @@ func (rt *Router) Handler() http.Handler {
 	r.Get("/internal/v1/formats/{format_id}", rt.handleInternalGetFormat)
 	r.Get("/internal/v1/voices/{voice_id}/calibration", rt.handleInternalVoiceCalibration)
 	r.Post("/internal/v1/projects/{project_id}/draft-voice", rt.handleInternalDraftVoice)
+	r.Post("/internal/v1/projects/{project_id}/animatic", rt.handleInternalAnimatic)
 	r.Post("/internal/v1/projects/{project_id}/errors", rt.handleInternalAppendError)
 	r.Post("/internal/v1/projects/{project_id}/events", rt.handleInternalAppendEvent)
 	r.Post("/v1/sagas/render", rt.handleStartRenderSaga)
@@ -1076,6 +1089,31 @@ func (rt *Router) handleInternalDraftVoice(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := rt.draftVoice.Dispatch(r.Context(), chi.URLParam(r, "project_id")); err != nil {
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalAnimatic queues the build visual-service planned.
+func (rt *Router) handleInternalAnimatic(w http.ResponseWriter, r *http.Request) {
+	if rt.animatic == nil {
+		writeError(w, http.StatusNotFound, "animatic is not enabled")
+		return
+	}
+	var body struct {
+		BuildNo int                    `json:"build_no"`
+		Plan    map[string]interface{} `json:"plan"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.animatic.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.BuildNo, body.Plan); err != nil {
+		if errors.Is(err, application.ErrInvalidAnimaticRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeUseCaseError(w, err)
 		return
 	}

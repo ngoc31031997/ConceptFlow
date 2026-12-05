@@ -3,6 +3,8 @@ import {
   FLOW_VIEW,
   FLOW_VIEW_PHASES,
   LAST_VIEWED_RUNNING_STEP,
+  VIEW_ANIMATIC,
+  closedByPreproductionGate,
   isBuilt,
   screenStatus,
   viewOfProject,
@@ -159,17 +161,23 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                   const isHere = view.n === here && flow.flowStep > LAST_VIEWED_RUNNING_STEP;
                   const target = view.server[0];
                   const auto = !ownScreen && !coming && view.server.every((step) => AUTO_STEPS.has(step));
+                  // A project's steps after the pre-production review stay closed until a
+                  // locked version of that review approves.
+                  const gated = nav.hasProject && closedByPreproductionGate(view, flow.flowStep, flow);
+                  const gateHint = gated ? ` · mở sau khi duyệt tiền kỳ ở bước ${VIEW_ANIMATIC}` : "";
                   const hint = coming
-                    ? `${view.n}. ${view.label} · sắp có, chưa phát triển${isHere ? " · video đang ở đây" : ""}`
-                    : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}${isHere ? " · video đang ở đây" : ""}`;
+                    ? `${view.n}. ${view.label} · sắp có, chưa phát triển${gateHint}${isHere ? " · video đang ở đây" : ""}`
+                    : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}${gateHint}${isHere ? " · video đang ở đây" : ""}`;
                   // A step opens only once the one before it is done or skipped. A step
                   // with a screen of its own, and one not developed yet, open without a
                   // running step behind them; the first needs a project that got that far.
-                  const disabled = coming
-                    ? isViewing
-                    : ownScreen
-                      ? isViewing || !nav.hasProject || status === "pending"
-                      : !nav.isClickable(target) || !nav.isReached(target);
+                  const disabled =
+                    gated ||
+                    (coming
+                      ? isViewing
+                      : ownScreen
+                        ? isViewing || !nav.hasProject || status === "pending"
+                        : !nav.isClickable(target) || !nav.isReached(target));
                   const open = () => (coming || ownScreen ? nav.openView(view) : nav.go(target));
                   return (
                     <li key={view.n}>

@@ -129,6 +129,47 @@ func (rt *Router) handleSpeakScript(w http.ResponseWriter, r *http.Request) {
 	rt.writeScriptState(w, r)
 }
 
+// voiceEnsureUseCase gets the lines of a locked script read for a later step.
+type voiceEnsureUseCase interface {
+	Ensure(ctx context.Context, projectID string, req application.VoiceEnsureRequest) (application.VoiceEnsureResult, error)
+}
+
+// WithVoiceEnsure enables the internal route later steps get lines read through.
+func (rt *Router) WithVoiceEnsure(uc voiceEnsureUseCase) *Router {
+	rt.voiceEnsure = uc
+	return rt
+}
+
+// handleEnsureVoiceLines answers POST /internal/v1/authoring/{id}/voice-lines/ensure.
+func (rt *Router) handleEnsureVoiceLines(w http.ResponseWriter, r *http.Request) {
+	if rt.voiceEnsure == nil {
+		writeError(w, http.StatusNotFound, "voice ensure is not enabled")
+		return
+	}
+	var body struct {
+		ScriptVersion int      `json:"script_version"`
+		LineIDs       []string `json:"line_ids"`
+		Force         bool     `json:"force"`
+		ReportOnly    bool     `json:"report_only"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ScriptVersion < 1 {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	out, err := rt.voiceEnsure.Ensure(r.Context(), chi.URLParam(r, "project_id"), application.VoiceEnsureRequest{
+		ScriptVersion: body.ScriptVersion, LineIDs: body.LineIDs, Force: body.Force, ReportOnly: body.ReportOnly,
+	})
+	if err != nil {
+		if errors.Is(err, application.ErrVoiceNotConfigured) {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		writeUnitError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (rt *Router) voiceLinesEnabled(w http.ResponseWriter) bool {
 	if rt.voiceLines == nil {
 		writeError(w, http.StatusNotFound, "voice lines is not enabled")

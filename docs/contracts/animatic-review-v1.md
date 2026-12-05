@@ -85,20 +85,20 @@ Mọi route ghi trả toàn màn như `GET /`.
 |---|---|---|---|---|
 | GET | `/` | — | `200` toàn màn | `502` rendering/authoring không trả lời |
 | POST | `/inputs/refresh` | — | `200`; không có bản nào thì tạo bản nháp v1; ghim input vào bản chốt mới nhất | `409 inputs_missing`, `review_locked` |
-| POST | `/voice` | `{force}` | `200`; gọi `voice-lines/ensure` | `409 review_no_draft`; `503` chưa nối đường đọc giọng |
+| POST | `/voice` | `{force}` | `200`; gọi `voice-lines/ensure` (đọc câu còn thiếu; `force` đọc lại mọi câu) | `409 review_no_draft`, `review_locked`; `502` authoring; `503` chưa nối đường đọc giọng |
 | POST | `/build` | — | `200`; thêm dòng `animatic_builds` `pending`, gửi orchestrator | `409 inputs_missing`, `inputs_outdated`, `voice_not_ready`, `frames_missing`, `build_running`, `review_locked`, `review_no_draft`; `502` orchestrator |
 | PUT | `/summary` | `{summary}` | `200` | `409 review_locked`, `review_no_draft`, `no_animatic` |
 | POST | `/issues` | `{severity, category, shot_ids, description, recommended_action, fix_step}` | `200`; cấp `ANI-nnn`, `source: creator`, `status: open` | `400`; `409 review_locked`, `review_no_draft` |
-| PUT | `/issues/{issue}` | các trường trên + `status` | `200` | `400`; `404`; `409` như trên |
+| PUT | `/issues/{issue}` | các trường trên + `status` (`open`, `resolved`) | `200`; `issue_id` và `source` giữ nguyên | `400`; `404`; `409` như trên |
 | DELETE | `/issues/{issue}` | — | `200` | `404`; `409` như trên |
-| POST | `/review` | `{note}` | `200`; lượt AI (qua `/visual/ai-runs`: xem trước rồi áp dụng) | `409 animatic_stale`, `no_animatic`, `review_running`, `draft_changed_since_preview`, `run_cancelled`, `review_locked`; `502` |
-| PUT | `/decision` | `{decision}` | `200` | `400`; `409 review_locked`, `review_no_draft` |
+| POST | `/review` | `{note}` | `200`; lượt AI (qua `/visual/ai-runs`: xem trước rồi áp dụng). Xem trước: `{summary, issues[{…, unknown_shots[]}], revision, build_no}`. Áp dụng thêm **mọi** vấn đề trong câu trả lời (mở, `source: ai`) và thay `summary`; giao diện bỏ mục Creator không chọn bằng cách gửi lại câu trả lời đã lọc qua `/visual/ai-runs/{rid}/reply` trước khi áp dụng | `409 inputs_outdated`, `animatic_stale`, `no_animatic`, `unit_running`, `draft_changed_since_preview`, `run_cancelled`, `review_locked`; `502` |
+| PUT | `/decision` | `{decision}`: `approve`, `revise` hoặc `null` (xoá) | `200` | `400`; `409 review_locked`, `review_no_draft` |
 | POST | `/lock` | `{note}` | `200` | `409 checks_failed` (kèm `blockers[]`), `nothing_changed`, `review_no_draft` |
 | POST | `/unlock` | — | `200`; bản nháp `version + 1` chép từ bản chốt mới nhất, `decision` và `approval` về `null` | `409 review_draft_exists`, `review_not_locked` |
 | GET | `/versions/{n}` | — | `200 {version, status, note, locked_at, input_refs, document}` | `400`; `404` |
 | PUT | `/model` | `{model}` | `200` | `400` |
 
-Toàn màn: `inputs[]` (`{input, file, step, version, latest_version, state}`; ô `voiceover-temp.wav` thêm `lines_ready`, `lines_total`, `voice_id`), `can_build`, `build_blocker`, `build` (bản dựng mới nhất: `{build_no, status, error, requested_at, finished_at}`), `status` (`empty`, `draft`, `locked`), `version`, `revision`, `document`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `can_continue` (bản chốt mới nhất có `decision = approve`), `locked_version`, `locked_at`, `versions[]`, `model`, `default_model`, `models[]`.
+Toàn màn: `inputs[]` (`{input, file, step, version, latest_version, state}`; `input` ∈ `motion_spec`, `storyboard`, `script`, `visual_concept`, `voiceover_temp`; `state` ∈ `locked`, `missing`, `stale`; ô `voiceover_temp` có `state` ∈ `ready`, `reading`, `missing` và thêm `lines_ready`, `lines_total`, `voice_id`), `can_build`, `build_blocker`, `build` (bản dựng mới nhất: `{build_no, status, error, requested_at, finished_at}`; quá 10 phút chưa có kết quả thì hiện `failed`), `status` (`empty`, `draft`, `locked`), `version`, `revision`, `document`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `can_continue` (bản chốt mới nhất có `decision = approve`), `review_running`, `locked_version`, `locked_at`, `versions[]` (`{version, note, locked_at, decision}`; `decision` chỉ có ở bản mới nhất), `model`, `default_model`, `models[]`. Đọc toàn màn chỉ hỏi authoring trạng thái giọng (`report_only`), không gửi lệnh đọc.
 
 ### Xuất và phát file
 
@@ -108,11 +108,11 @@ Toàn màn: `inputs[]` (`{input, file, step, version, latest_version, state}`; �
 ## Route nội bộ
 
 - `GET /internal/v1/visual/{project_id}/animatic-review`: bản chốt mới nhất; `?version={n}`; `404` khi chưa chốt. Bước 15 dùng `decision`.
-- `POST /internal/v1/visual/{project_id}/animatic/builds/{n}/result` (orchestrator gọi): `{status:"ready"|"failed", animatic_path, voiceover_temp_path, duration_seconds, error}` → `204`. Build không có hoặc đã xong → `409`. `ready` thiếu đường dẫn → `400`.
+- `POST /internal/v1/visual/{project_id}/animatic/builds/{n}/result` (orchestrator gọi): `{status:"ready"|"failed", animatic_path, voiceover_temp_path, duration_seconds, error}` → `204`. Đường dẫn tuyệt đối dưới `/shared/{project_id}/`; tài liệu lưu phần tương đối. Build không có → `404`; đã có kết quả → `409 build_finished` (orchestrator coi cả hai là không còn gì để ghi, không thử lại). `ready` thiếu đường dẫn hoặc thời lượng → `400`. Bản `ready` thành `animatic` của bản nháp (giữ `summary`); không có bản nháp thì chỉ ghi vào build.
 
 ## Giọng tạm: authoring-service (route mới)
 
-`POST /internal/v1/authoring/{project_id}/voice-lines/ensure` `{script_version, line_ids[], force}` → `200 {voice_id, lines:[{line_id, state, audio_path, duration_seconds, error}]}`. Câu chưa có file, khác chữ ở bản `script_version`, khác giọng dự án, hỏng, hoặc `force` → đặt `pending` (chữ của bản `script_version`) và gọi `draft-voice` của orchestrator như `script/speak`. `line_ids` có mã không có trong bản đó → `400`. `state` ∈ `none, pending, running, ready, failed`.
+`POST /internal/v1/authoring/{project_id}/voice-lines/ensure` `{script_version, line_ids[], force, report_only}` → `200 {voice_id, lines:[{line_id, state, audio_path, duration_seconds, error}]}`. Câu chưa có file, khác chữ ở bản `script_version`, khác giọng dự án, hỏng, hoặc `force` → đặt `pending` (chữ của bản `script_version`) và gọi `draft-voice` của orchestrator như `script/speak`; câu đang chờ hoặc vừa gửi thì giữ. `report_only` không gửi gì, chỉ báo (câu chưa có bản đọc đúng chữ và giọng là `none`). `script_version` không có → `404`; `line_ids` rỗng hoặc có mã không có trong bản đó → `400`; chưa nối đường đọc giọng → `503`. `state` ∈ `none, pending, running, ready, failed`.
 
 ## Dựng animatic: orchestrator và video-assembly
 
@@ -125,18 +125,18 @@ Lệnh `assemble_animatic` (queue `video_assembly.commands`), envelope như `ass
  "output":{"video_path":"/shared/{id}/animatic/animatic-v3.mp4","voice_path":"/shared/{id}/animatic/voiceover-temp-v3.wav","height":480,"fps":30},
  "shots":[{"shot_id":"SH-001","frame_path":"/shared/{id}/storyboard/…/SH-001.png","start_seconds":0,"duration_seconds":5,
    "transition_out":{"type":"cut","duration_seconds":0}}],
- "lines":[{"line_id":"b1.1","audio_path":"/shared/{id}/audio/b1-1_….wav","start_seconds":0.5}],
+ "lines":[{"line_id":"b1.1","shot_id":"SH-001","audio_path":"/shared/{id}/audio/b1-1_….wav","start_seconds":0.5,"duration_seconds":3.2}],
  "labels":true}
 ```
 
-video-assembly kiểm mọi đường dẫn nằm trong `/shared/{project_id}/`, mọi file tồn tại, shot liên tục (`start_seconds` = tổng thời lượng trước), rồi dựng. Sự kiện (outbox, `orchestrator.events`): `{event_type:"animatic_assembled", build_no, video_path, voice_path, duration_seconds}` hoặc `{event_type:"animatic_assembly_failed", build_no, error_message}`. Lệnh bị dead-letter chỉ làm hỏng bản dựng đó, không chạm saga.
+`lines[].shot_id`, `lines[].duration_seconds` để máy kiểm và AI đọc; video-assembly không dùng. video-assembly kiểm mọi đường dẫn nằm trong `/shared/{project_id}/`, mọi file tồn tại, shot liên tục (`start_seconds` = tổng thời lượng trước), chuyển cảnh đúng (shot cuối không có, `fade`/`dissolve` không dài hơn hai shot nó nối), câu bắt đầu trong animatic, rồi dựng. Kế hoạch sai → `animatic_assembly_failed` kèm lý do; thiếu `build_no` → bỏ lệnh (không có bản dựng để báo). Sự kiện (outbox, `orchestrator.events`): `{event_type:"animatic_assembled", build_no, video_path, voice_path, duration_seconds}` hoặc `{event_type:"animatic_assembly_failed", build_no, error_message}`. Lệnh bị dead-letter chỉ làm hỏng bản dựng đó, không chạm saga.
 
 ## Bảng mã lỗi HTTP
 
 | HTTP | `code` | Khi nào |
 |---|---|---|
 | `400` | — | thân hỏng; trường lạ; giá trị ngoài danh sách; số phiên bản sai |
-| `404` | — | vấn đề, phiên bản lạ; chưa chốt (nội bộ, xuất file) |
+| `404` | — | vấn đề, phiên bản, bản dựng lạ; chưa chốt (nội bộ, xuất file) |
 | `409` | `inputs_missing` | motion-spec chưa chốt ("motion-spec.json chưa chốt ở bước 13") |
 | `409` | `inputs_outdated` | input có bản chốt mới hơn bản đang ghim |
 | `409` | `voice_not_ready` | còn câu chưa có giọng tạm |
@@ -144,7 +144,9 @@ video-assembly kiểm mọi đường dẫn nằm trong `/shared/{project_id}/`,
 | `409` | `build_running` | đang có bản dựng chưa xong |
 | `409` | `no_animatic`, `animatic_stale` | rà AI hay sửa tóm tắt khi chưa có bản dựng / bản dựng cũ |
 | `409` | `review_locked`, `review_no_draft`, `review_draft_exists`, `review_not_locked` | sai trạng thái bản nháp/chốt |
-| `409` | `review_running`, `draft_changed_since_preview`, `run_cancelled` | lượt AI |
+| `409` | `unit_running`, `draft_changed_since_preview`, `run_cancelled` | lượt AI |
+| `409` | `draft_changed` | bản nháp vừa được ghi ở request khác |
+| `409` | `build_finished` | kết quả thứ hai cho một bản dựng (route nội bộ) |
 | `409` | `checks_failed`, `nothing_changed` | chốt |
-| `502` | — | AI trả lời không dùng được; service khác không trả lời |
+| `502` | — | AI trả lời không dùng được; authoring không trả lời về giọng; orchestrator không nhận lệnh dựng (bản dựng ghi `failed`); service khác không trả lời |
 | `503` | — | chưa nối đường đọc giọng |

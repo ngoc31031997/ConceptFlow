@@ -14,7 +14,9 @@ import signal
 
 import aio_pika
 
+from adapters.assembly.ffmpeg_animatic import FfmpegAnimaticBuilder
 from adapters.assembly.ffmpeg_assembler import DEFAULT_ASSEMBLY_TIMEOUT_SECONDS, FfmpegVideoAssembler
+from adapters.messaging.animatic import AssembleAnimaticCommandHandler
 from adapters.messaging.cancellation import CancelAwareOutbox, listen_for_cancels
 from adapters.messaging.consumer import (
     AssembleVideoCommandHandler,
@@ -84,6 +86,10 @@ async def run() -> None:
         # Dọn final.mp4/final.srt của project bị xoá.
         purge_project_artifacts=PurgeProjectArtifactsCommandHandler(
             purge_project_artifacts, pool, inbox, outbox
+        ),
+        # Animatic of step 14, relayed outside any saga.
+        assemble_animatic=AssembleAnimaticCommandHandler(
+            FfmpegAnimaticBuilder(timeout_seconds=timeout_seconds), pool, inbox, outbox
         ),
     )
 

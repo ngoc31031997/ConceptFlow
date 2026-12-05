@@ -27,6 +27,7 @@ type Router struct {
 	manifest         assetManifestDesk
 	proposals        assetProposalDesk
 	motion           motionSpecDesk
+	animatic         animaticReviewDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -63,6 +64,9 @@ func (rt *Router) Handler() http.Handler {
 	}
 	if rt.motion != nil {
 		rt.mountMotionSpec(r)
+	}
+	if rt.animatic != nil {
+		rt.mountAnimaticReview(r)
 	}
 	rt.mountReferenceLibrary(r)
 	if rt.aiRuns != nil {

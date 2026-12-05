@@ -455,6 +455,8 @@ services:
       LLM_SERVICE_URL: http://llm-service:8000
       # Rendering lists the fonts the typography part is checked against.
       RENDERING_URL: http://rendering:8000
+      # Step 14 hands an animatic build to the orchestrator, which relays it to video-assembly.
+      ORCHESTRATOR_URL: http://orchestrator:8000
     deploy:
       resources:
         limits:

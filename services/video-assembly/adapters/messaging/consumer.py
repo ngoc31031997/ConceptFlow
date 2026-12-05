@@ -693,8 +693,11 @@ class VideoAssemblyCommandDispatcher:
         normalize_channel_asset: NormalizeChannelAssetCommandHandler | None = None,
         qc_video: QCVideoCommandHandler | None = None,
         purge_project_artifacts=None,
+        assemble_animatic=None,
     ) -> None:
         self._handlers = {"assemble_video": assemble_video.handle}
+        if assemble_animatic is not None:
+            self._handlers["assemble_animatic"] = assemble_animatic.handle
         if purge_project_artifacts is not None:
             self._handlers["purge_project_artifacts"] = purge_project_artifacts.handle
         if normalize_channel_asset is not None:

@@ -25,6 +25,8 @@ type Config struct {
 	// RunCancelWaitSeconds bounds how long a cancel waits for a stopped AI
 	// command to let go of its parts.
 	RunCancelWaitSeconds int
+	// OrchestratorURL is where an animatic build is handed over to be relayed to video-assembly.
+	OrchestratorURL string
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -45,6 +47,10 @@ func Load() (*Config, error) {
 	renderingURL := os.Getenv("RENDERING_URL")
 	if renderingURL == "" {
 		renderingURL = "http://rendering:8000"
+	}
+	orchestratorURL := os.Getenv("ORCHESTRATOR_URL")
+	if orchestratorURL == "" {
+		orchestratorURL = "http://orchestrator:8000"
 	}
 	maxTokens, err := intEnvOrDefault("MAX_OUTPUT_TOKENS", 128000)
 	if err != nil {
@@ -72,6 +78,7 @@ func Load() (*Config, error) {
 		DatabaseURL: databaseURL, DatabaseMaxConns: int32(maxConns), HTTPPort: httpPort,
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
 		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
+		OrchestratorURL: orchestratorURL,
 	}, nil
 }
 

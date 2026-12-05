@@ -40,9 +40,9 @@ func TestParseMotionReplyRefusesWhatTheMachineWrites(t *testing.T) {
 	}
 }
 
-func TestMotionSpecBeatPromptShipsLastWithItsVariables(t *testing.T) {
+func TestMotionSpecBeatPromptShipsBeforeStep14WithItsVariables(t *testing.T) {
 	ps := SystemPrompts()
-	last := ps[len(ps)-1]
+	last := ps[len(ps)-2]
 	if PromptRoleMotionSpecBeat != "motion_spec_beat" || last.Role != PromptRoleMotionSpecBeat || last.Name != SystemPromptName {
 		t.Fatalf("last prompt %s %q", last.Role, last.Name)
 	}

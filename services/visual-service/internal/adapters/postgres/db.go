@@ -208,6 +208,47 @@ ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS sequence_model TEXT NOT NULL
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS storyboard_model TEXT NOT NULL DEFAULT '';
 -- '' = the default model of step 13 (visual_motion).
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS motion_model TEXT NOT NULL DEFAULT '';
+-- '' = the default model of step 14 (visual_animatic).
+ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS animatic_review_model TEXT NOT NULL DEFAULT '';
+-- The draft and the locked versions of a video's animatic-review (step 14),
+-- one row each (ADR-0060). doc is animatic-review.json; input_refs the
+-- motion-spec, storyboard, script and visual-concept versions the row pins;
+-- next_issue_seq the next ANI-nnn number; revision grows with every write of
+-- the draft. A locked row is never written again; at most one draft per video.
+CREATE TABLE IF NOT EXISTS animatic_review_versions (
+    project_id     TEXT        NOT NULL,
+    version        INTEGER     NOT NULL,
+    status         TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc            JSONB       NOT NULL,
+    input_refs     JSONB       NOT NULL,
+    next_issue_seq INTEGER     NOT NULL DEFAULT 1,
+    revision       INTEGER     NOT NULL DEFAULT 0,
+    note           TEXT        NOT NULL DEFAULT '',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at      TIMESTAMPTZ NULL,
+    locked_by      TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS animatic_review_one_draft ON animatic_review_versions (project_id) WHERE status = 'draft';
+-- Each build of a video's animatic (ADR-0061): the plan video-assembly follows,
+-- the inputs it was made from (input_refs: motion_spec, storyboard, script,
+-- voice_hash, voice_id), and the outcome video-assembly reports through the
+-- orchestrator. The files live under /shared/{project_id}/animatic/.
+CREATE TABLE IF NOT EXISTS animatic_builds (
+    project_id          TEXT             NOT NULL,
+    build_no            INTEGER          NOT NULL,
+    status              TEXT             NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed')),
+    plan                JSONB            NOT NULL,
+    input_refs          JSONB            NOT NULL,
+    animatic_path       TEXT             NOT NULL DEFAULT '',
+    voiceover_temp_path TEXT             NOT NULL DEFAULT '',
+    duration_seconds    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    error               TEXT             NOT NULL DEFAULT '',
+    requested_at        TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    finished_at         TIMESTAMPTZ      NULL,
+    PRIMARY KEY (project_id, build_no)
+);
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

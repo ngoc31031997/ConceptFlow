@@ -1,8 +1,10 @@
 // Package authoring is visual-service's client of authoring-service: it reads
-// the latest locked script version step 8 is written from.
+// the latest locked script version step 8 is written from, and gets the
+// temporary voice-over of step 14 read.
 package authoring
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,7 +18,7 @@ import (
 	"visual/internal/domain"
 )
 
-// Client implements application.AuthoringInputPort.
+// Client implements application.AuthoringInputPort and application.AnimaticVoicePort.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -53,6 +55,50 @@ func (c *Client) LatestScriptVersion(ctx context.Context, projectID string) (dom
 		return domain.ScriptVersion{}, fmt.Errorf("%w: %v", application.ErrAuthoringFailed, err)
 	}
 	return v, nil
+}
+
+// EnsureVoice asks POST /internal/v1/authoring/{id}/voice-lines/ensure about
+// the temporary voice of the lines of a locked script. A 503 means
+// authoring-service has no voice wired (domain.ErrVoiceNotConfigured); any
+// other failure is domain.ErrVoiceFailed with authoring's message.
+func (c *Client) EnsureVoice(ctx context.Context, projectID string, in application.VoiceRequest) (domain.VoiceReport, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return domain.VoiceReport{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.baseURL+"/internal/v1/authoring/"+url.PathEscape(projectID)+"/voice-lines/ensure", bytes.NewReader(body))
+	if err != nil {
+		return domain.VoiceReport{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return domain.VoiceReport{}, fmt.Errorf("%w: %v", domain.ErrVoiceFailed, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return domain.VoiceReport{}, domain.ErrVoiceNotConfigured
+	}
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		var e struct {
+			Error string `json:"error"`
+		}
+		msg := strings.TrimSpace(string(raw))
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			msg = e.Error
+		}
+		return domain.VoiceReport{}, fmt.Errorf("%w: trả %d: %s", domain.ErrVoiceFailed, resp.StatusCode, msg)
+	}
+	var out domain.VoiceReport
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return domain.VoiceReport{}, fmt.Errorf("%w: %v", domain.ErrVoiceFailed, err)
+	}
+	if out.Lines == nil {
+		out.Lines = []domain.VoiceLineState{}
+	}
+	return out, nil
 }
 
 // notFound tells authoring's "no locked version" answer, a JSON body with an

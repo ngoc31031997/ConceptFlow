@@ -56,6 +56,7 @@ type Router struct {
 	script                  scriptUseCase
 	scriptLock              scriptLockUseCase
 	voiceLines              voiceLinesUseCase
+	voiceEnsure             voiceEnsureUseCase
 }
 
 // NewRouter constructs the router; every capability is attached with a With* method.
@@ -101,6 +102,7 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/internal/v1/authoring/{project_id}/voice-lines/claim", rt.handleClaimVoiceLines)
 	r.Post("/internal/v1/authoring/{project_id}/voice-lines/results", rt.handleVoiceLineResults)
 	r.Post("/internal/v1/authoring/{project_id}/voice-lines/fail", rt.handleFailVoiceLines)
+	r.Post("/internal/v1/authoring/{project_id}/voice-lines/ensure", rt.handleEnsureVoiceLines)
 	r.Get("/internal/v1/authoring/{project_id}", rt.handleGetAuthoringState)
 	r.Put("/internal/v1/authoring/{project_id}", rt.handleInternalPut)
 	r.Delete("/internal/v1/authoring/{project_id}", rt.handleInternalDelete)

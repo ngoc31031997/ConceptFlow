@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -115,7 +115,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 11, phase: 1, label: "Storyboard", gate: true, server: [4], screen: "storyboard", note: "Cảnh, shot, lời đọc, hình trên màn" },
   { n: 12, phase: 1, label: "Thiết kế tài nguyên", gate: true, server: [], screen: "asset-design", note: "Nhân vật, vật thể, bối cảnh dùng chung cả video" },
   { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], screen: "motion", output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
-  { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
+  { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], screen: "animatic", output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
   { n: 15, phase: 2, label: "Sản xuất hình", server: [], output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
   { n: 16, phase: 2, label: "Sản xuất animation", server: [], output: "animation-production.json", note: "Từng shot: code cảnh Remotion, tự kiểm, preview, render" },
   { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
@@ -221,6 +221,8 @@ export interface ScreenStanding {
   assetManifestLocked: boolean;
   /** A version of the motion spec is locked. */
   motionLocked: boolean;
+  /** The newest locked version of the animatic review approves pre-production. */
+  animaticApproved: boolean;
 }
 
 /**
@@ -263,10 +265,28 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "motion":
       if (!standing.assetManifestLocked) return "pending";
       return standing.motionLocked ? "done" : "waiting";
+    case "animatic":
+      if (!standing.motionLocked) return "pending";
+      return standing.animaticApproved ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
   }
+}
+
+/**
+ * Whether step `view` lies past the pre-production review (step 14) while that review is not
+ * done for the project, i.e. its newest locked version does not approve. Such a step stays
+ * closed in the step menu, the way a screen step stays closed until the one before it is done.
+ */
+export function closedByPreproductionGate(
+  view: FlowViewStep,
+  flowStep: number,
+  standing: ScreenStanding,
+): boolean {
+  if (view.n <= VIEW_ANIMATIC) return false;
+  const gate = FLOW_VIEW[VIEW_ANIMATIC - 1];
+  return !gate || screenStatus(gate, flowStep, standing) !== "done";
 }
 
 /** The number, in the 21-step flow, of the script step. */
@@ -296,6 +316,14 @@ export const VIEW_MOTION = 13;
 /** The screen of the motion design step. */
 export function motionRoute(projectId: string): string {
   return `/projects/${projectId}/motion`;
+}
+
+/** The number, in the 21-step flow, of the animatic and pre-production review step. */
+export const VIEW_ANIMATIC = 14;
+
+/** The screen of the animatic and pre-production review step. */
+export function animaticRoute(projectId: string): string {
+  return `/projects/${projectId}/animatic`;
 }
 
 /** The screen of the asset design step. */

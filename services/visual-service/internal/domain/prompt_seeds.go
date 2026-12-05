@@ -50,7 +50,8 @@ func SystemPrompts() []SystemPrompt {
 	out = append(out, sequencePrompts()...)
 	out = append(out, storyboardPrompts()...)
 	out = append(out, assetManifestPrompts()...)
-	return append(out, motionPrompts()...)
+	out = append(out, motionPrompts()...)
+	return append(out, animaticPrompts()...)
 }
 
 const conceptRole = `Bạn là ĐẠO DIỄN HÌNH ẢNH của một kênh video phổ biến kiến thức. Ở bước này bạn đặt NGÔN NGỮ HÌNH ẢNH chung cho cả video: video trông như thế nào và người xem tiếp nhận thông tin qua hình ra sao. Bạn không chọn shot, không làm storyboard, không vẽ tài nguyên. Bộ quy tắc gồm tám phần; lượt này bạn chỉ viết MỘT phần.`

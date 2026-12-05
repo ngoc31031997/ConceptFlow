@@ -112,7 +112,12 @@ func main() {
 	// Reading script lines aloud runs outside any saga: authoring-service lists
 	// the waiting lines, tts reads them, and the answer goes back to it.
 	draftVoice := application.NewDraftVoiceUseCase(authoringClient, outboxRepo)
-	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).WithDraftVoice(draftVoice)
+	// Building an animatic also runs outside any saga: visual-service sends the
+	// plan, video-assembly builds it, and the answer goes back to visual-service.
+	animatic := application.NewAnimaticUseCase(visualClient, outboxRepo)
+	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).
+		WithDraftVoice(draftVoice).
+		WithAnimatic(animatic)
 	if err := consumer.Start(ctx); err != nil {
 		logger.Error("failed to start amqp consumer", "error", err)
 		os.Exit(1)
@@ -150,6 +155,7 @@ func main() {
 	router := httpadapter.NewRouter(startRenderSaga, startPublishSaga, retryStep, projectStore, reviewOutline, channelAssets).
 		WithDeleteProject(deleteProject).
 		WithDraftVoice(draftVoice).
+		WithAnimatic(animatic).
 		WithQCReports(qcReportRepo).
 		WithProjectErrors(projectRepo).
 		WithProjectEvents(projectRepo).

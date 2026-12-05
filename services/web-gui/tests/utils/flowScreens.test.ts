@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   FLOW_VIEW,
+  closedByPreproductionGate,
   VIEW_BEATS,
   VIEW_LOCK,
   VIEW_RESEARCH,
@@ -12,6 +13,8 @@ import {
   VIEW_ASSET_DESIGN,
   VIEW_MOTION,
   motionRoute,
+  VIEW_ANIMATIC,
+  animaticRoute,
   assetDesignRoute,
   VIEW_VISUAL_SEQUENCE,
   beatsRoute,
@@ -52,7 +55,7 @@ describe("steps with a screen of their own", () => {
 
   it("leaves the steps nobody has built as not built", () => {
     const notBuilt = FLOW_VIEW.filter((v) => !isBuilt(v)).map((v) => v.n);
-    expect(notBuilt).toEqual([14, 15, 16, 17, 18, 19, 20, 21]);
+    expect(notBuilt).toEqual([15, 16, 17, 18, 19, 20, 21]);
   });
 
   it("addresses the research screen under its video and a not-developed step under a video or alone", () => {
@@ -61,7 +64,7 @@ describe("steps with a screen of their own", () => {
     expect(comingRoute(7, "")).toBe("/create/coming/7");
   });
 
-  const none = { researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
   const researched = { ...none, researchResolved: true };
   const storied = { ...researched, storyApproved: true };
   const beaten = { ...storied, beatsApproved: true };
@@ -128,7 +131,7 @@ describe("steps with a screen of their own", () => {
 
 describe("the visual concept step", () => {
   const concept = FLOW_VIEW[VIEW_VISUAL_CONCEPT - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
 
   it("is step 8 with a screen of its own", () => {
     expect(concept.label).toBe("Ngôn ngữ hình ảnh");
@@ -147,7 +150,7 @@ describe("the visual concept step", () => {
 
 describe("the visual plan step", () => {
   const plan = FLOW_VIEW[VIEW_VISUAL_PLAN - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
 
   it("is step 9 with a screen of its own", () => {
     expect(plan.label).toBe("Kế hoạch hình");
@@ -166,7 +169,7 @@ describe("the visual plan step", () => {
 
 describe("the visual sequence step", () => {
   const seq = FLOW_VIEW[VIEW_VISUAL_SEQUENCE - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
 
   it("is step 10 with a screen of its own", () => {
     expect(seq.label).toBe("Chuỗi hình");
@@ -185,7 +188,7 @@ describe("the visual sequence step", () => {
 
 describe("the storyboard step", () => {
   const board = FLOW_VIEW[VIEW_STORYBOARD - 1];
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
 
   it("is step 11 with a screen of its own, and keeps the running step it shows", () => {
     expect(board.label).toBe("Storyboard");
@@ -204,7 +207,7 @@ describe("the storyboard step", () => {
 });
 
 describe("the asset design step (12)", () => {
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: false, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
   const assets = FLOW_VIEW[VIEW_ASSET_DESIGN - 1];
 
   it("has a screen of its own", () => {
@@ -222,7 +225,7 @@ describe("the asset design step (12)", () => {
 });
 
 describe("the motion design step (13)", () => {
-  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: true, assetManifestLocked: false, motionLocked: false };
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: true, assetManifestLocked: false, motionLocked: false, animaticApproved: false };
   const motion = FLOW_VIEW[VIEW_MOTION - 1];
 
   it("has a screen of its own", () => {
@@ -236,5 +239,43 @@ describe("the motion design step (13)", () => {
     expect(screenStatus(motion, 3, none)).toBe("pending");
     expect(screenStatus(motion, 3, { ...none, assetManifestLocked: true })).toBe("waiting");
     expect(screenStatus(motion, 3, { ...none, assetManifestLocked: true, motionLocked: true })).toBe("done");
+  });
+});
+
+describe("the animatic step (14)", () => {
+  const none = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: true, assetManifestLocked: true, motionLocked: false, animaticApproved: false };
+  const animatic = FLOW_VIEW[VIEW_ANIMATIC - 1];
+
+  it("has a screen of its own", () => {
+    expect(animatic.screen).toBe("animatic");
+    expect(isBuilt(animatic)).toBe(true);
+    expect(screenRoute(animatic, "p1")).toBe("/projects/p1/animatic");
+    expect(animaticRoute("p1")).toBe("/projects/p1/animatic");
+  });
+
+  it("opens once the motion spec is locked and passes only once a locked animatic review approves", () => {
+    expect(screenStatus(animatic, 3, none)).toBe("pending");
+    expect(screenStatus(animatic, 3, { ...none, motionLocked: true })).toBe("waiting");
+    expect(screenStatus(animatic, 3, { ...none, motionLocked: true, animaticApproved: true })).toBe("done");
+  });
+});
+
+describe("the pre-production gate after step 14", () => {
+  const before = { researchResolved: true, storyApproved: true, beatsApproved: true, scriptApproved: true, scriptLocked: true, conceptLocked: true, planLocked: true, sequenceLocked: true, storyboardLocked: true, assetManifestLocked: true, motionLocked: true, animaticApproved: false };
+  const step = (n: number) => FLOW_VIEW[n - 1];
+
+  it("keeps step 15 and every later step closed until a locked animatic review approves", () => {
+    for (let n = VIEW_ANIMATIC + 1; n <= FLOW_VIEW.length; n += 1) {
+      expect(closedByPreproductionGate(step(n), 3, before)).toBe(true);
+      expect(closedByPreproductionGate(step(n), 3, { ...before, animaticApproved: true })).toBe(false);
+    }
+  });
+
+  it("never closes step 14 or a step before it", () => {
+    for (let n = 1; n <= VIEW_ANIMATIC; n += 1) expect(closedByPreproductionGate(step(n), 3, before)).toBe(false);
+  });
+
+  it("leaves the later steps open for a project the server has moved past the story step", () => {
+    expect(closedByPreproductionGate(step(VIEW_ANIMATIC + 1), 10, before)).toBe(false);
   });
 });

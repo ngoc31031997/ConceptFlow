@@ -58,7 +58,7 @@ Vẽ, vẽ lại kèm ghi chú và gửi lại kèm lỗi của một tài sản
 
 ## Kênh mặc định
 
-llm-service `GET /v1/settings/ai-channel` (xem [`prompt-library-v1.md`](prompt-library-v1.md)): khoá bước `idea`, `brief`, `research`, `story`, `beats`, `script`, `lock`, `visual_concept`, `visual_plan`, `visual_sequence`, `visual_storyboard`, `visual_motion`.
+llm-service `GET /v1/settings/ai-channel` (xem [`prompt-library-v1.md`](prompt-library-v1.md)): khoá bước `idea`, `brief`, `research`, `story`, `beats`, `script`, `lock`, `visual_concept`, `visual_plan`, `visual_sequence`, `visual_storyboard`, `visual_motion`, `visual_animatic`.
 
 ## Web-gui
 

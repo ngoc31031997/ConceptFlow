@@ -207,6 +207,12 @@ interface AiRunDialogProps {
   keepUnreadable?: boolean;
   /** Called under auto-apply once a run that could not be read was kept open (see `keepUnreadable`). */
   onKeptUnreadable?: () => void;
+  /**
+   * Called when a ready run is about to be applied. It returns the reply the run is read again with
+   * before the apply (the Creator's choice among the preview's items), or null to apply the reply as
+   * it is. A reply that is then not `ready` stops the apply and its reason is shown.
+   */
+  replyBeforeApply?: (run: AiRun) => string | null;
   testId: string;
 }
 
@@ -243,6 +249,7 @@ export function AiRunDialog({
   onSettled,
   keepUnreadable = false,
   onKeptUnreadable,
+  replyBeforeApply,
   testId,
 }: AiRunDialogProps) {
   const ai = useAiRuns();
@@ -376,6 +383,12 @@ export function AiRunDialog({
     setBusy(true);
     setError(null);
     try {
+      const edited = replyBeforeApply?.(current) ?? null;
+      if (edited !== null) {
+        const reread = await replyAiRun(ai.service, ai.projectId, current.id, edited);
+        ai.put(reread);
+        if (reread.status !== "ready") throw new Error(reread.error || "Câu trả lời đã chọn chưa dùng được.");
+      }
       const out = await applyAiRun(ai.service, ai.projectId, current.id);
       ai.put(out.run);
       await onApplied(out.state);

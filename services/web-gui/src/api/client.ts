@@ -5347,3 +5347,369 @@ export function getMotionSpecDocument(projectId: string, draft: boolean): Promis
     `/v1/projects/${projectId}/documents/motion-spec.json${draft ? "?draft=true" : ""}`,
   );
 }
+
+// --- Step 14 "Animatic & duyệt tiền kỳ" (docs/contracts/animatic-review-v1.md) -------------
+
+/** How much an animatic issue weighs; an open `major` blocks approving. */
+export const ANIMATIC_SEVERITIES = ["major", "minor"] as const;
+/** One of ANIMATIC_SEVERITIES. */
+export type AnimaticSeverity = (typeof ANIMATIC_SEVERITIES)[number];
+
+/** What kind of problem an animatic issue is. */
+export const ANIMATIC_CATEGORIES = [
+  "clarity",
+  "pacing",
+  "transition",
+  "duration",
+  "audio_sync",
+  "missing_visual",
+] as const;
+/** One of ANIMATIC_CATEGORIES. */
+export type AnimaticCategory = (typeof ANIMATIC_CATEGORIES)[number];
+
+/** The earlier steps an issue can name as the place to fix it. */
+export const ANIMATIC_FIX_STEPS = [7, 11, 12, 13] as const;
+/** One of ANIMATIC_FIX_STEPS. */
+export type AnimaticFixStep = (typeof ANIMATIC_FIX_STEPS)[number];
+
+/** The pre-production decision of the review. */
+export type AnimaticDecision = "approve" | "revise";
+
+/** When a shot is on screen in the animatic, in seconds from its start. */
+export interface AnimaticShotSpan {
+  shot_id: string;
+  start_seconds: number;
+  end_seconds: number;
+}
+
+/**
+ * The build an animatic-review uses. Paths are relative to the project's shared folder
+ * (`animatic/animatic-v3.mp4`); `animaticFileUrl` turns them into a playable URL.
+ */
+export interface AnimaticInfo {
+  animatic_path: string;
+  voiceover_temp_path: string;
+  /** Measured from the built file. */
+  duration_seconds: number;
+  /** The motion-spec's planned total. */
+  target_duration_seconds: number;
+  built_at: string;
+  build_no: number;
+  voice_id: string;
+  shots: AnimaticShotSpan[] | null;
+  /** Written by the AI review or the Creator. */
+  summary: string;
+}
+
+/** An issue as the Creator or the AI writes it; the machine gives the id and the source. */
+export interface AnimaticIssueInput {
+  severity: AnimaticSeverity;
+  category: AnimaticCategory;
+  shot_ids: string[];
+  description: string;
+  recommended_action: string;
+  /** The step to fix it in; null when none is named. */
+  fix_step: AnimaticFixStep | null;
+}
+
+/** One problem a viewer of the animatic meets, as stored in animatic-review.json. */
+export interface AnimaticIssue extends AnimaticIssueInput {
+  /** `ANI-nnn`, given by the machine and never given again. */
+  issue_id: string;
+  status: "open" | "resolved";
+  source: "ai" | "creator";
+}
+
+/** Who locked the review, when, and the lock note. */
+export interface AnimaticApproval {
+  approved_by: string;
+  approved_at: string;
+  note: string;
+}
+
+/** The versions of the inputs an animatic-review pins. */
+export interface AnimaticSourceVersions {
+  motion_spec: number;
+  storyboard: number;
+  script: number;
+  visual_concept: number;
+}
+
+/** The animatic-review.json document (schema "1.0"). */
+export interface AnimaticReview {
+  schema_version: string;
+  project_id: string;
+  document_id: string;
+  status: "in_review" | "locked";
+  version: number;
+  locked_at: string | null;
+  source_versions: AnimaticSourceVersions;
+  /** null until a build is ready. */
+  animatic: AnimaticInfo | null;
+  issues: AnimaticIssue[] | null;
+  decision: AnimaticDecision | null;
+  approval: AnimaticApproval | null;
+}
+
+/** One finding of the step 14 checks; `issue_id` and `shot_id` are "" when it is not about one. */
+export interface AnimaticCheck {
+  code: string;
+  level: "error" | "warning";
+  issue_id: string;
+  shot_id: string;
+  text: string;
+}
+
+/** The inputs of step 14. */
+export type AnimaticInputName =
+  "motion_spec" | "storyboard" | "script" | "visual_concept" | "voiceover_temp";
+
+/**
+ * One input box of the step 14 screen. The `voiceover_temp` box is `ready`, `reading` or
+ * `missing` and adds how many lines have a voice file and the voice they are read with.
+ */
+export interface AnimaticInputView {
+  input: AnimaticInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale" | "ready" | "reading";
+  lines_ready?: number;
+  lines_total?: number;
+  voice_id?: string;
+}
+
+/** The status of an animatic build. */
+export type AnimaticBuildStatus = "pending" | "running" | "ready" | "failed";
+
+/** The newest build; one with no result after ten minutes shows as `failed`. */
+export interface AnimaticBuildView {
+  build_no: number;
+  status: AnimaticBuildStatus;
+  error: string;
+  requested_at: string;
+  finished_at: string | null;
+}
+
+/** One locked version; `decision` is set only on the newest. */
+export interface AnimaticVersionView {
+  version: number;
+  note: string;
+  locked_at: string | null;
+  decision: AnimaticDecision | null;
+}
+
+/** The whole screen of step 14; every write answers with it. */
+export interface AnimaticState {
+  inputs: AnimaticInputView[];
+  can_build: boolean;
+  /** Why a build cannot start now; "" when it can. */
+  build_blocker: string;
+  build: AnimaticBuildView | null;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  document: AnimaticReview | null;
+  checks: AnimaticCheck[];
+  error_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  /** The newest locked version approves pre-production. */
+  can_continue: boolean;
+  review_running: boolean;
+  locked_version: number;
+  locked_at: string | null;
+  versions: AnimaticVersionView[];
+  model: string;
+  default_model: string;
+  models: { id: string; label: string; local: boolean }[];
+}
+
+/** One locked version with its document and the inputs it pinned. */
+export interface AnimaticVersionDetail {
+  version: number;
+  status: string;
+  note: string;
+  locked_at: string | null;
+  input_refs: AnimaticSourceVersions;
+  document: AnimaticReview;
+}
+
+/** A proposed issue of an AI review and the shots it names that the motion-spec does not have. */
+export interface AnimaticIssuePreview extends AnimaticIssueInput {
+  unknown_shots: string[];
+}
+
+/** What applying an AI review would store: its summary and the issues it adds. */
+export interface AnimaticReviewPreview {
+  summary: string;
+  issues: AnimaticIssuePreview[];
+  /** The draft revision the review was made on. */
+  revision: number;
+  /** The build the review watched. */
+  build_no: number;
+}
+
+/** An issue as the Creator edits it: its fields and whether it is still open. */
+export type AnimaticIssueUpdate = AnimaticIssueInput & { status: AnimaticIssue["status"] };
+
+const animaticPath = (projectId: string) => `/v1/projects/${projectId}/animatic-review`;
+
+function sendAnimatic(
+  projectId: string,
+  method: string,
+  sub: string,
+  body: object = {},
+  call?: AiCall,
+): Promise<AnimaticState> {
+  const init = operationInit(call);
+  return apiFetch<AnimaticState>(`${animaticPath(projectId)}${sub}`, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 14. */
+export function getAnimaticReview(projectId: string): Promise<AnimaticState> {
+  return apiFetch<AnimaticState>(animaticPath(projectId));
+}
+
+/** Pins the draft to the newest locked inputs; with no version yet it creates draft v1. */
+export function refreshAnimaticInputs(projectId: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/inputs/refresh");
+}
+
+/** Has the lines without a temporary voice read; `force` reads every line again. */
+export function readAnimaticVoice(projectId: string, force: boolean): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/voice", { force });
+}
+
+/** Starts a build of the animatic from the pinned motion-spec and the temporary voice. */
+export function buildAnimatic(projectId: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/build");
+}
+
+/** Replaces the summary of the draft's animatic. */
+export function saveAnimaticSummary(projectId: string, summary: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "PUT", "/summary", { summary });
+}
+
+/** Adds a Creator issue; the server gives it the next `ANI-nnn` and opens it. */
+export function addAnimaticIssue(
+  projectId: string,
+  issue: AnimaticIssueInput,
+): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/issues", issue);
+}
+
+/** Saves an issue's fields and status; its id and source stay. */
+export function updateAnimaticIssue(
+  projectId: string,
+  issueId: string,
+  issue: AnimaticIssueUpdate,
+): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "PUT", `/issues/${encodeURIComponent(issueId)}`, issue);
+}
+
+/** Removes an issue from the draft. */
+export function deleteAnimaticIssue(projectId: string, issueId: string): Promise<AnimaticState> {
+  return apiFetch<AnimaticState>(
+    `${animaticPath(projectId)}/issues/${encodeURIComponent(issueId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** The path of the AI review request, which is also the key of its AI run. */
+export function animaticReviewRunPath(projectId: string): string {
+  return `${animaticPath(projectId)}/review`;
+}
+
+/**
+ * Has the AI review the built animatic with the Creator's note. An AI run replays this request
+ * (described with `describeAiRequest` and `{ external }`) and previews an `AnimaticReviewPreview`.
+ */
+export function reviewAnimatic(
+  projectId: string,
+  note: string,
+  call?: AiCall,
+): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/review", { note }, call);
+}
+
+/** Sets the pre-production decision; null clears it. */
+export function setAnimaticDecision(
+  projectId: string,
+  decision: AnimaticDecision | null,
+): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "PUT", "/decision", { decision });
+}
+
+/** Locks the draft as the next version. */
+export function lockAnimaticReview(projectId: string, note: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/lock", { note });
+}
+
+/** Opens a new draft copied from the latest locked version, with no decision. */
+export function unlockAnimaticReview(projectId: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "POST", "/unlock");
+}
+
+/** One locked version of animatic-review.json with the inputs it pinned. */
+export function getAnimaticReviewVersion(
+  projectId: string,
+  version: number,
+): Promise<AnimaticVersionDetail> {
+  return apiFetch<AnimaticVersionDetail>(`${animaticPath(projectId)}/versions/${version}`);
+}
+
+/** Sets the model of step 14 for this video; "" is the step default. */
+export function setAnimaticModel(projectId: string, model: string): Promise<AnimaticState> {
+  return sendAnimatic(projectId, "PUT", "/model", { model });
+}
+
+/** Which animatic-review.json: the latest locked (default), one locked `version`, or the draft. */
+export interface AnimaticDocumentChoice {
+  version?: number;
+  draft?: boolean;
+}
+
+function animaticDocumentPath(projectId: string, choice: AnimaticDocumentChoice): string {
+  const query = new URLSearchParams();
+  if (choice.version !== undefined) query.set("version", String(choice.version));
+  if (choice.draft) query.set("draft", "true");
+  const qs = query.toString();
+  return `/v1/projects/${projectId}/documents/animatic-review.json${qs ? `?${qs}` : ""}`;
+}
+
+/** The download URL of animatic-review.json, which the gateway serves as an attachment. */
+export function animaticReviewDocumentUrl(
+  projectId: string,
+  choice: AnimaticDocumentChoice = {},
+): string {
+  return `${GATEWAY_URL}${animaticDocumentPath(projectId, choice)}`;
+}
+
+/** animatic-review.json as data; a missing version is a 404 ApiError. */
+export function getAnimaticReviewDocument(
+  projectId: string,
+  choice: AnimaticDocumentChoice = {},
+): Promise<AnimaticReview> {
+  return apiFetch<AnimaticReview>(animaticDocumentPath(projectId, choice));
+}
+
+/** The folder, relative to the project's shared folder, that builds write their files to. */
+const ANIMATIC_FOLDER = "animatic/";
+
+/**
+ * The URL the browser plays an animatic file from. `path` is the document's path relative to
+ * the project folder (`animatic/animatic-v3.mp4`); the gateway serves the file name from the
+ * project's animatic folder.
+ */
+export function animaticFileUrl(projectId: string, path: string): string {
+  const file = path.startsWith(ANIMATIC_FOLDER) ? path.slice(ANIMATIC_FOLDER.length) : path;
+  return `${GATEWAY_URL}/v1/projects/${projectId}/animatic/${encodeURIComponent(file)}`;
+}

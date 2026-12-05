@@ -1,0 +1,180 @@
+/* Step 14 "Animatic & duyệt tiền kỳ": the player, its shot strip and the build details. */
+
+.player {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .player {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.watch {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-height: 480px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: #000;
+}
+
+.strip {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shot {
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 2px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.shot:hover,
+.shot:focus-visible {
+  box-shadow: var(--shadow-sm);
+}
+
+.shotIssue {
+  background: var(--danger-soft);
+}
+
+.shotResolved {
+  background: var(--ok-soft);
+}
+
+.shotCurrent {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  font-weight: 700;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.kv dt {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Block 3: the summary box, the issue form, and the AI review's proposals. */
+
+.summary {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+
+.shotPick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 8px 10px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.shotPick legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.proposal {
+  display: grid;
+  gap: 8px;
+}
+
+.prop {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.prop input {
+  margin-top: 3px;
+}
+
+.propFlag {
+  margin-left: 8px;
+}
+
+.gate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 8px 10px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.gate legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gate label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.download {
+  text-decoration: none;
+}

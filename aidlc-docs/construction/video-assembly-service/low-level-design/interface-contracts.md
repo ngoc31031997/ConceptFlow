@@ -118,3 +118,6 @@ class VideoAssemblerPort(ABC):
 
 ### Ràng buộc bắt buộc (FR10.5)
 Số phần tử `wait_offsets` PHẢI bằng số scene. Orchestrator validate và **fail saga** khi lệch, thay vì dựng video lệch tiếng. Nguyên nhân thường gặp: `self.wait(AUTO)` nằm trong vòng lặp hoặc `if` nên chạy số lần khác với số marker `# NARRATION:`.
+
+## AMQP Consumer: command `assemble_animatic`
+Cùng queue `video_assembly.commands`, orchestrator chuyển từ visual-service ngoài saga (bước 14). Payload, kiểm tra kế hoạch và sự kiện trả lời `animatic_assembled` / `animatic_assembly_failed`: xem [`docs/contracts/animatic-review-v1.md`](../../../../docs/contracts/animatic-review-v1.md) mục "Dựng animatic" và ADR-0061. Mã: `domain/animatic.py`, `adapters/assembly/ffmpeg_animatic.py`, `adapters/messaging/animatic.py`.

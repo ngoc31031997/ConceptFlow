@@ -139,6 +139,7 @@ func main() {
 		WithStory(story).
 		WithBeats(beats).
 		WithScript(script, voiceLines).
+		WithVoiceEnsure(application.NewVoiceEnsureUseCase(authoringRepo, projects, authoringRepo, projects)).
 		WithScriptLock(scriptLock)
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {

@@ -15,6 +15,7 @@ import (
 	"visual/internal/adapters/authoring"
 	httpadapter "visual/internal/adapters/http"
 	"visual/internal/adapters/llm"
+	"visual/internal/adapters/orchestrator"
 	"visual/internal/adapters/postgres"
 	"visual/internal/adapters/rendering"
 	"visual/internal/application"
@@ -81,6 +82,10 @@ func main() {
 	router.WithMotionSpec(application.NewMotionSpecDesk(postgres.NewMotionSpecRepository(pool), storyboardRendering,
 		authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second)).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
+	authoringVoice := authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second)
+	router.WithAnimaticReview(application.NewAnimaticReviewDesk(postgres.NewAnimaticReviewRepository(pool), storyboardRendering,
+		authoringVoice, authoringVoice, orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)
@@ -109,7 +114,7 @@ func main() {
 	}
 }
 
-// pushSystemPrompts sends the shipped prompts of steps 8 to 11 to llm-service,
+// pushSystemPrompts sends the shipped prompts of steps 8 to 14 to llm-service,
 // retrying with a growing pause until it accepts them or the process stops.
 func pushSystemPrompts(ctx context.Context, logger *slog.Logger, client *llm.Client) {
 	pause := 2 * time.Second

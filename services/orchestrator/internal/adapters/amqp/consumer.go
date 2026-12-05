@@ -2,6 +2,7 @@ package amqp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -117,6 +118,22 @@ type Consumer struct {
 	repo       domain.ProjectRepositoryPort
 	logger     *slog.Logger
 	draftVoice draftVoiceHandler
+	animatic   animaticHandler
+}
+
+// animaticHandler is the capability the consumer needs from
+// application.AnimaticUseCase: the answers to assemble_animatic commands,
+// which belong to no saga step.
+type animaticHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithAnimatic routes the answers to assemble_animatic commands, and such a
+// command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithAnimatic(h animaticHandler) *Consumer {
+	c.animatic = h
+	return c
 }
 
 // draftVoiceHandler is the capability the consumer needs from
@@ -243,7 +260,21 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 	eventType := resolveEventType(envelope)
 
 	if c.draftVoice != nil && application.IsDraftVoiceEvent(eventType) {
-		c.handleDraftVoiceDelivery(ctx, d, envelope, eventType)
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "draft voice",
+			func() error { return c.draftVoice.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả đọc giọng sau %d lần: %v", attempts, err)
+				return c.draftVoice.FailUndelivered(ctx, envelope.ProjectID, reason)
+			})
+		return
+	}
+	if c.animatic != nil && application.IsAnimaticEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "animatic",
+			func() error { return c.animatic.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả dựng animatic sau %d lần: %v", attempts, err)
+				return c.animatic.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
 		return
 	}
 
@@ -278,16 +309,17 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 	_ = d.Ack(false)
 }
 
-// handleDraftVoiceDelivery passes tts's answer for script lines on. It retries
-// like any event: a failure nacks the message back, up to maxEventAttempts,
-// after which the lines are marked failed so the Creator sees it.
-func (c *Consumer) handleDraftVoiceDelivery(ctx context.Context, d amqp.Delivery, envelope domain.Envelope, eventType string) {
-	if err := c.draftVoice.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload); err != nil {
+// handleOutOfSagaDelivery passes on the answer to a command that belongs to no
+// saga step (draft voice, animatic). It retries like any event: a failure
+// nacks the message back, up to maxEventAttempts, after which giveUp records
+// the failure so the Creator sees it.
+func (c *Consumer) handleOutOfSagaDelivery(ctx context.Context, d amqp.Delivery, envelope domain.Envelope, what string,
+	handle func() error, giveUp func(attempts int, err error) error) {
+	if err := handle(); err != nil {
 		attempt := bumpEventAttempt(envelope.MessageID)
 		if attempt >= maxEventAttempts {
-			c.logger.ErrorContext(ctx, "draft voice event failed, giving up", "error", err, "event_type", eventType, "project_id", envelope.ProjectID)
-			reason := fmt.Sprintf("không ghi nhận được kết quả đọc giọng sau %d lần: %v", attempt, err)
-			if failErr := c.draftVoice.FailUndelivered(ctx, envelope.ProjectID, reason); failErr != nil {
+			c.logger.ErrorContext(ctx, what+" event failed, giving up", "error", err, "event_type", envelope.EventType, "project_id", envelope.ProjectID)
+			if failErr := giveUp(attempt, err); failErr != nil {
 				nackWithBackoff(ctx, d)
 				return
 			}
@@ -298,7 +330,7 @@ func (c *Consumer) handleDraftVoiceDelivery(ctx context.Context, d amqp.Delivery
 			_ = d.Ack(false)
 			return
 		}
-		c.logger.ErrorContext(ctx, "draft voice event failed, nacking for redelivery", "error", err, "event_type", eventType, "attempt", attempt)
+		c.logger.ErrorContext(ctx, what+" event failed, nacking for redelivery", "error", err, "event_type", envelope.EventType, "attempt", attempt)
 		nackWithBackoff(ctx, d)
 		return
 	}
@@ -325,6 +357,23 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 		// A draft voice command belongs to no saga step: only its lines fail.
 		if err := c.draftVoice.FailUndelivered(ctx, envelope.ProjectID, deadLetterMessage(d)); err != nil {
 			c.logger.ErrorContext(ctx, "failed to fail draft voice lines for DLQ delivery", "error", err)
+			nackWithBackoff(ctx, d)
+			return
+		}
+		_ = d.Ack(false)
+		return
+	}
+	if c.animatic != nil && envelope.EventType == application.CommandAssembleAnimatic {
+		// An animatic build belongs to no saga step: only the build fails.
+		err := c.animatic.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+		if errors.Is(err, application.ErrInvalidAnimaticRequest) {
+			// No build number: there is no build to mark, and retrying cannot add one.
+			c.logger.ErrorContext(ctx, "dropping dead-lettered animatic command without build number", "error", err, "project_id", envelope.ProjectID)
+			_ = d.Ack(false)
+			return
+		}
+		if err != nil {
+			c.logger.ErrorContext(ctx, "failed to fail animatic build for DLQ delivery", "error", err)
 			nackWithBackoff(ctx, d)
 			return
 		}

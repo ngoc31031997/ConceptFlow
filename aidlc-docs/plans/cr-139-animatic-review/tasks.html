@@ -106,7 +106,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending",
+      "status": "done",
       "note": "Design + contract animatic-review-v1 + ADR-0061; chờ Creator duyệt. T3–T7 chờ CR-137 vào main"
     },
     {
@@ -161,7 +161,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "authoring voice-lines/ensure (+report_only), orchestrator relay assemble_animatic, video-assembly ffmpeg (xfade/drawtext); tts không đổi. Test: authoring+orchestrator go test pass, video-assembly 166 pass (có dựng thật bằng ffmpeg)"
     },
     {
       "id": "T5",
@@ -190,62 +191,192 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "visual-service: animatic_review_versions + animatic_builds, desk/checks/plan/AI review (seed animatic_review, step visual_animatic ở llm-service), routes + internal result. go test pass (DB test trên Postgres tạm); llm-service 249 pass. Smoke relay thật OK, đã dọn"
     },
     {
       "id": "T6",
-      "title": "Màn hình web-gui",
-      "service": "web-gui",
-      "goal": "Màn hình theo mockup đã chốt, nối API, có route và mục trong flow.ts.",
+      "title": "api-gateway: route bước 14 + phát file animatic",
+      "service": "api-gateway",
+      "goal": "Mọi route /v1/projects/:id/animatic-review/* và GET /v1/projects/:id/documents/animatic-review.json đi tới visual-service; GET /v1/projects/:id/animatic/:file phát animatic-v{n}.mp4 (video/mp4) và voiceover-temp-v{n}.wav (audio/wav) từ /shared/{id}/animatic với Range.",
       "steps": [
-        "Page + components",
-        "Nối API",
-        "Test component"
+        "Đọc docs/ux-ui-design-rules.md, docs/code-standards-rules.md, contract docs/contracts/animatic-review-v1.md, design aidlc-docs/construction/plans/cr-139-animatic-review-design.md",
+        "Thêm route theo khuôn src/routes/visualMotionSpec.js (POST /review đi qua đường AI run như bước 13)",
+        "Phát file theo khuôn route /v1/projects/:id/audio/:file (sharedFileHandler), chỉ nhận đúng 2 dạng tên, tên khác 400",
+        "Gắn vào server.js; test trong tests/routes/"
       ],
       "files": [
-        "services/web-gui/src/pages/",
-        "services/web-gui/src/utils/flow.ts",
-        "services/web-gui/src/App.tsx"
+        "services/api-gateway/src/routes/",
+        "services/api-gateway/src/server.js",
+        "services/api-gateway/tests/routes/"
       ],
       "acceptance": [
-        "Giống mockup",
-        "Test + typecheck pass"
+        "Test route mới pass, toàn bộ test gateway pass",
+        "Tên file lạ → 400, không có → 404, có Range → 206"
       ],
-      "depends_on": [
-        "T1",
-        "T5"
-      ],
-      "difficulty": 3,
-      "reason": "UI một service",
-      "model": "sonnet",
-      "effort": "medium",
-      "default_model": "sonnet",
-      "status": "pending"
+      "depends_on": [],
+      "difficulty": 2,
+      "reason": "Có khuôn sẵn (bước 13, route audio)",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "visualAnimaticReview.js: 14 route + documents + phát mp4/wav (Range); gateway 381/381 pass, eslint sạch"
     },
     {
       "id": "T7",
+      "title": "web-gui: kiểu dữ liệu, client API, hook useAnimaticReview",
+      "service": "web-gui",
+      "goal": "api/client.ts có kiểu AnimaticState/AnimaticReview/issue/check/build và hàm cho mọi route của contract (kể cả review qua describeAiRequest như bước 13); hook useAnimaticReview nạp màn, gọi lệnh, tự nạp lại khi build đang chạy (poll) hoặc giọng đang đọc.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md, docs/code-standards-rules.md, contract docs/contracts/animatic-review-v1.md, design aidlc-docs/construction/plans/cr-139-animatic-review-design.md",
+        "Theo khuôn useMotionSpec.ts và phần motion trong api/client.ts",
+        "Test hook/client"
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/hooks/useAnimaticReview.ts",
+        "services/web-gui/tests/"
+      ],
+      "acceptance": [
+        "Kiểu khớp contract (tên field snake_case giữ nguyên)",
+        "tsc --noEmit 0 lỗi, test mới pass"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Nhiều kiểu + polling, một service",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "client.ts mục bước 14 + useAnimaticReview (poll 3s); tsc 0 lỗi, vitest 1102/1102"
+    },
+    {
+      "id": "T8",
+      "title": "Màn bước 14: khung trang, khối Input, khối Animatic",
+      "service": "web-gui",
+      "goal": "Route /projects/:id/animatic với AnimaticStepPage; flow.ts bước 14 có screen \"animatic\"; khối 1 Input (5 ô, trạng thái locked/missing/stale, ô giọng ready/reading/missing + N/N câu, nút 'Dùng v{n}' = refresh, 'Mở bước n'); khối 2 Animatic (trình phát <video> từ /animatic/:file, dải shot theo animatic.shots bấm để nhảy giây, thông tin bản dựng, nút 'Dựng animatic' khoá theo can_build/build_blocker, trạng thái đang dựng/lỗi, nút 'Tạo lại giọng tạm' có modal xác nhận).",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md, docs/code-standards-rules.md, contract docs/contracts/animatic-review-v1.md, design aidlc-docs/construction/plans/cr-139-animatic-review-design.md",
+        "Mockup đã chốt: aidlc-docs/construction/plans/flow-21-steps-ui-mockup.html, hàm s14 + modal (PROPS[14], confirm) — làm theo khuôn màn bước 13 (MotionStepPage, components/motion)",
+        "Trang + components/animatic/*, route App.tsx, flow.ts (screen + standing nếu cần)",
+        "Test trang cho các trạng thái: thiếu input, đang dựng, có animatic"
+      ],
+      "files": [
+        "services/web-gui/src/pages/AnimaticStepPage.tsx",
+        "services/web-gui/src/components/animatic/",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/tests/"
+      ],
+      "acceptance": [
+        "Giống mockup khối 1–2",
+        "tsc 0 lỗi; test mới và test flow cũ pass"
+      ],
+      "depends_on": [
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "UI theo khuôn có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "AnimaticStepPage + khối Input/Animatic, route /animatic, flow screen; vitest 1114/1114, tsc 0. Thêm nút 'Đọc câu còn thiếu'"
+    },
+    {
+      "id": "T9",
+      "title": "Màn bước 14: khối Vấn đề + AI rà animatic",
+      "service": "web-gui",
+      "goal": "Khối 3: bảng vấn đề (ID, mức, loại, shot, mô tả, đề xuất, trạng thái), modal thêm/sửa (đổi mở/đã xử lý), xoá có xác nhận, nút 'Mở bước {fix_step} ở {shot}'; tóm tắt sửa được; 'AI rà animatic' qua AiRunDialog: xem trước có ô chọn từng vấn đề và ô 'Dùng tóm tắt mới', mục trỏ shot lạ có cờ; trước khi áp dụng gửi lại câu trả lời đã lọc qua /visual/ai-runs/{rid}/reply (giữ summary cũ nếu không chọn), rồi apply.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md, docs/code-standards-rules.md, contract docs/contracts/animatic-review-v1.md, design aidlc-docs/construction/plans/cr-139-animatic-review-design.md",
+        "Mockup đã chốt: aidlc-docs/construction/plans/flow-21-steps-ui-mockup.html, hàm s14 + modal (PROPS[14], confirm) — làm theo khuôn màn bước 13 (MotionStepPage, components/motion)",
+        "Xem cách AiRunDialog/renderPreview và ai-runs reply ở bước 11–13",
+        "Test: thêm/sửa/xoá vấn đề, lọc đề xuất AI (AI giả)"
+      ],
+      "files": [
+        "services/web-gui/src/pages/AnimaticStepPage.tsx",
+        "services/web-gui/src/components/animatic/",
+        "services/web-gui/src/components/airun/",
+        "services/web-gui/tests/"
+      ],
+      "acceptance": [
+        "Chỉ vấn đề được chọn vào bản nháp",
+        "Không gọi AI thật trong test",
+        "tsc 0 lỗi, test pass"
+      ],
+      "depends_on": [
+        "T8"
+      ],
+      "difficulty": 4,
+      "reason": "Luồng xem trước có lọc câu trả lời AI",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "Khối Vấn đề + AI rà (chọn từng mục qua replyBeforeApply ở AiRunDialog); vitest 1126/1126, tsc 0. 'Mở bước n' mở bước, chưa tới shot"
+    },
+    {
+      "id": "T10",
+      "title": "Màn bước 14: khối Máy kiểm + khối Chốt, khoá bước 15",
+      "service": "web-gui",
+      "goal": "Khối 4 Máy kiểm (lỗi/cảnh báo theo checks, tự mở khi có lỗi); khối 5 Chốt: chọn 'Duyệt tiền kỳ'/'Cần sửa' (PUT decision), chốt (hiện blockers), mở khoá, tải animatic-review.json, 'Sang bước 15' chỉ khi can_continue, notice khi chốt 'Cần sửa'; StepRail/flow khoá bước 15 tới khi có bản chốt Duyệt.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md, docs/code-standards-rules.md, contract docs/contracts/animatic-review-v1.md, design aidlc-docs/construction/plans/cr-139-animatic-review-design.md",
+        "Mockup đã chốt: aidlc-docs/construction/plans/flow-21-steps-ui-mockup.html, hàm s14 + modal (PROPS[14], confirm) — làm theo khuôn màn bước 13 (MotionStepPage, components/motion)",
+        "Test các trạng thái: có lỗi, đã chốt duyệt, đã chốt cần sửa"
+      ],
+      "files": [
+        "services/web-gui/src/pages/AnimaticStepPage.tsx",
+        "services/web-gui/src/components/animatic/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/components/StepRail.tsx",
+        "services/web-gui/src/context/ProjectFlowContext.tsx",
+        "services/web-gui/tests/"
+      ],
+      "acceptance": [
+        "Giống mockup khối 4–5",
+        "Bước 15 khoá khi chưa Duyệt",
+        "tsc 0 lỗi, toàn bộ vitest pass"
+      ],
+      "depends_on": [
+        "T9"
+      ],
+      "difficulty": 3,
+      "reason": "UI + gate một service",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Máy kiểm + Chốt; animaticApproved = can_continue, bước 15–21 khoá trên StepRail tới khi duyệt; vitest 1137/1137, tsc 0. URL /coming/15 gõ tay chưa khoá"
+    },
+    {
+      "id": "T11",
       "title": "Rebuild, smoke test, dọn dữ liệu test",
       "service": "all",
-      "goal": "Rebuild các service đổi code, smoke luồng (AI giả), xoá đúng dữ liệu test.",
+      "goal": "Rebuild api-gateway và web-gui (và service khác nếu đổi), container healthy; smoke qua gateway: GET màn bước 14, phát file (AI giả, không gọi model thật); xoá đúng dữ liệu test tạo ra.",
       "steps": [
-        "scripts/worktree.sh rebuild ...",
+        "scripts/worktree.sh rebuild api-gateway web-gui",
         "Smoke",
-        "Dọn"
+        "Dọn và báo cáo"
       ],
       "files": [],
       "acceptance": [
         "Container healthy",
-        "Báo cáo dọn dữ liệu"
+        "Báo cáo dữ liệu đã dọn"
       ],
       "depends_on": [
-        "T6"
+        "T6",
+        "T10"
       ],
       "difficulty": 2,
       "reason": "Theo quy trình",
       "model": "haiku",
       "effort": "low",
       "default_model": "haiku",
-      "status": "pending"
+      "status": "done",
+      "note": "api-gateway healthy, web-gui Up; smoke 5/5 đúng; không tạo dữ liệu"
     }
   ]
 }

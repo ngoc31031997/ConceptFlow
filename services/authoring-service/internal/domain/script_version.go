@@ -253,3 +253,22 @@ func HandoffFor(role string, v ScriptVersion) (HandoffPackage, error) {
 	}
 	return pkg, nil
 }
+
+// SpokenLines returns the wording the voice reads of every line the version
+// froze, keyed by line id.
+func (v ScriptVersion) SpokenLines() (map[string]string, error) {
+	out := map[string]string{}
+	for _, p := range v.Parts {
+		if !strings.HasPrefix(p.Key, PartScript) {
+			continue
+		}
+		var s ScriptBeat
+		if err := json.Unmarshal(p.Content, &s); err != nil {
+			return nil, fmt.Errorf("read %s of script v%d: %w", p.Key, v.Version, err)
+		}
+		for _, l := range s.Lines {
+			out[l.ID] = l.SpokenText()
+		}
+	}
+	return out, nil
+}

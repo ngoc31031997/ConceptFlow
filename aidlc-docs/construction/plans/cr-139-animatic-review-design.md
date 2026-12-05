@@ -80,8 +80,8 @@ animatic-review.json
 ## 6. Giọng tạm (dùng giọng bước 6)
 
 1. Từ motion-spec đã ghim, máy lấy danh sách câu theo thứ tự: mọi `script_refs` của các shot.
-2. visual-service hỏi authoring `POST /internal/v1/authoring/{id}/voice-lines/ensure` `{script_version, line_ids}` (**route mới**): với mỗi câu, so file giọng hiện có với chữ của câu ở bản kịch bản đó và giọng của dự án (`audioIsCurrent`). Câu chưa có / khác chữ / khác giọng / hỏng → đặt `pending` và gọi orchestrator `draft-voice` như bước 6. Trả `{voice_id, lines:[{line_id, state, audio_path, duration_seconds, error}]}`.
-3. Ô input "voiceover-temp.wav": `đủ N/N câu` / `đang đọc k/N` / `thiếu k câu` (`state` ≠ `ready`). "Dựng animatic" bị chặn (`voice_not_ready`) khi còn câu chưa `ready`.
+2. Nút "Tạo lại giọng tạm" / lần đầu vào màn: visual-service hỏi authoring `POST /internal/v1/authoring/{id}/voice-lines/ensure` `{script_version, line_ids, force, report_only}` (**route mới**): với mỗi câu, so file giọng hiện có với chữ của câu ở bản kịch bản đó và giọng của dự án (`audioIsCurrent`). Câu chưa có / khác chữ / khác giọng / hỏng → đặt `pending` và gọi orchestrator `draft-voice` như bước 6. Trả `{voice_id, lines:[{line_id, state, audio_path, duration_seconds, error}]}`.
+3. Ô input "voiceover-temp.wav": `đủ N/N câu` / `đang đọc k/N` / `thiếu k câu` (`state` ≠ `ready`). Màn hình đọc trạng thái này bằng `ensure` với `report_only` (không gửi lệnh đọc khi chỉ mở màn). "Dựng animatic" bị chặn (`voice_not_ready`) khi còn câu chưa `ready`.
 4. "Tạo lại giọng tạm" (modal xác nhận, mockup): gọi `ensure` với `{force:true}` → đọc lại mọi câu (cache tts vẫn dùng lại file cũ nếu chữ và giọng không đổi, ADR-0040). Đổi giọng ở bước 6 làm `audioIsCurrent` sai → câu tự về `pending` ở lần `ensure` sau.
 
 **Giới hạn đã biết:** `voice_lines` giữ một bản đọc mỗi câu (theo mã câu). Nếu Creator mở khoá bước 7 và sửa chữ câu, lần `ensure` ở bước 14 (vẫn ghim bản chốt cũ) sẽ đọc lại chữ cũ, và bước 6 thấy câu đó "chưa có giọng". Chuyện này chỉ xảy ra khi kịch bản đang mở khoá; khi kịch bản chốt lại, motion-spec báo input đổi và cả chuỗi theo bản mới.
@@ -105,7 +105,7 @@ orchestrator ─ POST /internal/v1/visual/{id}/animatic/builds/{n}/result ─▶
 - Shot theo thứ tự motion-spec; `start_seconds(k)` = tổng `duration_seconds` các shot trước. Tổng = `timing.total_duration_seconds`.
 - Mỗi shot là khung tĩnh `frame_path` (file thật của storyboard trên `/shared`), giữ `duration_seconds`. Không có khung (shot chưa vẽ) → không dựng, `frames_missing`.
 - Chuyển cảnh `cut` = nối thẳng; `fade`/`dissolve` dài `d` = hoà hình giữa hai khung, căn **giữa** ranh giới (bắt đầu ở `start(k+1) − d/2`), nên tổng thời lượng không đổi.
-- Giọng: trong mỗi shot, câu thứ nhất bắt đầu ở `start(shot) + sync_point_seconds` nếu câu có trong `narration_sync`, nếu không ở ngay sau câu trước (câu đầu shot không có mốc: ở `start(shot)`). Câu có mốc nhưng mốc sớm hơn lúc câu trước đọc xong vẫn đặt đúng mốc (chồng tiếng) và máy kiểm cảnh báo `AR-VOICE-OVERLAP`.
+- Giọng: câu theo thứ tự `script_refs` của các shot, mỗi câu một lần (câu thuộc hai shot đặt ở shot đầu). Câu có trong `narration_sync` của shot bắt đầu ở `start(shot) + sync_point_seconds`; câu không có mốc bắt đầu khi câu trước đọc xong, nhưng không sớm hơn `start(shot)`. Câu có mốc sớm hơn lúc câu trước đọc xong vẫn đặt đúng mốc (chồng tiếng) và máy kiểm cảnh báo `AR-VOICE-OVERLAP`. Câu rơi sau khi animatic hết → không dựng (`400`, nêu câu).
 - Chữ đè lên hình: `shot_id` và mã câu đang đọc ở góc dưới trái (để ghi vấn đề theo shot khi xem).
 - Thông số: cao 480 px, rộng theo tỉ lệ khung (chẵn), 30 fps, h264 + aac; giọng tạm ra wav 48 kHz mono. Đây là bản xem nhịp, không phải bản cuối (pipeline §15 "Lưu ý").
 
@@ -117,7 +117,7 @@ Dựng đang chạy quá 10 phút không có kết quả → coi là hỏng ở 
 
 **`animatic_review_versions`** (theo ADR-0060, như `motion_spec_versions`): `project_id, version, status draft|locked, doc JSONB, input_refs JSONB, next_issue_seq, revision, note, created_at, updated_at, locked_at, locked_by`. Chỉ mục duy nhất một phần một bản nháp mỗi dự án. Cột `project_visual.animatic_review_model`.
 
-**`animatic_builds`** (worker cập nhật từng dòng): `project_id, build_no, status pending|running|ready|failed, plan JSONB, input_refs JSONB (motion_spec, storyboard, script, voice_hash), animatic_path, voiceover_temp_path, duration_seconds, error, requested_at, finished_at`. Khoá `(project_id, build_no)`. `voice_hash` = hash của (`line_id`, `audio_path`) các câu dùng trong bản dựng — đổi giọng hay đọc lại câu là đổi hash.
+**`animatic_builds`** (worker cập nhật từng dòng): `project_id, build_no, status pending|running|ready|failed, plan JSONB, input_refs JSONB (motion_spec, storyboard, script, voice_hash, voice_id), animatic_path, voiceover_temp_path, duration_seconds, error, requested_at, finished_at`. Khoá `(project_id, build_no)`. `voice_hash` = hash của (`line_id`, `audio_path`) các câu dùng trong bản dựng — đổi giọng hay đọc lại câu là đổi hash.
 
 Xoá dự án xoá mọi dòng của hai bảng; file trong `/shared/{id}/animatic/` đi theo thư mục dự án (ADR-0041).
 
@@ -126,7 +126,7 @@ Xoá dự án xoá mọi dòng của hai bảng; file trong `/shared/{id}/animat
 - Vai `animatic_review`, bước kênh **`visual_animatic`** (mới), qua `/v1/projects/{id}/visual/ai-runs` ([`ai-runs-v1.md`](../../../docs/contracts/ai-runs-v1.md)). Seed prompt ở authoring-service (§T3: nháp cho Creator duyệt trước khi sửa seed).
 - AI **không xem video**. Nó đọc: shot theo thứ tự (mô tả storyboard, thời lượng, chuyển cảnh, hành động, `start/end_state`), chữ từng câu và lúc câu được đọc trong bản dựng (từ kế hoạch dựng + `duration_seconds` thật của file giọng), `target_duration_seconds`, ngôn ngữ hình (nhịp), vấn đề đang có (để không lặp), ghi chú của Creator.
 - Reply: `{"summary": "...", "issues":[{severity, category, shot_ids, description, recommended_action, fix_step}]}`. Khoá lạ, giá trị ngoài danh sách, `shot_ids` rỗng → `502`, không ghi. `shot_ids` không có trong motion-spec → giữ lại, máy kiểm báo `AR-SHOT-REF`.
-- Xem trước (modal "Xem đề xuất của AI"): danh sách đề xuất có ô chọn + summary mới. Áp dụng chỉ thêm vấn đề được chọn (cấp `ANI-nnn`, `source: ai`, `status: open`) và thay `summary` nếu Creator chọn; không sửa hay xoá vấn đề cũ. Bản nháp đã đổi sau xem trước → `409 draft_changed_since_preview`.
+- Xem trước (modal "Xem đề xuất của AI"): danh sách đề xuất có ô chọn + summary mới; đề xuất trỏ shot không có được đánh dấu (`unknown_shots`). Áp dụng thêm mọi vấn đề trong câu trả lời (cấp `ANI-nnn`, `source: ai`, `status: open`) và thay `summary`; không sửa hay xoá vấn đề cũ. Ô chọn làm ở giao diện: bỏ mục không chọn (và giữ summary cũ nếu Creator không chọn summary mới) bằng cách gửi lại câu trả lời đã lọc qua `/visual/ai-runs/{rid}/reply` rồi mới áp dụng; API lượt chạy không đổi. Bản nháp đã đổi sau xem trước → `409 draft_changed_since_preview`.
 - Chỉ chạy khi có bản dựng `ready` khớp input (không `AR-STALE`), vì AI đọc thời điểm câu của bản dựng.
 
 ## 10. Máy kiểm (tất định)
