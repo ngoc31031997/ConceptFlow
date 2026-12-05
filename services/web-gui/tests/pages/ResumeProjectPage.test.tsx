@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { ResumeProjectPage } from "../../src/pages/ResumeProjectPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
 import type { Project } from "../../src/types";
+
+function ComingAt() {
+  return <p>bước {useParams().n}</p>;
+}
 
 function researchState(resolved: boolean) {
   vi.spyOn(apiClient, "getResearch").mockResolvedValue({ gate: { resolved } } as unknown as apiClient.ResearchState);
@@ -15,7 +19,7 @@ function storyState(status: string) {
   vi.spyOn(apiClient, "getStory").mockResolvedValue({ status } as unknown as apiClient.StoryState);
 }
 
-function renderResume(flowStep: number) {
+function renderResume(flowStep: number, search = "") {
   const project = {
     project_id: "p1", status: "draft", voice_language: "vi", scenes: [], render_engine: "remotion", flow_step: flowStep,
   } as unknown as Project;
@@ -23,7 +27,7 @@ function renderResume(flowStep: number) {
   vi.spyOn(apiClient, "getAuthoringState").mockResolvedValue({ mode: "manual", topic: "t", story: "s", storyboard: "{}", code: "" });
   return render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={["/projects/p1/resume"]}>
+      <MemoryRouter initialEntries={[`/projects/p1/resume${search}`]}>
         <ProjectDraftProvider>
           <Routes>
             <Route path="/projects/:id/resume" element={<ResumeProjectPage />} />
@@ -33,8 +37,7 @@ function renderResume(flowStep: number) {
             <Route path="/projects/:id/beats" element={<p>màn beat sheet</p>} />
             <Route path="/projects/:id/script" element={<p>màn kịch bản</p>} />
             <Route path="/create/script/storyboard" element={<p>màn visual</p>} />
-            <Route path="/create/script/illustrations" element={<p>màn hình minh hoạ</p>} />
-            <Route path="/create/script/code" element={<p>màn code</p>} />
+            <Route path="/projects/:id/coming/:n" element={<ComingAt />} />
           </Routes>
         </ProjectDraftProvider>
       </MemoryRouter>
@@ -42,18 +45,20 @@ function renderResume(flowStep: number) {
   );
 }
 
-// A draft standing at Code (6) must reopen on Code, not on Hình minh hoạ.
 describe("ResumeProjectPage mở lại đúng bước server báo", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("dự án ở bước 6 (Code) mở màn Code", async () => {
-    renderResume(6);
-    expect(await screen.findByText("màn code")).toBeInTheDocument();
+  it("dự án ở bước chạy 5-13 mở trang bước 13, không mở màn cũ", async () => {
+    for (const step of [5, 6, 10, 13]) {
+      renderResume(step);
+      expect(await screen.findByText("bước 13")).toBeInTheDocument();
+      cleanup();
+    }
   });
 
-  it("dự án ở bước 5 mở màn Hình minh hoạ", async () => {
-    renderResume(5);
-    expect(await screen.findByText("màn hình minh hoạ")).toBeInTheDocument();
+  it("liên kết ?step= sau storyboard cũng mở bước 13", async () => {
+    renderResume(4, "?step=6&view=1");
+    expect(await screen.findByText("bước 13")).toBeInTheDocument();
   });
 
   it("dự án ở bước 4 mở màn Visual", async () => {

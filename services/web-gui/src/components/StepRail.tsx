@@ -2,8 +2,10 @@ import {
   AUTO_STEPS,
   FLOW_VIEW,
   FLOW_VIEW_PHASES,
+  LAST_VIEWED_RUNNING_STEP,
   isBuilt,
   screenStatus,
+  viewOfProject,
   viewStepOf,
   type FlowViewStep,
   type StepStatus,
@@ -58,7 +60,7 @@ function Mark({ status, n }: { status: StepStatus; n: number }) {
 interface StepRailProps {
   /** Bước chạy mà màn đang mở hiển thị; trống ở màn của một bước không có bước chạy (xem `viewStep`). */
   currentStep?: number;
-  /** Số của bước trong 23 bước mà màn đang mở hiển thị, khi nó không có bước chạy phía sau. */
+  /** Số của bước trong 21 bước mà màn đang mở hiển thị, khi nó không có bước chạy phía sau. */
   viewStep?: number;
   /** Tên video hiển thị ở đầu menu ("Video mới" khi chưa có chủ đề). */
   title: string;
@@ -70,7 +72,7 @@ interface StepRailProps {
 }
 
 /**
- * The state of a step of the 23-step view from the running steps it shows:
+ * The state of a step of the 21-step view from the running steps it shows:
  * done when all are done, otherwise the state of the first one not done.
  */
 function viewStatus(view: FlowViewStep, status: (step: number) => StepStatus): StepStatus {
@@ -80,8 +82,8 @@ function viewStatus(view: FlowViewStep, status: (step: number) => StepStatus): S
 }
 
 /**
- * Menu dọc thứ hai, cạnh menu chính: "video này đang ở đâu trong luồng", 23
- * bước của luồng mục tiêu (ADR-0042), từ bước 1 (trước khi có project) tới lúc
+ * Menu dọc thứ hai, cạnh menu chính: "video này đang ở đâu trong luồng", 21
+ * bước của luồng (ADR-0059), từ bước 1 (trước khi có project) tới lúc
  * đăng.
  *
  * Đầu menu là tên video và số bước đã xong. Bên dưới là bốn nhóm, mỗi nhóm có
@@ -96,6 +98,9 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
   const nav = useStepNav(currentStep, { preview, webScreen: !currentStep && !!viewStep });
   const flow = useProjectFlow();
   const viewing = viewStep ?? (currentStep ? viewStepOf(currentStep)?.n : undefined);
+  // A project past the storyboard stands at the first step with no screen: no
+  // step shows its running step, so the rail marks that step as "here".
+  const here = nav.hasProject ? viewOfProject(flow.flowStep)?.n : undefined;
   const statusOf = (view: FlowViewStep): StepStatus =>
     view.screen ? (nav.hasProject ? screenStatus(view, flow.flowStep, flow) : "pending") : viewStatus(view, nav.status);
   const doneCount = FLOW_VIEW.filter((v) => isBuilt(v) && statusOf(v) === "done").length;
@@ -151,10 +156,11 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                   const ownScreen = !!view.screen;
                   const status = statusOf(view);
                   const isViewing = view.n === viewing;
+                  const isHere = view.n === here && flow.flowStep > LAST_VIEWED_RUNNING_STEP;
                   const target = view.server[0];
                   const auto = !ownScreen && !coming && view.server.every((step) => AUTO_STEPS.has(step));
                   const hint = coming
-                    ? `${view.n}. ${view.label} · sắp có, chưa phát triển`
+                    ? `${view.n}. ${view.label} · sắp có, chưa phát triển${isHere ? " · video đang ở đây" : ""}`
                     : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}`;
                   // A step opens only once the one before it is done or skipped. A step
                   // with a screen of its own, and one not developed yet, open without a
@@ -173,6 +179,7 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                           styles.item,
                           styles[`s_${status}`],
                           isViewing ? styles.viewing : "",
+                          isHere && !isViewing ? styles.here : "",
                           coming ? styles.coming : "",
                         ]
                           .filter(Boolean)
@@ -183,6 +190,7 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                         title={hint}
                         data-testid={`rail-step-${view.n}`}
                         data-status={coming ? "coming" : status}
+                        data-here={isHere ? "true" : undefined}
                         data-reached={ownScreen ? nav.hasProject : !coming && nav.isReached(target)}
                       >
                         <span className={styles.mark}>

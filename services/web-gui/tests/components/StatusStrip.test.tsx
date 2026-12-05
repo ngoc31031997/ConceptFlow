@@ -56,7 +56,7 @@ describe("StatusStrip", () => {
     await waitFor(() => expect(screen.getByTestId("strip-pill")).toHaveTextContent("Đang chạy"));
     expect(screen.getByTestId("status-strip")).toHaveTextContent("Render");
     fireEvent.click(screen.getByTestId("strip-goto"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/render");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/13");
   });
 
   it("cancels only after the Creator confirms, and says what is kept", async () => {

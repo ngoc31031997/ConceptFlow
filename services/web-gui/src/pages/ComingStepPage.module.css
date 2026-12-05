@@ -10,3 +10,8 @@
 .actions {
   margin-top: var(--space-sm);
 }
+
+.output {
+  margin: 0 0 var(--space-sm);
+  font-size: 13.5px;
+}

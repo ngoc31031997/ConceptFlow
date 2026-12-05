@@ -177,6 +177,12 @@
   font-weight: 700;
 }
 
+/* Where a project past the storyboard stands: the step is not the one open, but it is where the video is. */
+.item.here {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
 .mark {
   width: 24px;
   height: 24px;

@@ -1,5 +1,6 @@
 /**
- * The 13-step production flow, as the Creator sees it. The server decides where
+ * The 13 running steps of the production flow. The Creator sees them through
+ * the 21-step view below (FLOW_VIEW). The server decides where
  * a project stands (`flow_step` + `run_state` on GET /v1/projects/:id, derived
  * by domain.FlowStateFor); this file only names the steps, says which screen
  * shows each, and whether the inputs behind a screen may still be edited.
@@ -72,10 +73,10 @@ export const FLOW_VIEW_PHASES = [
 ] as const satisfies readonly { name: string; tone: PhaseTone }[];
 
 /**
- * One step of the 23-step flow the Creator sees (ADR-0042, the mockup). The
+ * One step of the 21-step flow the Creator sees (ADR-0059, the mockup). The
  * project still runs the 13 steps above; `server` lists which of them this
- * step shows, and is empty for a step not built yet. Render (17) shows both
- * the voice and the render, which run as one stretch after Review.
+ * step shows, and is empty for a step with a screen of its own or not built
+ * yet. Running steps 5-13 (illustrations to publish) have no step here.
  */
 export interface FlowViewStep {
   n: number;
@@ -94,8 +95,8 @@ export interface FlowViewStep {
    * is not one of the 13 steps the server derives a project's position from).
    */
   screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard";
-  /** The step's screen was taken out and comes back in a later version: it shows the "not developed" page. */
-  comingSoon?: boolean;
+  /** The JSON file the step produces; the "not developed" page names it. */
+  output?: string;
   /** What the step holds, in a few words, for the flow map. */
   note: string;
 }
@@ -113,44 +114,80 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 10, phase: 1, label: "Chuỗi hình", gate: true, server: [], screen: "visual-sequence", note: "Vai trò trong mạch, nhịp, chuyển cảnh và motif của từng đơn vị hình" },
   { n: 11, phase: 1, label: "Storyboard", gate: true, server: [4], screen: "storyboard", note: "Cảnh, shot, lời đọc, hình trên màn" },
   { n: 12, phase: 1, label: "Thiết kế tài nguyên", gate: true, server: [], note: "Nhân vật, vật thể, bối cảnh dùng chung cả video" },
-  { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], note: "Chuyển động và chuyển cảnh của từng shot" },
-  { n: 14, phase: 1, label: "Animatic và duyệt", gate: true, server: [], note: "Khung tĩnh và giọng, chốt nhịp" },
-  { n: 15, phase: 2, label: "Hình minh hoạ", server: [5], comingSoon: true, note: "Hình riêng của từng shot" },
-  { n: 16, phase: 2, label: "Code", server: [6], comingSoon: true, note: "Code Remotion theo cảnh, tự kiểm lỗi" },
-  { n: 17, phase: 2, label: "Validate", server: [7], note: "Kiểm code và luật" },
-  { n: 18, phase: 2, label: "Review", gate: true, server: [8], note: "Nhìn lại, bắt đầu tạo video" },
-  { n: 19, phase: 3, label: "Render từng cảnh", server: [9, 10], note: "Giọng đọc rồi render từng cảnh, tự chạy" },
-  { n: 20, phase: 3, label: "Dựng", server: [], note: "Ghi chú theo mốc, làm lại một cảnh" },
-  { n: 21, phase: 3, label: "Merge + QC", server: [11], note: "Ghép, âm lượng, QC" },
-  { n: 22, phase: 3, label: "Kết quả", server: [12], note: "Xem, tải, làm Shorts" },
-  { n: 23, phase: 3, label: "Publish", server: [13], note: "Đăng YouTube" },
+  { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
+  { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
+  { n: 15, phase: 2, label: "Sản xuất hình", server: [], output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
+  { n: 16, phase: 2, label: "Sản xuất animation", server: [], output: "animation-production.json", note: "Từng shot: code cảnh Remotion, tự kiểm, preview, render" },
+  { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
+  { n: 18, phase: 2, label: "Dựng & compositing", server: [], output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
+  { n: 19, phase: 3, label: "Âm thanh & mix", server: [], output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
+  { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
+  { n: 21, phase: 3, label: "Xuất & bàn giao", gate: true, server: [], output: "delivery-manifest.json", note: "Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata, giấy phép và thông tin bàn giao" },
 ];
 
-/** The step of the 23-step flow that shows running step `step`, if any. */
+/**
+ * The step of the 21-step flow that shows running step `step`, if any. Running
+ * steps 5-13 show in no step, so callers must handle `undefined`; a project
+ * standing at one of them is placed with `viewOfProject`.
+ */
 export function viewStepOf(step: number): FlowViewStep | undefined {
   return FLOW_VIEW.find((v) => v.server.includes(step));
 }
 
-/** The number, in the 23-step flow, of the research step. */
+/** The last running step that a step of the 21-step flow shows (the storyboard). */
+export const LAST_VIEWED_RUNNING_STEP = 4;
+
+/** The number of the first step of the 21-step flow with no screen, where a project past the storyboard stands. */
+export const VIEW_FIRST_COMING = 13;
+
+/** The highest step number a saved link to a step page may carry. */
+export const LINKED_VIEW_STEP_MAX = 23;
+
+/**
+ * The step of the 21-step flow where a project at running step `flowStep`
+ * stands: the step that shows it, or, for a project at running step 5-13 (no
+ * step shows those), the first step after the storyboard that has no screen.
+ * Undefined for a position outside the 13 running steps (0, or a stale number).
+ */
+export function viewOfProject(flowStep: number): FlowViewStep | undefined {
+  if (flowStep > LAST_VIEWED_RUNNING_STEP && flowStep <= FLOW_LABELS.length) {
+    return FLOW_VIEW.find((v) => v.n === VIEW_FIRST_COMING);
+  }
+  return viewStepOf(flowStep);
+}
+
+/**
+ * Where a project's current step opens, for a link that no longer has a screen
+ * of its own: the not-developed page of the step the project stands at when
+ * it is past the storyboard, otherwise the resume page that picks the right
+ * screen; home when there is no project.
+ */
+export function currentStepRoute(flowStep: number, projectId: string): string {
+  if (!projectId) return "/";
+  if (flowStep > LAST_VIEWED_RUNNING_STEP) return comingRoute(VIEW_FIRST_COMING, projectId);
+  return `/projects/${projectId}/resume`;
+}
+
+/** The number, in the 21-step flow, of the research step. */
 export const VIEW_RESEARCH = 3;
 
-/** The number, in the 23-step flow, of the story step. */
+/** The number, in the 21-step flow, of the story step. */
 export const VIEW_STORY = 4;
 
-/** The number, in the 23-step flow, of the beat sheet step. */
+/** The number, in the 21-step flow, of the beat sheet step. */
 export const VIEW_BEATS = 5;
 
 /** Whether the app has a screen for the step: a running step behind it, or a screen of its own. */
 export function isBuilt(view: FlowViewStep): boolean {
-  return !view.comingSoon && (view.server.length > 0 || !!view.screen);
+  return view.server.length > 0 || !!view.screen;
 }
 
-/** The screen that tells the Creator step `n` of the 23-step flow is not developed yet. */
+/** The screen that tells the Creator step `n` of the 21-step flow is not developed yet. */
 export function comingRoute(n: number, projectId: string): string {
   return projectId ? `/projects/${projectId}/coming/${n}` : `/create/coming/${n}`;
 }
 
-/** The screen of a step of the 23-step flow that has one of its own (not a running step's). */
+/** The screen of a step of the 21-step flow that has one of its own (not a running step's). */
 export function screenRoute(view: FlowViewStep, projectId: string): string {
   return `/projects/${projectId}/${view.screen}`;
 }
@@ -219,22 +256,22 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
   }
 }
 
-/** The number, in the 23-step flow, of the script step. */
+/** The number, in the 21-step flow, of the script step. */
 export const VIEW_SCRIPT = 6;
 
-/** The number, in the 23-step flow, of the lock step. */
+/** The number, in the 21-step flow, of the lock step. */
 export const VIEW_LOCK = 7;
 
-/** The number, in the 23-step flow, of the visual concept step. */
+/** The number, in the 21-step flow, of the visual concept step. */
 export const VIEW_VISUAL_CONCEPT = 8;
 
-/** The number, in the 23-step flow, of the visual plan step. */
+/** The number, in the 21-step flow, of the visual plan step. */
 export const VIEW_VISUAL_PLAN = 9;
 
-/** The number, in the 23-step flow, of the visual sequence step. */
+/** The number, in the 21-step flow, of the visual sequence step. */
 export const VIEW_VISUAL_SEQUENCE = 10;
 
-/** The number, in the 23-step flow, of the storyboard step. */
+/** The number, in the 21-step flow, of the storyboard step. */
 export const VIEW_STORYBOARD = 11;
 
 /** The screen of the storyboard step. */
@@ -272,7 +309,7 @@ export function beatsRoute(projectId: string): string {
   return `/projects/${projectId}/beats`;
 }
 
-/** The phase that holds step `n` of the 23-step flow, or null for a number outside it. */
+/** The phase that holds step `n` of the 21-step flow, or null for a number outside it. */
 export function phaseOfView(n: number): FlowPhase | null {
   const view = FLOW_VIEW.find((v) => v.n === n);
   if (!view) return null;
@@ -281,23 +318,23 @@ export function phaseOfView(n: number): FlowPhase | null {
 }
 
 /**
- * "Bước 9 — Storyboard": a step named with its number in the 23-step flow,
+ * "Bước 9 — Storyboard": a step named with its number in the 21-step flow,
  * for text that stands alone (the AI chain's progress, the video list). A
  * screen's own title is just the name (flowStepName): the line above it
- * already says "<nhóm> · Bước n/23". Both use the step rail's names.
+ * already says "<nhóm> · Bước n/21". Both use the step rail's names.
  */
 export function flowTitle(step: number): string {
   // A step outside the flow (a stale or hand-edited ?step=) keeps its number
   // rather than printing "undefined".
   if (!Number.isInteger(step)) return "Bước";
-  const view = viewStepOf(step);
+  const view = viewOfProject(step);
   return view ? `Bước ${view.n} — ${view.label}` : `Bước ${step}`;
 }
 
 /** "Storyboard": the name a screen of running step `step` carries as its title. */
 export function flowStepName(step: number): string {
   const view = viewStepOf(step);
-  return view ? (view.title ?? view.label) : `Bước ${step}`;
+  return view ? (view.title ?? view.label) : (FLOW_LABELS[step - 1] ?? `Bước ${step}`);
 }
 
 /**
@@ -310,19 +347,21 @@ export function eventStepLabel(event: { flow_step: number; step_label: string })
 
 export type RunState = "idle" | "running" | "failed" | "done";
 
-/** Screen that shows a step of an existing project. `view` = opened only to look. */
-export function flowRoute(step: number, projectId: string, opts: { view?: boolean } = {}): string {
-  // `step` tells a view-only screen which of its steps was asked for (validate
-  // and review share a screen; so do TTS/render/merge).
-  const q = opts.view ? `?view=1&step=${step}` : "";
-  if (step <= FLOW_CODE) return `/projects/${projectId}/resume?step=${step}&view=1`;
-  if (step === FLOW_VALIDATE || step === FLOW_REVIEW) return `/projects/${projectId}/validate${q}`;
-  if (step >= FLOW_TTS && step < FLOW_RESULT) return `/projects/${projectId}/render${q}`;
-  if (step === FLOW_RESULT) return `/projects/${projectId}/result`;
-  return `/projects/${projectId}/publish`;
+/**
+ * Screen that shows a running step of an existing project. Steps 1-4 open
+ * through the resume page; a running step past the storyboard has no screen in
+ * the flow, so it opens the step the project stands at. Always opened only to look.
+ */
+export function flowRoute(step: number, projectId: string): string {
+  if (step > LAST_VIEWED_RUNNING_STEP) return comingRoute(VIEW_FIRST_COMING, projectId);
+  return `/projects/${projectId}/resume?step=${step}&view=1`;
 }
 
-/** Wizard route for authoring steps 1-6 (the screens that hold a draft). */
+/**
+ * Wizard route for authoring steps 1-6 (the screens that hold a draft). Steps
+ * 5 and 6 have no wizard screen: both routes open the not-developed page of
+ * step 13, where a project past the storyboard stands.
+ */
 export function authoringRoute(step: number): string {
   if (step <= 1) return "/";
   if (step === 2) return "/create/script/brief";

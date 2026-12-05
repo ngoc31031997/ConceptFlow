@@ -353,7 +353,7 @@ describe("VisualSequenceStepPage", () => {
   it("is step 10 of the visual phase: inputs, motifs, run, flow strip and beats in that order", async () => {
     renderPage();
     expect(await screen.findByTestId("seq-head-card")).toBeInTheDocument();
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 10/23");
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 10/21");
     expect(screen.getByTestId("rail-step-10")).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("seq-input")).toHaveTextContent(
       "Kế hoạch hình v1 · 3 unit · Ngôn ngữ hình ảnh v1 · Kịch bản v2",

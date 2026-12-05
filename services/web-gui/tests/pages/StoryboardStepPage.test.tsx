@@ -317,7 +317,7 @@ describe("StoryboardStepPage", () => {
   it("is step 11: inputs, then four numbered sections top to bottom with their counts", async () => {
     renderPage();
     expect(await screen.findByTestId("sb-head-card")).toBeInTheDocument();
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 11/23");
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 11/21");
     expect(screen.getByTestId("rail-step-11")).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("sb-input")).toHaveTextContent("Chuỗi hình v1 · 4 unit");
     expect(screen.getByTestId("sb-input")).toHaveTextContent("Kit R12");

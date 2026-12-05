@@ -218,7 +218,7 @@ describe("VisualPlanStepPage", () => {
   it("is step 9 of the visual phase: inputs, coverage with filters, and units grouped by beat", async () => {
     renderPage();
     expect(await screen.findByTestId("plan-head-card")).toBeInTheDocument();
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 9/23");
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 9/21");
     expect(screen.getByTestId("rail-step-9")).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("plan-input")).toHaveTextContent("Kịch bản v2 · Ngôn ngữ hình ảnh v1");
     expect(screen.getByTestId("plan-head-count")).toHaveTextContent("1/3 unit đã duyệt · 2 vấn đề cần xử lý");

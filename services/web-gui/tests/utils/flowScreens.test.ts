@@ -48,7 +48,7 @@ describe("steps with a screen of their own", () => {
 
   it("leaves the steps nobody has built as not built", () => {
     const notBuilt = FLOW_VIEW.filter((v) => !isBuilt(v)).map((v) => v.n);
-    expect(notBuilt).toEqual([12, 13, 14, 15, 16, 20]);
+    expect(notBuilt).toEqual([12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   });
 
   it("addresses the research screen under its video and a not-developed step under a video or alone", () => {
@@ -112,11 +112,11 @@ describe("steps with a screen of their own", () => {
     expect(screenRoute(lock, "p1")).toBe("/projects/p1/lock");
   });
 
-  it("finds the phase of a step by its place in the 23 steps", () => {
+  it("finds the phase of a step by its place in the 21 steps", () => {
     expect(phaseOfView(3)?.name).toBe("Tiền kỳ · Nội dung");
     expect(phaseOfView(9)?.name).toBe("Tiền kỳ · Hình ảnh");
-    expect(phaseOfView(23)?.name).toBe("Hậu kỳ");
-    expect(phaseOfView(24)).toBeNull();
+    expect(phaseOfView(21)?.name).toBe("Hậu kỳ");
+    expect(phaseOfView(22)).toBeNull();
     // The running-step form still agrees with it.
     expect(phaseOf(3)).toEqual(phaseOfView(6));
   });
@@ -186,7 +186,6 @@ describe("the storyboard step", () => {
   it("is step 11 with a screen of its own, and keeps the running step it shows", () => {
     expect(board.label).toBe("Storyboard");
     expect(board.phase).toBe(1);
-    expect(board.comingSoon).toBeUndefined();
     expect(board.server).toEqual([4]);
     expect(isBuilt(board)).toBe(true);
     expect(screenRoute(board, "p1")).toBe("/projects/p1/storyboard");

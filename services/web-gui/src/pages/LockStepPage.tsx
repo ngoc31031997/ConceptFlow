@@ -49,7 +49,7 @@ function stripOf(s: ScriptLockState, running: boolean): StepStripProps {
 }
 
 /**
- * Step 7 of the 23-step flow: reviewing and locking the script. Three tabs: the
+ * Step 7 of the 21-step flow: reviewing and locking the script. Three tabs: the
  * review of the whole script (machine checks and the AI), the handoff note of
  * each beat with the shared glossary, and the package with the version history.
  * Locking freezes a version the steps after the script read.

@@ -58,7 +58,7 @@ function stripOf(s: VisualPlanState, running: boolean): StepStripProps {
 }
 
 /**
- * Step 9 of the 23-step flow: the visual plan. The AI turns each beat's lines
+ * Step 9 of the 21-step flow: the visual plan. The AI turns each beat's lines
  * into visual units (what the viewer must take away, how it is shown, how long
  * it is held); the Creator edits, splits, merges, answers the open questions,
  * approves, has the whole plan reviewed and locks a version the later visual

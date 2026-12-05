@@ -205,7 +205,7 @@ function stripOf(s: StoryboardState, running: boolean): StepStripProps {
 }
 
 /**
- * Step 11 of the 23-step flow: the storyboard. Reading the locked sequence, it lists
+ * Step 11 of the 21-step flow: the storyboard. Reading the locked sequence, it lists
  * the assets the video reuses (drawn once, approved one by one) and gives every
  * unit its shots, each with a frame drawn from the assets. The Creator has the AI
  * write them, edits, approves, has the whole storyboard reviewed and locks a

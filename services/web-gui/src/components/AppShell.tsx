@@ -8,7 +8,7 @@ import { useRecentProject } from "../hooks/useRecentProject";
 import { StepRail, readRailCollapsed, writeRailCollapsed } from "./StepRail";
 import { StatusStrip } from "./StatusStrip";
 import { ReadOnlyContext } from "../context/ReadOnlyContext";
-import { FLOW_STEP_PURPOSE, FLOW_VIEW, phaseOf, phaseOfView, readOnlyReason, viewStepOf } from "../utils/flow";
+import { FLOW_STEP_PURPOSE, FLOW_VIEW, phaseOf, phaseOfView, readOnlyReason, viewOfProject, viewStepOf } from "../utils/flow";
 import { ThemeToggle } from "./ThemeToggle";
 import { AccentPicker } from "./AccentPicker";
 import { ProjectErrorBadge } from "./ProjectErrorBadge";
@@ -25,7 +25,7 @@ interface AppShellProps {
   /** Bước trong flow 13 bước mà màn này đang hiển thị (1-13). */
   currentStep?: number;
   /**
-   * Số, trong 23 bước, của bước mà màn này hiển thị khi nó không có bước chạy
+   * Số, trong 21 bước, của bước mà màn này hiển thị khi nó không có bước chạy
    * phía sau (Nghiên cứu, hay màn "chưa phát triển"). Dùng thay `currentStep`.
    */
   viewStep?: number;
@@ -77,10 +77,11 @@ export function AppShell({ currentStep, viewStep, title, subtitle, wide, headerA
   const flow = useProjectFlow();
   const recent = useRecentProject(routeProjectId || draft.projectId);
   const recentName = recent ? recent.topic?.trim() || recent.project_id.slice(0, 8) : "";
-  // "Tiền kỳ · Nội dung · Ý tưởng": the phase and the step, not a bare "9/23".
+  // "Tiền kỳ · Nội dung · Ý tưởng": the phase and the step, not a bare "9/21".
   const recentStep = recent?.flow_step ?? 0;
-  const recentPhase = phaseOf(recentStep);
-  const recentWhere = recentPhase ? `${recentPhase.name} · ${viewStepOf(recentStep)?.label ?? ""}` : "";
+  const recentView = viewOfProject(recentStep);
+  const recentPhase = recentView ? phaseOfView(recentView.n) : null;
+  const recentWhere = recentPhase && recentView ? `${recentPhase.name} · ${recentView.label}` : "";
   const nav = useStepNav(currentStep, { preview, webScreen: !currentStep && !!viewStep });
   const [railCollapsed, setRailCollapsed] = useState<boolean>(readRailCollapsed);
   // Chỉ xem: server sẽ từ chối sửa, nên báo trước thay vì để gõ xong mới lỗi.

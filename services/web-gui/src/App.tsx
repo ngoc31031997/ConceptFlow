@@ -8,10 +8,6 @@ import { KeyboardShortcutsHelp } from "./components/KeyboardShortcutsHelp";
 import { ScriptStepPage } from "./pages/ScriptStepPage";
 import { ResumeProjectPage } from "./pages/ResumeProjectPage";
 import { CreativeBriefStepPage } from "./pages/CreativeBriefStepPage";
-import { ValidatePage } from "./pages/ValidatePage";
-import { RenderPage } from "./pages/RenderPage";
-import { ResultPage } from "./pages/ResultPage";
-import { PublishPage } from "./pages/PublishPage";
 import { OAuthCallbackPage } from "./pages/OAuthCallbackPage";
 import { VideoListPage } from "./pages/VideoListPage";
 import { MaterialSettingsPage } from "./pages/MaterialSettingsPage";
@@ -32,7 +28,8 @@ import { VisualConceptStepPage } from "./pages/VisualConceptStepPage";
 import { VisualPlanStepPage } from "./pages/VisualPlanStepPage";
 import { VisualSequenceStepPage } from "./pages/VisualSequenceStepPage";
 import { StoryboardStepPage } from "./pages/StoryboardStepPage";
-import { comingRoute } from "./utils/flow";
+import { CurrentStepRedirect } from "./components/CurrentStepRedirect";
+import { VIEW_FIRST_COMING, comingRoute } from "./utils/flow";
 
 /** A wizard address of a step the app does not have yet opens that step's "not developed" page. */
 function ComingWizardStep({ n }: { n: number }) {
@@ -78,8 +75,8 @@ export function App() {
                 each address opens the page of the step that is not developed yet. */}
             <Route path="/create/script/outline" element={<Navigate to="/create/script/brief" replace />} />
             <Route path="/create/script/storyboard" element={<ComingWizardStep n={11} />} />
-            <Route path="/create/script/illustrations" element={<ComingWizardStep n={15} />} />
-            <Route path="/create/script/code" element={<ComingWizardStep n={16} />} />
+            <Route path="/create/script/illustrations" element={<ComingWizardStep n={VIEW_FIRST_COMING} />} />
+            <Route path="/create/script/code" element={<ComingWizardStep n={VIEW_FIRST_COMING} />} />
             {/* Read-only preview of a step not reached yet. */}
             <Route path="/create/preview/:step" element={<StepPreviewPage />} />
             <Route path="/create/settings" element={<Navigate to="/create/script/brief" replace />} />
@@ -94,9 +91,9 @@ export function App() {
             <Route path="/settings/materials" element={<MaterialSettingsPage />} />
             <Route path="/settings/reference-styles" element={<ReferenceLibraryPage />} />
 
-            {/* Bước 4 (chạy thử + duyệt dàn ý) và bước 5 (sản xuất)
-                là hai màn riêng. Mỗi trang tự đẩy sang trang kia khi trạng
-                thái project không thuộc về nó (projectPath). */}
+            {/* Links to the former validate / render / result / publish screens, and to a
+                preview of a running step past the storyboard, open the step the project
+                stands at (CurrentStepRedirect); the screens themselves are not routed. */}
             <Route path="/projects/:id/preview/:step" element={<StepPreviewPage />} />
             <Route path="/projects/:id/research" element={<ResearchStepPage />} />
             <Route path="/projects/:id/story" element={<StoryStepPage />} />
@@ -110,10 +107,10 @@ export function App() {
             <Route path="/projects/:id/coming/:n" element={<ComingStepPage />} />
             <Route path="/create/coming/:n" element={<ComingStepPage />} />
             <Route path="/projects/:id/resume" element={<ResumeProjectPage />} />
-            <Route path="/projects/:id/validate" element={<ValidatePage />} />
-            <Route path="/projects/:id/render" element={<RenderPage />} />
-            <Route path="/projects/:id/result" element={<ResultPage />} />
-            <Route path="/projects/:id/publish" element={<PublishPage />} />
+            <Route path="/projects/:id/validate" element={<CurrentStepRedirect />} />
+            <Route path="/projects/:id/render" element={<CurrentStepRedirect />} />
+            <Route path="/projects/:id/result" element={<CurrentStepRedirect />} />
+            <Route path="/projects/:id/publish" element={<CurrentStepRedirect />} />
             <Route path="/oauth/youtube/callback" element={<OAuthCallbackPage />} />
             <Route path="/videos" element={<VideoListPage />} />
             <Route path="/journal" element={<JournalPage />} />

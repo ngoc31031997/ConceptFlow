@@ -64,7 +64,7 @@ function stripOf(s: VisualConceptState, running: boolean): StepStripProps {
 }
 
 /**
- * Step 8 of the 23-step flow: the visual concept. The AI writes eight parts
+ * Step 8 of the 21-step flow: the visual concept. The AI writes eight parts
  * (direction, colour, shape and light, how things are drawn, text, motion, what
  * not to use, feasibility) from the locked script and the reference
  * descriptions the Creator picked; the Creator edits, approves, has the whole

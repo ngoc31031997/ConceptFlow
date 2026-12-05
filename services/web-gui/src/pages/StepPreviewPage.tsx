@@ -9,8 +9,10 @@ import {
   FLOW_CONFIG,
   FLOW_LABELS,
   FLOW_STEP_PURPOSE,
+  LAST_VIEWED_RUNNING_STEP,
   flowStepName,
 } from "../utils/flow";
+import { CurrentStepRedirect } from "../components/CurrentStepRedirect";
 import { CreativeBriefStepPage } from "./CreativeBriefStepPage";
 import styles from "./StepPreviewPage.module.css";
 
@@ -30,7 +32,8 @@ export function StepPreviewPage() {
   const navigate = useNavigate();
   const flow = useProjectFlow();
   const nav = useStepNav(valid ? step : undefined, { preview: true });
-  const reached = valid && nav.hasProject && nav.isReached(step);
+  const pastStoryboard = valid && step > LAST_VIEWED_RUNNING_STEP;
+  const reached = valid && !pastStoryboard && nav.hasProject && nav.isReached(step);
 
   useEffect(() => {
     if (reached) nav.open(step);
@@ -39,6 +42,8 @@ export function StepPreviewPage() {
   }, [reached, step]);
 
   if (!valid) return <Navigate to="/" replace />;
+  // A running step past the storyboard has no screen in the flow: go to the step the project stands at.
+  if (pastStoryboard) return <CurrentStepRedirect />;
 
   const backToCurrent = () =>
     nav.hasProject && flow.flowStep ? nav.open(flow.flowStep) : navigate("/");

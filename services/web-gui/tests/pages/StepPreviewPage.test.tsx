@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { StepPreviewPage } from "../../src/pages/StepPreviewPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -58,39 +58,42 @@ describe("StepPreviewPage — xem trước bước chưa tới", () => {
     );
   });
 
-  it("nói rõ bước do máy tự chạy", () => {
-    renderPreview("/create/preview/10", null);
-    expect(screen.getByTestId("step-preview-auto")).toHaveTextContent("máy tự chạy");
+  it("chuyển bước chạy sau storyboard về bước hiện tại của project, không hiện màn cũ", async () => {
+    renderPreview("/projects/p1/preview/5", project({ flow_step: 4, run_state: "idle" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/resume"));
+    expect(screen.queryByTestId("step-preview-page")).not.toBeInTheDocument();
   });
 
-  it("bước Hình minh hoạ chưa tới chỉ là xem trước, không bị bỏ qua", async () => {
-    renderPreview("/projects/p1/preview/5", project({ flow_step: 4, run_state: "idle" }));
-    await waitFor(() =>
-      expect(screen.getByTestId("step-preview-notice")).toHaveTextContent("Chưa tới bước này"),
-    );
+  it("chuyển project đang ở bước chạy 5-13 về bước 13", async () => {
+    for (const step of [5, 9, 13]) {
+      cleanup();
+      renderPreview(
+        `/projects/p1/preview/${step}`,
+        project({ status: "rendering", flow_step: 10, run_state: "running" }),
+      );
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/13"));
+    }
+  });
+
+  it("chuyển về trang chủ khi chưa có project", async () => {
+    renderPreview("/create/preview/10", null);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/"));
+    expect(screen.queryByTestId("step-preview-page")).not.toBeInTheDocument();
   });
 
   it("“Về bước đang làm” mở bước hiện tại của project", async () => {
-    renderPreview(
-      "/projects/p1/preview/13",
-      project({ status: "rendering", flow_step: 10, run_state: "running" }),
-    );
+    renderPreview("/projects/p1/preview/4", project({ flow_step: 2, run_state: "idle" }));
     await waitFor(() =>
-      expect(screen.getByTestId("step-preview-back")).toHaveTextContent(
-        "Về bước đang làm: Render",
-      ),
+      expect(screen.getByTestId("step-preview-back")).toHaveTextContent("Về bước đang làm: Creative brief"),
     );
     fireEvent.click(screen.getByTestId("step-preview-back"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/render");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/resume?step=2&view=1");
   });
 
   it("chuyển sang màn thật khi project đã tới bước này", async () => {
-    renderPreview(
-      "/projects/p1/preview/9",
-      project({ status: "rendering", flow_step: 10, run_state: "running" }),
-    );
+    renderPreview("/projects/p1/preview/2", project({ flow_step: 3, run_state: "idle" }));
     await waitFor(() =>
-      expect(screen.getByTestId("where").textContent).toMatch(/^\/projects\/p1\/render/),
+      expect(screen.getByTestId("where").textContent).toMatch(/^\/projects\/p1\/resume/),
     );
   });
 

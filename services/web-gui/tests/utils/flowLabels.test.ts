@@ -5,6 +5,11 @@ import {
   FLOW_STEP_PURPOSE,
   FLOW_VIEW,
   FLOW_VIEW_PHASES,
+  currentStepRoute,
+  flowRoute,
+  isBuilt,
+  viewOfProject,
+  viewStepOf,
   flowStepName,
   flowTitle,
   phaseOf,
@@ -15,8 +20,9 @@ import { stepLabel } from "../../src/utils/pipelineLabels";
 describe("flowTitle", () => {
   it("names a step as the step rail does", () => {
     expect(flowTitle(4)).toBe("Bước 11 — Storyboard");
-    expect(flowTitle(FLOW_LABELS.length)).toBe("Bước 23 — Publish");
-    expect(flowTitle(12)).toBe("Bước 22 — Kết quả");
+    // Running steps 5-13 show in no step: the project stands at step 13.
+    expect(flowTitle(FLOW_LABELS.length)).toBe("Bước 13 — Thiết kế chuyển động");
+    expect(flowTitle(6)).toBe("Bước 13 — Thiết kế chuyển động");
   });
 
   it("gives a screen title the bare name, since the line above it carries the number", () => {
@@ -24,6 +30,7 @@ describe("flowTitle", () => {
     expect(flowStepName(1)).toBe("Ý tưởng ban đầu");
     expect(flowStepName(2)).toBe("Định hướng sáng tạo");
     expect(flowStepName(99)).toBe("Bước 99");
+    expect(flowStepName(6)).toBe("Code");
   });
 
   // A hand-edited or stale ?step= reaches flowTitle unchecked (RenderPage view mode).
@@ -43,22 +50,59 @@ describe("saga step labels under the flow titles", () => {
 });
 
 describe("phases of the flow", () => {
-  it("shows the 23 steps of the mockup in the four phases, numbered in order", () => {
+  it("shows the 21 steps of the film pipeline in the four phases, numbered in order", () => {
     expect(FLOW_VIEW_PHASES.map((p) => p.name)).toEqual(["Tiền kỳ · Nội dung", "Tiền kỳ · Hình ảnh", "Sản xuất", "Hậu kỳ"]);
-    expect(FLOW_VIEW.map((v) => v.n)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
+    expect(FLOW_VIEW.map((v) => v.n)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1));
     expect(FLOW_VIEW.map((v) => v.phase)).toEqual([...FLOW_VIEW.map((v) => v.phase)].sort((a, b) => a - b));
-    expect(FLOW_VIEW.filter((v) => v.phase === 0)).toHaveLength(7);
+    expect([0, 1, 2, 3].map((phase) => FLOW_VIEW.filter((v) => v.phase === phase).length)).toEqual([7, 7, 4, 3]);
+    expect(FLOW_VIEW).toHaveLength(21);
   });
 
   it("puts every running step under exactly one step of the view, in order", () => {
     const shown = FLOW_VIEW.flatMap((v) => [...v.server]);
-    expect(shown).toEqual(Array.from({ length: 13 }, (_, i) => i + 1));
-    expect(FLOW_VIEW.filter((v) => v.server.length === 0).map((v) => v.n)).toEqual([3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 20]);
+    expect(shown).toEqual([1, 2, 3, 4]);
+    expect(FLOW_VIEW.filter((v) => v.server.length === 0).map((v) => v.n)).toEqual([3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+  });
+
+  it("shows no step for running steps 5-13, and places a project there at step 13", () => {
+    for (let step = 5; step <= 13; step += 1) {
+      expect(viewStepOf(step)).toBeUndefined();
+      expect(phaseOf(step)).toBeNull();
+      expect(viewOfProject(step)?.n).toBe(13);
+    }
+    expect(viewStepOf(4)?.n).toBe(11);
+    expect(viewOfProject(4)?.n).toBe(11);
+    expect(viewOfProject(1)?.n).toBe(1);
+    expect(viewOfProject(0)).toBeUndefined();
+    expect(viewOfProject(99)).toBeUndefined();
+  });
+
+  it("names the JSON file each step past the asset design produces", () => {
+    expect(FLOW_VIEW.filter((v) => v.n >= 13).map((v) => v.output)).toEqual([
+      "motion-spec.json",
+      "animatic-review.json",
+      "asset-production.json",
+      "animation-production.json",
+      "shot-review.json",
+      "edit-manifest.json",
+      "sound-mix.json",
+      "final-qc.json",
+      "delivery-manifest.json",
+    ]);
+    expect(FLOW_VIEW.filter((v) => v.n >= 13).every((v) => v.note.length > 0 && !isBuilt(v))).toBe(true);
+  });
+
+  it("opens a running step past the storyboard on the step the project stands at, never an old screen", () => {
+    for (let step = 5; step <= 13; step += 1) expect(flowRoute(step, "p1")).toBe("/projects/p1/coming/13");
+    expect(flowRoute(4, "p1")).toBe("/projects/p1/resume?step=4&view=1");
+    expect(currentStepRoute(10, "p1")).toBe("/projects/p1/coming/13");
+    expect(currentStepRoute(3, "p1")).toBe("/projects/p1/resume");
+    expect(currentStepRoute(10, "")).toBe("/");
   });
 
   it("finds the phase of a step, and none for a step outside the flow", () => {
     expect(phaseOf(4)).toEqual({ index: 1, name: "Tiền kỳ · Hình ảnh", tone: "accent" });
-    expect(phaseOf(13)?.name).toBe("Hậu kỳ");
+    expect(phaseOf(13)).toBeNull();
     expect(phaseOf(0)).toBeNull();
     expect(phaseOf(14)).toBeNull();
   });
@@ -68,7 +112,7 @@ describe("phases of the flow", () => {
   });
 
   it("marks the steps the Creator approves", () => {
-    expect(FLOW_VIEW.filter((v) => v.gate).map((v) => v.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18]);
+    expect(FLOW_VIEW.filter((v) => v.gate).map((v) => v.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20, 21]);
   });
 });
 

@@ -5,7 +5,7 @@ import { getAuthoringState, getBeats, getProject, getResearch, getScript, getScr
 import { ProjectDraftDispatchContext, defaultSubtitleStyle } from "../context/ProjectDraftContext";
 import type { ProjectDraft } from "../context/ProjectDraftContext";
 import { projectPath } from "../utils/pipelineLabels";
-import { FLOW_CODE, FLOW_CONFIG, FLOW_STORY, authoringRoute, beatsRoute, lockRoute, scriptRoute, storyboardRoute, visualConceptRoute, visualPlanRoute, visualSequenceRoute } from "../utils/flow";
+import { FLOW_CONFIG, FLOW_STORY, LAST_VIEWED_RUNNING_STEP, authoringRoute, comingRoute, VIEW_FIRST_COMING, beatsRoute, lockRoute, scriptRoute, storyboardRoute, visualConceptRoute, visualPlanRoute, visualSequenceRoute } from "../utils/flow";
 import type { Project } from "../types";
 import type { AuthoringState } from "../api/client";
 import glass from "../styles/glass.module.css";
@@ -128,6 +128,12 @@ export function ResumeProjectPage() {
       try {
         const project = await getProject(id);
         if (cancelled) return;
+        // A project past the storyboard, or a link to a step past it, has no
+        // screen in the flow: open the step the project stands at.
+        if ((project.flow_step ?? 0) > LAST_VIEWED_RUNNING_STEP || stepParam > LAST_VIEWED_RUNNING_STEP) {
+          navigate(comingRoute(VIEW_FIRST_COMING, id), { replace: true });
+          return;
+        }
         if (project.status !== "draft" && !editAfterFailure && !viewOnly) {
           // projectPath("draft") sẽ trỏ lại đây, nên chỉ gọi khi đã qua draft.
           navigate(projectPath(id, project.status), { replace: true });
@@ -137,10 +143,9 @@ export function ResumeProjectPage() {
         if (cancelled) return;
         dispatch({ type: "LOAD_PROJECT", payload: draftFromServer(project, state) });
         // Đích lấy từ vị trí server suy ra (flow_step: bước xa nhất đang ở), không
-        // phải màn nào mở lần cuối. Với dự án đã qua bước Code (6) mà chưa chỉ
-        // định bước (sửa sau lỗi), mở màn Code — nơi có nội dung xa nhất.
+        // phải màn nào mở lần cuối.
         const flowStep = project.flow_step ?? FLOW_CONFIG;
-        const step = stepParam || Math.min(flowStep, FLOW_CODE);
+        const step = stepParam || flowStep;
         // Research (optional) sits between Config and the story but is not one
         // of the server's steps: a project that reached the story with the
         // research neither approved nor skipped is still at the research screen.

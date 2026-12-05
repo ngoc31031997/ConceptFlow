@@ -33,24 +33,24 @@ function renderAt(path: string, status: string, flowStep: number) {
   );
 }
 
-// Result and Publish must tell the rail their own step numbers, or it
-// highlights another step under "Bước 12 — Kết quả".
-describe("the rail highlights the step the title names on the output screens", () => {
+// Result and Publish are no longer a step of the 21-step flow: opened directly,
+// the rail marks no step as the one on screen and nothing prints "undefined".
+describe("the rail on the former output screens", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
   });
 
-  it("Kết quả is step 12", async () => {
-    renderAt("/projects/p1/result", "ready_to_publish", 12);
-    expect(await screen.findByTestId("rail-step-22")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Kết quả");
-  });
-
-  it("Đăng video is step 13", async () => {
-    renderAt("/projects/p1/publish", "published", 13);
-    expect(await screen.findByTestId("rail-step-23")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Publish");
-    expect(screen.queryByTestId("rail-step-24")).toBeNull();
+  it.each([
+    ["/projects/p1/result", "ready_to_publish", 12, "Kết quả"],
+    ["/projects/p1/publish", "published", 13, "Publish"],
+  ])("%s marks no step of the flow", async (path, status, flowStep, title) => {
+    renderAt(path, status, flowStep);
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(title);
+    expect(await screen.findByTestId("rail-step-21")).toBeInTheDocument();
+    expect(screen.queryByTestId("rail-step-22")).toBeNull();
+    for (let n = 1; n <= 21; n += 1) expect(screen.getByTestId(`rail-step-${n}`)).not.toHaveAttribute("aria-current");
+    expect(screen.queryByTestId("phase-line")).toBeNull();
+    expect(document.body).not.toHaveTextContent("undefined");
   });
 });

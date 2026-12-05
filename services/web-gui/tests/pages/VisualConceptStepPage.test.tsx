@@ -322,7 +322,7 @@ describe("VisualConceptStepPage", () => {
   it("is step 8 of the visual phase, with the head card, the references and the eight parts", async () => {
     renderPage();
     expect(await screen.findByTestId("concept-head-card")).toBeInTheDocument();
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 8/23");
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Hình ảnh · Bước 8/21");
     expect(screen.getByTestId("rail-step-8")).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("concept-head-count")).toHaveTextContent(
       "1/8 phần đã duyệt · 1 vấn đề cần xử lý",

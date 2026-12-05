@@ -29,7 +29,7 @@ function renderMap() {
 describe("FlowMapPage", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("shows the 23 steps in four phases, ◆ on the steps the Creator approves, “sắp có” on the ones not built", () => {
+  it("shows the 21 steps in four phases, ◆ on the steps the Creator approves, “sắp có” on the ones not built", () => {
     renderMap();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bản đồ luồng");
     const phases = screen.getAllByTestId("flow-map-phase");
@@ -39,11 +39,13 @@ describe("FlowMapPage", () => {
       "Sản xuất",
       "Hậu kỳ",
     ]);
-    for (let step = 1; step <= 23; step += 1) expect(screen.getByTestId(`flow-map-step-${step}`)).toBeInTheDocument();
+    for (let step = 1; step <= 21; step += 1) expect(screen.getByTestId(`flow-map-step-${step}`)).toBeInTheDocument();
     expect(screen.getByTestId("flow-map-step-11")).toHaveTextContent("◆ bạn duyệt");
-    expect(screen.getByTestId("flow-map-step-19")).toHaveTextContent("tự chạy");
     expect(screen.getByTestId("flow-map-step-2")).toHaveTextContent("◆ bạn duyệt");
     expect(screen.getByTestId("flow-map-step-15")).not.toHaveTextContent("◆");
+    expect(screen.getByTestId("flow-map-step-17")).toHaveTextContent("◆ bạn duyệt");
+    for (let step = 12; step <= 21; step += 1) expect(screen.getByTestId(`flow-map-step-${step}`)).toHaveTextContent("sắp có");
+    expect(screen.queryByTestId("flow-map-step-22")).not.toBeInTheDocument();
     expect(screen.getByTestId("flow-map-step-12")).toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-10")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-9")).not.toHaveTextContent("sắp có");
@@ -88,14 +90,18 @@ describe("FlowMapPage", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p9/research");
   });
 
-  it("opens a step's preview", () => {
+  it("opens a step's preview, and never an old screen from a step past the storyboard", () => {
+    renderMap();
+    fireEvent.click(screen.getByTestId("flow-map-step-11"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/create/preview/4");
+    cleanup();
     renderMap();
     fireEvent.click(screen.getByTestId("flow-map-step-15"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/create/preview/5");
+    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/15");
   });
 
   it("is in the main menu with how many steps it shows", () => {
     renderMap();
-    expect(screen.getByTestId("nav-flow-map")).toHaveTextContent("Bản đồ luồngxem cả 23 bước");
+    expect(screen.getByTestId("nav-flow-map")).toHaveTextContent("Bản đồ luồngxem cả 21 bước");
   });
 });

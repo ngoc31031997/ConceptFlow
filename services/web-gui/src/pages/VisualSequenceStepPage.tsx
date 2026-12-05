@@ -104,7 +104,7 @@ function stripOf(s: VisualSequenceState, running: boolean): StepStripProps {
 }
 
 /**
- * Step 10 of the 23-step flow: the visual sequence. Keeping the order of the
+ * Step 10 of the 21-step flow: the visual sequence. Keeping the order of the
  * locked visual plan, it gives every unit its purpose in the flow, its pacing,
  * the transition into it and the motifs it carries. The Creator sets and
  * approves the motifs, has the AI write the beats, edits, approves, has the

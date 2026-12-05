@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AppShell } from "../../src/components/AppShell";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -62,25 +62,35 @@ describe("StepRail — second-layer vertical menu", () => {
     window.localStorage.clear();
   });
 
-  it("lists the 23 steps of the four phases, each with its own state", async () => {
+  it("lists the 21 steps in four groups of 7, 7, 4 and 3, each with its own state", async () => {
     renderRail(rendering);
-    // Running steps 9 (voice) and 10 (render) both show as step 19.
-    await waitFor(() => expect(screen.getByTestId("rail-step-19")).toHaveAttribute("data-status", "running"));
+    // The project is past the storyboard: step 11 is done and step 13 is where it stands.
+    await waitFor(() => expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-status", "done"));
 
-    for (let i = 1; i <= 23; i += 1) expect(screen.getByTestId(`rail-step-${i}`)).toBeInTheDocument();
-    expect(screen.queryByTestId("rail-step-24")).not.toBeInTheDocument();
+    for (let i = 1; i <= 21; i += 1) expect(screen.getByTestId(`rail-step-${i}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("rail-step-22")).not.toBeInTheDocument();
+    for (const [phase, count] of [[1, 7], [2, 7], [3, 4], [4, 3]]) {
+      expect(within(screen.getByTestId(`rail-phase-${phase}`)).getAllByRole("button")).toHaveLength(count);
+    }
     const rail = within(screen.getByTestId("step-rail"));
     for (const phase of ["Tiền kỳ · Nội dung", "Tiền kỳ · Hình ảnh", "Sản xuất", "Hậu kỳ"]) expect(rail.getByText(phase)).toBeInTheDocument();
 
     expect(screen.getByTestId("rail-step-6")).toHaveAttribute("data-status", "done");
-    expect(screen.getByTestId("rail-step-21")).toHaveAttribute("data-status", "pending");
-    expect(screen.getByTestId("rail-step-22")).toHaveAttribute("data-status", "pending");
+    expect(screen.getByTestId("rail-step-13")).toHaveAttribute("data-here", "true");
+    expect(screen.getByTestId("rail-step-13")).toHaveAttribute("title", expect.stringContaining("video đang ở đây"));
+    expect(screen.getByTestId("rail-step-14")).not.toHaveAttribute("data-here");
+  });
+
+  it("does not mark a step as where the project is while it is still before the storyboard", async () => {
+    renderRail({ ...rendering, status: "draft", flow_step: 3, run_state: "idle" } as Project);
+    await waitFor(() => expect(screen.getByTestId("rail-step-2")).toHaveAttribute("data-status", "done"));
+    for (let i = 1; i <= 21; i += 1) expect(screen.getByTestId(`rail-step-${i}`)).not.toHaveAttribute("data-here");
   });
 
   it("shows the steps the app does not have yet as “sắp có”, and opens a page saying so", async () => {
     renderRail(rendering);
     await waitForStepRail();
-    for (const step of [12, 13, 14, 20]) {
+    for (const step of [12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) {
       const item = screen.getByTestId(`rail-step-${step}`);
       expect(item).toHaveAttribute("data-status", "coming");
       expect(item).toHaveTextContent("sắp có");
@@ -90,7 +100,7 @@ describe("StepRail — second-layer vertical menu", () => {
 
   it("opens the not-developed page of a step the app does not have", async () => {
     renderRailWithRoutes(rendering);
-    await waitFor(() => expect(screen.getByTestId("rail-step-19")).toHaveAttribute("data-status", "running"));
+    await waitFor(() => expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-status", "done"));
 
     fireEvent.click(screen.getByTestId("rail-step-12"));
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/12");
@@ -137,7 +147,7 @@ describe("StepRail — second-layer vertical menu", () => {
       </ThemeProvider>,
     );
     await waitFor(() => expect(screen.getByTestId("rail-step-3")).toHaveAttribute("aria-current", "step"));
-    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Nội dung · Bước 3/23");
+    expect(screen.getByTestId("phase-line")).toHaveTextContent("Tiền kỳ · Nội dung · Bước 3/21");
     // A step the project has already passed can be opened from here.
     await waitFor(() => expect(screen.getByTestId("rail-step-2")).not.toBeDisabled());
     expect(screen.getByTestId("rail-step-3")).toBeDisabled();
@@ -145,32 +155,33 @@ describe("StepRail — second-layer vertical menu", () => {
 
   it("counts the finished steps of each phase and of the video", async () => {
     renderRail(rendering, 10);
-    await waitFor(() => expect(screen.getByTestId("rail-phase-count-3")).toHaveTextContent("4/4"));
+    await waitFor(() => expect(screen.getByTestId("rail-phase-count-2")).toHaveTextContent("4/7"));
     expect(screen.getByTestId("rail-phase-count-1")).toHaveTextContent("7/7");
-    expect(screen.getByTestId("rail-phase-count-2")).toHaveTextContent("4/7");
-    expect(screen.getByTestId("rail-phase-count-4")).toHaveTextContent("0/5");
-    expect(screen.getByTestId("step-rail-meta")).toHaveTextContent("13/23 bước xong");
+    expect(screen.getByTestId("rail-phase-count-3")).toHaveTextContent("0/4");
+    expect(screen.getByTestId("rail-phase-count-4")).toHaveTextContent("0/3");
+    expect(screen.getByTestId("step-rail-meta")).toHaveTextContent("11/21 bước xong");
   });
 
   it("marks the built steps where the Creator approves with ◆", async () => {
     renderRail(rendering);
     await waitForStepRail();
-    for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 11, 18]) expect(screen.getByTestId(`rail-gate-${step}`)).toHaveTextContent("◆");
-    for (const step of [15, 16, 17, 19, 21, 22, 23]) {
-      expect(screen.queryByTestId(`rail-gate-${step}`)).not.toBeInTheDocument();
-    }
+    for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 11]) expect(screen.getByTestId(`rail-gate-${step}`)).toHaveTextContent("◆");
+    // A step not built yet carries "sắp có" instead of the approval mark.
+    for (const step of [13, 14, 17, 20, 21]) expect(screen.queryByTestId(`rail-gate-${step}`)).not.toBeInTheDocument();
   });
 
   it("opens a built step only once the project has reached it", async () => {
     renderRail(rendering);
-    await waitFor(() => expect(screen.getByTestId("rail-step-19")).toHaveAttribute("data-reached", "true"));
-    for (const step of [2, 18, 19]) {
+    await waitFor(() => expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-reached", "true"));
+    for (const step of [1, 2, 6, 11]) {
       expect(screen.getByTestId(`rail-step-${step}`)).toHaveAttribute("data-reached", "true");
     }
-    for (const step of [21, 22, 23]) {
-      expect(screen.getByTestId(`rail-step-${step}`)).toHaveAttribute("data-reached", "false");
-      expect(screen.getByTestId(`rail-step-${step}`)).toBeDisabled();
-    }
+    // A project still at the script has not reached the storyboard.
+    cleanup();
+    renderRail({ ...rendering, status: "draft", flow_step: 3, run_state: "idle" } as Project);
+    await waitFor(() => expect(screen.getByTestId("rail-step-2")).toHaveAttribute("data-status", "done"));
+    expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-status", "pending");
+    expect(screen.getByTestId("rail-step-11")).toBeDisabled();
   });
 
   it("keeps the config step closed while the project is still at the idea step", async () => {
@@ -202,8 +213,11 @@ describe("StepRail — second-layer vertical menu", () => {
   });
 
   it("marks a cancelled and a failed step differently", async () => {
-    renderRail({ ...rendering, status: "failed_at_render_scenes", run_state: "cancelled" } as Project, 10);
-    await waitFor(() => expect(screen.getByTestId("rail-step-19")).toHaveAttribute("data-status", "cancelled"));
+    renderRail({ ...rendering, status: "draft", flow_step: 2, run_state: "cancelled" } as Project, 2);
+    await waitFor(() => expect(screen.getByTestId("rail-step-2")).toHaveAttribute("data-status", "cancelled"));
+    cleanup();
+    renderRail({ ...rendering, status: "draft", flow_step: 2, run_state: "failed" } as Project, 2);
+    await waitFor(() => expect(screen.getByTestId("rail-step-2")).toHaveAttribute("data-status", "failed"));
   });
 
   it("collapses to a strip and remembers it", async () => {
@@ -214,12 +228,12 @@ describe("StepRail — second-layer vertical menu", () => {
     expect(window.localStorage.getItem("conceptflow.stepRail.collapsed")).toBe("1");
     // Labels and phase headers go; every step's mark stays and still says what it is on hover.
     await waitFor(() =>
-      expect(screen.getByTestId("rail-step-19")).toHaveAttribute(
+      expect(screen.getByTestId("rail-step-11")).toHaveAttribute(
         "title",
-        expect.stringContaining("19. Render từng cảnh · Đang chạy · tự động"),
+        expect.stringContaining("11. Storyboard · Xong"),
       ),
     );
-    expect(within(screen.getByTestId("step-rail")).queryByText("Hậu kỳ")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("step-rail")).queryByText("Sản xuất")).not.toBeInTheDocument();
   });
 
   it("is there on step 1, before the server knows the project (a brand-new idea)", async () => {
