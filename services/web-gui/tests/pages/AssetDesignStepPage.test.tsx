@@ -234,6 +234,10 @@ describe("AssetDesignStepPage", () => {
     expect(await screen.findByTestId("ad-open11-AST-PRNG-001-list")).toHaveTextContent("Bỏ trạng thái ở 11.1");
     fireEvent.click(screen.getByTestId("ad-open11-AST-PRNG-001-shots"));
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/storyboard?focus=AST-PRNG-001&block=shots");
+    // The link carries the card's note, so step 11 says what to fix.
+    const fixes = new URLSearchParams(screen.getByTestId("where").textContent!.split("?")[1]).getAll("fix");
+    expect(fixes.some((f) => f.startsWith("Trạng thái không shot nào dùng: "))).toBe(true);
+    expect(new Set(fixes).size).toBe(fixes.length);
   });
 
   it("has no step-11 button for a code check rendering did not answer", async () => {

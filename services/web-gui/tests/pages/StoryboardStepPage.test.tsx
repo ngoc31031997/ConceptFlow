@@ -315,6 +315,25 @@ describe("StoryboardStepPage", () => {
     expect(screen.queryByTestId("sb-arrival")).toBeNull();
   });
 
+  it("lists what step 12 says to fix on the asset when the link carries notes", async () => {
+    state = baseState();
+    renderPage(
+      "/projects/p1/storyboard?focus=AST-HERO-001&block=list&fix=Ch%C6%B0a+c%C3%B3+lo%E1%BA%A1i+v%C3%A0+tr%E1%BA%A1ng+th%C3%A1i&fix=Shot+SH-001+c%E1%BA%A7n+tr%E1%BA%A1ng+th%C3%A1i+open",
+    );
+    const fixes = await screen.findByTestId("sb-arrival-fixes");
+    expect(fixes).toHaveTextContent("AST-HERO-001 CẦN SỬA:");
+    expect(fixes.querySelectorAll("li")).toHaveLength(2);
+    expect(fixes).toHaveTextContent("Chưa có loại và trạng thái");
+    expect(fixes).toHaveTextContent("Shot SH-001 cần trạng thái open");
+  });
+
+  it("shows no fix list when the link carries no note", async () => {
+    state = baseState();
+    renderPage("/projects/p1/storyboard?focus=AST-HERO-001&block=list");
+    await screen.findByTestId("sb-arrival");
+    expect(screen.queryByTestId("sb-arrival-fixes")).toBeNull();
+  });
+
   it("opens the shot a step-12 link names", async () => {
     state = baseState();
     renderPage("/projects/p1/storyboard?focus=AST-HERO-001&block=shots&shot=SH-001");

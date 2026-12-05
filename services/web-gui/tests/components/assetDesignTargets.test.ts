@@ -87,4 +87,17 @@ describe("cardTargets", () => {
     expect(notes).toHaveLength(2);
     expect(cardTargets(notes).map((t) => t.block)).toEqual(["list"]);
   });
+
+  it("carries to each place the notes of every problem fixed there, each note once", () => {
+    const a = asset({ findings: [finding("no_type_or_states")] });
+    const [list] = cardTargets(cardNotes(a));
+    expect(list.fixes).toEqual(["Chưa có loại và trạng thái", finding("no_type_or_states").text]);
+  });
+});
+
+describe("findingTargets notes", () => {
+  it("gives every place of a finding the finding's text", () => {
+    const f = finding("shot_state_missing", "SH-04");
+    expect(findingTargets(f, asset()).map((t) => t.fixes)).toEqual([[f.text], [f.text]]);
+  });
 });
