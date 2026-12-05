@@ -405,8 +405,11 @@ describe("VisualConceptStepPage", () => {
 
     fireEvent.click(screen.getByTestId("concept-finding-apply-f1"));
     await waitFor(() => expect(apply).toHaveBeenCalledWith("p1", "f1"));
+    // An applied fix lands on the part it changed; the review tab is one click away again.
+    expect(await screen.findByTestId("concept-unit-typography")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("concept-tab-review"));
 
-    fireEvent.click(screen.getByTestId("concept-accept-quick-m-terms"));
+    fireEvent.click(await screen.findByTestId("concept-accept-quick-m-terms"));
     await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "m-terms", ""));
 
     fireEvent.click(screen.getByTestId("concept-finding-open-f1"));

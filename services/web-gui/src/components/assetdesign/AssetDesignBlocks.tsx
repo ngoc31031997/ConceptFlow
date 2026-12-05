@@ -262,7 +262,7 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
         </ul>
       ) : (
         <div className={storyboardStyles.tableScroll}>
-          <table className={storyboardStyles.assetTable} data-testid="ad-findings">
+          <table className={`${storyboardStyles.assetTable} ${styles.findings}`} data-testid="ad-findings">
             <thead>
               <tr>
                 <th>Mức</th>

@@ -90,3 +90,19 @@
   align-items: center;
   justify-content: space-between;
 }
+
+/*
+ * The findings table reuses the step-11 asset table, which keeps every cell but the
+ * first on one line. Here the finding text wraps instead, so a long finding never
+ * pushes the fix buttons out of view; the level column stays narrow. The `table`
+ * element in the selectors outranks the step-11 rules whatever order they load in.
+ */
+table.findings td:first-child {
+  min-width: 0;
+}
+
+table.findings td:nth-child(3) {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -307,6 +307,8 @@ export function assetDesignRoute(projectId: string): string {
 export const STORYBOARD_FOCUS_PARAM = "focus";
 export const STORYBOARD_BLOCK_PARAM = "block";
 export const STORYBOARD_SHOT_PARAM = "shot";
+/** One note of what to fix on the asset; the parameter repeats, one note each. */
+export const STORYBOARD_FIX_PARAM = "fix";
 
 /** The block of the storyboard screen a fix is made in: asset list, drawing, or shots. */
 export type StoryboardFocusBlock = "list" | "draw" | "shots";
@@ -316,6 +318,8 @@ export interface StoryboardFocus {
   assetId: string;
   block: StoryboardFocusBlock;
   shotId?: string;
+  /** What step 12 says must be fixed on the asset at this place, one note each. */
+  fixes?: string[];
 }
 
 /**
@@ -327,6 +331,7 @@ export function storyboardRoute(projectId: string, focus?: StoryboardFocus): str
   if (!focus) return base;
   const q = new URLSearchParams({ [STORYBOARD_FOCUS_PARAM]: focus.assetId, [STORYBOARD_BLOCK_PARAM]: focus.block });
   if (focus.shotId) q.set(STORYBOARD_SHOT_PARAM, focus.shotId);
+  for (const fix of focus.fixes ?? []) q.append(STORYBOARD_FIX_PARAM, fix);
   return `${base}?${q.toString()}`;
 }
 
@@ -337,7 +342,13 @@ export function storyboardFocusOf(params: URLSearchParams): StoryboardFocus | nu
   const raw = params.get(STORYBOARD_BLOCK_PARAM);
   const block: StoryboardFocusBlock = raw === "list" || raw === "shots" ? raw : "draw";
   const shotId = params.get(STORYBOARD_SHOT_PARAM) || undefined;
-  return shotId ? { assetId, block, shotId } : { assetId, block };
+  const fixes = params.getAll(STORYBOARD_FIX_PARAM).filter((f) => f.trim() !== "");
+  return {
+    assetId,
+    block,
+    ...(shotId ? { shotId } : {}),
+    ...(fixes.length > 0 ? { fixes } : {}),
+  };
 }
 
 /** The screen of the visual sequence step. */

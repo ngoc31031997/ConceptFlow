@@ -17,6 +17,7 @@ describe("storyboardRoute", () => {
       { assetId: "AST-X-001", block: "list" as const },
       { assetId: "AST-X-001", block: "draw" as const },
       { assetId: "AST-X-001", block: "shots" as const, shotId: "SH-07" },
+      { assetId: "AST-X-001", block: "list" as const, fixes: ["Chưa có loại và trạng thái", "Shot SH-02 cần trạng thái «open» & «shut»"] },
     ]) {
       const url = storyboardRoute("p1", focus);
       expect(storyboardFocusOf(new URLSearchParams(url.split("?")[1]))).toEqual(focus);

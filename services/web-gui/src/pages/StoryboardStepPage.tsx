@@ -36,6 +36,7 @@ import {
   STORYBOARD_BLOCK_PARAM,
   STORYBOARD_FOCUS_PARAM,
   STORYBOARD_SHOT_PARAM,
+  STORYBOARD_FIX_PARAM,
   VIEW_STORYBOARD,
   storyboardFocusOf,
   type StoryboardFocus,
@@ -290,7 +291,8 @@ export function StoryboardStepPage() {
   );
 
   // Asset design (step 12) links here with `?focus=<asset id>&block=list|draw|shots[&shot=<id>]`
-  // so the Creator lands where the problem is fixed. The parameters are consumed once the
+  // and one `fix=<note>` per problem, so the Creator lands where the problem is fixed and
+  // reads what to fix. The parameters are consumed once the
   // asset list has loaded; the arrival note stays until the Creator closes it.
   const [searchParams, setSearchParams] = useSearchParams();
   const urlFocus = useMemo(() => storyboardFocusOf(searchParams), [searchParams]);
@@ -305,6 +307,7 @@ export function StoryboardStepPage() {
         next.delete(STORYBOARD_FOCUS_PARAM);
         next.delete(STORYBOARD_BLOCK_PARAM);
         next.delete(STORYBOARD_SHOT_PARAM);
+        next.delete(STORYBOARD_FIX_PARAM);
         return next;
       },
       { replace: true },
@@ -364,6 +367,16 @@ export function StoryboardStepPage() {
         )}
         {arrival && state && (
           <div className={researchStyles.banner} role="status" data-testid="sb-arrival">
+            {arrival.fixes && arrival.fixes.length > 0 && (
+              <div data-testid="sb-arrival-fixes">
+                <b>{arrival.assetId} CẦN SỬA:</b>
+                <ul>
+                  {arrival.fixes.map((fix) => (
+                    <li key={fix}>{fix}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <span>{arrivalText(arrival)}</span>{" "}
             <Button variant="ghost" onClick={() => setArrival(null)} data-testid="sb-arrival-close">
               Đóng

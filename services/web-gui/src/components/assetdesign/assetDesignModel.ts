@@ -41,7 +41,10 @@ export function codeCounts(a: ManifestAsset): string | null {
   return `${a.code.parts.found}/${a.code.parts.required} bộ phận · ${a.code.states.found}/${a.code.states.required} trạng thái`;
 }
 
-/** Where in step 11 a problem of step 12 is fixed, and the label of the button that goes there. */
+/**
+ * Where in step 11 a problem of step 12 is fixed, and the label of the button that goes
+ * there; `fixes` carries the problem's note so step 11 says what to fix.
+ */
 export interface Step11Target extends StoryboardFocus {
   label: string;
 }
@@ -67,9 +70,13 @@ export function findingKey(f: ManifestFinding): string {
  * shots use the asset, and in which state, is set in block 3. A finding that can be
  * fixed either way gets both places. A code check rendering did not answer (the
  * asset's `code` is null) is not the Creator's to fix in step 11: it has no target and
- * is run again with "Kiểm lại".
+ * is run again with "Kiểm lại". Each target carries the finding's text as its note.
  */
 export function findingTargets(f: ManifestFinding, asset: ManifestAsset | undefined): Step11Target[] {
+  return placesOf(f, asset).map((t) => ({ ...t, fixes: [f.text] }));
+}
+
+function placesOf(f: ManifestFinding, asset: ManifestAsset | undefined): Step11Target[] {
   const id = f.asset_id;
   const key = findingKey(f);
   switch (f.check) {
@@ -116,38 +123,47 @@ export interface CardNote {
 export function cardNotes(a: ManifestAsset): CardNote[] {
   const notes: CardNote[] = [];
   if (!a.type) {
+    const fix = "Chưa có loại và trạng thái";
     notes.push({
-      text: "Chưa có loại và trạng thái: bổ sung ở bước 11.",
-      targets: [{ block: "list", assetId: a.asset_id, label: "Sửa loại ở 11.1" }],
+      text: `${fix}: bổ sung ở bước 11.`,
+      targets: [{ block: "list", assetId: a.asset_id, label: "Sửa loại ở 11.1", fixes: [fix] }],
     });
   }
   for (const f of openFindings(a)) notes.push({ text: f.text, targets: findingTargets(f, a) });
   const unused = unusedStates(a);
   if (unused.length > 0) {
+    const fix = `Trạng thái không shot nào dùng: ${unused.join(", ")}`;
     notes.push({
-      text: `Trạng thái không shot nào dùng: ${unused.join(", ")}.`,
+      text: `${fix}.`,
       targets: [
-        { block: "shots", assetId: a.asset_id, label: "Gắn vào shot ở 11.3" },
-        { block: "list", assetId: a.asset_id, label: "Bỏ trạng thái ở 11.1" },
+        { block: "shots", assetId: a.asset_id, label: "Gắn vào shot ở 11.3", fixes: [fix] },
+        { block: "list", assetId: a.asset_id, label: "Bỏ trạng thái ở 11.1", fixes: [fix] },
       ],
     });
   }
   return notes;
 }
 
-/** The places a card's notes are fixed in, each place once, in the order the notes name them. */
+/**
+ * The places a card's notes are fixed in, each place once, in the order the notes name
+ * them; a place carries the notes of every problem fixed there, each note once.
+ */
 export function cardTargets(notes: CardNote[]): Step11Target[] {
-  const seen = new Set<string>();
-  const out: Step11Target[] = [];
+  const byPlace = new Map<string, Step11Target>();
   for (const n of notes) {
     for (const t of n.targets) {
       const k = `${t.block}:${t.shotId ?? ""}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push(t);
+      const have = byPlace.get(k);
+      if (!have) {
+        byPlace.set(k, { ...t, fixes: [...(t.fixes ?? [])] });
+        continue;
+      }
+      const fixes = have.fixes ?? [];
+      for (const fix of t.fixes ?? []) if (!fixes.includes(fix)) fixes.push(fix);
+      have.fixes = fixes;
     }
   }
-  return out;
+  return [...byPlace.values()];
 }
 
 /** Whether the proposals still wait for the Creator. */
