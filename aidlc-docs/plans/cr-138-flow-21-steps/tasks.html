@@ -48,24 +48,24 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
 <script type="application/json" id="plan">
 {
   "title": "CR-138: Tái cấu trúc flow thành 21 bước",
-  "summary": "Đổi danh sách bước từ 23 thành 21 theo bản Creator: 1–12 giữ nguyên, 13 Thiết kế chuyển động, 14 Animatic & duyệt tiền kỳ, 15 Sản xuất hình/asset, 16 Sản xuất animation, 17 Review shot & sửa, 18 Dựng & compositing, 19 Âm thanh & mix, 20 QC cuối, 21 Xuất & bàn giao. Màn hình đang có (Code, Validate, Review, Render, Merge+QC, Kết quả, Publish) được gắn vào bước mới, chưa đổi nội dung.",
+  "summary": "Đổi tầng bước nhìn từ 23 thành 21 theo quy trình làm phim của Creator; 13 bước chạy ở server giữ nguyên. Bước 13–21 mở trang 'chưa phát triển' tới khi CR của nó làm màn mới; màn cũ (Code, Validate, Review, Render, Merge+QC, Kết quả, Publish) bị gỡ khỏi flow nhưng code và backend cũ giữ để tham chiếu và dùng lại.",
   "branch": "feature/cr-138-flow-21-steps",
   "created": "2026-12-05",
   "tasks": [
     {
       "id": "T1",
-      "title": "Bảng ánh xạ bước cũ → mới",
+      "title": "Bảng đổi bước cũ → mới (design v2)",
       "service": "docs",
-      "goal": "Creator duyệt bảng: mỗi bước cũ 13–23 và mỗi server step (1–13) gắn vào bước mới nào; dự án đang chạy ở bước cũ mở đúng bước mới.",
+      "goal": "Creator duyệt design: bảng bước mới, hệ quả cho dự án và màn cũ, chỗ phải sửa.",
       "steps": [
-        "Đọc flow.ts, domain/flow.go, orchestrator dto",
-        "Viết bảng + cách xử lý dự án cũ"
+        "Viết cr-138-flow-21-steps-design.md",
+        "Creator duyệt (2026-12-05)"
       ],
       "files": [
         "aidlc-docs/construction/plans/cr-138-flow-21-steps-design.md"
       ],
       "acceptance": [
-        "Creator duyệt"
+        "Creator duyệt — XONG"
       ],
       "depends_on": [],
       "difficulty": 4,
@@ -77,47 +77,55 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
     },
     {
       "id": "T2",
-      "title": "Mockup sơ đồ flow + menu bước 21 bước",
+      "title": "Mockup flow 21 bước + màn 13–21",
       "service": "web-gui (mockup)",
-      "goal": "Creator chốt mockup FlowMap và menu bước mới.",
+      "goal": "Mockup đã chốt.",
       "steps": [
-        "Vẽ mockup"
+        "Mockup v2 có collapse và modal"
       ],
       "files": [
-        "aidlc-docs/construction/plans/cr-138-flow-ui-mockup.html"
+        "aidlc-docs/construction/plans/flow-21-steps-ui-mockup.html"
       ],
       "acceptance": [
-        "Creator chốt"
+        "Creator chốt — XONG"
       ],
       "depends_on": [
         "T1"
       ],
-      "difficulty": 2,
-      "reason": "Đổi danh sách hiển thị",
-      "model": "haiku",
-      "effort": "low",
-      "default_model": "haiku",
+      "difficulty": 3,
+      "reason": "Màn hình mới",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
       "status": "pending"
     },
     {
       "id": "T3",
-      "title": "Đổi FLOW_VIEW và nhãn bước",
+      "title": "web-gui: FLOW_VIEW 21 bước, gỡ màn cũ khỏi flow",
       "service": "web-gui",
-      "goal": "flow.ts có 21 bước, phase đúng, màn hình đang có gắn vào bước mới, bước chưa làm mở trang 'chưa phát triển'.",
+      "goal": "flow.ts có 21 bước (bước 13–21 server: [], trang chưa phát triển kèm file output); viewStepOf trả undefined cho bước chạy 5–13 và mọi chỗ gọi xử lý được; dự án ở bước chạy 5–13 hiện ở bước 13; link cũ tới màn cũ và /coming/22-23 chuyển về bước hiện tại của dự án.",
       "steps": [
-        "Sửa flow.ts, FlowMapPage, nhãn sự kiện",
-        "Test"
+        "Liệt kê route màn cũ (flowRoute/previewRoute, RenderPage, ValidatePage, ResultPage, PublishPage, Review, Code)",
+        "Sửa flow.ts, ComingStepPage, StepRail, AppShell, useStepNav, FlowMapPage",
+        "Sửa comment 23 bước",
+        "Cập nhật test"
       ],
       "files": [
         "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/pages/ComingStepPage.tsx",
+        "services/web-gui/src/components/StepRail.tsx",
+        "services/web-gui/src/components/AppShell.tsx",
+        "services/web-gui/src/hooks/useStepNav.ts",
         "services/web-gui/src/pages/FlowMapPage.tsx",
-        "services/web-gui/src/pages/ComingStepPage.tsx"
+        "services/web-gui/src/App.tsx"
       ],
       "acceptance": [
-        "Test + typecheck pass",
-        "Dự án cũ mở đúng bước"
+        "npm test + typecheck pass",
+        "Thanh bước hiện 21 bước, 4 nhóm 7/7/4/3",
+        "Không có nút nào trong flow dẫn tới màn cũ"
       ],
       "depends_on": [
+        "T1",
         "T2"
       ],
       "difficulty": 3,
@@ -129,42 +137,47 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
     },
     {
       "id": "T4",
-      "title": "Backend: nhãn/ánh xạ bước ở authoring & orchestrator",
+      "title": "authoring/orchestrator: rà nhãn bước nhìn",
       "service": "authoring-service / orchestrator",
-      "goal": "Nhãn bước và step_label của sự kiện theo flow 21 bước; server step giữ nguyên số nội bộ.",
+      "goal": "Không còn nhãn bước nhìn cũ hiện cho Creator từ server; số bước chạy giữ 13.",
       "steps": [
-        "Sửa domain/flow.go, orchestrator dto",
-        "Test"
+        "grep tên bước cũ trong hai service",
+        "Sửa nếu có, báo rõ nếu không cần đổi"
       ],
       "files": [
-        "services/authoring-service/internal/domain/flow.go",
-        "services/orchestrator/internal/adapters/http/dto.go"
+        "services/authoring-service/",
+        "services/orchestrator/"
       ],
       "acceptance": [
-        "go test pass"
+        "go test pass (nếu đổi code)",
+        "Báo cáo ghi rõ kết quả grep"
       ],
       "depends_on": [
         "T1"
       ],
-      "difficulty": 3,
-      "reason": "Đổi nhãn, giữ contract",
-      "model": "sonnet",
-      "effort": "medium",
-      "default_model": "sonnet",
+      "difficulty": 2,
+      "reason": "Rà soát, có thể không đổi code",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
       "status": "pending"
     },
     {
       "id": "T5",
-      "title": "Rebuild, smoke, dọn dữ liệu test",
+      "title": "ADR-0059, rebuild, smoke, dọn dữ liệu test",
       "service": "all",
-      "goal": "Rebuild web-gui/authoring/orchestrator, kiểm dự án đang có mở đúng bước.",
+      "goal": "ADR-0059 viết xong; rebuild web-gui (và service nào T4 đổi); kiểm dự án đang có mở đúng bước.",
       "steps": [
-        "rebuild",
+        "Viết ADR-0059",
+        "scripts/worktree.sh rebuild web-gui ...",
         "smoke"
       ],
-      "files": [],
+      "files": [
+        "aidlc-docs/decisions/ADR-0059-21-step-film-pipeline-view.md"
+      ],
       "acceptance": [
-        "Healthy"
+        "Healthy",
+        "Báo cáo dọn dữ liệu"
       ],
       "depends_on": [
         "T3",
