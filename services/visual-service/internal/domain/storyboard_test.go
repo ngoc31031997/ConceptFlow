@@ -789,7 +789,7 @@ func TestParseAssetDetailReply(t *testing.T) {
 	if err != nil || d.Portrayal != "nhỏ bé" || len(d.PaletteTokens) != 1 || d.States[0].StateID != "idle" || d.VisualRuleRefs[0] != "visual_language.shape_rules" {
 		t.Fatalf("a valid reply: %+v %v", d, err)
 	}
-	d, err = ParseAssetDetailReply([]byte(`{"detail":{"portrayal":"nền","must_not_imply":null,"palette_tokens":null,"visual_rule_refs":null,"states":null}}`), plain)
+	d, err = ParseAssetDetailReply([]byte(`{"detail":{"portrayal":"nền","must_not_imply":null,"palette_tokens":null,"visual_rule_refs":null,"states":[{"state_id":"idle","description":"yên"}],"articulation":null}}`), plain)
 	if err != nil || d.MustNotImply == nil || d.PaletteTokens == nil || d.VisualRuleRefs == nil || d.States == nil || d.Articulation == nil {
 		t.Errorf("null lists become empty ones: %+v %v", d, err)
 	}
@@ -818,6 +818,8 @@ func TestParseAssetDetailReply(t *testing.T) {
 		"empty portrayal":         `{"detail":{"portrayal":"  ","must_not_imply":[],"palette_tokens":[],"states":[]}}`,
 		"token not in palette":    `{"detail":{"portrayal":"x","must_not_imply":[],"palette_tokens":["neon"],"states":[]}}`,
 		"list not an array":       `{"detail":{"portrayal":"x","must_not_imply":"a","palette_tokens":[],"states":[]}}`,
+		"no state":                strings.Replace(moving, `[{"state_id":"grip","description":"nắm cốc"}]`, `[]`, 1),
+		"null states":             strings.Replace(moving, `[{"state_id":"grip","description":"nắm cốc"}]`, `null`, 1),
 	}
 	for name, raw := range cases {
 		if _, err := ParseAssetDetailReply([]byte(raw), plain); !errors.Is(err, ErrUnreadableReply) {
@@ -857,9 +859,12 @@ func TestParseAssetDetailReplyByType(t *testing.T) {
 	if d, err := ParseAssetDetailReply(detail(`[]`, `[]`), ctx(object)); err == nil {
 		t.Errorf("states are required for a typed asset, got %+v", d)
 	}
-	// An asset with no type keeps the earlier behaviour: states and moving parts are optional.
-	if _, err := ParseAssetDetailReply(detail(`[]`, `[]`), AssetDetailContext{Palette: map[string]bool{}, VisualRules: map[string]bool{}}); err != nil {
-		t.Errorf("an asset with no type needs no state: %v", err)
+	untyped := AssetDetailContext{Palette: map[string]bool{}, VisualRules: map[string]bool{}}
+	if _, err := ParseAssetDetailReply(detail(`[]`, `[]`), untyped); !errors.Is(err, ErrUnreadableReply) || !strings.Contains(err.Error(), "thiếu states") {
+		t.Errorf("an asset with no type still needs a state, got %v", err)
+	}
+	if _, err := ParseAssetDetailReply(detail(one, `[]`), untyped); err != nil {
+		t.Errorf("an asset with no type needs no moving part: %v", err)
 	}
 }
 
