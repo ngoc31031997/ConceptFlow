@@ -773,12 +773,20 @@ interface AssetDrawSectionProps {
   state: StoryboardState;
   storyboard: StoryboardControls;
   readOnly: boolean;
+  /**
+   * An asset another step asks to redraw, with the Creator's note: its redraw dialog opens with
+   * the note filled in once. Called back with the asset id once it was handled.
+   */
+  redraw?: { assetId: string; note: string } | null;
+  onRedrawHandled?: (assetId: string) => void;
 }
 
 /** The drawing dialog that is open: one asset, one turn, and the assets the queue still has to draw after it. */
 interface DrawSession {
   assetId: string;
   kind: AssetDrawKind;
+  /** The note the redraw form starts with. */
+  note?: string;
   /** Set when "Vẽ tất cả" opened it: the channel the run starts on at once. */
   channel?: AiChannel;
   /** Ids the queue draws after this one, in list order. */
@@ -798,6 +806,8 @@ export function StoryboardAssetDrawSection({
   state,
   storyboard,
   readOnly,
+  redraw,
+  onRedrawHandled,
 }: AssetDrawSectionProps) {
   const ai = useAiRuns();
   const [folders, setFolders] = useState<IllustrationFolder[]>([]);
@@ -823,6 +833,19 @@ export function StoryboardAssetDrawSection({
   useEffect(() => {
     if (session && !drawing) setSession(null);
   }, [session, drawing]);
+
+  // A redraw another step asked for opens the asset's redraw dialog with that note, once. An asset
+  // that is not "drawn" cannot be redrawn here, so the page's arrival banner tells the Creator.
+  useEffect(() => {
+    if (!redraw) return;
+    const target = state.assets.items.find((a) => a.asset_id === redraw.assetId);
+    if (target?.status === "drawn" && target.preview_path !== "" && session === null) {
+      setSession({ assetId: redraw.assetId, kind: "redraw", note: redraw.note, rest: [] });
+    }
+    onRedrawHandled?.(redraw.assetId);
+    // Only when a new request arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [redraw]);
 
   function drawAll(channel: AiChannel) {
     const [first, ...rest] = toDraw.map((a) => a.asset_id);
@@ -888,6 +911,7 @@ export function StoryboardAssetDrawSection({
           projectId={projectId}
           asset={drawing}
           initialKind={session.kind}
+          initialNote={session.note}
           autoChannel={session.channel}
           onApplied={storyboard.reload}
           onClose={() => setSession(null)}

@@ -249,6 +249,28 @@ CREATE TABLE IF NOT EXISTS animatic_builds (
     finished_at         TIMESTAMPTZ      NULL,
     PRIMARY KEY (project_id, build_no)
 );
+-- The draft and the locked versions of a video's asset-production (step 15),
+-- one row each (ADR-0060). A draft's doc holds only each asset's completion
+-- (the machine part is rebuilt on every read); a locked row holds the whole
+-- asset-production.json. input_refs are the asset-manifest, motion-spec,
+-- visual-concept, storyboard and animatic-review versions the row pins;
+-- revision grows with every write of the draft. A locked row is never written
+-- again; at most one draft per video.
+CREATE TABLE IF NOT EXISTS asset_production_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS asset_production_one_draft ON asset_production_versions (project_id) WHERE status = 'draft';
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

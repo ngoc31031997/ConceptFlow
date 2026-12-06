@@ -112,6 +112,8 @@ interface AssetDrawDialogProps {
   asset: StoryboardAsset;
   /** The turn the dialog opens on, unless another turn of this asset already has an open run. */
   initialKind: AssetDrawKind;
+  /** The note the redraw form starts with (a note step 15 sent along). */
+  initialNote?: string;
   /** Starts the first drawing at once on this channel (the "Vẽ tất cả" queue) instead of showing the form. */
   autoChannel?: AiChannel;
   /** The screen loads what an applied drawing stored. */
@@ -135,6 +137,7 @@ export function AssetDrawDialog({
   projectId,
   asset,
   initialKind,
+  initialNote,
   autoChannel,
   onApplied,
   onClose,
@@ -230,6 +233,7 @@ export function AssetDrawDialog({
       runPath={assetDrawRunPath(projectId, id, kind)}
       describe={describe[kind]}
       noNote={kind !== "redraw"}
+      initialNote={kind === "redraw" ? initialNote : undefined}
       keepUnreadable
       onKeptUnreadable={onSettled ? settle : undefined}
       impact={

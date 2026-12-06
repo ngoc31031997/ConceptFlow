@@ -56,3 +56,10 @@ class FakeAssetFiles:
         prefix = f"/shared/{project_id}/storyboard/assets/{asset_id}/"
         for path in [p for p in self.files if p.startswith(prefix)]:
             del self.files[path]
+
+
+class RefusingProductionFiles:
+    """Bộ file Sản xuất hình cho các test không chốt: mọi lần ghi là lỗi của test."""
+
+    def write_version(self, project_id, version, items):
+        raise AssertionError("this test must not write an asset-production snapshot")

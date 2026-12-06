@@ -53,6 +53,7 @@ from adapters.rendering.remotion_renderer import (
 )
 from adapters.rendering.typescript_checker import TypeScriptChecker
 from adapters.storage.artifact_paths import purge_project_artifacts
+from adapters.storage.asset_production_files import AssetProductionFiles
 from adapters.storage.illustration_files import ILLUSTRATIONS_ROOT, IllustrationFiles
 from adapters.storage.project_asset_files import ProjectAssetFiles
 from adapters.storage.storyboard_files import StoryboardFiles
@@ -220,11 +221,12 @@ async def run() -> None:
         library, llm, llm, visual, guides, int(os.environ.get("ILLUSTRATION_MAX_OUTPUT_TOKENS", "128000")))
     library_router = create_illustration_router(
         library, drawer, IllustrationBackup(library, illustration_files.read), visual)
+    production_files = AssetProductionFiles()
     library_router.include_router(create_project_asset_router(ProjectAssets(
-        ProjectAssetRepository(pool), ProjectAssetFiles(), library, drawer)))
+        ProjectAssetRepository(pool), ProjectAssetFiles(), library, drawer, production_files)))
     library_router.include_router(create_storyboard_router(Storyboard(
         StoryboardRepository(pool), ProjectAssetRepository(pool), StoryboardFiles(), previewer,
-        preview_gate)))
+        preview_gate, production_files)))
     library_router.include_router(create_material_router(materials))
     library_router.include_router(create_drawer_guide_router(guides))
     system_prompts, missing_prompts = load_system_prompts(Path(__file__).parent / "domain" / "system_prompts")

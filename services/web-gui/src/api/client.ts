@@ -5715,3 +5715,196 @@ export function animaticFileUrl(projectId: string, path: string): string {
   const file = path.startsWith(ANIMATIC_FOLDER) ? path.slice(ANIMATIC_FOLDER.length) : path;
   return `${GATEWAY_URL}/v1/projects/${projectId}/animatic/${encodeURIComponent(file)}`;
 }
+
+// --- Step 15 "Sản xuất hình" (docs/contracts/asset-production-v1.md) -----------------------
+
+/** The inputs of step 15, in screen order. */
+export type AssetProductionInputName =
+  "asset_manifest" | "motion_spec" | "visual_concept" | "storyboard" | "animatic_review";
+
+/** One input box: the file, its step, the pinned and the newest locked version, and its state. */
+export interface AssetProductionInputView {
+  input: AssetProductionInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+/** The status of one asset of step 15. */
+export type AssetProductionStatus = "not_started" | "needs_fix" | "completed";
+
+/** The value of one of the three check boxes of an asset card. */
+export type AssetCheckValue = "passed" | "failed" | "pending";
+
+/** One finding of the checks; `asset_id` is "" when it concerns the whole step. */
+export interface AssetProductionCheck {
+  code: string;
+  level: "error" | "warning";
+  asset_id: string;
+  text: string;
+}
+
+/** What the Creator marked done: the code version, when and the note. */
+export interface AssetProductionCompletion {
+  version: number;
+  completed_at: string;
+  note: string;
+}
+
+/** One asset card of the step 15 screen. */
+export interface AssetProductionAsset {
+  asset_id: string;
+  name: string;
+  type: string;
+  file_path: string;
+  preview_path: string;
+  format: string;
+  /** The code version at rendering that the checks read. */
+  version: number;
+  /** Part names from the manifest. */
+  layers: string[];
+  /** State ids from the manifest. */
+  states: string[];
+  used_in: string[];
+  status: AssetProductionStatus;
+  checks: {
+    visual_concept: AssetCheckValue;
+    layer_structure: AssetCheckValue;
+    animation_ready: AssetCheckValue;
+  };
+  completion: AssetProductionCompletion | null;
+  checks_items: AssetProductionCheck[];
+  /** The gateway path of the asset's current preview PNG. */
+  preview_url: string;
+  /** The step "Sửa ở bước …" leads to: 11 redraws, 12 locks the manifest again. */
+  fix_step: 11 | 12;
+}
+
+/** One locked version in the history. */
+export interface AssetProductionVersionView {
+  version: number;
+  note: string;
+  locked_at: string | null;
+}
+
+/** The whole screen of step 15; every write answers with it. */
+export interface AssetProductionState {
+  inputs: AssetProductionInputView[];
+  can_run: boolean;
+  /** Why the step cannot run on the latest inputs; "" when it can. */
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  assets: AssetProductionAsset[];
+  completed_count: number;
+  total: number;
+  checks: AssetProductionCheck[];
+  error_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  locked_version: number;
+  locked_at: string | null;
+  versions: AssetProductionVersionView[];
+}
+
+/** An asset's current code and its version, read from rendering. */
+export interface AssetProductionCode {
+  asset_id: string;
+  version: number;
+  code: string;
+}
+
+const assetProductionPath = (projectId: string) => `/v1/projects/${projectId}/asset-production`;
+
+function sendAssetProduction(
+  projectId: string,
+  sub: string,
+  body: object = {},
+): Promise<AssetProductionState> {
+  return apiFetch<AssetProductionState>(`${assetProductionPath(projectId)}${sub}`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** The screen of step 15; the server reads every asset's code again. */
+export function getAssetProduction(projectId: string): Promise<AssetProductionState> {
+  return apiFetch<AssetProductionState>(assetProductionPath(projectId));
+}
+
+/** Pins the draft to the newest locked inputs; with no version yet it creates draft v1. */
+export function refreshAssetProductionInputs(projectId: string): Promise<AssetProductionState> {
+  return sendAssetProduction(projectId, "/inputs/refresh");
+}
+
+/** Marks an asset done at code version `version` (the one the Creator saw). */
+export function completeProductionAsset(
+  projectId: string,
+  assetId: string,
+  version: number,
+  note: string,
+): Promise<AssetProductionState> {
+  return sendAssetProduction(projectId, `/assets/${encodeURIComponent(assetId)}/complete`, {
+    version,
+    note,
+  });
+}
+
+/** Takes an asset's "done" mark back. */
+export function uncompleteProductionAsset(
+  projectId: string,
+  assetId: string,
+): Promise<AssetProductionState> {
+  return sendAssetProduction(projectId, `/assets/${encodeURIComponent(assetId)}/uncomplete`);
+}
+
+/** An asset's current code at rendering. */
+export function getProductionAssetCode(
+  projectId: string,
+  assetId: string,
+): Promise<AssetProductionCode> {
+  return apiFetch<AssetProductionCode>(
+    `${assetProductionPath(projectId)}/assets/${encodeURIComponent(assetId)}/code`,
+  );
+}
+
+/** The URL of an asset's current preview PNG; `version` keeps the browser from showing an older drawing. */
+export function productionAssetPreviewUrl(previewUrl: string, version: number): string {
+  return `${GATEWAY_URL}${previewUrl}?v=${version}`;
+}
+
+/** Locks the draft: rendering copies each asset's code and preview into the version's files. */
+export function lockAssetProduction(
+  projectId: string,
+  note: string,
+): Promise<AssetProductionState> {
+  return sendAssetProduction(projectId, "/lock", { note });
+}
+
+/** Opens the locked version as draft version + 1, keeping the completions. */
+export function unlockAssetProduction(projectId: string): Promise<AssetProductionState> {
+  return sendAssetProduction(projectId, "/unlock");
+}
+
+/** Which asset-production.json: the latest locked (default), one locked `version`, or the draft. */
+export interface AssetProductionDocumentChoice {
+  version?: number;
+  draft?: boolean;
+}
+
+/** The download URL of asset-production.json, which the gateway serves as an attachment. */
+export function assetProductionDocumentUrl(
+  projectId: string,
+  choice: AssetProductionDocumentChoice = {},
+): string {
+  const query = new URLSearchParams();
+  if (choice.version !== undefined) query.set("version", String(choice.version));
+  if (choice.draft) query.set("draft", "true");
+  const qs = query.toString();
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/asset-production.json${qs ? `?${qs}` : ""}`;
+}

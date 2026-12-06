@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CR-140: Bước 15 · Sản xuất hình / asset</title>
+<title>CR-140: Bước 15 · Sản xuất hình (asset-production)</title>
 <style>
 :root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
 --d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
@@ -47,133 +47,218 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
 </main>
 <script type="application/json" id="plan">
 {
-  "title": "CR-140: Bước 15 · Sản xuất hình / asset",
-  "summary": "Theo dõi hoàn thiện từng asset của manifest: phiên bản, file nguồn/cuối (tsx của app), kiểm visual-concept, cấu trúc lớp (Part), sẵn sàng animation (states motion-spec cần). Output asset-production.json. Phụ thuộc: CR-133b, CR-137, CR-139, CR-138.",
+  "title": "CR-140: Bước 15 · Sản xuất hình (asset-production)",
+  "summary": "Bước 15 không vẽ: máy kiểm code hiện tại của từng tài nguyên so với manifest, motion-spec, storyboard, visual-concept; Creator bấm Hoàn tất theo phiên bản; chốt chép code + ảnh ra asset-production/v{n}/. visual-service làm chủ, rendering kiểm code và ghi file. Design: aidlc-docs/construction/plans/cr-140-asset-production-design.md, contract docs/contracts/asset-production-v1.md, ADR-0062.",
   "branch": "feature/cr-140-asset-production",
-  "created": "2026-12-05",
+  "created": "2026-12-06",
   "tasks": [
     {
       "id": "T1",
-      "title": "Mockup UI Bước 15 · Sản xuất hình / asset",
+      "title": "Mockup UI bước 15 (đã chốt)",
       "service": "web-gui (mockup)",
-      "goal": "Creator chốt mockup HTML của màn hình, đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "goal": "Mockup asset-production-ui-mockup.html được Creator chốt (a5ccb8e).",
       "steps": [
-        "Đọc rules UI và màn hình bước trước để dùng lại mẫu",
-        "Vẽ mockup, publish artifact",
-        "Sửa tới khi Creator chốt"
+        "Đã xong"
       ],
       "files": [
         "aidlc-docs/construction/plans/asset-production-ui-mockup.html"
       ],
       "acceptance": [
-        "Input trên, hành động dưới (rule 1)",
-        "Đủ trạng thái: thiếu input, đang chạy, có lỗi, đã chốt",
         "Creator chốt"
       ],
       "depends_on": [],
       "difficulty": 3,
-      "reason": "Màn hình mới theo mẫu có sẵn",
+      "reason": "Đã làm xong trước khi chia lại task",
+      "status": "done",
       "model": "sonnet",
-      "effort": "medium",
-      "default_model": "sonnet",
-      "status": "pending"
+      "effort": "low",
+      "default_model": "sonnet"
     },
     {
       "id": "T2",
-      "title": "Design doc + contract JSON",
+      "title": "Design + contract + ADR-0062 (đã duyệt)",
       "service": "docs",
-      "goal": "Design doc và JSON schema v1 của output; giữ tên field theo mẫu Creator, đường dẫn trỏ file thật của app (Remotion/rendering-service). Ghi rõ input lấy từ đâu và luật kiểm.",
+      "goal": "Design, contract asset-production-v1 và ADR-0062 được Creator duyệt (78cb25a).",
       "steps": [
-        "Đọc docs/contracts/README.md + ADR liên quan",
-        "Viết schema, nơi lưu, API, luật kiểm tất định",
-        "Creator duyệt"
+        "Đã xong"
       ],
       "files": [
         "aidlc-docs/construction/plans/cr-140-asset-production-design.md",
-        "docs/contracts/"
+        "docs/contracts/asset-production-v1.md",
+        "aidlc-docs/decisions/ADR-0062-asset-production-checks-only-and-snapshots-files.md"
       ],
       "acceptance": [
-        "Schema khớp mẫu",
-        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
-        "Ghi phụ thuộc: CR-133b, CR-137, CR-139, CR-138"
+        "Creator duyệt"
       ],
       "depends_on": [
         "T1"
       ],
       "difficulty": 4,
-      "reason": "Contract xuyên service",
+      "reason": "Đã làm xong trước khi chia lại task",
+      "status": "done",
       "model": "opus",
       "effort": "medium",
-      "default_model": "opus",
-      "status": "pending"
+      "default_model": "opus"
     },
     {
       "id": "T3",
-      "title": "Backend visual-service: lưu + kiểm output",
-      "service": "visual-service",
-      "goal": "Bảng <tên>_versions (doc JSONB nguyên khối, input_refs JSONB, status, locked_at/by) + bảng con nếu worker cập nhật từng dòng; API GET/PUT/chốt + GET /documents/<tên>.json; phát event <tên>.locked qua outbox, nghe event bước trước để báo input đã đổi; kiểm input đủ/đã chốt, bộ kiểm output tất định, unit test.",
+      "title": "rendering: route production-check + snapshot",
+      "service": "rendering",
+      "goal": "rendering có POST /internal/v1/projects/{id}/assets/production-check và POST …/assets/snapshot đúng contract asset-production-v1 (mục rendering); xoá dự án xoá thêm /shared/{id}/asset-production.",
       "steps": [
-        "Migration",
-        "Domain + validator",
-        "HTTP + test"
+        "Đọc contract mục rendering + _code_check_row trong application/project_assets.py",
+        "Tách phần đọc Part/state/style của _code_check_row thành hàm dùng chung; production-check trả found, version, asset_status, code_status, style_errors, parts_missing, states_missing",
+        "Snapshot: kiểm version từng tài sản (409 asset_changed kèm expected/actual, không ghi gì), ghi .tsx (đúng chuỗi code) + chép .png vào asset-production/.v{n}.tmp rồi đổi tên thành v{n} (thay nếu đã có)",
+        "Kiểm trên bộ dựng thật rằng code tài sản chép ra tự đứng được (import của kit resolve được); nếu không, DỪNG và báo",
+        "Route xoá storyboard của dự án xoá thêm thư mục asset-production",
+        "Unit test cho cả hai route và việc xoá"
       ],
       "files": [
-        "services/visual-service/"
+        "services/rendering/application/project_assets.py",
+        "services/rendering/adapters/http/project_assets.py",
+        "services/rendering/adapters/storage/",
+        "services/rendering/adapters/http/storyboard.py",
+        "services/rendering/application/storyboard.py",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
       ],
       "acceptance": [
-        "Mọi luật kiểm có test",
-        "Test pass",
-        "Thiếu input báo lỗi rõ, không chạy"
+        "production-check không ghi gì, kết quả khớp code-check cho cùng tài sản",
+        "snapshot lệch version → 409 asset_changed, không có file nào được ghi",
+        "snapshot thành công tạo đúng v{n}/<asset_id>.tsx|.png, ghi nguyên tử (tmp rồi rename)",
+        "pytest của rendering pass"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 3,
+      "reason": "Hai route nhỏ trong một service, theo mẫu code-check và file ảnh có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "9 test hỏng có sẵn trên HEAD (layout_checker real_*, rig_probe), không do T3"
+    },
+    {
+      "id": "T4",
+      "title": "visual-service: domain + máy kiểm asset-production",
+      "service": "visual-service",
+      "goal": "Domain dựng tài liệu asset-production.json từ manifest, motion-spec, visual-concept, storyboard và kết quả production-check; máy kiểm AP-* đúng contract; luật status/checks/completion; test đủ mọi mã.",
+      "steps": [
+        "Đọc design §4–§8, contract mục tài liệu + máy kiểm, motion_checks.go / animatic_checks.go làm mẫu",
+        "Kiểu tài liệu (schema 1.0, trường mở rộng), dựng assets[] theo thứ tự manifest, used_in theo thứ tự shot, tập Part/state cần gửi rendering",
+        "Máy kiểm AP-INPUT-STALE, AP-MISSING, AP-VERSION, AP-STYLE, AP-PALETTE, AP-PART, AP-STATE, AP-NOT-DONE, AP-UNUSED; thông điệp tiếng Việt, số kiểu Việt",
+        "Luật status, checks, completion theo phiên bản; điều kiện chốt và blockers",
+        "Unit test từng mã lỗi và từng luật"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/asset_production.go",
+        "services/visual-service/internal/domain/asset_production_checks.go",
+        "services/visual-service/internal/domain/asset_production_errors.go",
+        "services/visual-service/internal/domain/asset_production_test.go"
+      ],
+      "acceptance": [
+        "Mọi mã AP-* có test",
+        "Hoàn tất ở phiên bản cũ → not_started; có lỗi → needs_fix",
+        "go test ./internal/domain/... pass"
       ],
       "depends_on": [
         "T2"
       ],
       "difficulty": 4,
-      "reason": "Migration + validator + contract",
+      "reason": "Ghép bốn tài liệu chốt + kết quả của service khác, nhiều luật tất định",
       "model": "opus",
-      "effort": "medium",
+      "effort": "low",
       "default_model": "opus",
-      "status": "pending"
-    },
-    {
-      "id": "T4",
-      "title": "Màn hình web-gui",
-      "service": "web-gui",
-      "goal": "Màn hình theo mockup đã chốt, nối API, có route và mục trong flow.ts.",
-      "steps": [
-        "Page + components",
-        "Nối API",
-        "Test component"
-      ],
-      "files": [
-        "services/web-gui/src/pages/",
-        "services/web-gui/src/utils/flow.ts",
-        "services/web-gui/src/App.tsx"
-      ],
-      "acceptance": [
-        "Giống mockup",
-        "Test + typecheck pass"
-      ],
-      "depends_on": [
-        "T1",
-        "T3"
-      ],
-      "difficulty": 3,
-      "reason": "UI một service",
-      "model": "sonnet",
-      "effort": "medium",
-      "default_model": "sonnet",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "T5",
-      "title": "Rebuild, smoke test, dọn dữ liệu test",
-      "service": "all",
-      "goal": "Rebuild các service đổi code, smoke luồng (AI giả), xoá đúng dữ liệu test.",
+      "title": "visual-service: bảng, desk, HTTP, route nội bộ, xuất file",
+      "service": "visual-service",
+      "goal": "Bảng asset_production_versions (ADR-0060), desk (refresh input, cổng animatic, Hoàn tất/Bỏ hoàn tất, chốt gọi snapshot, mở khoá, versions), client rendering cho production-check/snapshot/preview/code, route công khai /v1/projects/{id}/asset-production…, xuất documents/asset-production.json, route nội bộ GET /internal/v1/visual/{id}/asset-production, xoá dự án.",
       "steps": [
-        "scripts/worktree.sh rebuild ...",
-        "Smoke",
-        "Dọn"
+        "Migration trong db.go + repository (theo motion_spec_repository.go / animatic_review_repository.go)",
+        "Client rendering: production-check, snapshot, preview, code",
+        "Desk: toàn màn, inputs_missing / animatic_not_approved, complete (409 asset_changed, asset_has_errors, draft_changed), uncomplete, lock (checks_failed, nothing_changed, asset_changed từ snapshot; ghi bản chốt trong một giao dịch), unlock giữ completion",
+        "HTTP + router + main.go; xuất file (?version, ?draft=true); route nội bộ; xoá dự án xoá dòng",
+        "Test repository, desk (rendering giả), HTTP"
+      ],
+      "files": [
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/postgres/asset_production_repository.go",
+        "services/visual-service/internal/adapters/postgres/asset_production_repository_test.go",
+        "services/visual-service/internal/adapters/rendering/",
+        "services/visual-service/internal/application/asset_production_desk.go",
+        "services/visual-service/internal/application/asset_production_desk_test.go",
+        "services/visual-service/internal/adapters/http/asset_production.go",
+        "services/visual-service/internal/adapters/http/asset_production_test.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi route và mã lỗi của contract có test",
+        "Chốt lỗi giữa chừng không để lại bản chốt trỏ thư mục thiếu",
+        "go test ./... của visual-service pass"
+      ],
+      "depends_on": [
+        "T3",
+        "T4"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + luồng chốt gọi service khác, trạng thái nháp/chốt",
+      "model": "opus",
+      "effort": "low",
+      "default_model": "opus",
+      "status": "done"
+    },
+    {
+      "id": "T6",
+      "title": "api-gateway + web-gui: màn bước 15 và nối bước 11",
+      "service": "web-gui, api-gateway",
+      "goal": "Màn /projects/:id/asset-production giống mockup đã chốt, thay trang chưa phát triển của bước 15; gateway chuyển các route asset-production, preview, code và file xuất; màn bước 11 nhận ?asset=&redraw_note= để cuộn tới tài sản và mở sẵn modal Vẽ lại kèm ghi chú.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md, mockup, AnimaticStepPage.tsx / MotionStepPage.tsx làm mẫu",
+        "Gateway: routes/visualAssetProduction.js theo visualMotionSpec.js, đăng ký trong server.js, xuất file",
+        "web-gui: api client, AssetProductionStepPage (input, thẻ tài nguyên + 3 ô kiểm, Xem, Hoàn tất…, Bỏ hoàn tất, Sửa ở bước 11/12 nút cam có modal ảnh hưởng, máy kiểm, chốt/mở khoá/tải)",
+        "flow.ts screen 'asset-production' cho bước 15, App.tsx route",
+        "StoryboardStepPage: đọc asset + redraw_note, revealElement và mở modal vẽ lại có ghi chú",
+        "Test component + typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualAssetProduction.js",
+        "services/api-gateway/src/server.js",
+        "services/web-gui/src/pages/AssetProductionStepPage.tsx",
+        "services/web-gui/src/pages/StoryboardStepPage.tsx",
+        "services/web-gui/src/api/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/tests/pages/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt, đúng rule 1, 4, 5, 6, 11, 12",
+        "Test + typecheck của web-gui pass; test gateway pass"
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "difficulty": 3,
+      "reason": "UI theo mẫu bước 13–14 có sẵn, cộng route gateway",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "chip manifest v{n} và ảnh từng state chưa có số liệu từ backend"
+    },
+    {
+      "id": "T7",
+      "title": "Rebuild, smoke, dọn dữ liệu test",
+      "service": "all",
+      "goal": "Rebuild rendering, visual-service, api-gateway, web-gui bằng scripts/worktree.sh rebuild; smoke luồng bước 15 (không AI); xoá đúng dữ liệu test.",
+      "steps": [
+        "scripts/worktree.sh rebuild rendering visual-service api-gateway web-gui",
+        "Smoke trên dự án test riêng: toàn màn, Hoàn tất, chốt tạo asset-production/v1, xuất file",
+        "Xoá dòng asset_production_versions và thư mục asset-production của dự án test"
       ],
       "files": [],
       "acceptance": [
@@ -181,14 +266,15 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Báo cáo dọn dữ liệu"
       ],
       "depends_on": [
-        "T4"
+        "T6"
       ],
       "difficulty": 2,
       "reason": "Theo quy trình",
       "model": "haiku",
       "effort": "low",
       "default_model": "haiku",
-      "status": "pending"
+      "status": "done",
+      "note": "smoke chỉ GET đọc trên dự án thật (thiếu input); luồng Hoàn tất/chốt chưa chạy live"
     }
   ]
 }

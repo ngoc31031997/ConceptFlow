@@ -33,12 +33,16 @@ import {
   type StoryboardNotOpen,
 } from "../hooks/useStoryboard";
 import {
+  STORYBOARD_ASSET_PARAM,
   STORYBOARD_BLOCK_PARAM,
   STORYBOARD_FOCUS_PARAM,
+  STORYBOARD_REDRAW_NOTE_PARAM,
   STORYBOARD_SHOT_PARAM,
   STORYBOARD_FIX_PARAM,
   VIEW_STORYBOARD,
   storyboardFocusOf,
+  storyboardRedrawOf,
+  type StoryboardRedrawRequest,
   type StoryboardFocus,
   comingRoute,
   lockRoute,
@@ -322,6 +326,42 @@ export function StoryboardStepPage() {
     }
   }, [urlFocus, assetItems, setSearchParams, revealFocus]);
 
+  // Asset production (step 15) links here with `?asset=<asset id>[&redraw_note=<text>]`: the page
+  // scrolls to the asset and opens its redraw-with-note dialog with the note filled in. An asset
+  // that cannot be redrawn here (not "drawn" yet, or approved) is only revealed, with a notice
+  // that carries the note. The parameters are consumed once the asset list has loaded.
+  const urlRedraw = useMemo(() => storyboardRedrawOf(searchParams), [searchParams]);
+  const [redraw, setRedraw] = useState<StoryboardRedrawRequest | null>(null);
+  const [redrawNotice, setRedrawNotice] = useState<StoryboardRedrawRequest | null>(null);
+  const [missingRedraw, setMissingRedraw] = useState<string | null>(null);
+  const redrawHandled = useCallback(() => setRedraw(null), []);
+  useEffect(() => {
+    if (!urlRedraw || !assetItems) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(STORYBOARD_ASSET_PARAM);
+        next.delete(STORYBOARD_REDRAW_NOTE_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    const target = assetItems.find((a) => a.asset_id === urlRedraw.assetId);
+    if (!target) {
+      setMissingRedraw(urlRedraw.assetId);
+      setRedrawNotice(null);
+      return;
+    }
+    setMissingRedraw(null);
+    revealAsset(urlRedraw.assetId);
+    if (target.status === "drawn" && target.preview_path !== "") {
+      setRedrawNotice(null);
+      setRedraw(urlRedraw);
+    } else {
+      setRedrawNotice(urlRedraw);
+    }
+  }, [urlRedraw, assetItems, setSearchParams, revealAsset]);
+
   if (!projectId) return <Navigate to="/" replace />;
 
   const state = storyboard.state;
@@ -364,6 +404,23 @@ export function StoryboardStepPage() {
           <p className={researchStyles.banner} role="status" data-testid="sb-focus-missing">
             Không tìm thấy tài sản {missingFocus} trong danh sách tài sản của bước 11.
           </p>
+        )}
+        {missingRedraw && (
+          <p className={researchStyles.banner} role="status" data-testid="sb-redraw-missing">
+            Không tìm thấy tài sản {missingRedraw} trong danh sách tài sản của bước 11.
+          </p>
+        )}
+        {redrawNotice && (
+          <div className={researchStyles.banner} role="status" data-testid="sb-redraw-notice">
+            <span>
+              {redrawNotice.assetId} chưa ở trạng thái “đã vẽ” (đã duyệt hoặc chưa có hình) nên chưa
+              vẽ lại kèm ghi chú được ở đây. Bỏ duyệt hoặc mở khoá storyboard trước.
+              {redrawNotice.note !== "" ? ` Ghi chú từ bước 15: ${redrawNotice.note}` : ""}
+            </span>{" "}
+            <Button variant="ghost" onClick={() => setRedrawNotice(null)} data-testid="sb-redraw-notice-close">
+              Đóng
+            </Button>
+          </div>
         )}
         {arrival && state && (
           <div className={researchStyles.banner} role="status" data-testid="sb-arrival">
@@ -458,6 +515,8 @@ export function StoryboardStepPage() {
                 focusShot={focusShot}
                 onFocused={onFocused}
                 onOpen={open}
+                redraw={redraw}
+                onRedrawHandled={redrawHandled}
               />
             </AiRunsProvider>
             {storyboard.actionError && (
@@ -503,6 +562,8 @@ interface StoryboardSectionsProps {
   focusShot: string | null;
   onFocused: () => void;
   onOpen: (key: string) => void;
+  redraw: StoryboardRedrawRequest | null;
+  onRedrawHandled: () => void;
 }
 
 /**
@@ -520,6 +581,8 @@ function StoryboardSections({
   focusShot,
   onFocused,
   onOpen,
+  redraw,
+  onRedrawHandled,
 }: StoryboardSectionsProps) {
   const { states, notes } = sectionsOf(state);
   const items = state.assets.items;
@@ -584,6 +647,8 @@ function StoryboardSections({
           state={state}
           storyboard={storyboard}
           readOnly={readOnly}
+          redraw={redraw}
+          onRedrawHandled={onRedrawHandled}
         />
       </StoryboardSection>
       <StoryboardSection
