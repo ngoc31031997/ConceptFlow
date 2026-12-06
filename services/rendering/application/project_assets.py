@@ -5,12 +5,17 @@ Rendering không gọi model cho tài sản; visual-service giữ việc gọi A
 
 Rendering không biết shot nào dùng tài sản: việc từ chối xoá tài sản đang được shot dùng thuộc về
 visual-service, nơi giữ các shot.
+
+Ở bước Sản xuất hình, rendering chỉ kiểm code đang lưu theo danh sách bộ phận và trạng thái visual-service
+gửi tới, và chép code cùng ảnh hiện tại ra bộ file cố định của một bản chốt. Xem ADR-0062.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from application.illustration_drawer import (
@@ -80,44 +85,135 @@ class ProjectAssetFilesPort(Protocol):
         """Xoá thư mục ảnh của tài sản; không có thì không phải lỗi."""
 
 
+class AssetProductionFilesPort(Protocol):
+    def write_version(
+        self, project_id: str, version: int, items: Sequence[tuple[str, str, bytes]],
+    ) -> list[tuple[str, str, str]]:
+        """Ghi `(asset_id, code, png)` thành bộ file của bản chốt `version` (thư mục tạm rồi đổi tên), thay
+        bộ file cùng số đã có; trả `(asset_id, file_path, preview_path)` tính từ thư mục dự án."""
+
+
 def _short_project_id(project_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", project_id)[:PROJECT_SHORT_ID_LEN]
 
 
-def _code_check_row(asset: ProjectAsset) -> dict:
+CODE_NOT_DRAWN = "not_drawn"
+CODE_OK = "ok"
+CODE_HAS_ERRORS = "has_errors"
+
+
+@dataclass(frozen=True)
+class CodeReading:
+    """Code đang lưu của một tài sản đọc theo luật style của chính nó.
+
+    `status` là `not_drawn` (chưa có code), `ok` hoặc `has_errors`; `errors` là thông báo của luật;
+    `named_parts` là tên các `<Part name=…>` có trong code.
+    """
+
+    status: str
+    errors: tuple[str, ...]
+    named_parts: frozenset[str]
+    code: str
+
+    def has_state(self, state: str) -> bool:
+        """`state` có xuất hiện dạng chuỗi (nháy đơn, nháy kép hay backtick) trong code không."""
+        return re.search(rf"['\"`]{re.escape(state)}['\"`]", self.code) is not None
+
+
+def _asset_parts_and_states(asset: ProjectAsset) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Bộ phận và trạng thái mà luật style đòi ở tài sản; nền không có cả hai."""
     build = build_for_asset(asset)
-    figure = asset.draw_kind == IllustrationKind.FIGURE
-    parts = build.parts if figure else ()
-    states = build.state_ids if figure else ()
-    row = {
-        "asset_id": asset.asset_id, "status": "not_drawn",
-        "parts": {"found": 0, "required": len(parts)}, "states": {"found": 0, "required": len(states)},
-        "errors": [],
-    }
+    if asset.draw_kind != IllustrationKind.FIGURE:
+        return (), ()
+    return tuple(build.parts), tuple(build.state_ids)
+
+
+def read_code(asset: ProjectAsset) -> CodeReading:
+    """Kiểm code đang lưu bằng `check_style` (bộ phận, góc nhìn, trạng thái, loại của chính tài sản) và đọc
+    tên các Part trong code; không gọi model, không ghi gì. Dùng chung cho `code-check` và `production-check`.
+    """
     if not asset.code.strip():
-        return row
+        return CodeReading(CODE_NOT_DRAWN, (), frozenset(), "")
+    build = build_for_asset(asset)
+    parts, states = _asset_parts_and_states(asset)
     errors, _ = check_style(
         asset.code, kind_or_figure(asset.draw_kind), build.detail, None, parts, build.views, states,
         build.type_id)
     tags = (PART_NAME_RE.search(t.group(1)) for t in PART_RE.finditer(asset.code))
-    named = {next(g for g in m.groups() if g) for m in tags if m}
-    row["parts"]["found"] = sum(1 for p in parts if p in named)
-    row["states"]["found"] = sum(
-        1 for s in states if re.search(rf"['\"`]{re.escape(s)}['\"`]", asset.code))
-    row["errors"] = [e.text() for e in errors]
-    row["status"] = "has_errors" if errors else "ok"
-    return row
+    named = frozenset(next(g for g in m.groups() if g) for m in tags if m)
+    texts = tuple(e.text() for e in errors)
+    return CodeReading(CODE_HAS_ERRORS if texts else CODE_OK, texts, named, asset.code)
+
+
+def _code_check_row(asset: ProjectAsset) -> dict:
+    parts, states = _asset_parts_and_states(asset)
+    reading = read_code(asset)
+    return {
+        "asset_id": asset.asset_id, "status": reading.status,
+        "parts": {"found": sum(1 for p in parts if p in reading.named_parts), "required": len(parts)},
+        "states": {"found": sum(1 for s in states if reading.has_state(s)), "required": len(states)},
+        "errors": list(reading.errors),
+    }
+
+
+@dataclass(frozen=True)
+class ProductionCheckItem:
+    """Một tài sản cần kiểm ở bước Sản xuất hình: bộ phận và trạng thái mà các tài liệu đã chốt đòi."""
+
+    asset_id: str
+    parts: tuple[str, ...] = ()
+    states: tuple[str, ...] = ()
+
+
+def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem) -> dict:
+    if asset is None:
+        return {
+            "asset_id": item.asset_id, "found": False, "version": 0, "asset_status": "", "code_status": "",
+            "style_errors": [], "parts_missing": [], "states_missing": [],
+        }
+    reading = read_code(asset)
+    return {
+        "asset_id": asset.asset_id, "found": True, "version": asset.version,
+        "asset_status": asset.status.value, "code_status": reading.status,
+        "style_errors": list(reading.errors),
+        "parts_missing": [p for p in item.parts if p not in reading.named_parts],
+        "states_missing": [s for s in item.states if not reading.has_state(s)],
+    }
+
+
+@dataclass(frozen=True)
+class SnapshotItem:
+    """Một tài sản của bản chốt Sản xuất hình và phiên bản code mà visual-service đã kiểm."""
+
+    asset_id: str
+    version: int
+
+
+class AssetChangedError(IllustrationError):
+    """Tài sản của bản chốt không còn như lúc visual-service đọc (mất, chưa có code hay ảnh, đổi phiên bản).
+
+    `assets` là `[{asset_id, expected, actual}]`; `actual` là 0 khi tài sản không còn.
+    """
+
+    code = "asset_changed"
+
+    def __init__(self, assets: list[dict]) -> None:
+        self.assets = assets
+        names = ", ".join(a["asset_id"] for a in assets)
+        super().__init__(
+            f"Tài sản đã đổi so với lúc đọc: {names}. Tải lại bước Sản xuất hình rồi chốt lại.")
 
 
 class ProjectAssets:
     def __init__(
         self, repo: ProjectAssetRepoPort, files: ProjectAssetFilesPort, library: IllustrationLibrary,
-        drawer: IllustrationDrawer,
+        drawer: IllustrationDrawer, production: AssetProductionFilesPort,
     ) -> None:
         self._repo = repo
         self._files = files
         self._library = library
         self._drawer = drawer
+        self._production = production
 
     # --- đọc, lập, sửa, xoá ---
 
@@ -172,6 +268,66 @@ class ProjectAssets:
         """
         validate_project_id(project_id)
         return [_code_check_row(a) for a in await self._repo.list_assets(project_id)]
+
+    # --- sản xuất hình ---
+
+    async def production_check(self, project_id: str, items: Sequence[ProductionCheckItem]) -> list[dict]:
+        """Kiểm code đang lưu của từng tài sản được hỏi; không gọi model, không ghi gì.
+
+        Mỗi dòng: `asset_id`, `found`, `version`, `asset_status`, `code_status` và `style_errors` (cùng
+        luật với `code_check`), `parts_missing` (bộ phận được hỏi mà code không có `<Part name>`),
+        `states_missing` (trạng thái được hỏi không xuất hiện dạng chuỗi trong code). Tài sản không có
+        trong dự án thì `found` là false, các trường khác rỗng hoặc 0. Mã tài sản sai dạng là
+        IllustrationError.
+        """
+        validate_project_id(project_id)
+        for item in items:
+            validate_asset_id(item.asset_id)
+        assets = {a.asset_id: a for a in await self._repo.list_assets(project_id)}
+        return [_production_check_row(assets.get(i.asset_id), i) for i in items]
+
+    async def snapshot(
+        self, project_id: str, version: int, items: Sequence[SnapshotItem],
+    ) -> list[tuple[str, str, str]]:
+        """Chép code và ảnh xem trước hiện tại của các tài sản ra bộ file của bản chốt `version`.
+
+        Mọi tài sản phải có thật, có code và ảnh, và đang ở đúng phiên bản được nêu; có mục sai thì ném
+        AssetChangedError và không ghi gì. Số bản chốt không nguyên dương, mã sai dạng hay trùng mã là
+        IllustrationError. Trả `(asset_id, file_path, preview_path)` tính từ `/shared/{project_id}/`.
+        """
+        validate_project_id(project_id)
+        if version < 1:
+            raise IllustrationError(f"số bản chốt phải nguyên dương: {version}")
+        seen: set[str] = set()
+        for item in items:
+            validate_asset_id(item.asset_id)
+            if item.asset_id in seen:
+                raise IllustrationError(f"tài sản {item.asset_id} có hai lần trong bản chốt")
+            seen.add(item.asset_id)
+        assets = {a.asset_id: a for a in await self._repo.list_assets(project_id)}
+        changed: list[dict] = []
+        files: list[tuple[str, str, bytes]] = []
+        for item in items:
+            asset = assets.get(item.asset_id)
+            png = await self._snapshot_preview(asset) if asset is not None else None
+            if asset is None or not asset.code.strip() or png is None or asset.version != item.version:
+                changed.append({
+                    "asset_id": item.asset_id, "expected": item.version,
+                    "actual": asset.version if asset is not None else 0})
+                continue
+            files.append((asset.asset_id, asset.code, png))
+        if changed:
+            raise AssetChangedError(changed)
+        return await asyncio.to_thread(self._production.write_version, project_id, version, files)
+
+    async def _snapshot_preview(self, asset: ProjectAsset) -> bytes | None:
+        """PNG xem trước hiện tại của tài sản, hoặc None khi tài sản chưa có ảnh hay file đã mất."""
+        if not asset.preview_path:
+            return None
+        try:
+            return await asyncio.to_thread(self._files.read, asset.preview_path)
+        except FileNotFoundError:
+            return None
 
     # --- vẽ ---
 

@@ -28,6 +28,7 @@ type Router struct {
 	proposals        assetProposalDesk
 	motion           motionSpecDesk
 	animatic         animaticReviewDesk
+	production       assetProductionDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -67,6 +68,9 @@ func (rt *Router) Handler() http.Handler {
 	}
 	if rt.animatic != nil {
 		rt.mountAnimaticReview(r)
+	}
+	if rt.production != nil {
+		rt.mountAssetProduction(r)
 	}
 	rt.mountReferenceLibrary(r)
 	if rt.aiRuns != nil {

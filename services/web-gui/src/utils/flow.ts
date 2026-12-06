@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -116,7 +116,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 12, phase: 1, label: "Thiết kế tài nguyên", gate: true, server: [], screen: "asset-design", note: "Nhân vật, vật thể, bối cảnh dùng chung cả video" },
   { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], screen: "motion", output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
   { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], screen: "animatic", output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
-  { n: 15, phase: 2, label: "Sản xuất hình", server: [], output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
+  { n: 15, phase: 2, label: "Sản xuất hình", server: [], screen: "asset-production", output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
   { n: 16, phase: 2, label: "Sản xuất animation", server: [], output: "animation-production.json", note: "Từng shot: code cảnh Remotion, tự kiểm, preview, render" },
   { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
@@ -223,6 +223,8 @@ export interface ScreenStanding {
   motionLocked: boolean;
   /** The newest locked version of the animatic review approves pre-production. */
   animaticApproved: boolean;
+  /** A version of the asset production is locked. */
+  assetProductionLocked: boolean;
 }
 
 /**
@@ -268,6 +270,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "animatic":
       if (!standing.motionLocked) return "pending";
       return standing.animaticApproved ? "done" : "waiting";
+    case "asset-production":
+      if (!standing.animaticApproved) return "pending";
+      return standing.assetProductionLocked ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -326,6 +331,14 @@ export function animaticRoute(projectId: string): string {
   return `/projects/${projectId}/animatic`;
 }
 
+/** The number, in the 21-step flow, of the asset production step. */
+export const VIEW_ASSET_PRODUCTION = 15;
+
+/** The screen of the asset production step. */
+export function assetProductionRoute(projectId: string): string {
+  return `/projects/${projectId}/asset-production`;
+}
+
 /** The screen of the asset design step. */
 export function assetDesignRoute(projectId: string): string {
   return `/projects/${projectId}/asset-design`;
@@ -337,6 +350,33 @@ export const STORYBOARD_BLOCK_PARAM = "block";
 export const STORYBOARD_SHOT_PARAM = "shot";
 /** One note of what to fix on the asset; the parameter repeats, one note each. */
 export const STORYBOARD_FIX_PARAM = "fix";
+
+/**
+ * The query parameters step 15 sends to the storyboard screen: the asset to redraw and the
+ * Creator's note, which prefills that asset's redraw-with-note dialog.
+ */
+export const STORYBOARD_ASSET_PARAM = "asset";
+export const STORYBOARD_REDRAW_NOTE_PARAM = "redraw_note";
+
+/** What step 15 asks of the storyboard screen: redraw one asset, with the Creator's note. */
+export interface StoryboardRedrawRequest {
+  assetId: string;
+  note: string;
+}
+
+/** The screen of the storyboard step with the redraw dialog of one asset to open (step 15's "Sửa ở bước 11"). */
+export function storyboardRedrawRoute(projectId: string, assetId: string, note: string): string {
+  const q = new URLSearchParams({ [STORYBOARD_ASSET_PARAM]: assetId });
+  if (note.trim() !== "") q.set(STORYBOARD_REDRAW_NOTE_PARAM, note.trim());
+  return `/projects/${projectId}/storyboard?${q.toString()}`;
+}
+
+/** The redraw request in the URL of the storyboard screen; null when there is none. */
+export function storyboardRedrawOf(params: URLSearchParams): StoryboardRedrawRequest | null {
+  const assetId = params.get(STORYBOARD_ASSET_PARAM);
+  if (!assetId) return null;
+  return { assetId, note: params.get(STORYBOARD_REDRAW_NOTE_PARAM) ?? "" };
+}
 
 /** The block of the storyboard screen a fix is made in: asset list, drawing, or shots. */
 export type StoryboardFocusBlock = "list" | "draw" | "shots";

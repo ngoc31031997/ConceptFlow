@@ -348,6 +348,46 @@ describe("StoryboardStepPage", () => {
     expect(screen.queryByTestId("sb-arrival")).toBeNull();
   });
 
+  it("opens the redraw dialog of the asset a step-15 link names, with the note filled in", async () => {
+    state = baseState();
+    state.assets = { ...state.assets, approved: true };
+    renderPage(
+      "/projects/p1/storyboard?asset=AST-OBSERVER-001&redraw_note=Th%C3%AAm+Part+arm_left",
+    );
+    const note = await screen.findByTestId("sb-asset-AST-OBSERVER-001-draw-dialog-note");
+    expect(note).toHaveValue("Thêm Part arm_left");
+    expect(screen.getByTestId("sb-asset-AST-OBSERVER-001")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('style[data-reveal="sb-asset-AST-OBSERVER-001"]')).not.toBeNull(),
+    );
+    expect(screen.queryByTestId("sb-redraw-notice")).toBeNull();
+  });
+
+  it("opens the redraw dialog with an empty note when the step-15 link carries none", async () => {
+    state = baseState();
+    state.assets = { ...state.assets, approved: true };
+    renderPage("/projects/p1/storyboard?asset=AST-OBSERVER-001");
+    expect(await screen.findByTestId("sb-asset-AST-OBSERVER-001-draw-dialog-note")).toHaveValue("");
+  });
+
+  it("only reveals an asset that cannot be redrawn yet and shows the note from step 15", async () => {
+    state = baseState();
+    state.assets = { ...state.assets, approved: true };
+    renderPage("/projects/p1/storyboard?asset=AST-DISK-001&redraw_note=V%E1%BA%BD+l%E1%BA%A1i");
+    const notice = await screen.findByTestId("sb-redraw-notice");
+    expect(notice).toHaveTextContent("AST-DISK-001");
+    expect(notice).toHaveTextContent("Ghi chú từ bước 15: Vẽ lại");
+    expect(screen.queryByTestId("sb-asset-AST-DISK-001-draw-dialog-note")).toBeNull();
+    fireEvent.click(screen.getByTestId("sb-redraw-notice-close"));
+    expect(screen.queryByTestId("sb-redraw-notice")).toBeNull();
+  });
+
+  it("says so when a step-15 link names an asset step 11 does not have", async () => {
+    state = baseState();
+    renderPage("/projects/p1/storyboard?asset=AST-GONE-009&redraw_note=x");
+    expect(await screen.findByTestId("sb-redraw-missing")).toHaveTextContent("AST-GONE-009");
+  });
+
   it("says to lock the sequence first when step 10 is not locked, and leads there", async () => {
     vi.spyOn(apiClient, "getStoryboard").mockRejectedValue(
       new apiClient.ApiError("Chốt Chuỗi hình ở bước 10 trước", "sequence_not_locked", undefined, 409),

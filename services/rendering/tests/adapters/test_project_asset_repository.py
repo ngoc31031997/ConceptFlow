@@ -180,7 +180,7 @@ async def test_a_preview_path_outside_the_root_is_never_read(tmp_path):
     repo = FakeAssetRepo()
     made = await repo.create_asset(asset())
     await repo.update_asset(made.with_(preview_path="/etc/hosts"))
-    use_case = ProjectAssets(repo, ProjectAssetFiles(tmp_path), None, None)
+    use_case = ProjectAssets(repo, ProjectAssetFiles(tmp_path), None, None, None)
     with pytest.raises(ValueError):
         await use_case.preview("p1", made.asset_id)
 

@@ -955,7 +955,7 @@ describe("AnimaticStepPage checks and lock", () => {
     );
     expect(screen.getByTestId("rail-step-15")).not.toBeDisabled();
     fireEvent.click(screen.getByTestId("an-lock-next"));
-    expect(await screen.findByTestId("where")).toHaveTextContent("/projects/p1/coming/15");
+    expect(await screen.findByTestId("where")).toHaveTextContent("/projects/p1/asset-production");
   });
 
   it("keeps step 15 closed after a lock with “Cần sửa” and says what to do", async () => {

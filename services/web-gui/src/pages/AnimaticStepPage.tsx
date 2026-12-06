@@ -32,7 +32,7 @@ import { useAnimaticReview } from "../hooks/useAnimaticReview";
 import {
   FLOW_VIEW,
   VIEW_ANIMATIC,
-  comingRoute,
+  assetProductionRoute,
   screenRoute,
   lockRoute,
   motionRoute,
@@ -308,7 +308,7 @@ export function AnimaticStepPage() {
                 projectId={projectId}
                 readOnly={readOnly}
                 onLockChanged={flow.refetch}
-                onNext={() => navigate(comingRoute(VIEW_ANIMATIC + 1, projectId))}
+                onNext={() => navigate(assetProductionRoute(projectId))}
               />
             </StoryboardSection>
           </div>
@@ -322,7 +322,7 @@ export function AnimaticStepPage() {
             : "Chốt animatic-review với quyết định “Duyệt tiền kỳ” để sang bước sau."
         }
         onBack={() => navigate(motionRoute(projectId))}
-        onNext={() => navigate(comingRoute(VIEW_ANIMATIC + 1, projectId))}
+        onNext={() => navigate(assetProductionRoute(projectId))}
         nextDisabled={!state?.can_continue}
         nextLabel="Sang Sản xuất hình"
         nextTestId="an-next-step"

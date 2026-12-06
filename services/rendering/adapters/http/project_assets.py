@@ -1,8 +1,10 @@
 """Route nội bộ của tài sản dự án: `/internal/v1/projects/{project_id}/assets…` (visual-service gọi).
 
 Thân yêu cầu và trả về là JSON; lỗi là `{"error": "<thông báo>"}` với mã như route thư viện hình,
-riêng code vẽ không qua kiểm là `422 {"error", "detail": {kind, message, line, snippet}}`.
-Hợp đồng ở `docs/contracts/storyboard-v1.md`.
+riêng code vẽ không qua kiểm là `422 {"error", "detail": {kind, message, line, snippet}}` và tài sản đổi
+so với lúc chốt Sản xuất hình là `409 {"error", "code": "asset_changed", "assets"}`.
+Hợp đồng ở `docs/contracts/storyboard-v1.md`; `production-check` và `snapshot` ở
+`docs/contracts/asset-production-v1.md`.
 """
 
 from __future__ import annotations
@@ -14,10 +16,15 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StrictInt, StrictStr, ValidationError
 
 from adapters.http.illustrations import illustration_error
-from application.project_assets import ProjectAssets
+from application.project_assets import (
+    AssetChangedError,
+    ProductionCheckItem,
+    ProjectAssets,
+    SnapshotItem,
+)
 from domain.illustration import DrawCheckError, DrawErrorKind, IllustrationError
 from domain.kit import InvalidKitError
 from domain.project_asset import (
@@ -124,12 +131,39 @@ class ApproveBody(_Body):
     ref_id: str = ""
 
 
+class ProductionCheckAssetBody(_Body):
+    asset_id: StrictStr
+    parts: list[StrictStr] = []
+    states: list[StrictStr] = []
+
+
+class ProductionCheckBody(_Body):
+    """Thân `production-check`: thiếu `assets` hay mục không có `asset_id` là thân hỏng."""
+
+    assets: list[ProductionCheckAssetBody]
+
+
+class SnapshotAssetBody(_Body):
+    asset_id: StrictStr
+    version: StrictInt
+
+
+class SnapshotBody(_Body):
+    """Thân `snapshot`: `version` là số bản chốt Sản xuất hình; số phải là số nguyên JSON thật."""
+
+    version: StrictInt
+    assets: list[SnapshotAssetBody]
+
+
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
 def _failure(exc: Exception) -> JSONResponse:
     """Lỗi nghiệp vụ thành mã HTTP; lỗi không lường trước được ghi log và trả 500, không nuốt."""
+    if isinstance(exc, AssetChangedError):
+        return JSONResponse(
+            {"error": str(exc), "code": exc.code, "assets": exc.assets}, status_code=409)
     if isinstance(exc, DrawCheckError):
         return JSONResponse({"error": exc.message, "detail": exc.to_json()}, status_code=422)
     if isinstance(exc, AssetNotFoundError):
@@ -200,6 +234,30 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
             return {"assets": await assets.code_check(project_id)}
         except Exception as exc:
             return _failure(exc)
+
+    @router.post(base + "/production-check")
+    async def production_check(project_id: str, request: Request):
+        body = await _decode(request, ProductionCheckBody)
+        if body is None:
+            return bad_json
+        items = [ProductionCheckItem(a.asset_id, tuple(a.parts), tuple(a.states)) for a in body.assets]
+        try:
+            return {"assets": await assets.production_check(project_id, items)}
+        except Exception as exc:
+            return _failure(exc)
+
+    @router.post(base + "/snapshot")
+    async def snapshot(project_id: str, request: Request):
+        body = await _decode(request, SnapshotBody)
+        if body is None:
+            return bad_json
+        items = [SnapshotItem(a.asset_id, a.version) for a in body.assets]
+        try:
+            written = await assets.snapshot(project_id, body.version, items)
+        except Exception as exc:
+            return _failure(exc)
+        return {"assets": [
+            {"asset_id": a, "file_path": f, "preview_path": p} for a, f, p in written]}
 
     @router.post(base)
     async def create_asset(project_id: str, request: Request):

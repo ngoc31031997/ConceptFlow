@@ -175,6 +175,8 @@ interface AiRunDialogProps {
   describe: (note: string) => Promise<ExternalRequest>;
   /** The action takes no note: the form shows only the impact. */
   noNote?: boolean;
+  /** The text the note box starts with when the dialog opens on the note form. */
+  initialNote?: string;
   /** What applying changes for the rest of the step, shown under the note. */
   impact?: ReactNode;
   /** Shows what applying would store; without it the preview is shown as JSON. */
@@ -240,6 +242,7 @@ export function AiRunDialog({
   runPath,
   describe,
   noNote = false,
+  initialNote = "",
   impact,
   renderPreview,
   onApplied,
@@ -275,7 +278,7 @@ export function AiRunDialog({
     if (!open) return;
     const showRun = isOpen(current);
     setComposing(!showRun);
-    setNote("");
+    setNote(initialNote);
     setHolder(null);
     setNotice(null);
     setProvider(DEFAULT_PROVIDER);

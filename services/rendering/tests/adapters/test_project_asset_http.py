@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from adapters.http.project_assets import create_project_asset_router
+from adapters.storage.asset_production_files import AssetProductionFiles
 from application.illustration_drawer import IllustrationDrawer
 from application.illustration_library import IllustrationLibrary
 from application.project_assets import ProjectAssets
@@ -24,7 +26,7 @@ from tests.illustration_fakes import (
     reply,
 )
 from tests.kit_fixtures import phatsang_kit
-from tests.project_asset_fakes import FakeAssetFiles, FakeAssetRepo
+from tests.project_asset_fakes import FakeAssetFiles, FakeAssetRepo, RefusingProductionFiles
 
 PROJECT = "7c1f2a9e-1111-2222-3333-444455556666"
 BASE = f"/internal/v1/projects/{PROJECT}/assets"
@@ -37,7 +39,7 @@ NEW_ASSET = {
 
 
 class Env:
-    def __init__(self):
+    def __init__(self, production_root=None):
         self.lib_repo, self.lib_files = FakeRepo(), FakeFiles()
         self.rend, self.refs = FakeRenderer(), FakeReferences()
         self.library = IllustrationLibrary(self.lib_repo, self.lib_files, self.rend, self.refs)
@@ -48,7 +50,9 @@ class Env:
             self.library, self.chat, self.prompts, self.refs, seeded_guides()[0], 1000)
         self.repo, self.files = FakeAssetRepo(), FakeAssetFiles()
         app = FastAPI()
-        use_case = ProjectAssets(self.repo, self.files, self.library, drawer)
+        production = (
+            RefusingProductionFiles() if production_root is None else AssetProductionFiles(production_root))
+        use_case = ProjectAssets(self.repo, self.files, self.library, drawer, production)
         app.include_router(create_project_asset_router(use_case))
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://r")
 
@@ -591,3 +595,172 @@ async def test_code_check_of_a_project_without_assets_is_empty():
     env = Env()
     r = await env.client.get(f"{BASE}/code-check")
     assert r.status_code == 200 and r.json() == {"assets": []}
+
+
+DOOR_WITH_LEAF = DOOR_FULL.replace("<g/> :", '<Part name="leaf"><g/></Part> :', 1)
+
+
+async def _doors(env):
+    """Ba tài sản có trạng thái: một có code đủ (kèm Part "leaf"), một thiếu "closed", một chưa vẽ."""
+    kit = {"concept_id": "C1", "kind": "prop", "tier": "support", "portrayal": "Cửa", "states": TWO_STATES}
+    full = (await env.create(**kit, name="Door"))["asset_id"]
+    short = (await env.create(**kit, name="Gate"))["asset_id"]
+    blank = (await env.create(**kit, name="Wall"))["asset_id"]
+    for aid, code in ((full, DOOR_WITH_LEAF), (short, DOOR_NO_CLOSED.replace("Door", "Gate"))):
+        env.repo.rows[(PROJECT, aid)] = env.repo.rows[(PROJECT, aid)].with_(code=code, version=3)
+    return full, short, blank
+
+
+async def test_production_check_names_missing_parts_and_states_agrees_with_code_check_and_writes_nothing():
+    env = Env()
+    full, short, blank = await _doors(env)
+    before = dict(env.repo.rows)
+    wanted = {"parts": ["leaf", "hinge"], "states": ["open", "closed", "night"]}
+
+    r = await env.client.post(f"{BASE}/production-check", json={"assets": [
+        {"asset_id": full, **wanted}, {"asset_id": short, **wanted}, {"asset_id": blank, **wanted},
+        {"asset_id": "AST-GHOST-001", **wanted}]})
+
+    assert r.status_code == 200, r.text
+    rows = {x["asset_id"]: x for x in r.json()["assets"]}
+    checked = {x["asset_id"]: x for x in (await env.client.get(f"{BASE}/code-check")).json()["assets"]}
+    for aid in (full, short, blank):
+        assert rows[aid]["found"] is True
+        assert rows[aid]["code_status"] == checked[aid]["status"], "must agree with code-check"
+        assert rows[aid]["style_errors"] == checked[aid]["errors"]
+    assert rows[full] == {
+        "asset_id": full, "found": True, "version": 3, "asset_status": "planned",
+        "code_status": checked[full]["status"], "style_errors": checked[full]["errors"],
+        "parts_missing": ["hinge"], "states_missing": ["night"]}
+    assert rows[short]["code_status"] == "has_errors"
+    assert rows[short]["parts_missing"] == ["leaf", "hinge"]
+    assert rows[short]["states_missing"] == ["closed", "night"]
+    assert rows[blank]["code_status"] == "not_drawn" and rows[blank]["version"] == 0
+    assert rows[blank]["parts_missing"] == ["leaf", "hinge"]
+    assert rows[blank]["states_missing"] == ["open", "closed", "night"]
+    assert rows["AST-GHOST-001"] == {
+        "asset_id": "AST-GHOST-001", "found": False, "version": 0, "asset_status": "", "code_status": "",
+        "style_errors": [], "parts_missing": [], "states_missing": []}
+    assert env.repo.rows == before and env.files.files == {}, "production-check must not write anything"
+    assert env.chat.calls == [] and env.rend.calls == [], "production-check must not call a model or render"
+
+
+async def test_production_check_refuses_bad_bodies_and_malformed_asset_ids_with_400():
+    env = Env()
+    url = f"{BASE}/production-check"
+    assert (await env.client.post(url, content=b"{nope")).status_code == 400
+    assert (await env.client.post(url, json={})).status_code == 400
+    assert (await env.client.post(url, json={"assets": [{"parts": ["a"]}]})).status_code == 400
+    assert (await env.client.post(url, json={"assets": [{"asset_id": "A", "parts": [1]}]})).status_code == 400
+    r = await env.client.post(url, json={"assets": [{"asset_id": "not-an-asset"}]})
+    assert r.status_code == 400 and "not-an-asset" in r.json()["error"]
+    assert (await env.client.post(url, json={"assets": []})).json() == {"assets": []}
+
+
+async def _drawn_space(env):
+    """Một nền đã vẽ (có code, ảnh, phiên bản 1) và đã duyệt."""
+    aid = (await env.create())["asset_id"]
+    assert (await env.draw(aid)).status_code == 200
+    return aid
+
+
+async def test_snapshot_copies_code_and_preview_into_the_locked_version_folder(tmp_path):
+    env = Env(tmp_path)
+    space = await _drawn_space(env)
+    asset = env.repo.rows[(PROJECT, space)]
+
+    r = await env.client.post(f"{BASE}/snapshot", json={
+        "version": 2, "assets": [{"asset_id": space, "version": asset.version}]})
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"assets": [{
+        "asset_id": space, "file_path": f"asset-production/v2/{space}.tsx",
+        "preview_path": f"asset-production/v2/{space}.png"}]}
+    folder = tmp_path / PROJECT / "asset-production"
+    assert (folder / "v2" / f"{space}.tsx").read_bytes() == asset.code.encode("utf-8")
+    assert (folder / "v2" / f"{space}.png").read_bytes() == env.files.read(asset.preview_path)
+    assert sorted(p.name for p in folder.iterdir()) == ["v2"], "the temporary folder must be gone"
+
+
+async def test_snapshot_replaces_a_leftover_folder_of_the_same_version(tmp_path):
+    env = Env(tmp_path)
+    space = await _drawn_space(env)
+    leftover = tmp_path / PROJECT / "asset-production" / "v1"
+    leftover.mkdir(parents=True)
+    (leftover / "AST-OLD-001.tsx").write_text("stale")
+
+    r = await env.client.post(
+        f"{BASE}/snapshot", json={"version": 1, "assets": [{"asset_id": space, "version": 1}]})
+
+    assert r.status_code == 200, r.text
+    assert sorted(p.name for p in leftover.iterdir()) == [f"{space}.png", f"{space}.tsx"]
+    assert sorted(p.name for p in leftover.parent.iterdir()) == ["v1"]
+
+
+async def test_snapshot_with_a_changed_missing_or_undrawn_asset_is_a_409_and_writes_nothing(tmp_path):
+    env = Env(tmp_path)
+    space = await _drawn_space(env)
+    blank = (await env.create(name="Sky"))["asset_id"]
+    before = dict(env.repo.rows)
+
+    r = await env.client.post(f"{BASE}/snapshot", json={"version": 1, "assets": [
+        {"asset_id": space, "version": 2}, {"asset_id": blank, "version": 0},
+        {"asset_id": "AST-GHOST-001", "version": 1}]})
+
+    assert r.status_code == 409, r.text
+    body = r.json()
+    assert body["code"] == "asset_changed" and body["error"]
+    assert body["assets"] == [
+        {"asset_id": space, "expected": 2, "actual": 1},
+        {"asset_id": blank, "expected": 0, "actual": 0},
+        {"asset_id": "AST-GHOST-001", "expected": 1, "actual": 0}]
+    assert not (tmp_path / PROJECT).exists(), "a refused snapshot must not write any file"
+    assert env.repo.rows == before
+
+
+async def test_snapshot_of_an_asset_without_a_preview_or_whose_preview_file_is_gone_is_a_409(tmp_path):
+    env = Env(tmp_path)
+    space = await _drawn_space(env)
+    body = {"version": 1, "assets": [{"asset_id": space, "version": 1}]}
+
+    def gone(path):
+        raise FileNotFoundError(path)
+
+    env.files.read = gone
+    r = await env.client.post(f"{BASE}/snapshot", json=body)
+    assert r.status_code == 409 and r.json()["assets"] == [{"asset_id": space, "expected": 1, "actual": 1}]
+    env.repo.rows[(PROJECT, space)] = env.repo.rows[(PROJECT, space)].with_(preview_path="")
+    assert (await env.client.post(f"{BASE}/snapshot", json=body)).status_code == 409
+    assert not (tmp_path / PROJECT).exists()
+
+
+async def test_snapshot_refuses_bad_bodies_versions_and_asset_ids_with_400(tmp_path):
+    env = Env(tmp_path)
+    space = await _drawn_space(env)
+    url = f"{BASE}/snapshot"
+    good = [{"asset_id": space, "version": 1}]
+    assert (await env.client.post(url, content=b"{nope")).status_code == 400
+    assert (await env.client.post(url, json={"assets": good})).status_code == 400
+    assert (await env.client.post(url, json={"version": "2", "assets": good})).status_code == 400
+    assert (await env.client.post(url, json={"version": True, "assets": good})).status_code == 400
+    assert (await env.client.post(url, json={"version": 0, "assets": good})).status_code == 400
+    assert (await env.client.post(url, json={"version": 1, "assets": [{"asset_id": "bad", "version": 1}]})
+            ).status_code == 400
+    assert (await env.client.post(url, json={"version": 1, "assets": good + good})).status_code == 400
+    assert not (tmp_path / PROJECT).exists()
+
+
+def test_a_failed_write_leaves_the_previous_version_folder_and_no_temporary_folder(tmp_path, monkeypatch):
+    files = AssetProductionFiles(tmp_path)
+    files.write_version(PROJECT, 1, [("AST-SPACE-001", "first", b"PNG1")])
+    folder = tmp_path / PROJECT / "asset-production"
+
+    def broken_write(self, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pathlib.Path.write_bytes", broken_write)
+    with pytest.raises(OSError, match="disk full"):
+        files.write_version(PROJECT, 1, [("AST-SPACE-001", "second", b"PNG2")])
+    monkeypatch.undo()
+    assert sorted(p.name for p in folder.iterdir()) == ["v1"]
+    assert (folder / "v1" / "AST-SPACE-001.tsx").read_text() == "first"
