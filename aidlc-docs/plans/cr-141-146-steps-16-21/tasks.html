@@ -1,0 +1,1707 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-141 → CR-146: Bước 16–21 (sản xuất animation tới bàn giao)</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-141 → CR-146: Bước 16–21 (sản xuất animation tới bàn giao)",
+  "summary": "Sáu CR cho bước 16–21; mỗi CR một nhánh feature/cr-<NNN>-<slug> riêng, id task có tiền tố số CR. visual-service làm chủ mọi tài liệu (ADR-0060/0062), rendering/video-assembly/publisher thực thi và báo qua orchestrator (ADR-0061). Bước 16: AI chỉ điền tham số timeline cho từng action, bộ dựng Remotion tất định ghép cảnh. Bước 19: kho audio Creator upload kèm giấy phép. T1+T2 (mockup, design) của cả sáu CR chạy trước; từ T3 mỗi CR chỉ chạy sau khi CR trước vào main. Điều kiện đầu: CR-140 (bước 15) đã giao vào main.",
+  "branch": "feature/cr-141-animation-production … feature/cr-146-delivery (mỗi CR một nhánh)",
+  "created": "2026-12-06",
+  "tasks": [
+    {
+      "id": "141-T1",
+      "title": "CR-141 · Mockup UI bước 16 · Sản xuất animation",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 16 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: bảng shot (preview, version, trạng thái, tài nguyên dùng, lỗi), nút Tạo timeline AI theo shot / Dựng lại, render_settings, khối Chốt",
+        "Bỏ nút vẽ lại tài nguyên; thêm đường 'Sửa ở bước 15/11' khi tài nguyên lỗi",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-141-animation-production-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "141-T2",
+      "title": "CR-141 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract animation-production-v1.md và ADR cho bước 16; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ tài liệu `animation-production` (thay ghi nhận 05/12 là rendering làm chủ): ADR phải ghi quyết định này cho cả bước 16–21 và nêu nó thay ghi nhận cũ. Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Đọc motion-spec-v1.md (action: type, start/end, easing, part, to_state chưa có giá trị đích) và conceptflow-mini/scene.tsx, host.tsx, rig.tsx để chốt **timeline JSON**: AI chỉ điền tham số cho từng action (đích, hệ số, góc, tham số deform) còn bộ dựng tất định ghép cảnh Remotion từ placement (storyboard) + tsx tài nguyên đã chốt bước 15 + action",
+        "Chốt đường truyền: visual-service → orchestrator → rendering `render_shot` → event về visual-service (như ADR-0061), file ở /shared/{id}/animation/v{n}/shots/",
+        "Chốt hàng đợi AI theo shot (như CR-123) và luật cấm: AI không sinh/sửa hình tài nguyên, chỉ import",
+        "Nếu bộ dựng không biểu đạt được một loại action: ghi giới hạn và đề xuất, KHÔNG làm thoáng tsx tự do ở CR này",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-141-animation-production-design.md",
+        "docs/contracts/animation-production-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0063-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "141-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "141-T3",
+      "title": "CR-141 · Soạn lời prompt `shot_timeline` để Creator duyệt",
+      "service": "visual-service (chỉ soạn lời)",
+      "goal": "Bản nháp lời system prompt `shot_timeline` (điền tham số chuyển động cho từng action của một shot, xuất timeline JSON) trong file markdown để Creator duyệt; CHƯA sửa seed. Không gắn số liệu hay ca chủ đề cứng.",
+      "steps": [
+        "Đọc prompt animatic_review (animatic_prompt_seeds.go) và design của CR để theo cùng khuôn",
+        "Soạn system + user template, danh sách biến, định dạng JSON trả về, luật cấm",
+        "Đưa nguyên văn cho Creator, chờ 'ok'"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-141-animation-production-prompts-draft.md"
+      ],
+      "acceptance": [
+        "Nguyên văn prompt đủ để Creator đọc và sửa",
+        "Creator đồng ý wording trước khi sang task seed"
+      ],
+      "depends_on": [
+        "141-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Logic prompt AI, Creator phải duyệt",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "141-T4",
+      "title": "CR-141 · rendering: bộ dựng cảnh từ timeline (Remotion)",
+      "service": "rendering",
+      "goal": "Bộ dựng tất định nhận placement + tsx tài nguyên + action + tham số timeline và dựng cảnh Remotion của một shot với thời lượng đúng motion-spec; có bộ kiểm timeline (action thiếu/thừa, ngoài khung, part/state không có). Hỗ trợ translate, scale, rotate, fade_in, fade_out, deform, state_change.",
+      "steps": [
+        "Đọc scene.tsx/host.tsx/rig.tsx; thiết kế composition `ShotScene` nhận timeline",
+        "Cài từng loại action + easing; state_change theo state_id của tài nguyên",
+        "Route kiểm timeline (không render) + ảnh xem trước một frame",
+        "Test Python/TS cho từng loại action và lỗi"
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/",
+        "services/rendering/domain/",
+        "services/rendering/application/",
+        "services/rendering/adapters/http/"
+      ],
+      "acceptance": [
+        "Mỗi loại action có test và ảnh frame kiểm",
+        "Timeline sai bị từ chối với mã lỗi rõ",
+        "Không sinh hay sửa hình tài nguyên",
+        "Test pass"
+      ],
+      "depends_on": [
+        "141-T2"
+      ],
+      "difficulty": 5,
+      "reason": "Thiết kế bộ thông dịch mới, không gian thiết kế mở, rủi ro cao",
+      "model": "opus",
+      "effort": "high",
+      "default_model": "fable",
+      "status": "pending"
+    },
+    {
+      "id": "141-T5",
+      "title": "CR-141 · rendering: render shot ra mp4 + báo kết quả",
+      "service": "rendering",
+      "goal": "Lệnh `render_shot` dựng mp4 từng shot từ ShotScene, ghi /shared/{id}/animation/v{n}/shots/<shot>_v<k>.mp4 + poster, phát event kết quả (thành công/thất bại kèm lỗi) và ghi `used_asset_ids`.",
+      "steps": [
+        "Consumer RabbitMQ + use case render",
+        "Ghi file tạm rồi đổi tên; không ghi đè bản khác",
+        "Event kết quả; đăng ký queue/binding nếu cần (infra/rabbitmq/definitions.json)",
+        "Test với renderer giả"
+      ],
+      "files": [
+        "services/rendering/application/",
+        "services/rendering/adapters/messaging/",
+        "services/rendering/adapters/storage/",
+        "infra/rabbitmq/definitions.json"
+      ],
+      "acceptance": [
+        "Lỗi render báo về chứ không im lặng",
+        "File chỉ xuất hiện khi hoàn chỉnh",
+        "Test pass"
+      ],
+      "depends_on": [
+        "141-T4"
+      ],
+      "difficulty": 4,
+      "reason": "Luồng bất đồng bộ + file",
+      "model": "opus",
+      "effort": "low",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "141-T6",
+      "title": "CR-141 · visual-service: tài liệu, bảng, máy kiểm, API bước 16",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu animation-production: bảng `animation_production_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/animation-production`, xuất `animation-production.json`. Tài liệu có bảng con `shot_production` (shot_id, source_project, preview, render_path, version, status, used_asset_ids, errors) vì kết quả render cập nhật từng dòng; `render_settings` của dự án. Cổng vào: bản chốt asset-production (bước 15) hoàn tất.",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain animation_production.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP animation_production.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/animation_production.go",
+        "services/visual-service/internal/application/animation_production_desk.go",
+        "services/visual-service/internal/adapters/postgres/animation_production_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/animation_production.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "141-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "low",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "141-T7",
+      "title": "CR-141 · visual-service: lượt AI `shot_timeline` + seed prompt",
+      "service": "visual-service",
+      "goal": "Nối lượt AI `shot_timeline` theo mẫu chạy AI mọi bước (nút chạy kênh mặc định, xem trước rồi mới áp dụng, qua /visual/ai-runs) và seed prompt đã được Creator duyệt ở task soạn lời.",
+      "steps": [
+        "Vai AI + prompt builder + parser reply trong application",
+        "Seed prompt đúng nguyên văn Creator đã duyệt (kiểm tra trùng prompt Creator đang active)",
+        "Áp dụng reply: luật kiểm lại, lỗi reply báo rõ",
+        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt"
+      ],
+      "files": [
+        "services/visual-service/internal/application/animation_production_prompt.go",
+        "services/visual-service/internal/domain/animation_production_prompt_seeds.go",
+        "services/visual-service/internal/application/animation_production_desk.go",
+        "services/visual-service/internal/adapters/http/animation_production.go"
+      ],
+      "acceptance": [
+        "Prompt khớp bản đã duyệt từng chữ",
+        "Reply sai hình dạng không ghi vào tài liệu",
+        "Test pass, không gọi model thật"
+      ],
+      "depends_on": [
+        "141-T3",
+        "141-T6"
+      ],
+      "difficulty": 4,
+      "reason": "Logic AI + parser, đụng contract ai-runs",
+      "model": "opus",
+      "effort": "low",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "141-T8",
+      "title": "CR-141 · orchestrator: chuyển lệnh render shot và nhận kết quả",
+      "service": "orchestrator",
+      "goal": "Route nội bộ nhận lệnh từ visual-service, gửi `render_shot` tới rendering, nhận event và gọi lại visual-service (`…/animation/builds/{n}/result`), theo mẫu animatic.go.",
+      "steps": [
+        "Đọc animatic.go và test",
+        "Route + publisher + consumer event",
+        "Test"
+      ],
+      "files": [
+        "services/orchestrator/internal/application/",
+        "services/orchestrator/internal/adapters/"
+      ],
+      "acceptance": [
+        "Giống mẫu animatic",
+        "Thất bại báo về visual-service",
+        "go test pass"
+      ],
+      "depends_on": [
+        "141-T5",
+        "141-T6"
+      ],
+      "difficulty": 3,
+      "reason": "Theo mẫu có sẵn nhưng xuyên service",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "141-T9",
+      "title": "CR-141 · api-gateway + web-gui: màn bước 16",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 16 giống mockup đã chốt, nối API qua api-gateway (visualAnimationProduction), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 16. Phát mp4 qua /v1/projects/{id}/animation/{file}.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualAnimationProduction.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/AnimationProductionStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 16 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "141-T1",
+        "141-T6",
+        "141-T7",
+        "141-T8"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "141-T10",
+      "title": "CR-141 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service rendering orchestrator api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service rendering orchestrator api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: mở bước 16, tạo timeline giả lời AI, render một shot, chốt",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "141-T9"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    },
+    {
+      "id": "142-T1",
+      "title": "CR-142 · Mockup UI bước 17 · Review shot & sửa",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 17 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: danh sách shot với video, quyết định approve/revise/blocked, bảng issue (severity, issue, action, status), nút AI gợi ý, đường 'Sửa ở bước 16 rồi render lại'",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-142-shot-review-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "142-T2",
+      "title": "CR-142 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract shot-review-v1.md và ADR cho bước 17; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ `shot-review`; mẫu Creator là shot-review-log.csv (issue_id, shot_id, severity, issue, action, status) cộng `approval_summary`. Quy định cổng: không còn issue critical/major mở thì chốt được. Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Chốt cách AI 'nhìn' shot: rendering trích khung chính theo mốc action + khung đầu/cuối, AI nhận khung + motion-spec + storyboard (ghi rõ nếu model kênh mặc định không đọc được ảnh thì làm sao)",
+        "Chốt luồng 'sửa': issue → mở bước 16 với ghi chú → render lại → quay về review, giữ lịch sử issue",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-142-shot-review-design.md",
+        "docs/contracts/shot-review-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0064-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "141-T2",
+        "142-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "low",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "142-T3",
+      "title": "CR-142 · Soạn lời prompt `shot_review` để Creator duyệt",
+      "service": "visual-service (chỉ soạn lời)",
+      "goal": "Bản nháp lời system prompt `shot_review` (gợi ý issue cho từng shot đã render) trong file markdown để Creator duyệt; CHƯA sửa seed. Không gắn số liệu hay ca chủ đề cứng.",
+      "steps": [
+        "Đọc prompt animatic_review (animatic_prompt_seeds.go) và design của CR để theo cùng khuôn",
+        "Soạn system + user template, danh sách biến, định dạng JSON trả về, luật cấm",
+        "Đưa nguyên văn cho Creator, chờ 'ok'"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-142-shot-review-prompts-draft.md"
+      ],
+      "acceptance": [
+        "Nguyên văn prompt đủ để Creator đọc và sửa",
+        "Creator đồng ý wording trước khi sang task seed"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Logic prompt AI, Creator phải duyệt",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "142-T4",
+      "title": "CR-142 · rendering: trích khung chính từ shot đã render",
+      "service": "rendering",
+      "goal": "Route nội bộ trả các khung PNG của shot (đầu, cuối, giữa từng action) từ mp4 bước 16, cache theo phiên bản shot.",
+      "steps": [
+        "Đọc cách render/ffmpeg hiện có",
+        "Route + cache",
+        "Test"
+      ],
+      "files": [
+        "services/rendering/application/",
+        "services/rendering/adapters/http/",
+        "services/rendering/adapters/storage/"
+      ],
+      "acceptance": [
+        "Khung đúng mốc thời gian",
+        "Shot không tồn tại → lỗi rõ",
+        "Test pass"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T2"
+      ],
+      "difficulty": 3,
+      "reason": "Một route + ffmpeg theo mẫu",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "142-T5",
+      "title": "CR-142 · visual-service: tài liệu, bảng, máy kiểm, API bước 17",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu shot-review: bảng `shot_review_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/shot-review`, xuất `shot-review.json`. Mỗi shot có decision approve/revise/blocked và issues; chốt chặn khi còn issue critical/major mở hoặc shot chưa duyệt; mỗi issue 'sửa xong' ghi version shot đã render lại. Cổng vào: bản chốt animation-production.",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain shot_review.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP shot_review.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/shot_review.go",
+        "services/visual-service/internal/application/shot_review_desk.go",
+        "services/visual-service/internal/adapters/postgres/shot_review_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/shot_review.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "142-T6",
+      "title": "CR-142 · visual-service: lượt AI `shot_review` + seed prompt",
+      "service": "visual-service",
+      "goal": "Nối lượt AI `shot_review` theo mẫu chạy AI mọi bước (nút chạy kênh mặc định, xem trước rồi mới áp dụng, qua /visual/ai-runs) và seed prompt đã được Creator duyệt ở task soạn lời.",
+      "steps": [
+        "Vai AI + prompt builder + parser reply trong application",
+        "Seed prompt đúng nguyên văn Creator đã duyệt (kiểm tra trùng prompt Creator đang active)",
+        "Áp dụng reply: luật kiểm lại, lỗi reply báo rõ",
+        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt"
+      ],
+      "files": [
+        "services/visual-service/internal/application/shot_review_prompt.go",
+        "services/visual-service/internal/domain/shot_review_prompt_seeds.go",
+        "services/visual-service/internal/application/shot_review_desk.go",
+        "services/visual-service/internal/adapters/http/shot_review.go"
+      ],
+      "acceptance": [
+        "Prompt khớp bản đã duyệt từng chữ",
+        "Reply sai hình dạng không ghi vào tài liệu",
+        "Test pass, không gọi model thật"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T3",
+        "142-T4",
+        "142-T5"
+      ],
+      "difficulty": 4,
+      "reason": "Logic AI + parser, đụng contract ai-runs",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "142-T7",
+      "title": "CR-142 · api-gateway + web-gui: màn bước 17",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 17 giống mockup đã chốt, nối API qua api-gateway (visualShotReview), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 17. Nút 'Sửa ở bước 16' mở bước 16 với ghi chú điền sẵn.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualShotReview.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/ShotReviewStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 17 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T1",
+        "142-T5",
+        "142-T6"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "low",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "142-T8",
+      "title": "CR-142 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service rendering api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service rendering api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: mở bước 17, AI gợi ý issue giả lời, duyệt shot, chốt",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "141-T10",
+        "142-T7"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    },
+    {
+      "id": "143-T1",
+      "title": "CR-143 · Mockup UI bước 18 · Dựng & compositing",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 18 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: timeline shot đã duyệt (thứ tự, thời điểm, chuyển cảnh), lời dẫn, nút Dựng picture lock, xem video, khối Chốt",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-143-edit-manifest-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "143-T2",
+      "title": "CR-143 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract edit-manifest-v1.md và ADR cho bước 18; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ `edit-manifest` (thay ghi nhận cũ video-assembly làm chủ); video-assembly chỉ dựng picture lock. Mẫu Creator: `edit-project/`, `picture-lock-v1.mp4`. Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Chốt **nguồn lời dẫn chính thức** (hiện chỉ có giọng tạm bước 6/animatic và giọng TTS luồng cũ) và cách đồng bộ với thời lượng shot; nếu thiếu giọng chính thức, dừng và hỏi Creator",
+        "Chốt luồng visual-service → orchestrator → video-assembly `assemble_picture_lock` → callback, theo ADR-0061; transition cut/fade/dissolve theo motion-spec",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-143-edit-manifest-design.md",
+        "docs/contracts/edit-manifest-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0065-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "142-T2",
+        "143-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "143-T3",
+      "title": "CR-143 · visual-service: tài liệu, bảng, máy kiểm, API bước 18",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu edit-manifest: bảng `edit_manifest_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/edit-manifest`, xuất `edit-manifest.json`. Timeline lấy shot đã duyệt bước 17 theo thứ tự visual-sequence/motion-spec, transition_out, bảng con `edit_timeline` (clip, in/out, transition) cập nhật từng dòng khi dựng; picture lock là bản dựng ứng với phiên bản chốt.",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain edit_manifest.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP edit_manifest.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/edit_manifest.go",
+        "services/visual-service/internal/application/edit_manifest_desk.go",
+        "services/visual-service/internal/adapters/postgres/edit_manifest_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/edit_manifest.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "142-T8",
+        "143-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "143-T4",
+      "title": "CR-143 · video-assembly: dựng picture lock",
+      "service": "video-assembly",
+      "goal": "Lệnh `assemble_picture_lock`: ghép mp4 shot theo timeline, transition, lời dẫn chính thức, ghi /shared/{id}/edit/v{n}/picture-lock-v{n}.mp4, báo kết quả hoặc lỗi.",
+      "steps": [
+        "Đọc assemble_animatic (ADR-0061) và qc_rules.py",
+        "Use case + consumer + ffmpeg filter",
+        "Test với ffmpeg giả"
+      ],
+      "files": [
+        "services/video-assembly/application/",
+        "services/video-assembly/domain/",
+        "services/video-assembly/adapters/",
+        "infra/rabbitmq/definitions.json"
+      ],
+      "acceptance": [
+        "Thứ tự và độ dài đúng timeline",
+        "Lỗi ffmpeg báo về, không im lặng",
+        "Test pass"
+      ],
+      "depends_on": [
+        "142-T8",
+        "143-T2"
+      ],
+      "difficulty": 4,
+      "reason": "ffmpeg + hợp đồng message",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "143-T5",
+      "title": "CR-143 · orchestrator: chuyển lệnh dựng picture lock",
+      "service": "orchestrator",
+      "goal": "Route nội bộ + publish `assemble_picture_lock` + nhận event + gọi lại visual-service, theo mẫu animatic.go.",
+      "steps": [
+        "Đọc animatic.go",
+        "Route/consumer",
+        "Test"
+      ],
+      "files": [
+        "services/orchestrator/internal/application/",
+        "services/orchestrator/internal/adapters/"
+      ],
+      "acceptance": [
+        "Giống mẫu animatic",
+        "go test pass"
+      ],
+      "depends_on": [
+        "142-T8",
+        "143-T3",
+        "143-T4"
+      ],
+      "difficulty": 3,
+      "reason": "Theo mẫu có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "143-T6",
+      "title": "CR-143 · api-gateway + web-gui: màn bước 18",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 18 giống mockup đã chốt, nối API qua api-gateway (visualEditManifest), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 18. Phát picture lock qua /v1/projects/{id}/edit/{file}.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualEditManifest.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/EditManifestStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 18 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "142-T8",
+        "143-T1",
+        "143-T3",
+        "143-T5"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "143-T7",
+      "title": "CR-143 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service video-assembly orchestrator api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service video-assembly orchestrator api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: mở bước 18, dựng picture lock từ shot test, chốt",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "142-T8",
+        "143-T6"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    },
+    {
+      "id": "144-T1",
+      "title": "CR-144 · Mockup UI bước 19 · Âm thanh & mix",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 19 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: bảng track (voiceover, nhạc, hiệu ứng) với gain/nguồn/license_ref, kho audio upload, nút Mix, kết quả kiểm lời rõ/clipping/sync/giấy phép, video có âm thanh",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-144-sound-mix-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "144-T2",
+      "title": "CR-144 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract sound-mix-v1.md và ADR cho bước 19; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ `sound-mix` và kho audio có giấy phép (Creator upload kèm license_ref và nguồn, không tự tải nhạc ngoài); video-assembly mix. Mẫu Creator: `final-mix.wav`, `video-with-final-audio.mp4`. Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Chốt schema kho `licensed_audio_assets` (id, file, loại music/sfx, license_ref, nguồn, thời hạn/điều kiện) và nơi lưu file /shared/audio-library/",
+        "Chốt các kiểm: lời rõ (loudness/ducking), clipping, sync với picture lock, track thiếu giấy phép",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-144-sound-mix-design.md",
+        "docs/contracts/sound-mix-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0066-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "143-T2",
+        "144-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "144-T3",
+      "title": "CR-144 · visual-service: kho audio có giấy phép",
+      "service": "visual-service",
+      "goal": "Bảng `licensed_audio_assets` + API upload/liệt kê/xoá (xoá bị chặn khi track đã chốt dùng), kiểm định dạng và kích thước, file ghi atomically vào /shared/audio-library/.",
+      "steps": [
+        "Migration + domain + repository",
+        "HTTP upload (multipart, giới hạn kích thước) + route gateway sẽ ở task UI",
+        "Test"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/licensed_audio.go",
+        "services/visual-service/internal/adapters/postgres/licensed_audio_repository.go",
+        "services/visual-service/internal/adapters/http/licensed_audio.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/router.go"
+      ],
+      "acceptance": [
+        "Thiếu license_ref bị từ chối",
+        "File hỏng/sai định dạng bị từ chối",
+        "go test pass"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T2"
+      ],
+      "difficulty": 3,
+      "reason": "CRUD + upload theo mẫu",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "144-T4",
+      "title": "CR-144 · visual-service: tài liệu, bảng, máy kiểm, API bước 19",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu sound-mix: bảng `sound_mix_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/sound-mix`, xuất `sound-mix.json`. audio_tracks (loại, nguồn, gain, thời điểm, license_ref lấy từ kho), master audio và video có âm thanh; luật kiểm giấy phép và tham số tất định. Cổng vào: bản chốt edit-manifest (picture lock).",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain sound_mix.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP sound_mix.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/sound_mix.go",
+        "services/visual-service/internal/application/sound_mix_desk.go",
+        "services/visual-service/internal/adapters/postgres/sound_mix_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/sound_mix.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T2",
+        "144-T3"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "144-T5",
+      "title": "CR-144 · video-assembly: mix âm thanh + kiểm",
+      "service": "video-assembly",
+      "goal": "Lệnh `mix_audio`: trộn track theo gain/thời điểm, ducking nhạc dưới lời, xuất final-mix.wav + video-with-final-audio.mp4 và số đo (loudness, peak/clipping, lệch sync); tái dùng qc_rules.py.",
+      "steps": [
+        "Đọc qc_rules.py và assemble_video.py",
+        "Use case + consumer + ffmpeg",
+        "Test số đo với file mẫu nhỏ"
+      ],
+      "files": [
+        "services/video-assembly/application/",
+        "services/video-assembly/domain/",
+        "services/video-assembly/adapters/",
+        "infra/rabbitmq/definitions.json"
+      ],
+      "acceptance": [
+        "Số đo đúng với file mẫu có clipping/không clipping",
+        "Lỗi báo về",
+        "Test pass"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T2"
+      ],
+      "difficulty": 4,
+      "reason": "ffmpeg audio + số đo",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "144-T6",
+      "title": "CR-144 · orchestrator: chuyển lệnh mix",
+      "service": "orchestrator",
+      "goal": "Route nội bộ + publish `mix_audio` + nhận event + gọi lại visual-service, theo mẫu animatic.go.",
+      "steps": [
+        "Đọc animatic.go",
+        "Route/consumer",
+        "Test"
+      ],
+      "files": [
+        "services/orchestrator/internal/application/",
+        "services/orchestrator/internal/adapters/"
+      ],
+      "acceptance": [
+        "Giống mẫu animatic",
+        "go test pass"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T4",
+        "144-T5"
+      ],
+      "difficulty": 3,
+      "reason": "Theo mẫu có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "144-T7",
+      "title": "CR-144 · api-gateway + web-gui: màn bước 19",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 19 giống mockup đã chốt, nối API qua api-gateway (visualSoundMix), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 19. Gồm upload kho audio và phát audio/video qua /v1/projects/{id}/mix/{file}.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualSoundMix.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/SoundMixStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 19 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T1",
+        "144-T4",
+        "144-T6"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "144-T8",
+      "title": "CR-144 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service video-assembly orchestrator api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service video-assembly orchestrator api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: upload audio mẫu có giấy phép, mix, chốt",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "143-T7",
+        "144-T7"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    },
+    {
+      "id": "145-T1",
+      "title": "CR-145 · Mockup UI bước 20 · QC cuối",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 20 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: checklist 4 nhóm (nội dung, hình, âm thanh, kỹ thuật), issue, gate pass/pass_with_notes/fail, nút AI đối chiếu nội dung, khoá bước 21 khi chưa pass",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-145-final-qc-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "145-T2",
+      "title": "CR-145 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract final-qc-v1.md và ADR cho bước 20; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ `final-qc` (thay ghi nhận cũ orchestrator làm chủ). Quyền sử dụng asset chưa làm ở CR này (sổ quyền chưa cần), chỉ kiểm giấy phép audio bước 19. Mẫu Creator: final-qc-report.md → JSON checklist + decision. Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Chốt nguồn `platform-spec` (video_formats nằm ở orchestrator, đọc qua HTTP; xác định route thật)",
+        "Chốt mục máy kiểm được (độ phân giải, fps, khung đen, loudness, giấy phép audio) và mục AI đề xuất (claim khoa học so research-dossier) — AI chỉ gợi ý, Creator tick",
+        "Chốt quy tắc gate: pass / pass_with_notes / fail và cách chặn bước 21",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-145-final-qc-design.md",
+        "docs/contracts/final-qc-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0067-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "144-T2",
+        "145-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "145-T3",
+      "title": "CR-145 · Soạn lời prompt `final_qc_content` để Creator duyệt",
+      "service": "visual-service (chỉ soạn lời)",
+      "goal": "Bản nháp lời system prompt `final_qc_content` (đối chiếu claim trong kịch bản/lời dẫn với research-dossier và câu hỏi trung tâm của creative brief) trong file markdown để Creator duyệt; CHƯA sửa seed. Không gắn số liệu hay ca chủ đề cứng.",
+      "steps": [
+        "Đọc prompt animatic_review (animatic_prompt_seeds.go) và design của CR để theo cùng khuôn",
+        "Soạn system + user template, danh sách biến, định dạng JSON trả về, luật cấm",
+        "Đưa nguyên văn cho Creator, chờ 'ok'"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-145-final-qc-prompts-draft.md"
+      ],
+      "acceptance": [
+        "Nguyên văn prompt đủ để Creator đọc và sửa",
+        "Creator đồng ý wording trước khi sang task seed"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Logic prompt AI, Creator phải duyệt",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "145-T4",
+      "title": "CR-145 · orchestrator: đọc platform-spec từ video_formats",
+      "service": "orchestrator",
+      "goal": "Route nội bộ GET trả platform-spec (độ phân giải, fps, bitrate, độ dài tối đa) từ video_formats cho visual-service.",
+      "steps": [
+        "Đọc project_repository.go/db.go phần video_formats",
+        "Route + test"
+      ],
+      "files": [
+        "services/orchestrator/internal/adapters/",
+        "services/orchestrator/internal/application/"
+      ],
+      "acceptance": [
+        "Trả đúng theo format của dự án",
+        "go test pass"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T2"
+      ],
+      "difficulty": 3,
+      "reason": "Route đọc đơn giản",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "145-T5",
+      "title": "CR-145 · video-assembly: đo kỹ thuật video cuối",
+      "service": "video-assembly",
+      "goal": "Route/lệnh đo video cuối bằng ffprobe và qc_rules.py: độ phân giải, fps, khung đen, loudness, clipping; trả số đo thô, không phán quyết.",
+      "steps": [
+        "Đọc qc_rules.py",
+        "Use case + route",
+        "Test"
+      ],
+      "files": [
+        "services/video-assembly/application/",
+        "services/video-assembly/domain/",
+        "services/video-assembly/adapters/"
+      ],
+      "acceptance": [
+        "Số đo đúng với file mẫu",
+        "Test pass"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T2"
+      ],
+      "difficulty": 3,
+      "reason": "Tái dùng qc_rules.py",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "145-T6",
+      "title": "CR-145 · visual-service: tài liệu, bảng, máy kiểm, API bước 20",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu final-qc: bảng `final_qc_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/final-qc`, xuất `final-qc.json`. Checklist theo nhóm, issues, gate pass/pass_with_notes/fail; mục máy kiểm gọi T4/T5; bước 21 chỉ mở khi gate pass hoặc pass_with_notes. Cổng vào: bản chốt sound-mix.",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain final_qc.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP final_qc.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/final_qc.go",
+        "services/visual-service/internal/application/final_qc_desk.go",
+        "services/visual-service/internal/adapters/postgres/final_qc_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/final_qc.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T2",
+        "145-T4",
+        "145-T5"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "145-T7",
+      "title": "CR-145 · visual-service: lượt AI `final_qc_content` + seed prompt",
+      "service": "visual-service",
+      "goal": "Nối lượt AI `final_qc_content` theo mẫu chạy AI mọi bước (nút chạy kênh mặc định, xem trước rồi mới áp dụng, qua /visual/ai-runs) và seed prompt đã được Creator duyệt ở task soạn lời.",
+      "steps": [
+        "Vai AI + prompt builder + parser reply trong application",
+        "Seed prompt đúng nguyên văn Creator đã duyệt (kiểm tra trùng prompt Creator đang active)",
+        "Áp dụng reply: luật kiểm lại, lỗi reply báo rõ",
+        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt"
+      ],
+      "files": [
+        "services/visual-service/internal/application/final_qc_prompt.go",
+        "services/visual-service/internal/domain/final_qc_prompt_seeds.go",
+        "services/visual-service/internal/application/final_qc_desk.go",
+        "services/visual-service/internal/adapters/http/final_qc.go"
+      ],
+      "acceptance": [
+        "Prompt khớp bản đã duyệt từng chữ",
+        "Reply sai hình dạng không ghi vào tài liệu",
+        "Test pass, không gọi model thật"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T3",
+        "145-T6"
+      ],
+      "difficulty": 4,
+      "reason": "Logic AI + parser, đụng contract ai-runs",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "145-T8",
+      "title": "CR-145 · api-gateway + web-gui: màn bước 20",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 20 giống mockup đã chốt, nối API qua api-gateway (visualFinalQc), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 20. Khoá rail bước 21 tới khi gate đạt.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualFinalQc.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/FinalQcStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 20 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T1",
+        "145-T6",
+        "145-T7"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "145-T9",
+      "title": "CR-145 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service video-assembly orchestrator api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service video-assembly orchestrator api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: mở bước 20, chạy kiểm kỹ thuật, AI đối chiếu giả lời, gate",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "144-T8",
+        "145-T8"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    },
+    {
+      "id": "146-T1",
+      "title": "CR-146 · Mockup UI bước 21 · Xuất & bàn giao",
+      "service": "web-gui (mockup)",
+      "goal": "Mockup HTML bước 21 được Creator chốt, dựa trên mockup v2 đã chốt (https://claude.ai/artifact/EurwZAfYP9s8UjQ7FsujU5), tinh chỉnh theo quyết định mới và đúng docs/ux-ui-design-rules.md, dữ liệu mẫu black-hole-001.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md và màn bước trước (AnimaticStepPage.tsx) để dùng lại mẫu",
+        "Vẽ lại khối chính: gói bàn giao: bản master + bản theo nền tảng, thumbnail, phụ đề, metadata, credits (kèm giấy phép audio), checksum, nút Xuất và Publish; chặn khi final-qc chưa đạt",
+        "Publish artifact cho Creator xem, sửa tới khi Creator chốt"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-146-delivery-ui-mockup.html"
+      ],
+      "acceptance": [
+        "Input trên, hành động dưới (rule 1)",
+        "Đủ trạng thái: thiếu input, input đã đổi, đang chạy, có lỗi, đã chốt",
+        "Creator chốt mockup"
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Màn mới theo mẫu có sẵn; chỉ cần mockup cũ + quyết định mới",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "146-T2",
+      "title": "CR-146 · Design doc + contract + ADR",
+      "service": "docs",
+      "goal": "Design doc, contract delivery-manifest-v1.md và ADR cho bước 21; giữ tên field theo mẫu Creator (docs/document/animation_pipeline_realistic_io_example.md), đường dẫn trỏ file thật của app. visual-service làm chủ `delivery-manifest`; video-assembly tạo gói file; publisher đăng (OAuth YouTube hiện có). Mẫu Creator: delivery-manifest.md (final master, captions, publishing, archive, release status). Theo ADR-0060: bảng `_versions` giữ cả nháp lẫn bản chốt, không có event; theo ADR-0062/0061 cho phần thực thi.",
+      "steps": [
+        "Đọc docs/contracts/README.md, ADR-0060/0061/0062, design CR-139 và CR-140 để theo cùng khuôn",
+        "Liệt kê input, nơi đọc, phiên bản ghim (`input_refs`) và cách phát hiện input đã đổi",
+        "Viết schema JSON v1, bảng DB, API công khai/nội bộ, luật kiểm tất định (mã lỗi + thông điệp tiếng Việt)",
+        "Chốt nguồn phụ đề (script + thời lượng lời) và metadata (mô tả, credits từ giấy phép audio) — Creator sửa, không có prompt AI ở CR này trừ khi design chỉ ra cần",
+        "Chốt gói archive (edit-project, audio, assets, script-final, final-qc) lấy từ đường dẫn thật dưới /shared",
+        "Chốt cách màn Kết quả + Publish hiện có gắn vào bước 21",
+        "Thêm dòng vào docs/contracts/README.md; viết ADR; Creator duyệt (mockup + design + contract)"
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-146-delivery-design.md",
+        "docs/contracts/delivery-manifest-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0068-*.md"
+      ],
+      "acceptance": [
+        "Schema khớp mẫu Creator, phần mở rộng ghi rõ",
+        "Mỗi luật kiểm có mã lỗi + thông điệp tiếng Việt",
+        "Ghi phụ thuộc, chồng lấn và rủi ro; không có event/outbox",
+        "Creator duyệt"
+      ],
+      "depends_on": [
+        "145-T2",
+        "146-T1"
+      ],
+      "difficulty": 4,
+      "reason": "Contract xuyên service, quyết định kiến trúc",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "146-T3",
+      "title": "CR-146 · visual-service: tài liệu, bảng, máy kiểm, API bước 21",
+      "service": "visual-service",
+      "goal": "visual-service giữ tài liệu delivery-manifest: bảng `delivery_manifest_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/delivery-manifest`, xuất `delivery-manifest.json`. Manifest gồm master, bản theo nền tảng, thumbnail, subtitles, metadata đã duyệt, credits, checksum; chặn tạo khi final-qc chưa pass/pass_with_notes. Cổng vào: bản chốt final-qc.",
+      "steps": [
+        "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
+        "Domain delivery_manifest.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
+        "Repository + desk (application) + HTTP delivery_manifest.go + đăng ký route",
+        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+      ],
+      "files": [
+        "services/visual-service/internal/domain/delivery_manifest.go",
+        "services/visual-service/internal/application/delivery_manifest_desk.go",
+        "services/visual-service/internal/adapters/postgres/delivery_manifest_repository.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/http/delivery_manifest.go",
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/visual-service/cmd/visual-service/main.go"
+      ],
+      "acceptance": [
+        "Mọi luật kiểm có test",
+        "Chốt/mở khoá đúng ADR-0060, sửa dòng locked bị từ chối",
+        "Thiếu input báo lỗi rõ, không chạy",
+        "go test pass"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T2"
+      ],
+      "difficulty": 4,
+      "reason": "Migration + domain + máy kiểm + API",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "146-T4",
+      "title": "CR-146 · video-assembly: tạo gói xuất",
+      "service": "video-assembly",
+      "goal": "Lệnh `export_package`: transcode theo từng nền tảng, thumbnail, phụ đề SRT, checksum SHA-256, ghi /shared/{id}/delivery/v{n}/ atomically và báo kết quả.",
+      "steps": [
+        "Đọc assemble_video.py",
+        "Use case + consumer + ffmpeg",
+        "Test"
+      ],
+      "files": [
+        "services/video-assembly/application/",
+        "services/video-assembly/domain/",
+        "services/video-assembly/adapters/",
+        "infra/rabbitmq/definitions.json"
+      ],
+      "acceptance": [
+        "File mở/phát được, thông số đúng, checksum khớp",
+        "Lỗi báo về",
+        "Test pass"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T2"
+      ],
+      "difficulty": 4,
+      "reason": "ffmpeg nhiều đầu ra + hợp đồng message",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "pending"
+    },
+    {
+      "id": "146-T5",
+      "title": "CR-146 · orchestrator: chuyển lệnh xuất gói",
+      "service": "orchestrator",
+      "goal": "Route nội bộ + publish `export_package` + nhận event + gọi lại visual-service, theo mẫu animatic.go.",
+      "steps": [
+        "Đọc animatic.go",
+        "Route/consumer",
+        "Test"
+      ],
+      "files": [
+        "services/orchestrator/internal/application/",
+        "services/orchestrator/internal/adapters/"
+      ],
+      "acceptance": [
+        "Giống mẫu animatic",
+        "go test pass"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T3",
+        "146-T4"
+      ],
+      "difficulty": 3,
+      "reason": "Theo mẫu có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "146-T6",
+      "title": "CR-146 · publisher: đăng từ delivery-manifest",
+      "service": "publisher",
+      "goal": "Publisher đọc bản chốt delivery-manifest (qua visual-service) và dùng đúng file bản master/thumbnail/phụ đề để đăng; từ chối khi manifest chưa chốt hoặc final-qc không đạt.",
+      "steps": [
+        "Đọc README publisher + luồng OAuth/publish hiện có",
+        "Đổi nguồn input sang manifest",
+        "Test với client YouTube giả"
+      ],
+      "files": [
+        "services/publisher/application/",
+        "services/publisher/adapters/",
+        "services/publisher/tests/"
+      ],
+      "acceptance": [
+        "Không đăng khi manifest chưa chốt",
+        "Test pass, không gọi YouTube thật"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T3"
+      ],
+      "difficulty": 3,
+      "reason": "Đổi nguồn input của luồng có sẵn",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "146-T7",
+      "title": "CR-146 · api-gateway + web-gui: màn bước 21",
+      "service": "api-gateway + web-gui",
+      "goal": "Màn bước 21 giống mockup đã chốt, nối API qua api-gateway (visualDeliveryManifest), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 21. Gắn ResultPage + PublishPage hiện có vào bước 21.",
+      "steps": [
+        "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
+        "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+      ],
+      "files": [
+        "services/api-gateway/src/routes/visualDeliveryManifest.js",
+        "services/api-gateway/src/",
+        "services/web-gui/src/pages/DeliveryStepPage.tsx",
+        "services/web-gui/src/components/",
+        "services/web-gui/src/utils/flow.ts",
+        "services/web-gui/src/App.tsx",
+        "services/web-gui/src/api/"
+      ],
+      "acceptance": [
+        "Giống mockup đã chốt",
+        "Test gateway + web-gui + typecheck pass",
+        "Mở bước 21 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T1",
+        "146-T3",
+        "146-T5",
+        "146-T6"
+      ],
+      "difficulty": 3,
+      "reason": "UI + route theo mẫu bước 13–15",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "pending"
+    },
+    {
+      "id": "146-T8",
+      "title": "CR-146 · Rebuild, smoke test, dọn dữ liệu test",
+      "service": "ops",
+      "goal": "Rebuild các service đổi (visual-service video-assembly orchestrator publisher api-gateway web-gui), healthy, chạy thử luồng bước thật bằng dự án test và dọn sạch dữ liệu test.",
+      "steps": [
+        "`scripts/worktree.sh rebuild visual-service video-assembly orchestrator publisher api-gateway web-gui` từ worktree của nhánh, xác nhận healthy",
+        "Smoke qua api-gateway: mở bước 21, xuất gói từ video test, kiểm checksum (không đăng thật)",
+        "Xoá đúng dữ liệu test đã tạo (DB rows, file /shared, hàng đợi), không đụng dữ liệu Creator",
+        "Báo cáo cái gì đã dọn"
+      ],
+      "files": [],
+      "acceptance": [
+        "Mọi service healthy",
+        "Smoke pass, AI được giả lời (không gọi model thật)",
+        "Dữ liệu test đã dọn, báo cáo rõ"
+      ],
+      "depends_on": [
+        "145-T9",
+        "146-T7"
+      ],
+      "difficulty": 2,
+      "reason": "Việc cơ học theo checklist",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "pending"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>
