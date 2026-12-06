@@ -77,7 +77,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Mã luật máy kiểm AN-* và field render_settings trong mockup là tạm; T2 đối chiếu khi viết contract"
     },
     {
       "id": "141-T2",
@@ -114,7 +115,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Câu hỏi mở Q1-Q6 (design §18/§19); contract viết theo phương án đề xuất (Q2 extra_placements, Q3 context Part trong kit, Q4 render ngay khi áp dụng AI); G1-G7 chưa xác minh"
     },
     {
       "id": "141-T3",
@@ -217,7 +219,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
         "Domain animation_production.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
         "Repository + desk (application) + HTTP animation_production.go + đăng ký route",
-        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+        "Test domain, repository, HTTP; AI nếu có thì giả lời",
+        "Đọc cài đặt dự án từ orchestrator theo khoá JSON thật (viết hoa kiểu Go, ví dụ `RenderQuality`, không phải `render_quality`) và thêm test ghim khoá; sửa contract animation-production-v1.md cho khớp"
       ],
       "files": [
         "services/visual-service/internal/domain/animation_production.go",
@@ -395,7 +398,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "142-T2 quyết: trạng thái issue 'fixing' + cột source, luật chốt (chặn critical/major mở, không bắt mọi shot Duyệt), quyết định về 'Chưa xem' khi render mới"
     },
     {
       "id": "142-T2",
@@ -431,7 +435,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Viết lại theo hướng không đọc ảnh: máy đo (route animation/measure, luật RV-M-*) + Creator xem + AI chữ; Q1,Q3,Q5,Q6,Q7 mở (đề xuất trong design); G1-G6 chưa xác minh"
     },
     {
       "id": "142-T3",
@@ -463,9 +468,9 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
     },
     {
       "id": "142-T4",
-      "title": "CR-142 · rendering: trích khung chính từ shot đã render",
+      "title": "CR-142 · rendering: đo shot đã render (ffmpeg), trả số liệu thô",
       "service": "rendering",
-      "goal": "Route nội bộ trả các khung PNG của shot (đầu, cuối, giữa từng action) từ mp4 bước 16, cache theo phiên bản shot.",
+      "goal": "Route nội bộ đo mp4 của shot bằng ffmpeg/ffprobe: khung đen, khung đứng yên, thời lượng thật, hình/audio, độ phân giải, fps; trả số liệu thô, không phán quyết, không ghi file. Không trích khung ảnh cho AI (AI không đọc ảnh ở CR này).",
       "steps": [
         "Đọc cách render/ffmpeg hiện có",
         "Route + cache",
@@ -486,7 +491,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "142-T2"
       ],
       "difficulty": 3,
-      "reason": "Một route + ffmpeg theo mẫu",
+      "reason": "Một route + ffmpeg theo mẫu; đổi từ trích khung sang đo số liệu",
       "model": "sonnet",
       "effort": "low",
       "default_model": "sonnet",
@@ -653,7 +658,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "medium",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Nguồn lời dẫn chính thức chưa chốt (143-T2 quyết); thời điểm chuyển cảnh trong 0,5 s cuối là giả định của mockup, cần xác nhận ở design"
     },
     {
       "id": "143-T2",
@@ -689,7 +695,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Creator chốt N1 (lời dẫn = giọng từng câu bước 6). Còn mở: chặn shot không duyệt (đã chọn chặn), đổi chuyển cảnh, huỷ dựng; G1-G6 chưa xác minh; nhãn 'giọng tạm' đổi ở 143-T6"
     },
     {
       "id": "143-T3",
@@ -798,7 +805,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "steps": [
         "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
         "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
-        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck"
+        "Cập nhật flow.ts, App.tsx; test component + test route gateway; typecheck",
+        "Đổi nhãn 'giọng tạm' ở bước 14 (AnimaticStepPage.tsx và chữ liên quan) thành 'giọng đọc' vì lời dẫn chính thức = giọng từng câu bước 6 (Creator chốt N1)"
       ],
       "files": [
         "services/api-gateway/src/routes/visualEditManifest.js",
@@ -807,7 +815,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "services/web-gui/src/components/",
         "services/web-gui/src/utils/flow.ts",
         "services/web-gui/src/App.tsx",
-        "services/web-gui/src/api/"
+        "services/web-gui/src/api/",
+        "services/web-gui/src/pages/AnimaticStepPage.tsx"
       ],
       "acceptance": [
         "Giống mockup đã chốt",
@@ -879,7 +888,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "medium",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Ngưỡng SM-* (12 LU, -1 dBTP, 40 ms) là số minh hoạ, 144-T2 chốt; voiceover.wav nguồn xem 143-T2"
     },
     {
       "id": "144-T2",
@@ -915,24 +925,28 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Q1-Q7 mở (design); G1-G6 chưa xác minh; api-gateway chưa có ffprobe (đã thêm vào 144-T3); upload intro/outro channel-assets có thể đang lỗi vì cùng lý do (chưa chạy thử)"
     },
     {
       "id": "144-T3",
-      "title": "CR-144 · visual-service: kho audio có giấy phép",
+      "title": "CR-144 · visual-service + api-gateway: kho audio có giấy phép (upload)",
       "service": "visual-service",
-      "goal": "Bảng `licensed_audio_assets` + API upload/liệt kê/xoá (xoá bị chặn khi track đã chốt dùng), kiểm định dạng và kích thước, file ghi atomically vào /shared/audio-library/.",
+      "goal": "Bảng `licensed_audio_assets` + API upload/liệt kê/xoá (xoá bị chặn khi track đã chốt dùng), kiểm định dạng và kích thước, file ghi atomically vào /shared/audio-library/. api-gateway nhận multipart upload wav/mp3/flac, kiểm file bằng ffprobe rồi ghi /shared/audio-library/{asset_id}/source.{ext}; image gateway phải cài ffmpeg (hiện node:20-alpine không có ffprobe).",
       "steps": [
         "Migration + domain + repository",
         "HTTP upload (multipart, giới hạn kích thước) + route gateway sẽ ở task UI",
-        "Test"
+        "Test",
+        "api-gateway: handler multipart + thêm ffmpeg vào Dockerfile gateway; test"
       ],
       "files": [
         "services/visual-service/internal/domain/licensed_audio.go",
         "services/visual-service/internal/adapters/postgres/licensed_audio_repository.go",
         "services/visual-service/internal/adapters/http/licensed_audio.go",
         "services/visual-service/internal/adapters/postgres/db.go",
-        "services/visual-service/internal/adapters/http/router.go"
+        "services/visual-service/internal/adapters/http/router.go",
+        "services/api-gateway/src/routes/",
+        "services/api-gateway/Dockerfile"
       ],
       "acceptance": [
         "Thiếu license_ref bị từ chối",
@@ -1139,7 +1153,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "medium",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "14 mục kiểm, 12 claim, ngưỡng nền tảng là số minh hoạ; 145-T2 chốt danh mục và ngưỡng; 'Đạt kèm ghi chú' chưa mô phỏng được luồng chọn"
     },
     {
       "id": "145-T2",
@@ -1176,7 +1191,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Q1-Q6 mở, G1-G6 chưa xác minh; video_formats không có độ phân giải/fps; plan 145-T4..T8 đã chỉnh; contract CR-141 phải sửa khoá render_quality→RenderQuality khi code (141-T6)"
     },
     {
       "id": "145-T3",
@@ -1208,9 +1224,9 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
     },
     {
       "id": "145-T4",
-      "title": "CR-145 · orchestrator: đọc platform-spec từ video_formats",
+      "title": "CR-145 · orchestrator: lệnh đo video cuối + đọc cài đặt dự án (khoá JSON viết hoa)",
       "service": "orchestrator",
-      "goal": "Route nội bộ GET trả platform-spec (độ phân giải, fps, bitrate, độ dài tối đa) từ video_formats cho visual-service.",
+      "goal": "Route nội bộ + publish lệnh `measure_final_video` + nhận sự kiện kết quả + gọi lại visual-service, theo khuôn ADR-0061/0065/0066. Đọc cài đặt dự án qua route sẵn có (`GET /internal/v1/projects/{id}`, `GET /internal/v1/formats/{format_id}?version=`; khoá JSON viết hoa kiểu Go như `RenderQuality`) và có test ghim khoá JSON. Không thiết kế route platform-spec mới (video_formats không chứa độ phân giải/fps).",
       "steps": [
         "Đọc project_repository.go/db.go phần video_formats",
         "Route + test"
@@ -1224,11 +1240,12 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "go test pass"
       ],
       "depends_on": [
+        "144-T6",
         "144-T8",
         "145-T2"
       ],
       "difficulty": 3,
-      "reason": "Route đọc đơn giản",
+      "reason": "Xuyên service + test ghim contract; đổi so với plan ban đầu",
       "model": "sonnet",
       "effort": "medium",
       "default_model": "sonnet",
@@ -1236,9 +1253,9 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
     },
     {
       "id": "145-T5",
-      "title": "CR-145 · video-assembly: đo kỹ thuật video cuối",
+      "title": "CR-145 · video-assembly: lệnh đo video cuối (số đo thô)",
       "service": "video-assembly",
-      "goal": "Route/lệnh đo video cuối bằng ffprobe và qc_rules.py: độ phân giải, fps, khung đen, loudness, clipping; trả số đo thô, không phán quyết.",
+      "goal": "Lệnh `measure_final_video` (video-assembly không có HTTP): đo mp4 cuối bằng ffprobe/ffmpeg qua `adapters/qc/ffmpeg_probe.py` dùng chung với bước 19 (độ phân giải, fps, codec, khung đen, loudness, true peak, lệch tiếng-hình) và trả số đo thô qua sự kiện; không phán quyết, không gọi luật của qc_rules.py.",
       "steps": [
         "Đọc qc_rules.py",
         "Use case + route",
@@ -1254,6 +1271,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Test pass"
       ],
       "depends_on": [
+        "144-T5",
         "144-T8",
         "145-T2"
       ],
@@ -1273,7 +1291,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
         "Domain final_qc.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
         "Repository + desk (application) + HTTP final_qc.go + đăng ký route",
-        "Test domain, repository, HTTP; AI nếu có thì giả lời"
+        "Test domain, repository, HTTP; AI nếu có thì giả lời",
+        "Thêm hàm FinalQCGate dùng chung cho can_continue và cổng vào CR-146; xuất final-qc-report.md đúng khuôn mẫu Creator"
       ],
       "files": [
         "services/visual-service/internal/domain/final_qc.go",
@@ -1312,7 +1331,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Vai AI + prompt builder + parser reply trong application",
         "Seed prompt đúng nguyên văn Creator đã duyệt (kiểm tra trùng prompt Creator đang active)",
         "Áp dụng reply: luật kiểm lại, lỗi reply báo rõ",
-        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt"
+        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt",
+        "Kiểm khoá bước kênh `visual_final_qc` ở llm-service (danh sách khoá bước)"
       ],
       "files": [
         "services/visual-service/internal/application/final_qc_prompt.go",
@@ -1426,7 +1446,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "medium",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "Mã DL-001..008 và DL-* do mockup đặt, 146-T2 đối chiếu delivery-manifest.md; thứ tự Publish trước Chốt cần xác nhận"
     },
     {
       "id": "146-T2",
@@ -1463,13 +1484,14 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Q1-Q8 mở (chốt trước đăng sau khác mockup; bỏ Shorts; không AI); G1-G7 chưa xác minh; plan 146-T3..T7 đã chỉnh; saga publish cũ vẫn có thể bỏ qua bước 20 nếu dự án ở ready_to_publish"
     },
     {
       "id": "146-T3",
       "title": "CR-146 · visual-service: tài liệu, bảng, máy kiểm, API bước 21",
       "service": "visual-service",
-      "goal": "visual-service giữ tài liệu delivery-manifest: bảng `delivery_manifest_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/delivery-manifest`, xuất `delivery-manifest.json`. Manifest gồm master, bản theo nền tảng, thumbnail, subtitles, metadata đã duyệt, credits, checksum; chặn tạo khi final-qc chưa pass/pass_with_notes. Cổng vào: bản chốt final-qc.",
+      "goal": "visual-service giữ tài liệu delivery-manifest: bảng `delivery_manifest_versions` (doc JSONB, input_refs, status draft/locked, revision, locked_at/by; tối đa một nháp), máy kiểm tất định, HTTP công khai + nội bộ `GET /internal/v1/visual/{id}/delivery-manifest`, xuất `delivery-manifest.json`. Manifest gồm master, bản theo nền tảng, thumbnail, subtitles, metadata đã duyệt, credits, checksum; chặn tạo khi final-qc chưa pass/pass_with_notes. Cổng vào: bản chốt final-qc. Thêm nhật ký `delivery_exports` và `delivery_publishes` và route nội bộ `GET /internal/v1/visual/{id}/delivery-manifest/release` (kiểm lại FinalQCGate, bản chốt mới nhất, platform-spec, hạn giấy phép lúc gọi).",
       "steps": [
         "Migration/bootstrap bảng, ràng buộc một nháp, khoá lạc quan",
         "Domain delivery_manifest.go + bộ kiểm với mã lỗi và thông điệp tiếng Việt",
@@ -1492,6 +1514,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "go test pass"
       ],
       "depends_on": [
+        "145-T6",
         "145-T9",
         "146-T2"
       ],
@@ -1506,7 +1529,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "id": "146-T4",
       "title": "CR-146 · video-assembly: tạo gói xuất",
       "service": "video-assembly",
-      "goal": "Lệnh `export_package`: transcode theo từng nền tảng, thumbnail, phụ đề SRT, checksum SHA-256, ghi /shared/{id}/delivery/v{n}/ atomically và báo kết quả.",
+      "goal": "Lệnh `export_package`: transcode theo từng nền tảng, thumbnail, phụ đề SRT, checksum SHA-256, ghi /shared/{id}/delivery/v{n}/ atomically và báo kết quả. Master là đúng byte video QC (hard link, không được thì chép), không mã lại; v1 chỉ có YouTube; băm SHA-256 + checksums.sha256, zip STORED/ZIP64, kiểm dung lượng đĩa trước khi ghi; lệnh bị bỏ do huỷ saga phải phát `package_export_failed`; purge_project_artifacts xoá /shared/{id}/delivery/; cập nhật docs/contracts/shared-artifacts.md và tests/contracts/test_shared_artifacts_contract.py.",
       "steps": [
         "Đọc assemble_video.py",
         "Use case + consumer + ffmpeg",
@@ -1516,7 +1539,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "services/video-assembly/application/",
         "services/video-assembly/domain/",
         "services/video-assembly/adapters/",
-        "infra/rabbitmq/definitions.json"
+        "docs/contracts/shared-artifacts.md",
+        "tests/contracts/test_shared_artifacts_contract.py"
       ],
       "acceptance": [
         "File mở/phát được, thông số đúng, checksum khớp",
@@ -1524,6 +1548,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Test pass"
       ],
       "depends_on": [
+        "145-T5",
         "145-T9",
         "146-T2"
       ],
@@ -1538,7 +1563,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "id": "146-T5",
       "title": "CR-146 · orchestrator: chuyển lệnh xuất gói",
       "service": "orchestrator",
-      "goal": "Route nội bộ + publish `export_package` + nhận event + gọi lại visual-service, theo mẫu animatic.go.",
+      "goal": "Route nội bộ + publish `export_package` + nhận event + gọi lại visual-service, theo mẫu animatic.go. Thêm cặp lệnh `publish_delivery` (chỉ mang số bản manifest, kênh, chế độ hiển thị, giờ đăng) và test ghim khoá JSON viết hoa kiểu Go (`ContentLanguage`).",
       "steps": [
         "Đọc animatic.go",
         "Route/consumer",
@@ -1553,6 +1578,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "go test pass"
       ],
       "depends_on": [
+        "145-T4",
         "145-T9",
         "146-T3",
         "146-T4"
@@ -1568,16 +1594,18 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "id": "146-T6",
       "title": "CR-146 · publisher: đăng từ delivery-manifest",
       "service": "publisher",
-      "goal": "Publisher đọc bản chốt delivery-manifest (qua visual-service) và dùng đúng file bản master/thumbnail/phụ đề để đăng; từ chối khi manifest chưa chốt hoặc final-qc không đạt.",
+      "goal": "Publisher đọc bản chốt delivery-manifest (qua visual-service) và dùng đúng file bản master/thumbnail/phụ đề để đăng; từ chối khi manifest chưa chốt hoặc final-qc không đạt. Publisher gọi route `release` của visual-service, băm từng file so với manifest rồi mới gọi PublishVideoUseCase + OAuth hiện có; `publish_video` cũ giữ nguyên, lệnh mới không đổi projects.status.",
       "steps": [
         "Đọc README publisher + luồng OAuth/publish hiện có",
         "Đổi nguồn input sang manifest",
-        "Test với client YouTube giả"
+        "Test với client YouTube giả",
+        "Thêm client HTTP tới visual-service và biến `VISUAL_SERVICE_URL` trong docker-compose.yml"
       ],
       "files": [
         "services/publisher/application/",
         "services/publisher/adapters/",
-        "services/publisher/tests/"
+        "services/publisher/tests/",
+        "docker-compose.yml"
       ],
       "acceptance": [
         "Không đăng khi manifest chưa chốt",
@@ -1585,7 +1613,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       ],
       "depends_on": [
         "145-T9",
-        "146-T3"
+        "146-T3",
+        "146-T5"
       ],
       "difficulty": 3,
       "reason": "Đổi nguồn input của luồng có sẵn",
@@ -1598,7 +1627,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "id": "146-T7",
       "title": "CR-146 · api-gateway + web-gui: màn bước 21",
       "service": "api-gateway + web-gui",
-      "goal": "Màn bước 21 giống mockup đã chốt, nối API qua api-gateway (visualDeliveryManifest), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 21. Gắn ResultPage + PublishPage hiện có vào bước 21.",
+      "goal": "Màn bước 21 giống mockup đã chốt, nối API qua api-gateway (visualDeliveryManifest), có route và mục trong flow.ts, mở khoá rail khi đủ điều kiện, thay trang 'coming' của bước 21. Gắn ResultPage + PublishPage hiện có vào bước 21. Một trang `DeliveryStepPage` (dùng lại VideoPlayer, YoutubeChannels, ThumbnailUpload) thay hai trang ResultPage/PublishPage vốn đã không được route; route gateway phát file gói; web-gui gọi PUT /thumbnail sau mỗi lần upload ảnh.",
       "steps": [
         "Route api-gateway chuyển tiếp tới visual-service (+ phát file nếu có)",
         "Trang + component, nối API, trạng thái thiếu input / đang chạy / lỗi / đã chốt",
@@ -1619,6 +1648,7 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Mở bước 21 khi bước trước chưa chốt thì thấy thông báo 'Chưa chạy được' kèm nút mở bước trước"
       ],
       "depends_on": [
+        "145-T8",
         "145-T9",
         "146-T1",
         "146-T3",

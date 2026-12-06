@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Bước 18 · Dựng & compositing · mockup CR-143</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono&display=swap">
+<style>
+:root{
+  --bg:#f7f1df; --card:#ffffff; --ink:#0a0a0a; --muted:#5b564a;
+  --accent:#e1ad01; --accent-soft:#f5e3a3; --accent2:#ff6fa8; --run:#8b5cf6; --run-soft:#e6dcff; --info-soft:#dbe9ff;
+  --ok:#1f9d55; --ok-soft:#d6f1e0; --warn:#f59e0b; --warn-soft:#fbe3c5; --bad:#e0301f; --bad-soft:#ffd9d3; --lock-soft:#ece8dc;
+  --frame-bg:#1b2142;
+  --border:2px solid var(--ink); --shadow:4px 4px 0 var(--ink); --shadow-sm:2px 2px 0 var(--ink);
+  --font-display:"Space Grotesk",system-ui,sans-serif; --font-body:"Inter",system-ui,sans-serif; --font-mono:"Space Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){
+  --bg:#141310; --card:#1c1b18; --ink:#f5f0e6; --muted:#b4ad9b; --accent-soft:#3d3005; --run-soft:#2d2350; --info-soft:#1c2a40;
+  --ok-soft:#16331f; --warn-soft:#4a3510; --bad-soft:#4a1a14; --lock-soft:#26241f; color-scheme:dark;}}
+:root[data-theme=dark]{--bg:#141310; --card:#1c1b18; --ink:#f5f0e6; --muted:#b4ad9b; --accent-soft:#3d3005; --run-soft:#2d2350; --info-soft:#1c2a40;
+  --ok-soft:#16331f; --warn-soft:#4a3510; --bad-soft:#4a1a14; --lock-soft:#26241f; color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.5;padding:24px max(16px,4vw);overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3,h4{font-family:var(--font-display);margin:0;text-wrap:balance}
+h1{font-size:26px} h2{font-size:18px} h3{font-size:15px} h4{font-size:14px}
+p{margin:0}
+.muted{color:var(--muted)} .mono{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+button,select,input{font:inherit}
+button{font-weight:600;background:var(--card);color:var(--ink);border:var(--border);box-shadow:var(--shadow-sm);border-radius:4px;padding:6px 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+button.primary{background:var(--accent);color:#0a0a0a} button.run{background:var(--run);color:#fff} button.view{background:var(--info-soft)}
+button.ghost{box-shadow:none} button.danger{box-shadow:none;color:var(--bad);border-color:var(--bad)}
+button.ok{background:var(--ok);color:#fff} button.impact{background:#f97316;color:#0a0a0a}
+button[disabled]{opacity:.45;cursor:not-allowed}
+button.sm{padding:2px 9px;font-size:13px}
+select,input[type=text],input[type=number]{background:var(--card);color:var(--ink);border:var(--border);border-radius:4px;padding:5px 8px;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:var(--border);border-radius:99px;padding:1px 8px;background:var(--card);white-space:nowrap}
+.chip.ok{background:var(--ok-soft)} .chip.warn{background:var(--warn-soft)} .chip.bad{background:var(--bad-soft)} .chip.acc{background:var(--accent-soft)} .chip.run{background:var(--run-soft)} .chip.lock{background:var(--lock-soft)}
+.demo{border:2px dashed var(--muted);border-radius:4px;padding:8px 12px;font-size:13px}
+.demo button{padding:2px 10px;font-size:13px;box-shadow:none} .demo button[aria-pressed="true"]{background:var(--accent);color:#0a0a0a}
+.note{border-left:4px solid var(--run);background:var(--run-soft);padding:8px 12px;font-size:13px;border-radius:0 4px 4px 0}
+.notice{padding:8px 12px;border-radius:4px;font-size:13px;border:2px solid var(--warn);background:var(--warn-soft)}
+.notice.bad{border-color:var(--bad);background:var(--bad-soft)} .notice.ok{border-color:var(--ok);background:var(--ok-soft)}
+
+/* flow map */
+.flow{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.phases{display:grid;grid-template-columns:7fr 7fr 4fr 3fr;gap:8px}
+@media(max-width:900px){.phases{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.phases{grid-template-columns:1fr}}
+.phase h4{font-size:12px;color:var(--muted);margin-bottom:4px}
+.steps{display:flex;flex-wrap:wrap;gap:4px}
+.st{all:unset;box-sizing:border-box;cursor:pointer;border:var(--border);border-radius:4px;padding:3px 7px;font-size:12px;font-weight:600;background:var(--card);display:flex;gap:5px;align-items:center}
+.st b{font-family:var(--font-mono);font-size:11px}
+.st.done{background:var(--ok-soft)} .st.wip{background:var(--accent-soft)} .st.new{background:var(--info-soft)}
+.st[aria-current="page"]{background:var(--accent);color:#0a0a0a;box-shadow:var(--shadow-sm)}
+.st:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid var(--ink);border-radius:3px;vertical-align:-2px;margin-right:4px}
+
+/* screen */
+.head{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.head .crumb{font-size:13px;color:var(--muted)}
+.sec{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.sec.cur{outline:3px solid var(--accent);outline-offset:-1px}
+.sec-h{display:flex;gap:12px;align-items:flex-start}
+.num{flex:none;width:32px;height:32px;border:var(--border);border-radius:50%;display:grid;place-items:center;font-family:var(--font-display);font-weight:700;background:var(--accent);color:#0a0a0a}
+.sec-h .txt{flex:1} .sec-h .txt p{font-size:13px;color:var(--muted)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:var(--border);border-radius:4px;background:var(--bg)}
+.inputs{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.inp{border:var(--border);border-radius:4px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.inp.miss{border-style:dashed;background:var(--bad-soft)} .inp.stale{background:var(--warn-soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding:7px 8px;vertical-align:top}
+.checks{display:flex;flex-direction:column;gap:6px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.chk .chip{flex:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.frame{display:block;width:100%;aspect-ratio:16/9;border:var(--border);border-radius:3px;background:var(--frame-bg);position:relative;overflow:hidden}
+.frame span{position:absolute;left:8px;bottom:6px;color:#fff;font-family:var(--font-mono);font-size:11px}
+
+/* beats / shots (13) */
+.beat{border:var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.beat.running{outline:3px solid var(--run);outline-offset:-1px}
+.shot{border-top:2px dashed var(--muted);padding-top:10px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px}
+@media(max-width:620px){.shot{grid-template-columns:1fr}}
+.tl{position:relative;height:auto;border:var(--border);border-radius:3px;background:var(--bg);padding:6px 6px 18px}
+.tl .lane{position:relative;height:20px;margin-bottom:4px}
+.tl .act{position:absolute;top:0;height:20px;border:2px solid var(--ink);border-radius:3px;background:var(--accent-soft);font-size:11px;font-weight:600;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .act.bad{background:var(--bad-soft);border-color:var(--bad)}
+.tl .sync{position:absolute;top:0;bottom:14px;width:0;border-left:2px dashed var(--run)}
+.tl .sync i{position:absolute;bottom:-14px;left:-4px;width:8px;height:8px;background:var(--run);border-radius:50%}
+.tl .axis{position:absolute;left:6px;right:6px;bottom:2px;display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--muted)}
+.states{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;font-size:12px}
+.states .box{border:var(--border);border-radius:3px;padding:4px 6px;background:var(--bg)}
+
+/* video timeline (14, 18) */
+.vt{display:flex;border:var(--border);border-radius:3px;overflow:hidden;height:34px}
+.vt div{border-right:2px solid var(--ink);font-size:11px;font-family:var(--font-mono);display:grid;place-items:center;background:var(--info-soft);overflow:hidden;white-space:nowrap}
+.vt div:last-child{border-right:0}
+.vt div.issue{background:var(--bad-soft)} .vt div.ok{background:var(--ok-soft)}
+.vt div.fade{background:linear-gradient(90deg,var(--info-soft),var(--lock-soft))}
+.track{display:grid;grid-template-columns:150px minmax(0,1fr) 210px;gap:10px;align-items:center;border:var(--border);border-radius:4px;padding:8px 10px}
+@media(max-width:760px){.track{grid-template-columns:1fr}}
+.wave{height:28px;border-radius:3px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px);opacity:.55;mask:linear-gradient(0deg,#000 20%,transparent 20%,transparent 80%,#000 80%) ,linear-gradient(#000,#000);}
+.wave.mus{opacity:.3}
+.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.tile{border:var(--border);border-radius:4px;padding:6px;display:flex;flex-direction:column;gap:5px;background:var(--card)}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;margin:0;font-size:13px}
+.kv dt{font-weight:600;color:var(--muted)} .kv dd{margin:0}
+.gate{display:flex;gap:6px;flex-wrap:wrap}
+.gate label{border:var(--border);border-radius:4px;padding:6px 10px;cursor:pointer;display:flex;gap:6px;align-items:center;font-weight:600}
+.gate input{accent-color:var(--ink)}
+
+/* collapse / expand */
+.tog{flex:none;padding:2px 8px;box-shadow:none;font-size:13px}
+.tog::after{content:"▾";display:inline-block;margin-left:4px;transition:transform .18s}
+.closed .tog::after,.tog[aria-expanded="false"]::after{transform:rotate(-90deg)}
+.sec-h{cursor:pointer}
+.sec-b{display:flex;flex-direction:column;gap:12px;animation:rv .22s ease-out}
+.sec.closed>.sec-b{display:none}
+.sec.closed{gap:0}
+.beat.closed>.shot{display:none}
+@keyframes rv{from{opacity:0;transform:translateY(-6px) scaleY(.98);transform-origin:top}}
+/* modal */
+.scrim{position:fixed;inset:0;background:rgb(0 0 0 / .55);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.scrim.open{display:flex}
+.modal{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;width:min(900px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;animation:mi .22s ease-out}
+.modal.sm{width:min(480px,100%)} .modal.md{width:min(640px,100%)} .modal.lg{width:min(900px,100%)} .modal.xl{width:min(1200px,100%)}
+@keyframes mi{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.sec-b,.modal{animation:none}.tog::after{transition:none}}
+textarea{font:inherit;background:var(--card);color:var(--ink);border:var(--border);border-radius:4px;padding:6px 8px;width:100%;min-height:90px}
+.prop{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;border:var(--border);border-radius:4px;padding:8px 10px;align-items:start}
+.diff{font-family:var(--font-mono);font-size:12px;border:var(--border);border-radius:4px;padding:8px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .del{background:var(--bad-soft);display:block} .diff .add{background:var(--ok-soft);display:block}
+.modal-h{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:var(--border)}
+.modal-b{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.modal-f{display:flex;gap:6px;justify-content:flex-end;padding:12px 16px;border-top:var(--border)}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Bước 18 · Dựng &amp; compositing · mockup CR-143</h1>
+    <p class="muted">CR-143 · mockup v1, sửa bước 18 của mockup flow 21 bước đã chốt · dữ liệu mẫu “black-hole-001”, không phải dữ liệu thật. Dùng thanh Demo để đổi trạng thái; bấm tiêu đề khối để thu gọn/mở.</p>
+  </div>
+
+  <nav class="flow" aria-label="Sơ đồ flow">
+    <div class="phases" id="phases"></div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>bước đang xem (18)</span><span><i style="background:var(--card)"></i>các bước khác: không vẽ trong mockup này</span></div>
+  </nav>
+
+  <div class="demo row" role="group" aria-label="Trạng thái demo">
+    <strong>Demo:</strong>
+    <button data-st="ready" aria-pressed="true">Sẵn sàng</button>
+    <button data-st="missing" aria-pressed="false">Thiếu input</button>
+    <button data-st="nonarr" aria-pressed="false">Thiếu lời dẫn chính thức</button>
+    <button data-st="stale" aria-pressed="false">Input đã đổi</button>
+    <button data-st="running" aria-pressed="false">Đang dựng</button>
+    <button data-st="errors" aria-pressed="false">Có lỗi</button>
+    <button data-st="locked" aria-pressed="false">Đã chốt</button>
+  </div>
+
+  <main id="screen" class="wrap" style="gap:16px"></main>
+
+  <div class="note"><strong>Thứ tự đọc (rule 1):</strong> 1 Input, 2 Lời dẫn, 3 Timeline (sửa thứ tự và chuyển cảnh), 4 Picture lock (nút dựng nằm dưới timeline và lời dẫn nó dùng, video hiện bên dưới nút), 5 Máy kiểm, 6 Chốt. Máy kiểm là luật tất định; picture lock phải được dựng từ đúng timeline hiện tại mới chốt được.</div>
+  <div class="note"><strong>Nguồn lời dẫn chính thức chưa được quyết định.</strong> Hiện chỉ có giọng tạm (bước 6/14) và giọng TTS của luồng cũ; bước 18 không tự lấy giọng tạm. Mockup chỉ vẽ chỗ gắn lời dẫn và trạng thái “thiếu”; nguồn thật do thiết kế CR-143 (task 143-T2) chốt với Creator. Tên file <span class="mono">voiceover-final.wav</span> trong mockup là tên mẫu.</div>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="modal" id="modal">
+    <div class="modal-h"><h3 id="mTitle" class="grow"></h3><button class="ghost" data-close aria-label="Đóng">×</button></div>
+    <div class="modal-b" id="mBody"></div>
+    <div class="modal-f"><button data-close>Huỷ</button><button class="primary" id="mSave" data-close>Lưu</button></div>
+  </div>
+</div>
+
+<script>
+{
+const FLOW=[
+ ["Tiền kỳ · Nội dung",[[1,"Ý tưởng"],[2,"Creative brief"],[3,"Nghiên cứu"],[4,"Câu chuyện"],[5,"Beat sheet"],[6,"Viết kịch bản"],[7,"Rà soát và chốt"]]],
+ ["Tiền kỳ · Hình",[[8,"Ngôn ngữ hình ảnh"],[9,"Kế hoạch hình"],[10,"Chuỗi hình"],[11,"Storyboard"],[12,"Thiết kế tài nguyên"],[13,"Thiết kế chuyển động"],[14,"Animatic & duyệt tiền kỳ"]]],
+ ["Sản xuất",[[15,"Sản xuất hình"],[16,"Sản xuất animation"],[17,"Review shot & sửa"],[18,"Dựng & compositing"]]],
+ ["Hậu kỳ & bàn giao",[[19,"Âm thanh & mix"],[20,"QC cuối"],[21,"Xuất & bàn giao"]]]];
+let state="ready";
+const $=s=>document.querySelector(s);
+const chipFor={ready:["acc","Bản nháp v1"],missing:["bad","Chưa chạy được"],nonarr:["bad","Thiếu lời dẫn"],stale:["warn","Input đã đổi"],running:["run","Đang dựng"],errors:["bad","3 lỗi kiểm"],locked:["lock","Đã chốt v1"]};
+const missing=()=>state=="missing", nonarr=()=>state=="nonarr", locked=()=>state=="locked", running=()=>state=="running";
+
+function renderFlow(){
+  $("#phases").innerHTML=FLOW.map(([p,ss])=>`<div class="phase"><h4>${p}</h4><div class="steps">${ss.map(([n,l])=>`<span class="st" ${n==18?'aria-current="page"':""}><b>${n}</b>${l}</span>`).join("")}</div></div>`).join("");
+}
+
+/* ---------- khối 1: input ---------- */
+const INPUTS=[["shot-review.json",17,"1","4 shot duyệt"],["animation-production.json",16,"1","4 mp4 shot"],["motion-spec.json",13,"2","chuyển cảnh"],["visual-sequence.json",10,"2","thứ tự shot"],["script-final.json",7,"4"]];
+function inputsBlock(){
+  const mi=missing()?0:-1, si=state=="stale"?1:-1;
+  return `<section class="sec ${missing()||state=="stale"?"cur":""}"><div class="sec-h"><div class="num">1</div><div class="txt"><h2>Input</h2><p>Phiên bản đang dùng của từng tài liệu đầu vào. Bước này chỉ chạy khi mọi input bắt buộc đã chốt; lời dẫn chính thức ở khối 2.</p></div></div>
+  <div class="inputs">${INPUTS.map((x,i)=>{const miss=i==mi, stale=i==si;
+    return `<div class="inp ${miss?"miss":stale?"stale":""}"><div class="row"><strong class="mono">${x[0]}</strong><span class="grow"></span>${miss?'<span class="chip bad">chưa chốt</span>':stale?'<span class="chip warn">có v'+(+x[2]+1)+'</span>':'<span class="chip ok">đã chốt</span>'}</div><span class="muted" style="font-size:12px">Bước ${x[1]} · v${x[2]}${x[3]?" · "+x[3]:""}</span>${miss?`<button class="sm">Mở bước ${x[1]}</button>`:stale?`<button class="sm">Dùng v${+x[2]+1}</button>`:""}</div>`}).join("")}</div>
+  ${missing()?`<div class="notice bad">Chưa chạy được: <strong>shot-review.json</strong> chưa chốt ở bước 17, nên chưa biết shot nào đã duyệt để dựng timeline.</div>`:""}
+  ${state=="stale"?`<div class="notice"><span class="mono">animation-production.json</span> đã chốt bản mới (SH-002 render lại, v002) sau khi bước này dựng. Bấm “Dùng v2” rồi dựng lại picture lock; timeline và video hiện tại được giữ đến khi anh áp dụng.</div>`:""}</section>`;
+}
+
+/* ---------- khối 2: lời dẫn ---------- */
+function narrationBlock(){
+  const none=nonarr()||missing();
+  return `<section class="sec ${nonarr()?"cur":""}"><div class="sec-h"><div class="num">2</div><div class="txt"><h2>Lời dẫn chính thức</h2><p>Giọng đọc của video, ghép vào timeline. Bước này không tự dùng giọng tạm của animatic.</p></div><span class="chip ${none?"bad":"ok"}">${none?"chưa có":"đã gắn"}</span></div>
+  ${none?`<div class="notice bad"><strong>Thiếu lời dẫn chính thức.</strong> Chưa có file lời dẫn chính thức cho dự án, nên không dựng được picture lock và không chốt được. Giọng tạm ở bước 14 không được dùng thay.</div>
+  <div class="row"><button class="sm" disabled>▶ Nghe lời dẫn</button><span class="muted" style="font-size:13px">Nguồn lời dẫn chính thức do thiết kế CR-143 chốt; khi có nguồn, file và thời lượng hiện ở đây.</span></div>`
+  :`<div class="grid2"><dl class="kv"><dt>File</dt><dd class="mono">voiceover-final.wav</dd><dt>Thời lượng</dt><dd>25,4 s · timeline 26 s</dd><dt>Giọng</dt><dd>vi-VN · Hoài My</dd><dt>Khớp kịch bản</dt><dd><span class="chip ok">script-final v4</span> · 12 câu SC-001…SC-012</dd></dl>
+  <div><div class="tl"><div class="lane"><div class="act" style="left:0;width:97.7%">lời dẫn · 0–25,4 s</div></div><div class="lane"><div class="act" style="left:0;width:19.2%;background:var(--info-soft)">SH-001</div><div class="act" style="left:19.2%;width:26.9%;background:var(--info-soft)">SH-002</div><div class="act" style="left:46.1%;width:23.1%;background:var(--info-soft)">SH-003</div><div class="act" style="left:69.2%;width:30.8%;background:var(--info-soft)">SH-004</div></div><div class="axis"><span>0 s</span><span>13 s</span><span>26 s</span></div></div><div class="row" style="margin-top:6px"><button class="sm" ${running()||locked()?"disabled":""}>▶ Nghe lời dẫn</button></div></div></div>`}</section>`;
+}
+
+/* ---------- khối 3: timeline ---------- */
+const TL=[[1,"SH-001",0,5,null,"cut"],[2,"SH-002",5,12,"cut","fade"],[3,"SH-003",12,18,"fade","dissolve"],[4,"SH-004",18,26,"dissolve",null]];
+function timelineBlock(){
+  const dis=locked()||running();
+  if(missing()) return `<section class="sec"><div class="sec-h"><div class="num">3</div><div class="txt"><h2>Timeline</h2><p>Dựng sẵn từ các shot đã duyệt ở bước 17, thứ tự theo visual-sequence, chuyển cảnh theo motion-spec.</p></div><span class="chip bad">chưa có</span></div><div class="notice bad">Chưa có timeline: cần shot-review.json đã chốt (khối 1).</div></section>`;
+  return `<section class="sec ${state=="ready"?"cur":""}"><div class="sec-h"><div class="num">3</div><div class="txt"><h2>Timeline</h2><p>Dựng sẵn từ các shot đã duyệt ở bước 17: thứ tự theo visual-sequence, thời điểm theo thời lượng render, chuyển cảnh theo <span class="mono">transition_out</span> của motion-spec. Sửa thứ tự hoặc chuyển cảnh ở đây.</p></div><span class="chip">4 shot · 26 s</span></div>
+  <div class="vt" style="height:46px">${TL.map(t=>`<div class="${t[5]=="fade"||t[5]=="dissolve"?"fade":""} ${state=="errors"&&t[0]==3?"issue":""}" style="flex:${t[3]-t[2]}">${t[1]}${t[5]?" → "+t[5]:""}</div>`).join("")}</div>
+  <p class="muted" style="font-size:12px">Chuyển cảnh fade và dissolve nằm trong 0,5 s cuối của shot trước; cut đổi hình ngay. Tổng thời lượng không đổi.</p>
+  <div class="scroll"><table><thead><tr><th>#</th><th>Shot</th><th>Render dùng</th><th>Bắt đầu</th><th>Kết thúc</th><th>Vào</th><th>Ra</th><th></th></tr></thead><tbody>
+  ${TL.map(t=>`<tr><td>${t[0]}</td><td class="mono">${t[1]}${state=="stale"&&t[1]=="SH-002"?' <span class="chip warn">có v002</span>':""}</td><td class="mono">renders/shots/${t[1]}-v00${state=="stale"&&t[1]=="SH-002"?2:1}.mp4</td><td>${t[2].toFixed(1)} s</td><td>${t[3].toFixed(1)} s</td><td>${t[4]||"—"}</td><td>${t[5]?`<select aria-label="Chuyển cảnh ra của ${t[1]}" ${dis?"disabled":""}>${["cut","fade","dissolve"].map(o=>`<option ${o==t[5]?"selected":""}>${o}</option>`).join("")}</select>`:'<span class="muted">—</span>'}</td><td><button class="sm" aria-label="Đưa ${t[1]} lên" ${dis||t[0]==1?"disabled":""}>↑</button> <button class="sm" aria-label="Đưa ${t[1]} xuống" ${dis||t[0]==4?"disabled":""}>↓</button></td></tr>`).join("")}</tbody></table></div>
+  <label class="row" style="font-size:13px">Ghi chú dựng <input type="text" style="flex:1" placeholder="Ghi chú cho bản dựng này" ${dis?"disabled":""}></label>
+  <div class="bar"><span class="muted" style="font-size:13px">Chuyển cảnh lấy từ motion-spec v2; chỗ sửa tay được giữ khi dựng lại trừ khi anh bỏ chọn trong hộp xác nhận.</span><span class="grow"></span><button ${dis?"disabled":""}>Dựng lại timeline từ shot đã duyệt</button></div></section>`;
+}
+
+/* ---------- khối 4: picture lock ---------- */
+function pictureBlock(){
+  const blockRun=missing()||nonarr()||locked();
+  const bar=running()
+   ? `<div class="bar"><span class="chip run">Đang dựng · 3/4 shot</span><span class="muted">Ghép SH-003 → SH-004, đặt lời dẫn…</span><span class="grow"></span><button class="danger">Huỷ</button></div>`
+   : `<div class="bar"><span class="muted" style="font-size:13px">Dựng từ timeline khối 3 và lời dẫn khối 2; bản cũ giữ đến khi dựng xong.</span><span class="grow"></span><button class="${state=="stale"?"impact":"run"}" ${blockRun?"disabled":""}>Dựng picture lock</button></div>`;
+  const hasVideo=!(missing()||nonarr());
+  const tag=state=="stale"?"dựng từ input cũ":state=="errors"?"timeline đã đổi sau khi dựng":"khớp timeline hiện tại";
+  return `<section class="sec"><div class="sec-h"><div class="num">4</div><div class="txt"><h2>Picture lock</h2><p>Render toàn bộ timeline cùng lời dẫn thành một video; anh xem và duyệt bản này.</p></div>${hasVideo?`<span class="chip ${state=="stale"||state=="errors"?"warn":"ok"}">${running()?"đang dựng":tag}</span>`:'<span class="chip">chưa dựng</span>'}</div>
+  ${bar}
+  ${hasVideo?`<div class="grid2"><div class="frame" ${running()?"":'data-preview="1" role="button" tabindex="0" aria-label="Xem picture lock" style="cursor:pointer"'}><span>${running()?"Đang dựng… 3/4":"▶ picture-lock-v1.mp4 · 00:26"}</span></div>
+  <dl class="kv"><dt>Tổng</dt><dd>26 s · 1920×1080 · 30 fps</dd><dt>File</dt><dd class="mono">edit/v1/picture-lock-v1.mp4</dd><dt>Dự án dựng</dt><dd class="mono">edit-project/timeline.json</dd><dt>Dựng lúc</dt><dd>06/12 10:42</dd><dt>Duyệt</dt><dd><label class="row"><input type="checkbox" ${locked()?"checked":""} ${locked()||running()||state=="errors"?"disabled":""}> Picture lock đã duyệt</label></dd></dl></div>`
+  :`<div class="notice bad">Chưa dựng được: ${missing()?"chưa có timeline (khối 1).":"thiếu lời dẫn chính thức (khối 2)."}</div>`}</section>`;
+}
+
+/* ---------- khối 5: máy kiểm ---------- */
+function checksBlock(n,items){
+  const errs=state=="errors";
+  return `<section class="sec ${errs?"cur":""}"><div class="sec-h"><div class="num">${n}</div><div class="txt"><h2>Máy kiểm</h2><p>Luật tất định chạy mỗi lần lưu timeline hoặc dựng; lỗi phải sửa trước khi chốt, cảnh báo thì không chặn.</p></div><span class="chip ${errs?"bad":"ok"}">${errs?"3 lỗi · 1 cảnh báo":"Không có lỗi · 1 cảnh báo"}</span></div>
+  <div class="checks">${items.map(([lvl,code,txt])=>{const l=errs?lvl:(lvl=="bad"?"ok":lvl);return `<div class="chk"><span class="chip ${l}">${l=="bad"?"Lỗi":l=="warn"?"Cảnh báo":"Đạt"}</span><span><span class="mono">${code}</span> · ${txt}</span></div>`}).join("")}</div></section>`;
+}
+
+/* ---------- khối 6: chốt ---------- */
+function lockBlock(n){
+  const blocked=state=="errors"||missing()||nonarr()||running();
+  const doc="edit-manifest.json";
+  return `<section class="sec"><div class="sec-h"><div class="num">${n}</div><div class="txt"><h2>Chốt</h2><p>Chốt tạo bản cố định của <span class="mono">${doc}</span> cùng <span class="mono">picture-lock-v1.mp4</span>; bước 19 dùng bản này.</p></div></div>
+  <p class="muted" style="font-size:13px">Chốt chép timeline, lời dẫn và video picture lock ra <span class="mono">edit/v1/</span>; bước 19 mix âm thanh trên đúng các file này. Chỉ chốt được khi picture lock đã dựng từ timeline hiện tại và được duyệt.</p>
+  <div class="bar"><button class="ghost">Tải ${doc}</button><span class="grow"></span>${locked()?'<span class="chip lock">Đã chốt v1 · 06/12 11:05</span><button>Mở khoá để sửa</button><button class="primary">Sang bước 19</button>':`<button class="primary" ${blocked?"disabled":""}>Chốt edit-manifest</button>`}</div></section>`;
+}
+
+function head(){
+  return `<div class="head"><div class="grow"><div class="crumb">Bước 18 / 21 · gồm Render từng cảnh + Dựng cũ</div><h1>Dựng &amp; compositing</h1><p class="muted">Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, đồng bộ lời dẫn chính thức, rồi dựng bản picture lock.</p></div><span class="chip ${chipFor[state][0]}">${chipFor[state][1]}</span><span class="chip mono">edit-manifest.json</span></div>`;
+}
+function s18(){
+  return head()+inputsBlock()+narrationBlock()+timelineBlock()+pictureBlock()+
+  checksBlock(5,[["bad","ED-GAP","Có khoảng trống 0,4 s giữa SH-002 và SH-003."],["bad","ED-NOT-APPROVED","SH-003 trong timeline nhưng chưa duyệt ở bước 17."],["bad","ED-RENDER","Picture lock dựng từ timeline cũ."],["warn","ED-VO","Lời dẫn ngắn hơn timeline 0,6 s."],["ok","ED-ORDER","Thứ tự shot khớp visual-sequence v2."],["ok","ED-TRANSITION","Chuyển cảnh khớp motion-spec v2."]])+lockBlock(6);
+}
+
+/* ---------- modal ---------- */
+const field=(l,c)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600">${l}${c}</label>`;
+const impact=list=>`<div class="notice"><strong>Ảnh hưởng:</strong><ul style="margin:4px 0 0;padding-left:18px">${list.map(x=>`<li>${x}</li>`).join("")}</ul></div>`;
+const M={
+ usenew:()=>({t:"Dùng animation-production v2?",s:"md",body:`<p>So với bản đang dùng: SH-002 render lại (v002, dài 7,2 s thay 7,0 s).</p>`+impact(["Timeline lấy file render mới của SH-002; thời điểm các shot sau dời 0,2 s.","Picture lock hiện tại thành “dựng từ input cũ”; cần dựng lại.","Phần không đổi giữ nguyên."]),ok:"Dùng bản mới"}),
+ goto:()=>({t:"Mở bước 17?",s:"sm",body:`<p>Mở Review shot &amp; sửa để chốt shot-review.json.</p>`,ok:"Mở bước 17"}),
+ rebuild:()=>({t:"Dựng lại timeline từ shot đã duyệt?",s:"md",form:1,body:`<p>Timeline được dựng lại từ shot-review, visual-sequence và motion-spec.</p><label class="row" style="font-size:13px"><input type="checkbox" checked> Giữ chuyển cảnh anh đã sửa tay</label>`+impact(["Thứ tự và chuyển cảnh sửa tay bị thay nếu bỏ chọn ô trên.","Picture lock hiện tại thành “timeline đã đổi”; cần dựng lại."]),ok:"Dựng lại timeline",cls:"impact"}),
+ build:()=>({t:"Dựng picture lock?",s:"md",form:1,body:field("Ghi chú cho lần dựng",`<textarea placeholder="Ví dụ: kéo dài fade ở SH-002"></textarea>`)+`<dl class="kv"><dt>Timeline</dt><dd>4 shot · 26 s</dd><dt>Lời dẫn</dt><dd class="mono">voiceover-final.wav · 25,4 s</dd></dl>`+impact(["Tạo bản picture lock mới; bản cũ giữ đến khi dựng xong.","Chưa chốt nên không bước sau nào phải làm lại."]),ok:"Bắt đầu dựng",cls:"run"}),
+ preview:()=>({t:"Xem picture lock · 480p",s:"xl",body:`<div class="frame"><span>▶ 00:07 / 00:26 · SH-002</span></div><div class="row"><span class="chip">cut @ 5 s</span><span class="chip">fade @ 11,5 s</span><span class="chip">dissolve @ 17,5 s</span></div>`,ok:"Đóng",cls:""}),
+ lock:()=>({t:"Chốt edit-manifest?",s:"sm",body:`<p>Tạo bản cố định v1 cùng picture-lock-v1.mp4.</p>`+impact(["Bước 19 (Âm thanh &amp; mix) dùng bản này.","Bước đã dùng bản trước sẽ hiện “input đã đổi”."]),ok:"Chốt"}),
+ unlock:()=>({t:"Mở khoá để sửa?",s:"sm",body:`<p>Bản v1 vẫn là bản bước sau đang dùng; sửa sẽ tạo bản nháp mới.</p>`+impact(["Bước 19 và các bước sau giữ dữ liệu, nhưng sẽ hiện “input đã đổi” khi anh chốt lại."]),ok:"Mở khoá",cls:"impact"}),
+ next:()=>({t:"Sang bước 19?",s:"sm",body:`<p>Mở Âm thanh &amp; mix với edit-manifest v1.</p>`,ok:"Sang bước 19"}),
+ cancel:()=>({t:"Huỷ dựng?",s:"sm",body:impact(["Bản picture lock đang dựng bị bỏ; bản cũ (nếu có) giữ nguyên."]),ok:"Huỷ dựng",cls:"danger"}),
+ hear:()=>({t:"Nghe lời dẫn",s:"md",body:`<div class="frame" style="aspect-ratio:16/4"><span>▶ voiceover-final.wav · 00:25</span></div>`,ok:"Đóng",cls:""})};
+const BYTEXT=[[/^Dùng v\d/,"usenew"],[/^Mở bước/,"goto"],[/^Dựng lại timeline/,"rebuild"],[/^Dựng picture lock$/,"build"],[/^Chốt edit-manifest/,"lock"],[/^Mở khoá/,"unlock"],[/^Sang bước/,"next"],[/^Huỷ$/,"cancel"],[/Nghe lời dẫn/,"hear"]];
+function wire(){
+  document.querySelectorAll("#screen button").forEach(b=>{if(b.classList.contains("tog")||b.disabled)return;const m=BYTEXT.find(([r])=>r.test(b.textContent.trim()));if(m)b.dataset.modal=m[1]});
+  document.querySelectorAll("#screen .frame[data-preview]").forEach(f=>{f.dataset.modal="preview";f.addEventListener("keydown",e=>{if(e.key=="Enter")openModal("preview",f)})});
+}
+let opener=null, formOpen=false;
+function openModal(key,btn){
+  const c=M[key](); opener=btn; formOpen=!!c.form;
+  $("#modal").className="modal "+c.s; $("#mTitle").textContent=c.t; $("#mBody").innerHTML=c.body;
+  const ok=$("#mSave"); ok.textContent=c.ok; ok.className=c.cls===undefined?"primary":c.cls; ok.hidden=false;
+  ok.previousElementSibling.hidden=c.ok=="Đóng"; if(c.ok=="Đóng") ok.className="";
+  $("#scrim").classList.add("open"); ($("#mBody").querySelector("input,select,textarea")||ok).focus();
+}
+function closeModal(){$("#scrim").classList.remove("open"); opener?.focus?.()}
+
+/* ---------- thu gọn / mở ---------- */
+function folds(){
+  document.querySelectorAll("#screen .sec").forEach(sec=>{
+    const h=sec.querySelector(":scope>.sec-h"); if(!h) return;
+    const b=document.createElement("div"); b.className="sec-b";
+    while(h.nextSibling) b.appendChild(h.nextSibling); sec.appendChild(b);
+    const t=h.querySelector("h2").textContent;
+    const isIn=t=="Input", isChk=t=="Máy kiểm", isEnd=/^Chốt/.test(t);
+    let open=true;
+    if(isIn){open=missing()||state=="stale"; const n=b.querySelectorAll(".inp").length; if(!open) h.querySelector(".txt").insertAdjacentHTML("afterend",`<span class="chip ok">${n}/${n} đã chốt</span>`)}
+    else if(isChk) open=state=="errors";
+    else if(locked()&&!isEnd) open=false;
+    const tg=document.createElement("button"); tg.className="tog ghost"; tg.textContent=open?"Thu gọn":"Mở";
+    tg.setAttribute("aria-expanded",open); h.appendChild(tg); sec.classList.toggle("closed",!open);
+    h.addEventListener("click",e=>{if(e.target.closest("button:not(.tog),select,input"))return;const o=sec.classList.toggle("closed");tg.setAttribute("aria-expanded",!o);tg.textContent=o?"Mở":"Thu gọn"});
+  });
+}
+function render(){renderFlow();$("#screen").innerHTML=s18();folds();wire()}
+
+document.addEventListener("click",e=>{
+  const d=e.target.closest("[data-st]"); if(d){state=d.dataset.st;document.querySelectorAll("[data-st]").forEach(b=>b.setAttribute("aria-pressed",b===d));render();return}
+  const mo=e.target.closest("[data-modal]"); if(mo&&!mo.disabled){openModal(mo.dataset.modal,mo);return}
+  if(e.target.closest("[data-close]")){closeModal();return}
+  if(e.target.id=="scrim"&&!formOpen) closeModal();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key=="Escape"&&$("#scrim").classList.contains("open")) closeModal();
+  if(e.key=="Tab"&&$("#scrim").classList.contains("open")){const f=[...$("#modal").querySelectorAll("button:not([hidden]),input,select,textarea")].filter(x=>!x.disabled);if(!f.length)return;const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+});
+render();
+}
+</script>
+</body>
+</html>

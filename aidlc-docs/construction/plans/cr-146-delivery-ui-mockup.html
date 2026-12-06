@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Bước 21 · Xuất &amp; bàn giao · mockup CR-146</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono&display=swap">
+<style>
+:root{
+  --bg:#f7f1df; --card:#ffffff; --ink:#0a0a0a; --muted:#5b564a;
+  --accent:#e1ad01; --accent-soft:#f5e3a3; --accent2:#ff6fa8; --run:#8b5cf6; --run-soft:#e6dcff; --info-soft:#dbe9ff;
+  --ok:#1f9d55; --ok-soft:#d6f1e0; --warn:#f59e0b; --warn-soft:#fbe3c5; --bad:#e0301f; --bad-soft:#ffd9d3; --lock-soft:#ece8dc;
+  --frame-bg:#1b2142;
+  --border:2px solid var(--ink); --shadow:4px 4px 0 var(--ink); --shadow-sm:2px 2px 0 var(--ink);
+  --font-display:"Space Grotesk",system-ui,sans-serif; --font-body:"Inter",system-ui,sans-serif; --font-mono:"Space Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){
+  --bg:#141310; --card:#1c1b18; --ink:#f5f0e6; --muted:#b4ad9b; --accent-soft:#3d3005; --run-soft:#2d2350; --info-soft:#1c2a40;
+  --ok-soft:#16331f; --warn-soft:#4a3510; --bad-soft:#4a1a14; --lock-soft:#26241f; color-scheme:dark;}}
+:root[data-theme=dark]{--bg:#141310; --card:#1c1b18; --ink:#f5f0e6; --muted:#b4ad9b; --accent-soft:#3d3005; --run-soft:#2d2350; --info-soft:#1c2a40;
+  --ok-soft:#16331f; --warn-soft:#4a3510; --bad-soft:#4a1a14; --lock-soft:#26241f; color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.5;padding:24px max(16px,4vw);overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3,h4{font-family:var(--font-display);margin:0;text-wrap:balance}
+h1{font-size:26px} h2{font-size:18px} h3{font-size:15px} h4{font-size:14px}
+p{margin:0}
+.muted{color:var(--muted)} .mono{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+button,select,input{font:inherit}
+button{font-weight:600;background:var(--card);color:var(--ink);border:var(--border);box-shadow:var(--shadow-sm);border-radius:4px;padding:6px 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+button.primary{background:var(--accent);color:#0a0a0a} button.run{background:var(--run);color:#fff} button.view{background:var(--info-soft)}
+button.ghost{box-shadow:none} button.danger{box-shadow:none;color:var(--bad);border-color:var(--bad)}
+button.ok{background:var(--ok);color:#fff} button.impact{background:#f97316;color:#0a0a0a}
+button[disabled]{opacity:.45;cursor:not-allowed}
+button.sm{padding:2px 9px;font-size:13px}
+select,input[type=text],input[type=number]{background:var(--card);color:var(--ink);border:var(--border);border-radius:4px;padding:5px 8px;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:var(--border);border-radius:99px;padding:1px 8px;background:var(--card);white-space:nowrap}
+.chip.ok{background:var(--ok-soft)} .chip.warn{background:var(--warn-soft)} .chip.bad{background:var(--bad-soft)} .chip.acc{background:var(--accent-soft)} .chip.run{background:var(--run-soft)} .chip.lock{background:var(--lock-soft)}
+.demo{border:2px dashed var(--muted);border-radius:4px;padding:8px 12px;font-size:13px}
+.demo button{padding:2px 10px;font-size:13px;box-shadow:none} .demo button[aria-pressed="true"]{background:var(--accent);color:#0a0a0a}
+.note{border-left:4px solid var(--run);background:var(--run-soft);padding:8px 12px;font-size:13px;border-radius:0 4px 4px 0}
+.notice{padding:8px 12px;border-radius:4px;font-size:13px;border:2px solid var(--warn);background:var(--warn-soft)}
+.notice.bad{border-color:var(--bad);background:var(--bad-soft)} .notice.ok{border-color:var(--ok);background:var(--ok-soft)}
+
+/* flow map */
+.flow{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.phases{display:grid;grid-template-columns:7fr 7fr 4fr 3fr;gap:8px}
+@media(max-width:900px){.phases{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.phases{grid-template-columns:1fr}}
+.phase h4{font-size:12px;color:var(--muted);margin-bottom:4px}
+.steps{display:flex;flex-wrap:wrap;gap:4px}
+.st{all:unset;box-sizing:border-box;cursor:pointer;border:var(--border);border-radius:4px;padding:3px 7px;font-size:12px;font-weight:600;background:var(--card);display:flex;gap:5px;align-items:center}
+.st b{font-family:var(--font-mono);font-size:11px}
+.st.done{background:var(--ok-soft)} .st.wip{background:var(--accent-soft)} .st.new{background:var(--info-soft)}
+.st[aria-current="page"]{background:var(--accent);color:#0a0a0a;box-shadow:var(--shadow-sm)}
+.st:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid var(--ink);border-radius:3px;vertical-align:-2px;margin-right:4px}
+
+/* screen */
+.head{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.head .crumb{font-size:13px;color:var(--muted)}
+.sec{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.sec.cur{outline:3px solid var(--accent);outline-offset:-1px}
+.sec-h{display:flex;gap:12px;align-items:flex-start}
+.num{flex:none;width:32px;height:32px;border:var(--border);border-radius:50%;display:grid;place-items:center;font-family:var(--font-display);font-weight:700;background:var(--accent);color:#0a0a0a}
+.sec-h .txt{flex:1} .sec-h .txt p{font-size:13px;color:var(--muted)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:var(--border);border-radius:4px;background:var(--bg)}
+.inputs{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.inp{border:var(--border);border-radius:4px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.inp.miss{border-style:dashed;background:var(--bad-soft)} .inp.stale{background:var(--warn-soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding:7px 8px;vertical-align:top}
+.checks{display:flex;flex-direction:column;gap:6px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.chk .chip{flex:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.frame{display:block;width:100%;aspect-ratio:16/9;border:var(--border);border-radius:3px;background:var(--frame-bg);position:relative;overflow:hidden}
+.frame span{position:absolute;left:8px;bottom:6px;color:#fff;font-family:var(--font-mono);font-size:11px}
+
+/* beats / shots (13) */
+.beat{border:var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.beat.running{outline:3px solid var(--run);outline-offset:-1px}
+.shot{border-top:2px dashed var(--muted);padding-top:10px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px}
+@media(max-width:620px){.shot{grid-template-columns:1fr}}
+.tl{position:relative;height:auto;border:var(--border);border-radius:3px;background:var(--bg);padding:6px 6px 18px}
+.tl .lane{position:relative;height:20px;margin-bottom:4px}
+.tl .act{position:absolute;top:0;height:20px;border:2px solid var(--ink);border-radius:3px;background:var(--accent-soft);font-size:11px;font-weight:600;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .act.bad{background:var(--bad-soft);border-color:var(--bad)}
+.tl .sync{position:absolute;top:0;bottom:14px;width:0;border-left:2px dashed var(--run)}
+.tl .sync i{position:absolute;bottom:-14px;left:-4px;width:8px;height:8px;background:var(--run);border-radius:50%}
+.tl .axis{position:absolute;left:6px;right:6px;bottom:2px;display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--muted)}
+.states{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;font-size:12px}
+.states .box{border:var(--border);border-radius:3px;padding:4px 6px;background:var(--bg)}
+
+/* video timeline (14, 18) */
+.vt{display:flex;border:var(--border);border-radius:3px;overflow:hidden;height:34px}
+.vt div{border-right:2px solid var(--ink);font-size:11px;font-family:var(--font-mono);display:grid;place-items:center;background:var(--info-soft);overflow:hidden;white-space:nowrap}
+.vt div:last-child{border-right:0}
+.vt div.issue{background:var(--bad-soft)} .vt div.ok{background:var(--ok-soft)}
+.vt div.fade{background:linear-gradient(90deg,var(--info-soft),var(--lock-soft))}
+.track{display:grid;grid-template-columns:150px minmax(0,1fr) 210px;gap:10px;align-items:center;border:var(--border);border-radius:4px;padding:8px 10px}
+@media(max-width:760px){.track{grid-template-columns:1fr}}
+.wave{height:28px;border-radius:3px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px);opacity:.55;mask:linear-gradient(0deg,#000 20%,transparent 20%,transparent 80%,#000 80%) ,linear-gradient(#000,#000);}
+.wave.mus{opacity:.3}
+.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.tile{border:var(--border);border-radius:4px;padding:6px;display:flex;flex-direction:column;gap:5px;background:var(--card)}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;margin:0;font-size:13px}
+.kv dt{font-weight:600;color:var(--muted)} .kv dd{margin:0}
+.gate{display:flex;gap:6px;flex-wrap:wrap}
+.gate label{border:var(--border);border-radius:4px;padding:6px 10px;cursor:pointer;display:flex;gap:6px;align-items:center;font-weight:600}
+.gate input{accent-color:var(--ink)}
+
+/* collapse / expand */
+.tog{flex:none;padding:2px 8px;box-shadow:none;font-size:13px}
+.tog::after{content:"▾";display:inline-block;margin-left:4px;transition:transform .18s}
+.closed .tog::after,.tog[aria-expanded="false"]::after{transform:rotate(-90deg)}
+.sec-h{cursor:pointer}
+.sec-b{display:flex;flex-direction:column;gap:12px;animation:rv .22s ease-out}
+.sec.closed>.sec-b{display:none}
+.sec.closed{gap:0}
+.beat.closed>.shot{display:none}
+@keyframes rv{from{opacity:0;transform:translateY(-6px) scaleY(.98);transform-origin:top}}
+/* modal */
+.scrim{position:fixed;inset:0;background:rgb(0 0 0 / .55);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.scrim.open{display:flex}
+.modal{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;width:min(900px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;animation:mi .22s ease-out}
+.modal.sm{width:min(480px,100%)} .modal.md{width:min(640px,100%)} .modal.lg{width:min(900px,100%)} .modal.xl{width:min(1200px,100%)}
+@keyframes mi{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.sec-b,.modal{animation:none}.tog::after{transition:none}}
+textarea{font:inherit;background:var(--card);color:var(--ink);border:var(--border);border-radius:4px;padding:6px 8px;width:100%;min-height:90px}
+.prop{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;border:var(--border);border-radius:4px;padding:8px 10px;align-items:start}
+.diff{font-family:var(--font-mono);font-size:12px;border:var(--border);border-radius:4px;padding:8px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .del{background:var(--bad-soft);display:block} .diff .add{background:var(--ok-soft);display:block}
+.modal-h{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:var(--border)}
+.modal-b{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.modal-f{display:flex;gap:6px;justify-content:flex-end;padding:12px 16px;border-top:var(--border)}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600}
+
+.copybox{border:var(--border);border-radius:4px;background:var(--bg)}
+.copybox .cb-h{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:var(--border)}
+.copybox pre{margin:0;padding:8px 10px;font-family:var(--font-mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.prog{height:10px;border:var(--border);border-radius:99px;overflow:hidden;background:var(--card);min-width:90px}
+.prog i{display:block;height:100%;background:var(--run)}
+.pub-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.pub-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Bước 21 · Xuất &amp; bàn giao · mockup CR-146</h1>
+    <p class="muted">CR-146 · mockup v1, chi tiết hoá bước 21 của mockup flow 21 bước đã chốt (thay Kết quả + Publish cũ) · dữ liệu mẫu “black-hole-001”, không phải dữ liệu thật (mã SHA-256 là giá trị minh hoạ). Dùng thanh Demo để đổi trạng thái.</p>
+  </div>
+
+  <nav class="flow" aria-label="Sơ đồ flow">
+    <div class="phases" id="phases"></div>
+    <div class="legend"><span><i style="background:var(--ok-soft)"></i>đã có, giữ nguyên</span><span><i style="background:var(--info-soft)"></i>màn hình mới / đổi trong CR-141..146</span></div>
+  </nav>
+
+  <div class="demo row" role="group" aria-label="Trạng thái demo">
+    <strong>Demo:</strong>
+    <button data-st="ready" aria-pressed="true">Sẵn sàng</button>
+    <button data-st="missing" aria-pressed="false">Thiếu input · QC chưa đạt</button>
+    <button data-st="stale" aria-pressed="false">Input đã đổi</button>
+    <button data-st="running" aria-pressed="false">Đang xuất</button>
+    <button data-st="errors" aria-pressed="false">Có lỗi</button>
+    <button data-st="locked" aria-pressed="false">Đã chốt</button>
+  </div>
+
+  <main id="screen" class="wrap" style="gap:16px"></main>
+
+  <div class="note"><strong>Thứ tự đọc (rule 1):</strong> 1 Input → 2 Metadata và credits → 3 Phụ đề, thumbnail, nền tảng (lựa chọn) → 4 Gói bàn giao với nút “Xuất gói” ở dưới → 5 Máy kiểm → 6 Đăng YouTube (Publish hiện có, dùng file đã xuất) → 7 Chốt. <strong>Chặn:</strong> khi final-qc chưa “Đạt”/“Đạt kèm ghi chú” mọi nút xuất, đăng, chốt bị khoá và khối Input chỉ đường về bước 20. <strong>Thay màn cũ:</strong> khối “Gói bàn giao” thay phần xem lại video của Kết quả; xem video, dựng lại chất lượng khác, làm bản short và xoá video của Kết quả cũ giữ ở “Thao tác khác” dưới cùng (không vẽ ở đây); khối 6 là Publish hiện có (kênh YouTube, thumbnail, báo cáo QC, tiêu đề, mô tả) lấy dữ liệu từ gói đã xuất. <strong>Chưa vẽ:</strong> trạng thái “đã đăng” và “đăng thất bại / Thử đăng lại” của Publish hiện có, giữ nguyên như màn cũ.</div>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="modal" id="modal">
+    <div class="modal-h"><h3 id="mTitle" class="grow"></h3><button class="ghost" data-close aria-label="Đóng">×</button></div>
+    <div class="modal-b" id="mBody"></div>
+    <div class="modal-f"><button data-close>Huỷ</button><button class="primary" id="mSave" data-close>Lưu</button></div>
+  </div>
+</div>
+
+<script>
+{
+const FLOW=[
+ ["Tiền kỳ · Nội dung",[[1,"Ý tưởng"],[2,"Creative brief"],[3,"Nghiên cứu"],[4,"Câu chuyện"],[5,"Beat sheet"],[6,"Viết kịch bản"],[7,"Rà soát và chốt"]]],
+ ["Tiền kỳ · Hình",[[8,"Ngôn ngữ hình ảnh"],[9,"Kế hoạch hình"],[10,"Chuỗi hình"],[11,"Storyboard"],[12,"Thiết kế tài nguyên"],[13,"Thiết kế chuyển động"],[14,"Animatic & duyệt tiền kỳ"]]],
+ ["Sản xuất",[[15,"Sản xuất hình"],[16,"Sản xuất animation"],[17,"Review shot & sửa"],[18,"Dựng & compositing"]]],
+ ["Hậu kỳ & bàn giao",[[19,"Âm thanh & mix"],[20,"QC cuối"],[21,"Xuất & bàn giao"]]]];
+let cur=21, state="ready";
+const $=s=>document.querySelector(s);
+const chipFor={ready:["acc","Sẵn sàng xuất"],missing:["bad","QC cuối chưa đạt"],stale:["warn","Input đã đổi"],running:["run","Đang xuất"],errors:["bad","3 lỗi"],locked:["lock","Đã chốt v1"]};
+
+function renderFlow(){
+  $("#phases").innerHTML=FLOW.map(([p,ss])=>`<div class="phase"><h4>${p}</h4><div class="steps">${ss.map(([n,l])=>`<button class="st ${n==21?"new":"done"}" data-n="${n}" ${n==cur?'aria-current="page"':""} title="${n==21?"gồm Kết quả + Publish cũ":""}"><b>${n}</b>${l}</button>`).join("")}</div></div>`).join("");
+}
+const field=(l,c)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600">${l}${c}</label>`;
+const impact=list=>`<div class="notice"><strong>Ảnh hưởng:</strong><ul style="margin:4px 0 0;padding-left:18px">${list.map(x=>`<li>${x}</li>`).join("")}</ul></div>`;
+const blocked=()=>state=="missing";
+const secH=(n,t,p,extra="")=>`<div class="sec-h"><div class="num">${n}</div><div class="txt"><h2>${t}</h2><p>${p}</p></div>${extra}</div>`;
+
+/* ---------- 1 Input ---------- */
+function inputs(){
+  const L=[["final-qc.json",20,"1","pass"],["approved-final-video.mp4",19,"1","có âm thanh cuối"],["sound-mix.json",19,"1","giấy phép audio LIC-001, LIC-004"],["platform-spec",0,"—","YouTube 1080p, Shorts 9:16"],["metadata",21,"1","tiêu đề, mô tả, tag · đã duyệt"]];
+  const m=state=="missing", s=state=="stale";
+  return `<section class="sec ${m||s?"cur":""}">${secH(1,"Input","Phiên bản đang dùng của từng tài liệu đầu vào. Gói chỉ xuất khi final-qc đã “Đạt” hoặc “Đạt kèm ghi chú”.")}
+  <div class="inputs">${L.map((x,i)=>{const miss=m&&i==0, stale=s&&i==0;
+   return `<div class="inp ${miss?"miss":stale?"stale":""}"><div class="row"><strong class="mono">${x[0]}</strong><span class="grow"></span>${miss?'<span class="chip bad">chưa đạt</span>':stale?'<span class="chip warn">có v2</span>':'<span class="chip ok">đã chốt</span>'}</div><span class="muted" style="font-size:12px">${x[1]?"Bước "+x[1]:"Dự án"} · v${x[2]}${miss?" · fail":x[3]?" · "+x[3]:""}</span>${miss?'<button class="sm">Mở bước 20</button>':stale?'<button class="sm">Dùng v2</button>':""}</div>`}).join("")}</div>
+  ${m?`<div class="notice bad"><strong>Không xuất được:</strong> final-qc là “Không đạt” (QC-002 fail, QC-ISSUE-001 major còn mở). Sửa ở bước 19 rồi chốt lại QC cuối ở bước 20.</div>`:""}
+  ${s?`<div class="notice">final-qc đã chốt bản v2 sau khi gói này xuất (QC chạy lại sau khi sửa âm thanh). Gói hiện có vẫn được giữ đến khi anh dùng bản mới và xuất lại; chưa chốt manifest được.</div>`:""}</section>`;
+}
+
+/* ---------- 2 Metadata & credits ---------- */
+const CREDITS=`Nhạc: ambient-space.wav · LIC-001 · Artlist · giấy phép đến 2027-06
+Hiệu ứng: sfx-rumble.wav · LIC-004 · ghi công trong mô tả
+Giọng đọc: tổng hợp bằng AI (TTS)
+Dựng bằng ConceptFlow · black-hole-001`;
+function metaBlock(){
+  const e=state=="errors";
+  return `<section class="sec">${secH(2,"Metadata và credits","Dữ liệu đi kèm gói: tiêu đề, mô tả, tag và dòng ghi công lấy từ giấy phép audio của bước 19.",`<span class="chip ok">metadata đã duyệt 05/12 16:20</span>`)}
+  <div class="grid2"><dl class="kv"><dt>Tiêu đề</dt><dd>Chuyện gì xảy ra nếu ta rơi vào hố đen?</dd><dt>Tag</dt><dd>hố đen, vật lý, khoa học, thiên văn</dd><dt>Mô tả</dt><dd>Chuyện gì xảy ra nếu ta rơi vào hố đen? Video giải thích đường chân trời sự kiện và vì sao thời gian dường như chậm lại… <button class="sm" data-modal="desc">Sửa mô tả</button></dd><dt>Ngôn ngữ</dt><dd>vi</dd></dl>
+  <div><h4 style="margin-bottom:6px">Credits (kèm giấy phép audio)</h4><div class="copybox"><div class="cb-h"><button class="sm" data-modal="copy" aria-label="Sao chép credits">⧉ Sao chép</button><span class="muted" style="font-size:12px">credits.txt</span></div><pre>${CREDITS}</pre></div>
+  <div class="checks" style="margin-top:8px"><div class="chk"><span class="chip ok">LIC-001</span>AUD-MUS-001 · còn hạn</div><div class="chk"><span class="chip ${e?"bad":"ok"}">LIC-004</span>AUD-SFX-001 · ${e?"yêu cầu ghi công, credits chưa có dòng này":"đã có dòng ghi công"}</div></div></div></div></section>`;
+}
+
+/* ---------- 3 Subtitle, thumbnail, platforms ---------- */
+function optBlock(){
+  return `<section class="sec">${secH(3,"Phụ đề, thumbnail và nền tảng","Chọn những gì đưa vào gói. Bản master luôn có.")}
+  <div class="grid2"><div class="checks">
+   <label class="chk"><input type="checkbox" checked disabled> <span><strong>Master</strong> · mp4 1920×1080 30 fps</span></label>
+   <label class="chk"><input type="checkbox" checked> <span><strong>YouTube 1080p</strong> · 1920×1080 · 30 fps</span></label>
+   <label class="chk"><input type="checkbox" checked> <span><strong>YouTube Shorts</strong> · 1080×1920 · 30 fps · cắt dọc theo khung an toàn</span></label>
+   <label class="chk"><input type="checkbox" checked> <span><strong>Phụ đề vi (SRT)</strong> · 24 cue, lấy từ script-final</span></label>
+   <div><button class="sm" data-modal="srt">Xem phụ đề</button></div>
+   <label class="chk"><input type="checkbox" checked> <span><strong>Thumbnail</strong> · 1280×720 png</span></label></div>
+  <div><div class="frame"><span>thumbnail.png · 1280×720</span></div><div class="row" style="margin-top:6px"><label style="font-size:12px;font-weight:600">Khung lấy thumbnail <select><option>SH-003 · 00:14 (đường chân trời)</option><option>SH-001 · 00:02</option><option>Tải ảnh riêng…</option></select></label></div></div></div></section>`;
+}
+
+/* ---------- 4 Package ---------- */
+const DL=[["DL-001","Bản master","delivery/master/black-hole-master.mp4","mp4 · 1920×1080 · 30 fps · 26 s","18,4 MB","9f2c…e41a"],
+["DL-002","YouTube 1080p","delivery/youtube/black-hole-1080p.mp4","mp4 · 1920×1080 · 30 fps","11,2 MB","41d8…07bc"],
+["DL-003","YouTube Shorts","delivery/shorts/black-hole-shorts.mp4","mp4 · 1080×1920 · 30 fps","9,7 MB","c03a…92f1"],
+["DL-004","Thumbnail","delivery/thumbnail/thumbnail.png","png · 1280×720","0,6 MB","7be5…3d20"],
+["DL-005","Phụ đề vi","delivery/captions/vi.srt","SRT · 24 cue","3 KB","e19a…58c4"],
+["DL-006","Metadata và credits","delivery/metadata.json","json · tiêu đề, mô tả, tag, credits","2 KB","5a77…b10e"],
+["DL-007","Checksum","delivery/checksums.sha256","SHA-256 của DL-001..006","1 KB","—"],
+["DL-008","Gói archive","delivery/black-hole-001-delivery.zip","zip · DL-001..007","40,1 MB","d4f0…a6e3"]];
+function dlState(i){
+  switch(state){
+   case "missing": case "ready": return ["","chưa xuất"];
+   case "stale": return ["warn","cũ · theo QC v1"];
+   case "running": return i<3?["ok","đã xuất"]:i==3?["run","đang xuất 60%"]:["","chờ"];
+   case "errors": return i==2?["bad","lỗi xuất"]:i==4?["warn","có cảnh báo"]:i==7?["","chờ"]:["ok","đã xuất"];
+   default: return ["ok","đã xuất"];}
+}
+function pkg(){
+  const none=state=="missing"||state=="ready";
+  const dis=blocked()||state=="locked";
+  const run=state=="running";
+  const rows=DL.map((d,i)=>{const s=dlState(i);const has=!(s[1]=="chưa xuất"||s[1]=="chờ"||s[1]=="lỗi xuất"||s[0]=="run");
+   return `<tr><td class="mono">${d[0]}</td><td><strong>${d[1]}</strong>${s[1]=="lỗi xuất"?`<div class="mono" style="color:var(--bad);margin-top:4px">ffmpeg thoát mã 1: crop 9:16 vượt khung hình</div>`:""}</td><td class="mono">${d[2]}</td><td>${d[3]}</td><td>${has?d[4]:"—"}</td><td class="mono">${has?d[5]:"—"}</td><td><span class="chip ${s[0]}">${s[1]}</span>${s[0]=="run"?'<div class="prog" style="margin-top:4px"><i style="width:60%"></i></div>':""}</td><td><div class="row">${has?`<button class="sm view" ${i<4?'data-modal="preview"':'data-modal="file"'}>Xem</button>`:""}${i<6?`<button class="sm" ${dis||run?"disabled":""} data-modal="reexp">${has?"Xuất lại":"Xuất"}</button>`:""}</div></td></tr>`}).join("");
+  const bar=run?`<div class="bar"><span class="chip run">Đang xuất · 3/8 xong</span><span class="muted">DL-004 thumbnail · các mục sau chờ</span><span class="grow"></span><button class="danger">Huỷ xuất</button></div>`
+   :`<div class="bar"><label class="row" style="font-size:13px">Phạm vi <select ${dis?"disabled":""}><option>Xuất cả gói</option><option>Chỉ mục chưa xuất hoặc cũ</option></select></label><span class="grow"></span><button class="run" ${dis?"disabled":""} data-modal="export">${state=="stale"||state=="errors"?"Xuất lại gói":"Xuất gói"}</button></div>`;
+  return `<section class="sec ${state=="ready"||state=="stale"||state=="running"||state=="errors"?"cur":""}">${secH(4,"Gói bàn giao","Mỗi mục có file, thông số, kích thước và SHA-256. Máy xuất bằng ffmpeg; không có bước AI.",`<span class="chip ${chipFor[state][0]}">${none?"0/8 đã xuất":state=="running"?"3/8 đã xuất":state=="errors"?"6/8 đã xuất":"8/8 đã xuất"}</span>`)}
+  <div class="scroll"><table><thead><tr><th>ID</th><th>Mục</th><th>File</th><th>Thông số</th><th>Kích thước</th><th>SHA-256</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  ${blocked()?'<div class="notice bad">Nút xuất bị khoá vì final-qc chưa đạt (xem khối Input).</div>':""}
+  ${bar}</section>`;
+}
+
+/* ---------- 5 Checks ---------- */
+function checks(){
+  const errs=state=="errors";
+  const it=[["bad","DL-EXPORT","DL-003 YouTube Shorts xuất lỗi (ffmpeg thoát mã 1)."],["bad","DL-SRT","vi.srt: cue 17 chồng cue 18 (0,3 s)."],["bad","DL-CREDITS","AUD-SFX-001 (LIC-004) yêu cầu ghi công nhưng credits.txt chưa có dòng này."],["warn","DL-META","Mô tả 4.812 ký tự, giới hạn YouTube 5.000."],["ok","DL-CHECKSUM","checksums.sha256 khớp với các file đã xuất."],["ok","DL-GATE","final-qc v1 là “Đạt”."]];
+  return `<section class="sec ${errs?"cur":""}">${secH(5,"Máy kiểm","Luật tất định chạy sau mỗi lần xuất; lỗi phải sửa trước khi chốt, cảnh báo thì không chặn.",`<span class="chip ${errs?"bad":"ok"}">${errs?"3 lỗi · 1 cảnh báo":"Không có lỗi · 1 cảnh báo"}</span>`)}
+  <div class="checks">${it.map(([l,c,t])=>{const k=errs?l:(l=="bad"?"ok":l);const g=c=="DL-GATE"&&blocked();return `<div class="chk"><span class="chip ${g?"bad":k}">${g?"Lỗi":k=="bad"?"Lỗi":k=="warn"?"Cảnh báo":"Đạt"}</span><span><span class="mono">${c}</span> · ${g?"final-qc là “Không đạt”.":t}</span></div>`}).join("")}</div>
+  ${errs?'<div class="row"><button class="sm" data-modal="fixcred">Thêm dòng ghi công</button><button class="sm view" data-modal="srt">Mở phụ đề</button></div>':""}</section>`;
+}
+
+/* ---------- 6 Publish (existing) ---------- */
+function publish(){
+  const dis=blocked()||state=="running"||state=="errors"||state=="stale";
+  const why=blocked()?"final-qc chưa đạt":state=="running"?"gói đang xuất":state=="errors"?"gói còn lỗi":state=="stale"?"gói chưa xuất lại sau khi final-qc đổi":"";
+  return `<section class="sec">${secH(6,"Đăng YouTube","Phần Publish hiện có: kênh, thumbnail, báo cáo QC rồi mới tới nút đăng. Dùng bản YouTube 1080p, thumbnail, phụ đề và mô tả trong gói đã xuất.",`<span class="chip ${dis?"":"ok"}">${dis?"chưa đăng được":"sẵn sàng đăng"}</span>`)}
+  <div class="pub-grid"><div class="frame"><span>▶ delivery/youtube/black-hole-1080p.mp4 · 00:26</span></div>
+  <div class="checks"><div class="form" style="grid-template-columns:1fr"><label>Kênh YouTube<select><option>Khoa học vui · đã kết nối</option><option>Kết nối kênh khác…</option></select></label><label>Hiển thị<select><option>Công khai</option><option>Không công khai</option><option>Riêng tư</option></select></label></div>
+  <div class="chk"><span class="chip ${blocked()?"bad":"ok"}">QC</span><span>Báo cáo QC cuối: ${blocked()?"không đạt":"đạt · duyệt 05/12 16:02"} <button class="sm view" data-modal="qcreport">Xem báo cáo</button></span></div>
+  <div class="chk"><span class="chip ok">Phụ đề</span><span>vi.srt được tải kèm</span></div></div></div>
+  ${dis?`<div class="notice ${blocked()?"bad":""}">Chưa đăng được: ${why}.</div>`:""}
+  <div class="bar"><span class="muted" style="font-size:13px">Đăng công khai ra ngoài ứng dụng, không rút lại được từ đây.</span><span class="grow"></span><button class="impact" ${dis?"disabled":""} data-modal="deliver">Đăng lên YouTube</button></div></section>`;
+}
+
+/* ---------- 7 Lock ---------- */
+function lock(){
+  const locked=state=="locked";
+  const dis=blocked()||state=="errors"||state=="running"||state=="stale"||state=="ready";
+  const nodl=state=="ready"||state=="missing";
+  return `<section class="sec">${secH(7,"Chốt","Chốt tạo bản cố định của delivery-manifest.json (danh sách file, SHA-256, metadata, credits, final-qc đã dùng) làm hồ sơ bàn giao của dự án.")}
+  <div class="bar"><button class="ghost" ${nodl?"disabled":""}>Tải delivery-manifest.json</button><button class="ghost" ${nodl||state=="running"?"disabled":""}>Tải gói bàn giao (.zip)</button><span class="grow"></span>${locked?'<span class="chip lock">Đã chốt v1 · 06/12 09:40</span><button data-modal="unlock">Mở khoá để sửa</button>':`<button class="primary" ${dis?"disabled":""} data-modal="lock">Chốt delivery-manifest</button>`}</div>
+  ${!locked&&dis&&!blocked()?`<p class="muted" style="font-size:13px">${state=="ready"?"Xuất gói trước (khối 4).":state=="running"?"Chờ xuất xong.":state=="stale"?"Dùng final-qc mới và xuất lại gói trước.":"Sửa các lỗi ở khối 5 trước."}</p>`:""}
+  ${blocked()?'<p class="muted" style="font-size:13px">Chưa chốt được: final-qc chưa đạt.</p>':""}</section>`;
+}
+
+function head(){
+  return `<div class="head"><div class="grow"><div class="crumb">Bước 21 / 21 · gồm Kết quả + Publish cũ</div><h1>Xuất &amp; bàn giao</h1><p class="muted">Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata đã duyệt, credits kèm giấy phép audio, checksum và gói archive.</p></div><span class="chip ${chipFor[state][0]}">${chipFor[state][1]}</span><span class="chip mono">delivery-manifest.json</span></div>`;
+}
+function screen(){
+  if(cur!=21) return `<div class="sec"><h2>Bước ${cur}</h2><p class="muted">Không thuộc mockup này. Bấm bước 21.</p></div>`;
+  return head()+inputs()+metaBlock()+optBlock()+pkg()+checks()+publish()+lock();
+}
+function render(){ renderFlow(); $("#screen").innerHTML=screen(); folds(); }
+function folds(){
+  document.querySelectorAll("#screen .sec").forEach(sec=>{
+    const h=sec.querySelector(":scope>.sec-h"); if(!h) return;
+    const b=document.createElement("div"); b.className="sec-b";
+    while(h.nextSibling) b.appendChild(h.nextSibling); sec.appendChild(b);
+    const t=h.querySelector("h2").textContent;
+    let open=true;
+    if(t=="Input"){open=state=="missing"||state=="stale"; if(!open) h.querySelector(".txt").insertAdjacentHTML("afterend",`<span class="chip ok">5/5 đã chốt</span>`)}
+    else if(t=="Máy kiểm") open=state=="errors";
+    else if(state=="locked"&&t!="Chốt") open=false;
+    const tg=document.createElement("button"); tg.className="tog ghost"; tg.textContent=open?"Thu gọn":"Mở";
+    tg.setAttribute("aria-expanded",open); h.appendChild(tg); sec.classList.toggle("closed",!open);
+    h.addEventListener("click",e=>{if(e.target.closest("button:not(.tog),select,input"))return;const o=sec.classList.toggle("closed");tg.setAttribute("aria-expanded",!o);tg.textContent=o?"Mở":"Thu gọn"});
+  });
+}
+
+const M={
+ desc:()=>({t:"Sửa mô tả video",s:"lg",form:1,body:field("Mô tả",`<textarea style="min-height:200px">Chuyện gì xảy ra nếu ta rơi vào hố đen? Video giải thích đường chân trời sự kiện và vì sao thời gian dường như chậm lại với người quan sát ở xa.</textarea>`)+impact(["Metadata về “chưa duyệt”; anh duyệt lại rồi mới xuất.","Gói đã xuất (metadata.json, checksum, archive) thành “cũ” và cần xuất lại.","Bản master, bản nền tảng, phụ đề và thumbnail giữ nguyên."]),ok:"Lưu và đánh dấu cần xuất lại",cls:"impact"}),
+ copy:()=>({t:"Sao chép credits",s:"sm",body:`<p>Quick copy không cần xác nhận (rule 8); khung này chỉ minh hoạ kết quả “Đã chép”.</p>`,ok:"Đóng",cls:""}),
+ srt:()=>({t:"Phụ đề vi.srt",s:"lg",body:`<div class="diff">1\n00:00:00,300 --> 00:00:03,900\nChuyện gì xảy ra nếu ta rơi vào hố đen?\n\n2\n00:00:04,200 --> 00:00:08,100\nMọi thứ bắt đầu từ đường chân trời sự kiện…</div><p class="muted">Lấy từ script-final.json · 24 cue · căn theo thời gian lời đọc của bước 19.</p>`,ok:"Đóng",cls:""}),
+ preview:()=>({t:"Xem file đã xuất",s:"xl",body:`<div class="frame"><span>▶ 00:00 / 00:26</span></div>`,ok:"Đóng",cls:""}),
+ file:()=>({t:"Xem file đã xuất",s:"lg",body:`<div class="diff">Nội dung file, chỉ đọc.</div>`,ok:"Đóng",cls:""}),
+ qcreport:()=>({t:"Báo cáo QC cuối",s:"lg",body:`<p>final-qc v1 · quyết định “Đạt” · QC-001..QC-005 đạt · QC-ISSUE-001 đã xử lý.</p>`,ok:"Đóng",cls:""}),
+ export:()=>({t:state=="stale"||state=="errors"?"Xuất lại gói bàn giao?":"Xuất gói bàn giao?",s:"md",body:`<dl class="kv"><dt>Từ</dt><dd class="mono">approved-final-video.mp4 · final-qc v1</dd><dt>Gồm</dt><dd>Master, YouTube 1080p, Shorts, thumbnail, phụ đề, metadata, checksum, archive</dd></dl>`+impact(state=="stale"||state=="errors"?["Các file đã xuất của gói bị thay bằng bản mới; checksum và archive tính lại.","Chưa chốt nên không bước nào khác phải làm lại."]:["Tạo các file trong thư mục delivery/ của dự án; chưa đăng gì ra ngoài.","Mất vài phút; mục xuất xong dùng được ngay."]),ok:"Xuất gói",cls:"run"}),
+ reexp:()=>({t:"Xuất lại mục này?",s:"sm",body:impact(["File của mục thay bằng bản mới; checksum.sha256 và archive tính lại.","Mục khác giữ nguyên."]),ok:"Xuất",cls:"run"}),
+ fixcred:()=>({t:"Thêm dòng ghi công",s:"md",form:1,body:field("Dòng thêm vào credits.txt",`<textarea>Hiệu ứng: sfx-rumble.wav · LIC-004 · ghi công đúng điều kiện giấy phép</textarea>`)+impact(["credits.txt và metadata.json xuất lại.","Archive và checksum tính lại."]),ok:"Lưu",cls:"primary"}),
+ deliver:()=>({t:"Đăng video lên YouTube?",s:"md",body:`<dl class="kv"><dt>Kênh</dt><dd>Khoa học vui · công khai</dd><dt>File</dt><dd class="mono">delivery/youtube/black-hole-1080p.mp4</dd><dt>Phụ đề</dt><dd class="mono">delivery/captions/vi.srt</dd><dt>QC</dt><dd>final-qc v1 · pass</dd></dl>`+impact(["Video được đăng công khai lên kênh; việc này không rút lại được từ ConceptFlow.","Dự án ghi địa chỉ video; xem lại ở khối này."]),ok:"Đăng lên YouTube",cls:"impact"}),
+ lock:()=>({t:"Chốt delivery-manifest?",s:"sm",body:`<p>Tạo bản cố định v1 của delivery-manifest.json.</p>`+impact(["Danh sách file, SHA-256, metadata và credits được khoá làm hồ sơ bàn giao.","Muốn sửa phải mở khoá và xuất lại gói."]),ok:"Chốt",cls:"primary"}),
+ unlock:()=>({t:"Mở khoá để sửa?",s:"sm",body:impact(["Tạo bản nháp mới; hồ sơ v1 đã chốt giữ nguyên đến lần chốt sau.","Đây là bước cuối nên không bước nào khác phải làm lại."]),ok:"Mở khoá",cls:"primary"})
+};
+let opener=null, formOpen=false;
+function openModal(key,btn){
+  const c=M[key](); opener=btn; formOpen=!!c.form;
+  $("#modal").className="modal "+c.s; $("#mTitle").textContent=c.t; $("#mBody").innerHTML=c.body;
+  const ok=$("#mSave"); ok.textContent=c.ok; ok.className=c.cls===undefined?"primary":c.cls;
+  ok.previousElementSibling.hidden=c.ok=="Đóng"; if(c.ok=="Đóng") ok.className="";
+  $("#scrim").classList.add("open"); ($("#mBody").querySelector("input,select,textarea")||ok).focus();
+}
+function closeModal(){$("#scrim").classList.remove("open"); opener?.focus?.()}
+document.addEventListener("click",e=>{
+  const st=e.target.closest(".st"); if(st){cur=+st.dataset.n;render();return}
+  const d=e.target.closest("[data-st]"); if(d){state=d.dataset.st;document.querySelectorAll("[data-st]").forEach(b=>b.setAttribute("aria-pressed",b===d));render();return}
+  const mo=e.target.closest("[data-modal]"); if(mo&&!mo.disabled){openModal(mo.dataset.modal,mo);return}
+  if(e.target.closest("[data-close]")){closeModal();return}
+  if(e.target.id=="scrim"&&!formOpen) closeModal();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key=="Escape"&&$("#scrim").classList.contains("open")) closeModal();
+  if(e.key=="Tab"&&$("#scrim").classList.contains("open")){const f=[...$("#modal").querySelectorAll("button:not([hidden]),input,select,textarea")].filter(x=>!x.disabled);if(!f.length)return;const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+});
+render();
+}
+</script>
+</body>
+</html>
