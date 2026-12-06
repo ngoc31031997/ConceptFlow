@@ -6,7 +6,6 @@ import {
   getMotionInputsImpact,
   getMotionSpecDocument,
   motionBeatGeneratePath,
-  type ManifestAsset,
   type MotionBeatPreview,
   type MotionBeatView,
   type MotionInputsImpact,
@@ -23,8 +22,7 @@ import { Button, Dropdown, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { useBeatsRunQueue } from "./BeatsRunQueue";
 import { MotionShotCard } from "./MotionShotCard";
-import { MotionShotDialog, type NextShot } from "./MotionShotDialog";
-import { BEAT_STATE_LABELS, beatsToWrite, runBlocker, sec } from "./motionModel";
+import { BEAT_STATE_LABELS, beatsToWrite, canEditShot, runBlocker, sec } from "./motionModel";
 import styles from "./motion.module.css";
 
 interface BlockProps {
@@ -241,25 +239,19 @@ export function MotionRunPreview({ preview, projectId }: { preview: unknown; pro
 }
 
 interface BeatsBlockProps extends BlockProps {
-  assets: ManifestAsset[];
+  /** Opens the edit dialog of the shot. */
+  onEdit: (shotId: string) => void;
 }
 
 /** The run bar (model, one button for every beat still to write, the queue's progress) and the beats. */
-export function BeatsBlock({ motion, state, projectId, readOnly, assets }: BeatsBlockProps) {
+export function BeatsBlock({ motion, state, projectId, readOnly, onEdit }: BeatsBlockProps) {
   const ai = useAiRuns();
   const queue = useBeatsRunQueue();
-  const [editing, setEditing] = useState<{ shot: MotionShot; next: NextShot | null } | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const toWrite = beatsToWrite(state);
   const blocker = runBlocker(state);
   const locked = state.status !== "draft";
   const session = queue?.session ?? null;
-  const allShots = state.beats.flatMap((b) => b.shots);
-  const nextOf = (shotId: string): NextShot | null => {
-    const at = allShots.findIndex((s) => s.shot_id === shotId);
-    const n = at >= 0 ? allShots[at + 1] : undefined;
-    return n ? { shot_id: n.shot_id, unit_id: n.unit_id } : null;
-  };
   const modelOptions = [
     { value: "", label: `Theo mặc định của bước (${state.default_model || "chưa đặt"})` },
     ...state.models.map((m) => ({
@@ -350,17 +342,9 @@ export function BeatsBlock({ motion, state, projectId, readOnly, assets }: Beats
           projectId={projectId}
           readOnly={readOnly || locked}
           blocker={blocker}
-          onEdit={(shot) => setEditing({ shot, next: nextOf(shot.shot_id) })}
+          onEdit={(shot) => onEdit(shot.shot_id)}
         />
       ))}
-      <MotionShotDialog
-        shot={editing?.shot ?? null}
-        next={editing?.next ?? null}
-        assets={assets}
-        hasLocked={state.locked_version > 0}
-        onClose={() => setEditing(null)}
-        onSave={motion.saveShot}
-      />
     </>
   );
 }
@@ -482,13 +466,20 @@ function BeatCard({ beat, state, motion, projectId, readOnly, blocker, onEdit }:
 
 // --- 3. Checks --------------------------------------------------------------------------
 
-/** The deterministic checks; a finding on a shot has "Mở <shot>" to light it up. */
+/**
+ * The deterministic checks. A finding on a shot has "Mở <shot>" to light the shot up and
+ * "Sửa <shot>" to open its edit dialog straight from the finding.
+ */
 export function ChecksBlock({
   state,
+  readOnly,
   onReveal,
+  onEdit,
 }: {
   state: MotionState;
+  readOnly: boolean;
   onReveal: (shotId: string) => void;
+  onEdit: (shotId: string) => void;
 }) {
   if (state.status !== "draft") {
     return <p className={researchStyles.hint}>Máy kiểm chạy trên bản nháp.</p>;
@@ -513,13 +504,23 @@ export function ChecksBlock({
             <span className={storyboardStyles.mono}>{c.code}</span> · {c.text}
           </span>
           {c.shot_id && (
-            <Button
-              variant="view"
-              onClick={() => onReveal(c.shot_id)}
-              data-testid={`ms-check-open-${i}`}
-            >
-              Mở {c.shot_id}
-            </Button>
+            <>
+              <Button
+                variant="view"
+                onClick={() => onReveal(c.shot_id)}
+                data-testid={`ms-check-open-${i}`}
+              >
+                Mở {c.shot_id}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => onEdit(c.shot_id)}
+                disabled={!canEditShot(state, c.shot_id, readOnly)}
+                data-testid={`ms-check-edit-${i}`}
+              >
+                Sửa {c.shot_id}
+              </Button>
+            </>
           )}
         </div>
       ))}

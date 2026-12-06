@@ -125,18 +125,8 @@ func TestMotionChecksReportEachRule(t *testing.T) {
 				in.Doc.Shots[0].ScriptRefs = []string{"b1.1", "b1.2"}
 				in.Doc.Shots[0].NarrationSync = append(in.Doc.Shots[0].NarrationSync, SyncMark{ScriptRef: "b1.2", SyncPointSeconds: 0.2})
 			}},
-		{"transition to the wrong shot", MSTransition, MotionLevelError, "SH-001 · chuyển cảnh trỏ SH-003, shot kế tiếp là SH-002",
-			func(in *MotionCheckInput) { in.Doc.Shots[0].TransitionOut.TargetShotID = "SH-003" }},
 		{"missing transition", MSTransition, MotionLevelError, "SH-001 · thiếu chuyển cảnh sang SH-002",
 			func(in *MotionCheckInput) { in.Doc.Shots[0].TransitionOut = nil }},
-		{"transition out of the last shot", MSTransition, MotionLevelError, "SH-003 là shot cuối",
-			func(in *MotionCheckInput) {
-				in.Doc.Shots[2].TransitionOut = &ShotTransition{Type: "cut", TargetShotID: "SH-001"}
-			}},
-		{"unit boundary without sequence_ref", MSTransition, MotionLevelError, "SH-002 · chuyển sang unit VP-002, phải ghi sequence_ref VP-002",
-			func(in *MotionCheckInput) { in.Doc.Shots[1].TransitionOut.SequenceRef = "" }},
-		{"sequence_ref inside one unit", MSTransition, MotionLevelError, "SH-001 · chuyển cảnh trong cùng unit",
-			func(in *MotionCheckInput) { in.Doc.Shots[0].TransitionOut.SequenceRef = "VP-001" }},
 		{"transition longer than the shot", MSTransition, MotionLevelError, "SH-002 · chuyển cảnh 3,5 s dài hơn shot 3 s",
 			func(in *MotionCheckInput) { in.Doc.Shots[1].TransitionOut.DurationSeconds = 3.5 }},
 		{"unit differs from its plan", MSDuration, MotionLevelWarn, "VP-002 · các shot dài 4,1 s, kế hoạch hình 4 s",

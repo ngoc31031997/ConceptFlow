@@ -262,6 +262,7 @@ func (d *MotionSpecDesk) draft(ctx context.Context, projectID string) (MotionRec
 // finish recomputes the machine part of the document from the pinned inputs.
 func finish(rec *MotionRecord, src domain.MotionSources) {
 	rec.Doc.SourceVersions = rec.InputRefs.MotionSourceVersions
+	rec.Doc.LinkTransitions()
 	rec.Doc.Timing = domain.BuildMotionTiming(src, rec.Doc.Shots)
 	if rec.InputRefs.Beats == nil {
 		rec.InputRefs.Beats = map[string]domain.MotionBeatRef{}
@@ -294,6 +295,9 @@ type MotionShotView struct {
 	domain.MotionShot
 	CreatorFields []string             `json:"creator_fields"`
 	Checks        []domain.MotionCheck `json:"checks"`
+	// ShotAssetIDs are the assets the storyboard puts in this shot, the ones its
+	// actions may move (MS-ASSET-REF); empty on a locked version shown read-only.
+	ShotAssetIDs []string `json:"shot_asset_ids"`
 }
 
 // MotionBeatView is one beat of the screen: empty, applied, stale or running.
@@ -425,7 +429,7 @@ func (d *MotionSpecDesk) screen(ctx context.Context, projectID string) (*MotionS
 		st.Blockers = append(st.Blockers, "Chưa có bản nháp motion-spec.")
 		if latestLocked != nil {
 			st.Status, st.Version = MotionStatusLocked, latestLocked.Version
-			st.Beats = beatViews(latestLocked.Doc, latestLocked.InputRefs, nil, nil, func(string) string { return MotionBeatApplied })
+			st.Beats = beatViews(latestLocked.Doc, nil, nil, nil, func(string) string { return MotionBeatApplied })
 			t := latestLocked.Doc.Timing
 			st.Timing = &t
 		}
@@ -453,7 +457,7 @@ func (d *MotionSpecDesk) screen(ctx context.Context, projectID string) (*MotionS
 		}
 		return MotionBeatApplied
 	}
-	st.Beats = beatViews(draft.Doc, draft.InputRefs, draft.CreatorFields, st.Checks, beatState)
+	st.Beats = beatViews(draft.Doc, storyboardAssetIDs(src), draft.CreatorFields, st.Checks, beatState)
 
 	if len(l.missing) > 0 {
 		st.Blockers = append(st.Blockers, st.RunBlocker)
@@ -483,7 +487,20 @@ func beatHasMotion(doc domain.MotionSpec, beat string) bool {
 	return false
 }
 
-func beatViews(doc domain.MotionSpec, refs domain.MotionInputRefs, creatorFields []string, checks []domain.MotionCheck, state func(string) string) []MotionBeatView {
+// storyboardAssetIDs maps each storyboard shot to the ids of the assets it holds.
+func storyboardAssetIDs(src domain.MotionSources) map[string][]string {
+	out := map[string][]string{}
+	for _, sb := range src.Storyboard.Shots {
+		ids := make([]string, 0, len(sb.AssetRefs))
+		for _, r := range sb.AssetRefs {
+			ids = append(ids, r.AssetID)
+		}
+		out[sb.ShotID] = ids
+	}
+	return out
+}
+
+func beatViews(doc domain.MotionSpec, shotAssets map[string][]string, creatorFields []string, checks []domain.MotionCheck, state func(string) string) []MotionBeatView {
 	perShot := map[string][]domain.MotionCheck{}
 	for _, c := range checks {
 		if c.ShotID != "" {
@@ -501,12 +518,15 @@ func beatViews(doc domain.MotionSpec, refs domain.MotionInputRefs, creatorFields
 		bv := MotionBeatView{BeatID: b, State: state(b), Shots: []MotionShotView{}}
 		for _, i := range doc.BeatShots(b) {
 			s := doc.Shots[i]
-			sv := MotionShotView{MotionShot: s, CreatorFields: fields[s.ShotID], Checks: perShot[s.ShotID]}
+			sv := MotionShotView{MotionShot: s, CreatorFields: fields[s.ShotID], Checks: perShot[s.ShotID], ShotAssetIDs: shotAssets[s.ShotID]}
 			if sv.CreatorFields == nil {
 				sv.CreatorFields = []string{}
 			}
 			if sv.Checks == nil {
 				sv.Checks = []domain.MotionCheck{}
+			}
+			if sv.ShotAssetIDs == nil {
+				sv.ShotAssetIDs = []string{}
 			}
 			bv.Shots = append(bv.Shots, sv)
 		}

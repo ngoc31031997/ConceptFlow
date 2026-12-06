@@ -297,6 +297,36 @@ func TestMotionEditLockUnlockCycle(t *testing.T) {
 	}
 }
 
+func TestMotionStateLinksTransitionsAndListsTheShotAssets(t *testing.T) {
+	r := newMotionRig(t)
+	ctx := context.Background()
+	if _, err := r.desk.Refresh(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	r.writeBothShots(t)
+	if _, err := r.desk.UpdateShot(ctx, project, "SH-001", shotEdit(t, map[string]any{
+		"transition_out": map[string]any{"type": "fade", "target_shot_id": "SH-009", "duration_seconds": 0.5, "sequence_ref": ""},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	st, err := r.desk.State(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range st.Checks {
+		if c.Code == domain.MSTransition {
+			t.Fatalf("a transition with a wrong target and sequence_ref is linked by the machine, not reported: %+v", c)
+		}
+	}
+	tr := st.Beats[0].Shots[0].TransitionOut
+	if tr == nil || tr.TargetShotID != "SH-002" || tr.SequenceRef != "VP-002" || tr.Type != "fade" {
+		t.Fatalf("the transition should point to SH-002 with sequence_ref VP-002 and keep its kind: %+v", tr)
+	}
+	if ids := st.Beats[0].Shots[0].ShotAssetIDs; len(ids) != 1 || ids[0] != "AST-A" {
+		t.Fatalf("the shot view should list the storyboard assets of the shot, got %v", ids)
+	}
+}
+
 func TestMotionLockIsRefusedWithEveryBlocker(t *testing.T) {
 	r := newMotionRig(t)
 	ctx := context.Background()

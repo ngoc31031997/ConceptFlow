@@ -191,7 +191,7 @@ func (c *motionChecker) shot(s *MotionShot) {
 			continue
 		}
 		if !inShot[a.TargetAssetID] {
-			c.errf(MSAssetRef, s, "%s · %s dùng %s, không có trong shot ở storyboard v%d.", s.ShotID, a.ActionID, a.TargetAssetID, sv)
+			c.errf(MSAssetRef, s, "%s · %s dùng %s, không có trong shot ở storyboard v%d. Bấm “Sửa” để đổi sang asset của shot hoặc bỏ hành động này.", s.ShotID, a.ActionID, a.TargetAssetID, sv)
 		}
 		if a.Part != "" && !assetHasPart(asset, a.Part) {
 			c.errf(MSAssetPart, s, "%s · %s cử động bộ phận “%s”, %s không có bộ phận này.", s.ShotID, a.ActionID, a.Part, a.TargetAssetID)
@@ -254,29 +254,19 @@ func hasKey(m map[string]int, k string) bool {
 	return ok
 }
 
+// transition checks the parts of a shot's transition the Creator chooses. Its
+// target, its sequence_ref and the last shot having none are written by the
+// machine (MotionSpec.LinkTransitions), so they are not checked here.
 func (c *motionChecker) transition(i int) {
 	shots := c.in.Doc.Shots
 	s := &shots[i]
 	t := s.TransitionOut
 	if i == len(shots)-1 {
-		if t != nil {
-			c.errf(MSTransition, s, "%s là shot cuối, không có chuyển cảnh ra.", s.ShotID)
-		}
 		return
 	}
-	next := shots[i+1]
 	if t == nil {
-		c.errf(MSTransition, s, "%s · thiếu chuyển cảnh sang %s.", s.ShotID, next.ShotID)
+		c.errf(MSTransition, s, "%s · thiếu chuyển cảnh sang %s. Bấm “Sửa” để chọn kiểu chuyển cảnh.", s.ShotID, shots[i+1].ShotID)
 		return
-	}
-	if t.TargetShotID != next.ShotID {
-		c.errf(MSTransition, s, "%s · chuyển cảnh trỏ %s, shot kế tiếp là %s.", s.ShotID, t.TargetShotID, next.ShotID)
-	}
-	if next.UnitID != s.UnitID && t.SequenceRef != next.UnitID {
-		c.errf(MSTransition, s, "%s · chuyển sang unit %s, phải ghi sequence_ref %s.", s.ShotID, next.UnitID, next.UnitID)
-	}
-	if next.UnitID == s.UnitID && t.SequenceRef != "" {
-		c.errf(MSTransition, s, "%s · chuyển cảnh trong cùng unit, sequence_ref phải để trống.", s.ShotID)
 	}
 	if t.DurationSeconds > s.DurationSeconds {
 		c.errf(MSTransition, s, "%s · chuyển cảnh %s s dài hơn shot %s s.", s.ShotID, viSeconds(t.DurationSeconds), viSeconds(s.DurationSeconds))

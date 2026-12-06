@@ -251,6 +251,33 @@ func (m MotionSpec) Shot(shotID string) int {
 	return -1
 }
 
+// LinkTransitions writes the machine part of every transition from the shot
+// order: target_shot_id is the next shot, sequence_ref is the next shot's unit
+// when it belongs to another unit and "" inside one unit, and the last shot has
+// no transition out. Kind and length stay as the AI or the Creator wrote them; a
+// shot with no transition keeps none, so MS-TRANSITION still asks for one.
+// Each linked transition is a new value, so shots copied from this one keep theirs.
+func (m *MotionSpec) LinkTransitions() {
+	last := len(m.Shots) - 1
+	for i := range m.Shots {
+		s := &m.Shots[i]
+		if s.TransitionOut == nil {
+			continue
+		}
+		if i == last {
+			s.TransitionOut = nil
+			continue
+		}
+		next := m.Shots[i+1]
+		t := *s.TransitionOut
+		t.TargetShotID, t.SequenceRef = next.ShotID, ""
+		if next.UnitID != s.UnitID {
+			t.SequenceRef = next.UnitID
+		}
+		s.TransitionOut = &t
+	}
+}
+
 // BeatShots lists the indexes of the beat's shots in shot order.
 func (m MotionSpec) BeatShots(beatID string) []int {
 	out := []int{}

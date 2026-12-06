@@ -50,13 +50,13 @@ Mỗi phần tử của `shots[]`:
 | `actions` | mảng `Action` | AI / Creator | hành động theo thời gian; rỗng khi `is_static` |
 | `end_state` | object phẳng | AI / Creator | như `start_state` |
 | `narration_sync` | mảng | AI / Creator | `{script_ref, sync_point_seconds, purpose}`: câu `script_ref` (mã thật `b1.2`) bắt đầu đọc ở giây `sync_point_seconds` tính từ đầu shot; `purpose` là chữ |
-| `transition_out` | object hoặc `null` | AI / Creator | `{type, target_shot_id}` cộng mở rộng `duration_seconds`, `sequence_ref`; `null` ở shot cuối video |
+| `transition_out` | object hoặc `null` | AI / Creator chọn `type`, `duration_seconds`; máy ghi `target_shot_id`, `sequence_ref` | `{type, target_shot_id}` cộng mở rộng `duration_seconds`, `sequence_ref`; `null` ở shot cuối video |
 | `technical_risks` | mảng chuỗi | AI / Creator | rủi ro cho bước 14–16 |
 | `beat_id`, `unit_id`, `frame_path`, `script_refs` | | máy | **mở rộng**; chép từ storyboard đã ghim |
 
 `Action`: `action_id` (`ACT-nnn`, máy cấp từ bộ đếm của dự án, không cấp lại), `target_asset_id`, `type` ∈ `translate, scale, rotate, fade_in, fade_out, deform, state_change`, `description`, `start_time_seconds`, `end_time_seconds` (giây từ đầu shot), `easing` ∈ `linear, ease-in, ease-out, ease-in-out`; **mở rộng**: `part` (bộ phận trong `parts[].name` của tài sản, `""` = cả tài sản), `to_state` (chỉ với `state_change`: `state_id` đích; loại khác là `""`).
 
-`transition_out`: `type` ∈ `cut, fade, dissolve`; `target_shot_id` là shot kế tiếp; **mở rộng** `duration_seconds` (`0` với `cut`, > 0 với `fade`/`dissolve`) và `sequence_ref` (khi shot kế tiếp thuộc unit khác: `unit_id` của unit đó; cùng unit: `""`).
+`transition_out`: `type` ∈ `cut, fade, dissolve`; `target_shot_id` là shot kế tiếp; **mở rộng** `duration_seconds` (`0` với `cut`, > 0 với `fade`/`dissolve`) và `sequence_ref` (khi shot kế tiếp thuộc unit khác: `unit_id` của unit đó; cùng unit: `""`). Máy tự ghi `target_shot_id` và `sequence_ref` theo thứ tự shot mỗi lần đọc hay lưu bản nháp (kể cả bản xem trước của AI), và bỏ `transition_out` của shot cuối; giá trị AI hay Creator gửi cho hai trường này bị ghi đè.
 
 Ví dụ (dữ liệu minh hoạ):
 
@@ -94,13 +94,13 @@ Chạy mỗi lần đọc toàn màn và mỗi lần lưu. Lỗi chặn chốt; 
 | `MS-NARRATION-FIT` | lỗi | theo unit: tổng `duration_seconds` ≥ `narration_min_s` | "{unit} · các shot dài {d} s, ngắn hơn lời đọc tối thiểu {n} s." |
 | `MS-TIME-RANGE` | lỗi | mọi action: `start_time_seconds` < `end_time_seconds` ≤ `duration_seconds` | "{shot} · {act} kết thúc {e} s, vượt thời lượng {d} s." / "{shot} · {act} bắt đầu {s} s, không trước lúc kết thúc {e} s." |
 | `MS-STATIC` | lỗi | `is_static` ⇒ không action; không tĩnh ⇒ ít nhất một action | "{shot} · shot tĩnh không được có hành động." / "{shot} · chưa có hành động; đánh dấu shot tĩnh nếu cố ý." |
-| `MS-ASSET-REF` | lỗi | `target_asset_id` có trong asset-manifest và trong `asset_refs` của shot ở storyboard | "{shot} · {act} dùng {asset}, không có trong asset-manifest v{n}." / "{shot} · {act} dùng {asset}, không có trong shot ở storyboard v{n}." |
+| `MS-ASSET-REF` | lỗi | `target_asset_id` có trong asset-manifest và trong `asset_refs` của shot ở storyboard | "{shot} · {act} dùng {asset}, không có trong asset-manifest v{n}." / "{shot} · {act} dùng {asset}, không có trong shot ở storyboard v{n}. Bấm “Sửa” để đổi sang asset của shot hoặc bỏ hành động này." |
 | `MS-ASSET-PART` | lỗi | `part` khác `""` có trong `parts[].name` | "{shot} · {act} cử động bộ phận “{part}”, {asset} không có bộ phận này." |
 | `MS-ASSET-STATE` | lỗi | `to_state` của `state_change` có trong `states` của tài sản | "{shot} · {act} “{state}” không có trong state của {asset}." |
 | `MS-SCRIPT-REF` | lỗi | `script_ref` có trong script-final và thuộc `script_refs` của shot | "{shot} · {line} không có trong script-final v{n}." / "{shot} · {line} không thuộc lời đọc của shot ({script_refs})." |
 | `MS-SYNC-RANGE` | lỗi | `sync_point_seconds` < `duration_seconds` | "{shot} · mốc {line} @ {t} s nằm ngoài thời lượng {d} s." |
 | `MS-SYNC-ORDER` | lỗi | mốc theo thời gian tăng dần đúng thứ tự câu | "{shot} · {line2} @ {t2} s đứng trước {line1} @ {t1} s, sai thứ tự lời đọc." |
-| `MS-TRANSITION` | lỗi | shot không cuối có `transition_out` trỏ shot kế tiếp; shot cuối `null`; `sequence_ref` đúng unit kế tiếp khi qua ranh giới unit, `""` trong cùng unit; `duration_seconds` của chuyển cảnh ≤ của shot | "{shot} · chuyển cảnh trỏ {x}, shot kế tiếp là {y}." / "{shot} · thiếu chuyển cảnh sang {y}." / "{shot} là shot cuối, không có chuyển cảnh ra." / "{shot} · chuyển sang unit {u}, phải ghi sequence_ref {u}." / "{shot} · chuyển cảnh trong cùng unit, sequence_ref phải để trống." / "{shot} · chuyển cảnh {t} s dài hơn shot {d} s." |
+| `MS-TRANSITION` | lỗi | shot không cuối có `transition_out`; `duration_seconds` của chuyển cảnh ≤ của shot (đích và `sequence_ref` do máy ghi, không kiểm) | "{shot} · thiếu chuyển cảnh sang {y}. Bấm “Sửa” để chọn kiểu chuyển cảnh." / "{shot} · chuyển cảnh {t} s dài hơn shot {d} s." |
 | `MS-DURATION` | cảnh báo | theo unit và tổng: tổng `duration_seconds` khác `planned_s` từ 0,1 s | "{unit} · các shot dài {a} s, kế hoạch hình {b} s." / "Tổng {a} s, kế hoạch hình {b} s (lệch {p} %)." |
 | `MS-CONTINUITY` | cảnh báo | khoá có ở `end_state` của shot và `start_state` của shot kế tiếp nhưng khác giá trị | "{shot1} → {shot2} · {key} kết thúc ở “{v1}” nhưng bắt đầu ở “{v2}”." |
 
@@ -148,7 +148,7 @@ Mọi route ghi trả toàn màn như `GET /`.
 
 Trường sửa được của shot: `duration_seconds, is_static, start_state, actions, end_state, narration_sync, transition_out, technical_risks`.
 
-Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, state}`; `state` ∈ `locked`, `missing`, `stale`), `can_run`, `run_blocker`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `beats[]` (`{beat_id, state, shots[]}`; `state` ∈ `empty`, `applied`, `stale`, `running`; shot = phần tử `shots[]` cộng `creator_fields[]`, `checks[]`), `timing`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `locked_version`, `locked_at`, `versions[]`. `model` (`''` = mặc định của bước `visual_motion`), `default_model`, `models[]`.
+Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, state}`; `state` ∈ `locked`, `missing`, `stale`), `can_run`, `run_blocker`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `beats[]` (`{beat_id, state, shots[]}`; `state` ∈ `empty`, `applied`, `stale`, `running`; shot = phần tử `shots[]` cộng `creator_fields[]`, `checks[]`, `shot_asset_ids[]` (asset của shot trong storyboard đang ghim; rỗng ở bản đã chốt chỉ xem)), `timing`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `locked_version`, `locked_at`, `versions[]`. `model` (`''` = mặc định của bước `visual_motion`), `default_model`, `models[]`.
 
 ### Xuất file
 

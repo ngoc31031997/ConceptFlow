@@ -5182,6 +5182,8 @@ export interface MotionCheck {
 export interface MotionShotView extends MotionShot {
   creator_fields: string[] | null;
   checks: MotionCheck[] | null;
+  /** The assets the storyboard puts in this shot, the ones its actions may move; empty on a locked version. */
+  shot_asset_ids: string[] | null;
 }
 
 /** One beat of the screen. */

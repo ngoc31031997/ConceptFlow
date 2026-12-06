@@ -1,12 +1,18 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { getAssetManifest, type ManifestAsset, type MotionState } from "../api/client";
+import {
+  getAssetManifest,
+  type ManifestAsset,
+  type MotionShotView,
+  type MotionState,
+} from "../api/client";
 import { AiRunsProvider } from "../components/airun/AiRunsContext";
 import { AppShell } from "../components/AppShell";
 import { countChip } from "../components/assetdesign/AssetDesignBlocks";
 import { BeatsRunQueueProvider } from "../components/motion/BeatsRunQueue";
 import { BeatsBlock, ChecksBlock, InputsBlock, LockBlock } from "../components/motion/MotionBlocks";
-import { sec } from "../components/motion/motionModel";
+import { MotionShotDialog, type NextShot } from "../components/motion/MotionShotDialog";
+import { findShot, nextShotOf, sec } from "../components/motion/motionModel";
 import researchStyles from "../components/research/research.module.css";
 import type { StepStripProps } from "../components/StepStrip";
 import { StoryboardSection, type SectionState } from "../components/storyboard/StoryboardSection";
@@ -106,6 +112,10 @@ export function MotionStepPage() {
   const [assets, setAssets] = useState<ManifestAsset[]>([]);
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  const [editing, setEditing] = useState<{
+    shot: MotionShotView;
+    next: NextShot | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!projectId) return;
@@ -132,6 +142,11 @@ export function MotionStepPage() {
 
   const state = motion.state;
   const readOnly = !flow.editable;
+  /** Opens the edit dialog on the shot as it is now; later reloads do not reset what is typed. */
+  const openEdit = (shotId: string) => {
+    const found = state ? findShot(state, shotId) : null;
+    if (state && found) setEditing({ shot: found.shot, next: nextShotOf(state, shotId) });
+  };
   const states = state ? sectionStates(state) : [];
 
   /** A done block starts folded and an open one starts open; the Creator's click flips it. */
@@ -188,6 +203,15 @@ export function MotionStepPage() {
           <div className={researchStyles.body}>
             <AiRunsProvider projectId={projectId} step="visual_motion" service="visual">
               <BeatsRunQueueProvider state={state}>
+                <MotionShotDialog
+                  shot={editing?.shot ?? null}
+                  next={editing?.next ?? null}
+                  assets={assets}
+                  shotAssetIds={editing?.shot.shot_asset_ids ?? []}
+                  hasLocked={state.locked_version > 0}
+                  onClose={() => setEditing(null)}
+                  onSave={motion.saveShot}
+                />
                 <StoryboardSection
                   {...section(0)}
                   title="Input"
@@ -234,7 +258,7 @@ export function MotionStepPage() {
                     state={state}
                     projectId={projectId}
                     readOnly={readOnly}
-                    assets={assets}
+                    onEdit={openEdit}
                   />
                 </StoryboardSection>
                 <StoryboardSection
@@ -250,7 +274,12 @@ export function MotionStepPage() {
                   )}
                   testId="ms-section-checks"
                 >
-                  <ChecksBlock state={state} onReveal={reveal} />
+                  <ChecksBlock
+                    state={state}
+                    readOnly={readOnly}
+                    onReveal={reveal}
+                    onEdit={openEdit}
+                  />
                 </StoryboardSection>
                 <StoryboardSection
                   {...section(3)}

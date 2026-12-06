@@ -188,3 +188,10 @@
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 8px;
 }
+
+/* A risk is a sentence: it wraps inside the card instead of widening it. */
+.risk {
+  white-space: normal;
+  max-width: 100%;
+  font-family: inherit;
+}

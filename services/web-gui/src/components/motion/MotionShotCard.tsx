@@ -110,7 +110,8 @@ interface MotionShotCardProps {
 
 /**
  * One shot of step 13: its frame, duration, static and transition chips, the action timeline with
- * sync marks, start → end state, the sync points and risks, and "Sửa".
+ * sync marks, start → end state, the sync points and risks. "Sửa" sits next to the shot id, so
+ * long risk text never pushes it out of the card; it turns yellow when the shot has errors.
  */
 export function MotionShotCard({
   projectId,
@@ -128,6 +129,17 @@ export function MotionShotCard({
         <div className={styles.row}>
           <strong className={storyboardStyles.mono}>{shot.shot_id}</strong>
           <span className={storyboardStyles.mono}>{shot.unit_id}</span>
+          <span className={styles.grow} />
+          {onEdit && (
+            <Button
+              variant={errors > 0 ? "primary" : "ghost"}
+              onClick={onEdit}
+              disabled={editDisabled}
+              data-testid={`${testId}-edit`}
+            >
+              Sửa
+            </Button>
+          )}
         </div>
         <div className={styles.row}>
           <span className={researchStyles.chip} data-testid={`${testId}-duration`}>
@@ -164,7 +176,10 @@ export function MotionShotCard({
             </span>
           ))}
           {shot.technical_risks.map((r) => (
-            <span key={r} className={`${researchStyles.chip} ${researchStyles.chipWait}`}>
+            <span
+              key={r}
+              className={`${researchStyles.chip} ${researchStyles.chipWait} ${styles.risk}`}
+            >
               ⚠ {r}
             </span>
           ))}
@@ -175,17 +190,6 @@ export function MotionShotCard({
             >
               {errors} lỗi kiểm
             </span>
-          )}
-          <span className={styles.grow} />
-          {onEdit && (
-            <Button
-              variant="ghost"
-              onClick={onEdit}
-              disabled={editDisabled}
-              data-testid={`${testId}-edit`}
-            >
-              Sửa
-            </Button>
           )}
         </div>
         {checks.length > 0 && (

@@ -2,6 +2,7 @@ import {
   ApiError,
   type MotionBeatView,
   type MotionShot,
+  type MotionShotView,
   type MotionState,
   type MotionStateMap,
 } from "../../api/client";
@@ -21,6 +22,35 @@ export function runBlocker(state: MotionState): string {
   if (!state.can_run) return state.run_blocker;
   if (state.status !== "draft") return "Tạo bản nháp từ input trước";
   return "";
+}
+
+/** The shot and its beat on the screen; null when the draft has no such shot. */
+export function findShot(
+  state: MotionState,
+  shotId: string,
+): { shot: MotionShotView; beat: MotionBeatView } | null {
+  for (const beat of state.beats) {
+    const shot = beat.shots.find((s) => s.shot_id === shotId);
+    if (shot) return { shot, beat };
+  }
+  return null;
+}
+
+/** The shot after this one in video order, which its transition leads to; null for the last shot. */
+export function nextShotOf(
+  state: MotionState,
+  shotId: string,
+): { shot_id: string; unit_id: string } | null {
+  const all = state.beats.flatMap((b) => b.shots);
+  const at = all.findIndex((s) => s.shot_id === shotId);
+  const n = at >= 0 ? all[at + 1] : undefined;
+  return n ? { shot_id: n.shot_id, unit_id: n.unit_id } : null;
+}
+
+/** Whether the Creator can edit the shot now: a draft, not read-only, its beat not being written by the AI. */
+export function canEditShot(state: MotionState, shotId: string, readOnly: boolean): boolean {
+  const found = findShot(state, shotId);
+  return !readOnly && state.status === "draft" && found !== null && found.beat.state !== "running";
 }
 
 /** The state chip of a beat. */

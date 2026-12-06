@@ -158,3 +158,32 @@ func TestMotionInputsMissingErrorNamesFileAndStep(t *testing.T) {
 		t.Fatalf("got %q", err.Error())
 	}
 }
+
+func TestLinkTransitionsWritesTargetAndSequenceRefFromShotOrder(t *testing.T) {
+	doc := NewMotionSpec("p", 1)
+	ai := &ShotTransition{Type: "fade", TargetShotID: "SH-009", DurationSeconds: 0.5, SequenceRef: "VP-001"}
+	doc.Shots = []MotionShot{
+		{ShotID: "SH-001", UnitID: "VP-001", TransitionOut: ai},
+		{ShotID: "SH-002", UnitID: "VP-001", TransitionOut: &ShotTransition{Type: "cut"}},
+		{ShotID: "SH-003", UnitID: "VP-002"},
+		{ShotID: "SH-004", UnitID: "VP-002", TransitionOut: &ShotTransition{Type: "cut", TargetShotID: "SH-001"}},
+	}
+	doc.LinkTransitions()
+
+	first := doc.Shots[0].TransitionOut
+	if first.TargetShotID != "SH-002" || first.SequenceRef != "" || first.Type != "fade" || first.DurationSeconds != 0.5 {
+		t.Fatalf("transition inside one unit: want SH-002, no sequence_ref, kind and length kept; got %+v", *first)
+	}
+	if ai.TargetShotID != "SH-009" {
+		t.Fatalf("linking changed the transition value another shot copy points to: %+v", *ai)
+	}
+	if second := doc.Shots[1].TransitionOut; second.TargetShotID != "SH-003" || second.SequenceRef != "VP-002" {
+		t.Fatalf("transition across units: want SH-003 with sequence_ref VP-002, got %+v", *second)
+	}
+	if doc.Shots[2].TransitionOut != nil {
+		t.Fatalf("a shot without a transition must stay without one, got %+v", *doc.Shots[2].TransitionOut)
+	}
+	if doc.Shots[3].TransitionOut != nil {
+		t.Fatalf("the last shot must have no transition out, got %+v", *doc.Shots[3].TransitionOut)
+	}
+}

@@ -28,6 +28,8 @@ interface MotionShotDialogProps {
   next: NextShot | null;
   /** The assets of the asset manifest, for the action's asset, part and state. */
   assets: ManifestAsset[];
+  /** The assets the storyboard puts in this shot; any other asset is an MS-ASSET-REF error. */
+  shotAssetIds: string[];
   /** A locked version exists: saving makes a draft that later steps see as changed once locked. */
   hasLocked: boolean;
   onClose: () => void;
@@ -48,6 +50,7 @@ export function MotionShotDialog({
   shot,
   next,
   assets,
+  shotAssetIds,
   hasLocked,
   onClose,
   onSave,
@@ -78,6 +81,9 @@ export function MotionShotDialog({
   if (!shot) return null;
 
   const assetOf = (id: string) => assets.find((a) => a.asset_id === id);
+  const inShot = new Set(shotAssetIds);
+  const shotAssets = assets.filter((a) => inShot.has(a.asset_id));
+  const otherAssets = assets.filter((a) => !inShot.has(a.asset_id));
   const setAction = (i: number, patch: Partial<MotionAction>) =>
     setActions((list) => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const setMark = (i: number, patch: Partial<MotionSyncMark>) =>
@@ -215,11 +221,20 @@ export function MotionShotDialog({
                           {!asset && (
                             <option value={a.target_asset_id}>{a.target_asset_id || "—"}</option>
                           )}
-                          {assets.map((x) => (
-                            <option key={x.asset_id} value={x.asset_id}>
-                              {x.asset_id} · {x.name}
-                            </option>
-                          ))}
+                          <optgroup label="Asset của shot">
+                            {shotAssets.map((x) => (
+                              <option key={x.asset_id} value={x.asset_id}>
+                                {x.asset_id} · {x.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Không có trong shot (máy kiểm báo lỗi)">
+                            {otherAssets.map((x) => (
+                              <option key={x.asset_id} value={x.asset_id}>
+                                {x.asset_id} · {x.name} · không có trong shot
+                              </option>
+                            ))}
+                          </optgroup>
                         </Select>
                       </td>
                       <td>
@@ -341,7 +356,7 @@ export function MotionShotDialog({
                 setActions((l) => [
                   ...l,
                   {
-                    target_asset_id: assets[0]?.asset_id ?? "",
+                    target_asset_id: (shotAssets[0] ?? assets[0])?.asset_id ?? "",
                     type: "translate",
                     description: "",
                     start_time_seconds: 0,

@@ -65,6 +65,7 @@ function shot(
     technical_risks: ["giữ ≥ 2 s"],
     creator_fields: [],
     checks: [],
+    shot_asset_ids: ["AST-HERO-001"],
     ...over,
   };
 }
@@ -221,6 +222,7 @@ beforeEach(() => {
         parts: [{ name: "arm", pivot: "vai" }],
         states: [],
       },
+      { asset_id: "AST-TABLE-001", name: "Table", parts: [], states: [] },
     ],
   } as unknown as ManifestState);
   vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([]);
@@ -361,6 +363,35 @@ describe("MotionStepPage", () => {
     expect(fields.actions[0].action_id).toBe("ACT-001");
   });
 
+  it("opens the edit dialog straight from a finding and lists the shot's assets apart from the others", async () => {
+    const finding: apiClient.MotionCheck = {
+      code: "MS-ASSET-REF",
+      level: "error",
+      shot_id: "SH-001",
+      beat_id: "b1",
+      unit_id: "VP-001",
+      text: "SH-001 · ACT-001 dùng AST-TABLE-001, không có trong shot ở storyboard v3.",
+    };
+    motion = draftState({ checks: [finding] });
+    renderPage();
+    const edit = await screen.findByTestId("ms-check-edit-0");
+    expect(edit).toHaveTextContent("Sửa SH-001");
+    fireEvent.click(edit);
+    const dialog = await screen.findByTestId("ms-shot-dialog");
+    expect(dialog).toHaveTextContent("Sửa chuyển động SH-001");
+    const inShot = within(dialog).getByRole("group", { name: "Asset của shot" });
+    expect(within(inShot).getByRole("option", { name: /AST-HERO-001/ })).toBeInTheDocument();
+    const outside = within(dialog).getByRole("group", { name: /Không có trong shot/ });
+    expect(within(outside).getByRole("option", { name: /AST-TABLE-001/ })).toBeInTheDocument();
+  });
+
+  it("keeps the Sửa button of a finding disabled while the shot's beat is being written", async () => {
+    motion = draftState();
+    motion.beats[1].state = "running";
+    renderPage();
+    expect(await screen.findByTestId("ms-check-edit-0")).toBeDisabled();
+  });
+
   it("runs the beat queue on the step's channel through an AI run of the beat's generate request", async () => {
     const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue({
       id: "run-1",
@@ -397,17 +428,15 @@ describe("MotionStepPage", () => {
       warning_count: 0,
       blockers: [],
     });
-    const lock = vi
-      .spyOn(apiClient, "lockMotionSpec")
-      .mockImplementation(async () =>
-        draftState({
-          status: "locked",
-          locked_version: 1,
-          locked_at: "2026-12-05T07:20:00Z",
-          can_lock: false,
-          checks: [],
-        }),
-      );
+    const lock = vi.spyOn(apiClient, "lockMotionSpec").mockImplementation(async () =>
+      draftState({
+        status: "locked",
+        locked_version: 1,
+        locked_at: "2026-12-05T07:20:00Z",
+        can_lock: false,
+        checks: [],
+      }),
+    );
     renderPage();
     fireEvent.click(await screen.findByTestId("ms-lock"));
     fireEvent.change(screen.getByTestId("ms-lock-note"), { target: { value: "bản đầu" } });
