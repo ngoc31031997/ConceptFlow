@@ -50,6 +50,11 @@ func TestDeleteProjectData_RemovesOnlyThatProjectAndKeepsTheLibrary(t *testing.T
 			`INSERT INTO shot_production (project_id, version, shot_id, position, timeline) VALUES ($1, 1, 'SH-001', 0, '{}')`,
 			`INSERT INTO animation_builds (project_id, build_no, version, shot_id, shot_version, render_hash, request, status) VALUES ($1, 1, 1, 'SH-001', 1, 'h', '{}', 'pending')`,
 			`INSERT INTO shot_review_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
+			`INSERT INTO edit_manifest_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
+			`INSERT INTO edit_timeline (project_id, version, shot_id, position, render_path, render_version, duration_seconds, source_in_seconds,
+				source_out_seconds, record_in_seconds, record_out_seconds, transition_source, clip_hash)
+				VALUES ($1, 1, 'SH-001', 1, 'animation/v1/shots/SH-001_v1.mp4', 1, 5, 0, 5, 0, 5, 'motion_spec', 'h')`,
+			`INSERT INTO edit_builds (project_id, build_no, version, status, plan, timeline_hash, narration_hash) VALUES ($1, 1, 1, 'pending', '{}', 't', 'n')`,
 			`INSERT INTO project_visual (project_id) VALUES ($1)`,
 			`INSERT INTO project_reference_picks (project_id, ref_id) VALUES ($1, '` + ref + `')`,
 			`INSERT INTO ai_runs (project_id, channel, status, method, path) VALUES ($1, 'api', 'applied', 'POST', '/v1/projects/' || $1 || '/storyboard/review')`,

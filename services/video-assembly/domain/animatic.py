@@ -10,29 +10,27 @@ document that points at it. See ADR-0061.
 
 from __future__ import annotations
 
-import math
 import os
 from dataclasses import dataclass
 
 from domain.errors import MissingArtifactError
+from domain.plan_fields import (
+    TIMING_TOLERANCE_SECONDS,
+    Transition,
+    inside_project,
+    int_in,
+    number,
+    parse_transition,
+)
 
 SHARED_ROOT = "/shared"
-TRANSITION_CUT = "cut"
-TRANSITION_TYPES = (TRANSITION_CUT, "fade", "dissolve")
-# Shot starts are sums of decimal seconds; allow float noise, not a real gap.
-TIMING_TOLERANCE_SECONDS = 0.01
 MIN_HEIGHT = 144
 MAX_HEIGHT = 2160
 MIN_FPS = 1
 MAX_FPS = 60
 
-
-@dataclass(frozen=True)
-class AnimaticTransition:
-    """How a shot passes into the next one; a cut has no duration."""
-
-    type: str
-    duration_seconds: float
+# A shot's transition_out, read by the shared plan reader.
+AnimaticTransition = Transition
 
 
 @dataclass(frozen=True)
@@ -75,56 +73,9 @@ class AnimaticPlan:
         return last.start_seconds + last.duration_seconds
 
 
-def _project_dir(project_id: str) -> str:
-    return os.path.join(SHARED_ROOT, project_id)
-
-
-def _inside_project(path: str, project_id: str, what: str) -> str:
-    """The normalized path, refused unless it lies in the project's shared folder."""
-    if not isinstance(path, str) or not path:
-        raise MissingArtifactError(f"{what}: thiếu đường dẫn")
-    root = _project_dir(project_id)
-    norm = os.path.normpath(path)
-    if os.path.commonpath([root, norm]) != root or norm == root:
-        raise MissingArtifactError(f"{what}: {path} nằm ngoài thư mục của dự án")
-    return norm
-
-
-def _number(raw: dict, key: str, what: str) -> float:
-    value = raw.get(key)
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise MissingArtifactError(f"{what}: {key} phải là số")
-    return float(value)
-
-
-def _int_in(raw: dict, key: str, low: int, high: int, what: str) -> int:
-    value = raw.get(key)
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or value != int(value)
-        or not low <= value <= high
-    ):
-        raise MissingArtifactError(f"{what}: {key} phải là số nguyên từ {low} đến {high}")
-    return int(value)
-
-
-def _transition(raw, shot_id: str, duration: float) -> AnimaticTransition | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise MissingArtifactError(f"{shot_id}: transition_out phải là object hoặc null")
-    kind = raw.get("type")
-    if kind not in TRANSITION_TYPES:
-        raise MissingArtifactError(
-            f"{shot_id}: chuyển cảnh {kind!r} không thuộc {', '.join(TRANSITION_TYPES)}"
-        )
-    seconds = _number(raw, "duration_seconds", f"{shot_id} transition_out")
-    if kind == TRANSITION_CUT and seconds != 0:
-        raise MissingArtifactError(f"{shot_id}: cut không có thời lượng")
-    if kind != TRANSITION_CUT and not 0 < seconds <= duration:
-        raise MissingArtifactError(f"{shot_id}: {kind} cần thời lượng lớn hơn 0 và không dài hơn shot")
-    return AnimaticTransition(type=kind, duration_seconds=seconds)
+def _inside_project(path, project_id: str, what: str) -> str:
+    """The normalized path, refused unless it lies in /shared/{project_id}/."""
+    return inside_project(path, os.path.join(SHARED_ROOT, project_id), what)
 
 
 def parse_animatic_plan(payload: dict, project_id: str) -> AnimaticPlan:
@@ -144,8 +95,8 @@ def parse_animatic_plan(payload: dict, project_id: str) -> AnimaticPlan:
         raise MissingArtifactError("thiếu output")
     video_path = _inside_project(output.get("video_path"), project_id, "output.video_path")
     voice_path = _inside_project(output.get("voice_path"), project_id, "output.voice_path")
-    height = _int_in(output, "height", MIN_HEIGHT, MAX_HEIGHT, "output")
-    fps = _int_in(output, "fps", MIN_FPS, MAX_FPS, "output")
+    height = int_in(output, "height", MIN_HEIGHT, MAX_HEIGHT, "output")
+    fps = int_in(output, "fps", MIN_FPS, MAX_FPS, "output")
 
     raw_shots = payload.get("shots")
     if not isinstance(raw_shots, list) or not raw_shots:
@@ -161,15 +112,15 @@ def parse_animatic_plan(payload: dict, project_id: str) -> AnimaticPlan:
         frame = _inside_project(raw.get("frame_path"), project_id, f"{shot_id} frame_path")
         if not os.path.isfile(frame):
             raise MissingArtifactError(f"{shot_id}: không có khung {frame}")
-        start = _number(raw, "start_seconds", shot_id)
-        duration = _number(raw, "duration_seconds", shot_id)
+        start = number(raw, "start_seconds", shot_id)
+        duration = number(raw, "duration_seconds", shot_id)
         if duration <= 0:
             raise MissingArtifactError(f"{shot_id}: thời lượng phải lớn hơn 0")
         if abs(start - expected_start) > TIMING_TOLERANCE_SECONDS:
             raise MissingArtifactError(
                 f"{shot_id}: bắt đầu ở {start} s, phải là {round(expected_start, 3)} s"
             )
-        transition = _transition(raw.get("transition_out"), shot_id, duration)
+        transition = parse_transition(raw.get("transition_out"), shot_id, duration)
         shots.append(AnimaticShot(shot_id, frame, expected_start, duration, transition))
         expected_start += duration
     if shots[-1].transition_out is not None:
@@ -194,7 +145,7 @@ def parse_animatic_plan(payload: dict, project_id: str) -> AnimaticPlan:
         audio = _inside_project(raw.get("audio_path"), project_id, f"{line_id} audio_path")
         if not os.path.isfile(audio):
             raise MissingArtifactError(f"{line_id}: không có file giọng {audio}")
-        start = _number(raw, "start_seconds", line_id)
+        start = number(raw, "start_seconds", line_id)
         if not 0 <= start < total:
             raise MissingArtifactError(
                 f"{line_id}: bắt đầu ở {start} s, ngoài animatic dài {round(total, 3)} s"

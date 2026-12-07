@@ -1,8 +1,8 @@
 // Package orchestrator is visual-service's client of the orchestrator: it
-// hands an animatic build of step 14 and a shot render of step 16 to it, and
-// the orchestrator relays them to video-assembly and rendering outside any
-// saga (see ADR-0061, ADR-0063); it also reads the project's render settings
-// for step 16.
+// hands an animatic build of step 14, a shot render of step 16 and a picture
+// lock build of step 18 to it, and the orchestrator relays them to
+// video-assembly and rendering outside any saga (see ADR-0061, ADR-0063,
+// ADR-0065); it also reads the project's render settings for step 16.
 package orchestrator
 
 import (
@@ -20,8 +20,8 @@ import (
 	"visual/internal/domain"
 )
 
-// Client implements application.AnimaticBuildPort, application.ShotRenderPort
-// and application.ProjectSettingsPort.
+// Client implements application.AnimaticBuildPort, application.ShotRenderPort,
+// application.EditBuildPort and application.ProjectSettingsPort.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -30,6 +30,7 @@ type Client struct {
 var (
 	_ application.AnimaticBuildPort   = (*Client)(nil)
 	_ application.ShotRenderPort      = (*Client)(nil)
+	_ application.EditBuildPort       = (*Client)(nil)
 	_ application.ProjectSettingsPort = (*Client)(nil)
 )
 
@@ -48,6 +49,12 @@ func (c *Client) RequestAnimatic(ctx context.Context, projectID string, buildNo 
 // POST /internal/v1/projects/{id}/shot-render; anything but 202 is an error.
 func (c *Client) RequestShotRender(ctx context.Context, projectID string, buildNo int, plan json.RawMessage) error {
 	return c.postBuild(ctx, "/internal/v1/projects/"+url.PathEscape(projectID)+"/shot-render", buildNo, plan)
+}
+
+// RequestPictureLock posts picture lock build buildNo and its plan to
+// POST /internal/v1/projects/{id}/picture-lock; anything but 202 is an error.
+func (c *Client) RequestPictureLock(ctx context.Context, projectID string, buildNo int, plan domain.PictureLockPlan) error {
+	return c.postBuild(ctx, "/internal/v1/projects/"+url.PathEscape(projectID)+"/picture-lock", buildNo, plan)
 }
 
 // postBuild posts {build_no, plan} to path and wants 202.

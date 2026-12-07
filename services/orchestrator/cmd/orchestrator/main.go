@@ -118,10 +118,13 @@ func main() {
 	// Rendering one animation shot runs outside any saga as well; the answer goes
 	// back to visual-service.
 	shotRender := application.NewShotRenderUseCase(visualClient, outboxRepo)
+	// Building a picture lock follows the same route outside any saga.
+	pictureLock := application.NewPictureLockUseCase(visualClient, outboxRepo)
 	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).
 		WithDraftVoice(draftVoice).
 		WithAnimatic(animatic).
-		WithShotRender(shotRender)
+		WithShotRender(shotRender).
+		WithPictureLock(pictureLock)
 	if err := consumer.Start(ctx); err != nil {
 		logger.Error("failed to start amqp consumer", "error", err)
 		os.Exit(1)
@@ -161,6 +164,7 @@ func main() {
 		WithDraftVoice(draftVoice).
 		WithAnimatic(animatic).
 		WithShotRender(shotRender).
+		WithPictureLock(pictureLock).
 		WithQCReports(qcReportRepo).
 		WithProjectErrors(projectRepo).
 		WithProjectEvents(projectRepo).

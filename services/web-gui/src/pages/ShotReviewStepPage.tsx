@@ -24,7 +24,7 @@ import {
   VIEW_SHOT_REVIEW,
   animationFixRoute,
   animationProductionRoute,
-  comingRoute,
+  editManifestRoute,
   readOnlyReason,
   screenRoute,
 } from "../utils/flow";
@@ -119,7 +119,7 @@ export function ShotReviewStepPage() {
     if (!section(i).expanded) toggle(i);
     revealElement(elementId, "center");
   };
-  const next = () => navigate(comingRoute(VIEW_SHOT_REVIEW + 1, projectId));
+  const next = () => navigate(editManifestRoute(projectId));
   const issues = state ? issuesOf(state) : [];
   const openCount = issues.filter(unclosed).length;
   const blockCount = issues.filter(blocking).length;

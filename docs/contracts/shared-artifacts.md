@@ -18,6 +18,7 @@ Mount tại `/shared` (`/shared:ro` với publisher).
 | `/shared/{project_id}/video/final.srt` | video-assembly | |
 | `/shared/{project_id}/asset-production/v{n}/{asset_id}.tsx`, `.png` | rendering | bộ file chốt của bước Sản xuất hình; ghi trọn vào thư mục tạm rồi đổi tên; xoá cùng project (`DELETE /internal/v1/projects/{id}/storyboard`) |
 | `/shared/{project_id}/animation/v{n}/shots/{shot_id}_v{k}.mp4`, `.png`, `.json` | rendering | bản render một shot của bước Sản xuất animation (video, khung cuối, payload nguồn); không ghi đè file đã có; xoá cùng project (`DELETE /internal/v1/projects/{id}/storyboard`); đường dẫn trả về visual-service qua orchestrator ([`animation-production-v1.md`](animation-production-v1.md)) |
+| `/shared/{project_id}/edit/v{n}/b{b}/picture-lock-v{n}.mp4`, `voiceover-v{n}.wav`, `edit-project/timeline.json` | video-assembly | một bản dựng picture lock của bước Dựng & compositing (`v{n}` = phiên bản edit-manifest, `b{b}` = số bản dựng); lệnh `assemble_picture_lock`; ghi trọn vào thư mục tạm cạnh `b{b}/` rồi đổi tên, không ghi đè thư mục đã có; giữ tới khi xoá dự án (`purge_project_artifacts` xoá cả `edit/`); api-gateway phát qua `/v1/projects/{id}/edit/v{n}/b{b}/{file}` ([`edit-manifest-v1.md`](edit-manifest-v1.md)) |
 | `/shared/{project_id}/thumbnail/` | api-gateway | upload của Creator |
 | `/shared/{project_id}/music/` | api-gateway | upload của Creator |
 | `/shared/channel-assets/{kind}/{quality}/normalized.mp4`, `with_music_v{n}.mp4` | video-assembly | không thuộc project nào |

@@ -1,7 +1,8 @@
 // Package visual is the orchestrator's client for visual-service, which owns
 // the visual pre-production steps. Over its internal HTTP API the orchestrator
 // reads the drawing kit a render uses, removes a deleted project's data and
-// hands back the outcome of an animatic build.
+// hands back the outcomes of animatic, shot and picture
+// lock builds.
 package visual
 
 import (
@@ -20,7 +21,8 @@ import (
 )
 
 // Client implements application.VisualCleanupPort, application.KitPort and
-// application.AnimaticVisualPort and application.ShotRenderVisualPort.
+// application.AnimaticVisualPort, application.ShotRenderVisualPort and
+// application.PictureLockVisualPort.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -141,5 +143,42 @@ func (c *Client) SaveShotRenderResult(ctx context.Context, projectID string, bui
 		return nil
 	}
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("visual-service POST %s: status %d: %s", path, resp.StatusCode, msg)
+}
+
+// editBuildFinishedCode is visual-service's refusal of an outcome for a build
+// that already has one or was cancelled.
+const editBuildFinishedCode = "build_finished"
+
+// SavePictureLockResult hands the outcome of picture lock build buildNo to
+// visual-service. A 409 build_finished means the build already has its outcome
+// or was cancelled and a 404 that visual-service has no such build; retrying
+// would never succeed, so both return nil. Any other refusal is an error.
+func (c *Client) SavePictureLockResult(ctx context.Context, projectID string, buildNo int, result application.PictureLockResult) error {
+	path := "/internal/v1/visual/" + url.PathEscape(projectID) + "/edit/builds/" + strconv.Itoa(buildNo) + "/result"
+	body, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("visual-service POST %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	if resp.StatusCode == http.StatusConflict && json.Unmarshal(msg, &refusal) == nil && refusal.Code == editBuildFinishedCode {
+		return nil
+	}
 	return fmt.Errorf("visual-service POST %s: status %d: %s", path, resp.StatusCode, msg)
 }

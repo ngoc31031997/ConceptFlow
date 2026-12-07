@@ -75,3 +75,57 @@ func TestRequestAnimaticAnythingButAcceptedIsAnError(t *testing.T) {
 		t.Fatal("a 400 must surface as an error")
 	}
 }
+
+func TestRequestPictureLockPostsTheBuildAndThePlanInTheContractShape(t *testing.T) {
+	var got struct {
+		BuildNo int            `json:"build_no"`
+		Plan    map[string]any `json:"plan"`
+	}
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	plan := domain.BuildPictureLockPlan("p1", 1, 3, []domain.EditTimelineRow{{ShotID: "SH-001", RenderPath: "animation/v1/shots/SH-001_v2.mp4",
+		SourceOutSeconds: 5, RecordOutSeconds: 5}}, domain.RenderSettings{Width: 1920, Height: 1080, FPS: 60}, nil)
+	if err := NewClient(srv.URL, time.Second).RequestPictureLock(context.Background(), "p1", 3, plan); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/internal/v1/projects/p1/picture-lock" || got.BuildNo != 3 {
+		t.Fatalf("posted %s build %d", path, got.BuildNo)
+	}
+	out, _ := got.Plan["output"].(map[string]any)
+	clips, _ := got.Plan["clips"].([]any)
+	narration, _ := got.Plan["narration"].(map[string]any)
+	if out["dir"] != "/shared/p1/edit/v1/b3" || out["video_name"] != "picture-lock-v1.mp4" || out["voice_name"] != "voiceover-v1.wav" ||
+		out["fps"] != float64(60) || len(clips) != 1 {
+		t.Fatalf("the plan must carry output and clips as the contract writes them: %v", got.Plan)
+	}
+	if lines, ok := narration["lines"].([]any); !ok || lines == nil {
+		t.Fatalf("narration.lines must be a list even with no line: %v", narration)
+	}
+	clip := clips[0].(map[string]any)
+	for _, key := range []string{"shot_id", "video_path", "source_in_seconds", "source_out_seconds", "record_in_seconds", "transition_out"} {
+		if _, ok := clip[key]; !ok {
+			t.Errorf("clip lacks %s: %v", key, clip)
+		}
+	}
+	if clip["video_path"] != "/shared/p1/animation/v1/shots/SH-001_v2.mp4" || clip["transition_out"] != nil {
+		t.Errorf("clip paths are absolute and the last clip has no transition: %v", clip)
+	}
+}
+
+func TestRequestPictureLockAnythingButAcceptedIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"thiếu plan"}`))
+	}))
+	defer srv.Close()
+	err := NewClient(srv.URL, time.Second).RequestPictureLock(context.Background(), "p1", 1, domain.PictureLockPlan{})
+	if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "thiếu plan") {
+		t.Fatalf("a 400 must surface with the orchestrator's reason: %v", err)
+	}
+}

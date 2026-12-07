@@ -91,3 +91,21 @@ def test_purge_removes_final_but_not_rendered(tmp_path, monkeypatch):
 
     assert not (video / "final.mp4").exists() and not (video / "final.srt").exists()
     assert (video / "rendered.mp4").exists()
+
+
+def test_purge_removes_every_picture_lock_build_but_not_shot_renders(tmp_path, monkeypatch):
+    monkeypatch.setattr(artifact_paths, "SHARED_VOLUME_ROOT", str(tmp_path))
+    build = tmp_path / "p" / "edit" / "v2" / "b5"
+    (build / "edit-project").mkdir(parents=True)
+    (build / "picture-lock-v2.mp4").write_bytes(b"x")
+    (build / "edit-project" / "timeline.json").write_text("{}")
+    shot = tmp_path / "p" / "animation" / "v1" / "shots" / "SH-001_v1.mp4"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"x")
+
+    artifact_paths.purge_project_artifacts("p")
+    artifact_paths.purge_project_artifacts("p")
+
+    assert artifact_paths.edit_output_dir("p") == f"{tmp_path}/p/edit"
+    assert not (tmp_path / "p" / "edit").exists()
+    assert shot.exists(), "shot renders belong to rendering"

@@ -24,7 +24,7 @@ const MARK_CLASS: Record<ShotMark, string> = {
 };
 
 /**
- * Block 2 of step 14: the run bar (the temporary voice, reading its missing lines, "Tạo lại giọng
+ * Block 2 of step 14: the run bar (the narration voice, reading its missing lines, "Tạo lại giọng
  * tạm" behind a confirmation, "Dựng animatic"), where the newest build stands, and the animatic
  * the draft uses: the player, a strip of its shots sized by duration (a shot with an open issue
  * in red; a click seeks the player to it) and the build's details.
@@ -54,7 +54,7 @@ export function AnimaticPlayerBlock({
     <>
       <div className={motionStyles.bar} data-testid="an-run-bar">
         <span className={researchStyles.hint}>
-          Giọng tạm: <strong>{voice?.voice_id || "chưa có"}</strong>
+          Giọng đọc: <strong>{voice?.voice_id || "chưa có"}</strong>
         </span>
         {voiceMissing && (
           <Button
@@ -72,7 +72,7 @@ export function AnimaticPlayerBlock({
           onClick={() => setConfirmVoice(true)}
           data-testid="an-voice-regenerate"
         >
-          {animatic.isPending("voice") ? "Đang gửi…" : "Tạo lại giọng tạm"}
+          {animatic.isPending("voice") ? "Đang gửi…" : "Tạo lại giọng đọc"}
         </Button>
         <span className={motionStyles.grow} />
         {building && state.build && (
@@ -127,13 +127,13 @@ export function AnimaticPlayerBlock({
         <AnimaticPlayer projectId={projectId} built={built} marks={shotMarks(state.document)} />
       ) : (
         <p className={researchStyles.hint} data-testid="an-no-animatic">
-          Chưa có animatic. Bấm “Dựng animatic” khi giọng tạm đã đủ câu.
+          Chưa có animatic. Bấm “Dựng animatic” khi giọng đọc đã đủ câu.
         </p>
       )}
       <Dialog
         open={confirmVoice}
         onClose={() => setConfirmVoice(false)}
-        title="Tạo lại giọng tạm?"
+        title="Tạo lại giọng đọc?"
         hasInput={false}
         size="sm"
         testId="an-voice-dialog"
@@ -151,7 +151,7 @@ export function AnimaticPlayerBlock({
               onClick={regenerateVoice}
               data-testid="an-voice-dialog-confirm"
             >
-              Tạo lại giọng tạm
+              Tạo lại giọng đọc
             </Button>
           </>
         }

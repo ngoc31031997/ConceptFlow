@@ -21,13 +21,16 @@ import logging
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
+from typing import Protocol
 
 from adapters.messaging.cancellation import run_cancellable
-from domain.animatic import TRANSITION_CUT, AnimaticPlan
+from domain.animatic import AnimaticPlan
 from domain.errors import AssemblyEngineError
+from domain.plan_fields import TRANSITION_CUT
 
 logger = logging.getLogger(__name__)
 
@@ -87,16 +90,24 @@ def clip_lengths(plan: AnimaticPlan) -> list[float]:
     return out
 
 
-def voice_args(plan: AnimaticPlan, voice_out: str) -> list[str]:
-    """ffmpeg arguments of the voice-over pass: a silent mono track as long as
-    the animatic with each line delayed to its start and mixed at full level."""
-    total = _seconds(plan.total_seconds)
+class TimedVoiceLine(Protocol):
+    """A voice file heard from start_seconds into the video."""
+
+    audio_path: str
+    start_seconds: float
+
+
+def voice_track_args(lines: Sequence[TimedVoiceLine], total_seconds: float, voice_out: str) -> list[str]:
+    """ffmpeg arguments of a voice-over pass: a silent mono track total_seconds
+    long with each line delayed to its start and mixed at full level, written
+    as 48 kHz mono 16-bit wav."""
+    total = _seconds(total_seconds)
     args = ["-y", "-f", "lavfi", "-t", total, "-i", f"anullsrc=r={VOICE_SAMPLE_RATE}:cl=mono"]
-    for line in plan.lines:
+    for line in lines:
         args += ["-i", line.audio_path]
     parts = []
     labels = ["[0:a]"]
-    for i, line in enumerate(plan.lines, start=1):
+    for i, line in enumerate(lines, start=1):
         delay_ms = int(round(line.start_seconds * 1000))
         parts.append(
             f"[{i}:a]aresample={VOICE_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=mono,"
@@ -120,6 +131,11 @@ def voice_args(plan: AnimaticPlan, voice_out: str) -> list[str]:
         voice_out,
     ]
     return args
+
+
+def voice_args(plan: AnimaticPlan, voice_out: str) -> list[str]:
+    """ffmpeg arguments of the animatic's voice-over pass (voice_track_args over its lines)."""
+    return voice_track_args(plan.lines, plan.total_seconds, voice_out)
 
 
 def video_filter(plan: AnimaticPlan, width: int, lines: list[LineSpan], font_file: str) -> str:

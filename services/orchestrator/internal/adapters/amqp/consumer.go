@@ -112,14 +112,15 @@ type inboxPort interface {
 // dead AMQP channel, so Start is safe to call again with no explicit
 // teardown (ADR-0022).
 type Consumer struct {
-	chans      *ConnectionManager
-	inbox      inboxPort
-	handler    eventHandler
-	repo       domain.ProjectRepositoryPort
-	logger     *slog.Logger
-	draftVoice draftVoiceHandler
-	animatic   animaticHandler
-	shotRender shotRenderHandler
+	chans       *ConnectionManager
+	inbox       inboxPort
+	handler     eventHandler
+	repo        domain.ProjectRepositoryPort
+	logger      *slog.Logger
+	draftVoice  draftVoiceHandler
+	animatic    animaticHandler
+	shotRender  shotRenderHandler
+	pictureLock pictureLockHandler
 }
 
 // animaticHandler is the capability the consumer needs from
@@ -149,6 +150,21 @@ type shotRenderHandler interface {
 // command when it is dead-lettered, to h instead of the saga.
 func (c *Consumer) WithShotRender(h shotRenderHandler) *Consumer {
 	c.shotRender = h
+	return c
+}
+
+// pictureLockHandler is the capability the consumer needs from
+// application.PictureLockUseCase: the answers to assemble_picture_lock
+// commands, which belong to no saga step.
+type pictureLockHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithPictureLock routes the answers to assemble_picture_lock commands, and
+// such a command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithPictureLock(h pictureLockHandler) *Consumer {
+	c.pictureLock = h
 	return c
 }
 
@@ -304,6 +320,16 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
+	if c.pictureLock != nil && application.IsPictureLockEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "picture lock",
+			func() error { return c.pictureLock.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả dựng picture lock sau %d lần: %v", attempts, err)
+				return c.pictureLock.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
 	err = c.handler.Execute(ctx, application.StepEvent{
 		MessageID: envelope.MessageID,
 		SagaID:    envelope.SagaID,
@@ -418,6 +444,24 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 		}
 		if err != nil {
 			c.logger.ErrorContext(ctx, "failed to fail shot render build for DLQ delivery", "error", err)
+			nackWithBackoff(ctx, d)
+			return
+		}
+		_ = d.Ack(false)
+		return
+	}
+
+	if c.pictureLock != nil && envelope.EventType == application.CommandAssemblePictureLock {
+		// A picture lock build belongs to no saga step: only the build fails.
+		err := c.pictureLock.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+		if errors.Is(err, application.ErrInvalidPictureLockRequest) {
+			// No build number: there is no build to mark, and retrying cannot add one.
+			c.logger.ErrorContext(ctx, "dropping dead-lettered picture lock command without build number", "error", err, "project_id", envelope.ProjectID)
+			_ = d.Ack(false)
+			return
+		}
+		if err != nil {
+			c.logger.ErrorContext(ctx, "failed to fail picture lock build for DLQ delivery", "error", err)
 			nackWithBackoff(ctx, d)
 			return
 		}

@@ -238,10 +238,58 @@ func BuildAnimaticPlan(projectID string, buildNo int, m MotionSpec, voice VoiceR
 		return AnimaticPlan{}, &VoiceNotReadyError{Lines: notReady}
 	}
 	total := plan.TotalSeconds()
+	shots := make([]NarrationShot, 0, len(m.Shots))
+	for i, s := range m.Shots {
+		shots = append(shots, NarrationShot{ShotID: s.ShotID, StartSeconds: plan.Shots[i].StartSeconds, ScriptRefs: s.ScriptRefs, NarrationSync: s.NarrationSync})
+	}
+	for _, p := range PlaceNarration(shots, voice) {
+		if p.StartSeconds >= total {
+			return AnimaticPlan{}, fmt.Errorf("%w: câu %s bắt đầu ở %s s, sau khi animatic hết (%s s)", ErrInvalidEdit, p.LineID, viSeconds(p.StartSeconds), viSeconds(total))
+		}
+		plan.Lines = append(plan.Lines, AnimaticPlanLine{LineID: p.LineID, ShotID: p.ShotID, AudioPath: SharedPath(projectID, p.AudioPath),
+			StartSeconds: p.StartSeconds, DurationSeconds: p.DurationSeconds})
+	}
+	return plan, nil
+}
+
+// NarrationShot is one shot as line placement reads it: where it starts on the
+// timeline, the lines it reads and its narration sync marks.
+type NarrationShot struct {
+	ShotID        string
+	StartSeconds  float64
+	ScriptRefs    []string
+	NarrationSync []SyncMark
+}
+
+// PlacedLine is one line's voice file placed on a timeline. AudioPath is as
+// the voice report gives it.
+type PlacedLine struct {
+	LineID          string
+	ShotID          string
+	AudioPath       string
+	StartSeconds    float64
+	DurationSeconds float64
+}
+
+// EndSeconds is when the line has been read.
+func (l PlacedLine) EndSeconds() float64 { return l.StartSeconds + l.DurationSeconds }
+
+// PlaceNarration places every line the shots read, in shot order, each once
+// at the first shot that reads it: a line with a narration sync mark starts at
+// the shot's start plus the mark; any other line starts when the line before
+// it has been read, and never before its shot starts. Line lengths come from
+// the voice report; a line it does not hold is placed with no length. The
+// animatic (step 14) and the edit (step 18) both place lines with it, so their
+// narration lines up exactly.
+func PlaceNarration(shots []NarrationShot, voice VoiceReport) []PlacedLine {
+	byLine := map[string]VoiceLineState{}
+	for _, l := range voice.Lines {
+		byLine[l.LineID] = l
+	}
+	out := []PlacedLine{}
 	placed := map[string]bool{}
 	prevEnd := 0.0
-	for i, s := range m.Shots {
-		shotStart := plan.Shots[i].StartSeconds
+	for _, s := range shots {
 		marks := map[string]float64{}
 		for _, mk := range s.NarrationSync {
 			marks[mk.ScriptRef] = mk.SyncPointSeconds
@@ -251,22 +299,17 @@ func BuildAnimaticPlan(projectID string, buildNo int, m MotionSpec, voice VoiceR
 				continue
 			}
 			placed[id] = true
-			at := math.Max(shotStart, prevEnd)
+			at := math.Max(s.StartSeconds, prevEnd)
 			if mark, ok := marks[id]; ok {
-				at = shotStart + mark
-			}
-			at = round3(at)
-			if at >= total {
-				return AnimaticPlan{}, fmt.Errorf("%w: câu %s bắt đầu ở %s s, sau khi animatic hết (%s s)", ErrInvalidEdit, id, viSeconds(at), viSeconds(total))
+				at = s.StartSeconds + mark
 			}
 			v := byLine[id]
-			line := AnimaticPlanLine{LineID: id, ShotID: s.ShotID, AudioPath: SharedPath(projectID, v.AudioPath),
-				StartSeconds: at, DurationSeconds: v.DurationSeconds}
-			plan.Lines = append(plan.Lines, line)
+			line := PlacedLine{LineID: id, ShotID: s.ShotID, AudioPath: v.AudioPath, StartSeconds: round3(at), DurationSeconds: v.DurationSeconds}
+			out = append(out, line)
 			prevEnd = line.EndSeconds()
 		}
 	}
-	return plan, nil
+	return out
 }
 
 // AnimaticBuildRefs are the inputs a build was made from.

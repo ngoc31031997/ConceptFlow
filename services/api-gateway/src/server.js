@@ -32,6 +32,7 @@ const { visualAnimaticReviewRouter } = require('./routes/visualAnimaticReview');
 const { visualAssetProductionRouter } = require('./routes/visualAssetProduction');
 const { visualAnimationProductionRouter } = require('./routes/visualAnimationProduction');
 const { visualShotReviewRouter } = require('./routes/visualShotReview');
+const { visualEditManifestRouter } = require('./routes/visualEditManifest');
 
 const logger = pino({ level: 'warn' });
 
@@ -110,6 +111,7 @@ function main() {
   app.use(visualAssetProductionRouter(visualClient));
   app.use(visualAnimationProductionRouter(visualClient, visualAiClient, config.sharedDir));
   app.use(visualShotReviewRouter(visualClient, visualAiClient));
+  app.use(visualEditManifestRouter(visualClient, config.sharedDir));
   app.use(progressRouter(progress));
   app.use(healthRouter());
 

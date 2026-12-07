@@ -1,7 +1,6 @@
 """Every service's artifact_paths helper must agree with docs/contracts/shared-artifacts.md."""
 
 import importlib.util
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "services"
@@ -23,7 +22,7 @@ def test_paths_match_the_contract():
     assert rendering.compute_timing_path("P") == "/shared/P/video/timing.json"
     assert va.video_output_path("P") == "/shared/P/video/final.mp4"
     assert va.caption_output_path("P") == "/shared/P/video/final.srt"
-    assert va.clip_output_path("P", "s", "tiktok") == "/shared/P/clips/s_tiktok.mp4"
+    assert va.edit_output_dir("P") == "/shared/P/edit"
     assert not hasattr(rendering, "compute_channel_asset_path")  # intro/outro only come from uploads
     assert va.normalized_channel_asset_path("intro", "q").startswith("/shared/channel-assets/intro/q/")
 
@@ -32,7 +31,8 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
     tts, rendering, va = _load("tts"), _load("rendering"), _load("video-assembly")
     files = {
         "tts": "audio/0.wav", "rendering": "video/rendered.mp4", "rendering2": "video/timing.json",
-        "va": "video/final.mp4", "va2": "video/final.srt", "va3": "clips/a_x.mp4",
+        "va": "video/final.mp4", "va2": "video/final.srt",
+        "va3": "edit/v1/b2/picture-lock-v1.mp4", "va4": "edit/v1/b2/edit-project/timeline.json",
         "gateway": "thumbnail/t.png", "gateway2": "music/m.mp3",
     }
 
@@ -54,6 +54,7 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
     assert present() == set(files) - {"tts", "rendering", "rendering2"}
     va.purge_project_artifacts("P")
     assert present() == {"gateway", "gateway2"}  # the Gateway's uploads are not theirs to delete
+    assert not (tmp_path / "P" / "edit").exists(), "video-assembly removes its whole edit/ folder"
 
 
 def test_project_folders_of_rendering_are_in_the_contract():
@@ -62,3 +63,13 @@ def test_project_folders_of_rendering_are_in_the_contract():
     for module, folder in (("asset_production_files", "asset-production"), ("shot_render_files", "animation")):
         assert f"/shared/{{project_id}}/{folder}/" in doc
         assert f'"{folder}"' in (storage / f"{module}.py").read_text(encoding="utf-8")
+
+
+def test_the_picture_lock_folder_of_video_assembly_is_in_the_contract():
+    doc = (ROOT.parent / "docs" / "contracts" / "shared-artifacts.md").read_text(encoding="utf-8")
+    va = _load("video-assembly")
+    folder = va.EDIT_FOLDER
+    assert f"| `/shared/{{project_id}}/{folder}/v{{n}}/b{{b}}/picture-lock-v{{n}}.mp4`" in doc
+    row = next(line for line in doc.splitlines() if f"/shared/{{project_id}}/{folder}/" in line)
+    assert "| video-assembly |" in row, "edit/ is written by video-assembly"
+    assert va.edit_output_dir("P") == f"/shared/P/{folder}"

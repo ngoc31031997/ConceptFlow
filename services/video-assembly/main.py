@@ -16,6 +16,10 @@ import aio_pika
 
 from adapters.assembly.ffmpeg_animatic import FfmpegAnimaticBuilder
 from adapters.assembly.ffmpeg_assembler import DEFAULT_ASSEMBLY_TIMEOUT_SECONDS, FfmpegVideoAssembler
+from adapters.assembly.ffmpeg_picture_lock import (
+    DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS,
+    FfmpegPictureLockBuilder,
+)
 from adapters.messaging.animatic import AssembleAnimaticCommandHandler
 from adapters.messaging.cancellation import CancelAwareOutbox, listen_for_cancels
 from adapters.messaging.consumer import (
@@ -24,6 +28,7 @@ from adapters.messaging.consumer import (
     QCVideoCommandHandler,
     VideoAssemblyCommandDispatcher,
 )
+from adapters.messaging.picture_lock import AssemblePictureLockCommandHandler
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.messaging.progress import PROGRESS_EXCHANGE, ProgressPublisher
 from adapters.messaging.purge import PurgeProjectArtifactsCommandHandler
@@ -83,13 +88,24 @@ async def run() -> None:
     qc_handler = QCVideoCommandHandler(pool, inbox, outbox, QCThresholds.from_env())
     command_dispatcher = VideoAssemblyCommandDispatcher(
         assemble_video_handler, normalize_handler, qc_handler,
-        # Dọn final.mp4/final.srt của project bị xoá.
+        # Dọn final.mp4/final.srt và thư mục edit/ của project bị xoá.
         purge_project_artifacts=PurgeProjectArtifactsCommandHandler(
             purge_project_artifacts, pool, inbox, outbox
         ),
         # Animatic of step 14, relayed outside any saga.
         assemble_animatic=AssembleAnimaticCommandHandler(
             FfmpegAnimaticBuilder(timeout_seconds=timeout_seconds), pool, inbox, outbox
+        ),
+        # Picture lock of step 18, relayed outside any saga.
+        assemble_picture_lock=AssemblePictureLockCommandHandler(
+            FfmpegPictureLockBuilder(
+                timeout_seconds=int(
+                    os.environ.get("PICTURE_LOCK_TIMEOUT_SECONDS", DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS)
+                )
+            ),
+            pool,
+            inbox,
+            outbox,
         ),
     )
 

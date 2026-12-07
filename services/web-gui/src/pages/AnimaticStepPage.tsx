@@ -42,10 +42,10 @@ import {
 } from "../utils/flow";
 
 const SUBTITLE =
-  "Ghép khung shot với giọng đọc tạm theo motion-spec, xem cả mạch, ghi vấn đề và quyết định duyệt tiền kỳ.";
+  "Ghép khung shot với giọng đọc theo motion-spec, xem cả mạch, ghi vấn đề và quyết định duyệt tiền kỳ.";
 
 const ROLE =
-  "Máy dựng animatic từ khung storyboard và giọng tạm, bạn xem cả mạch, ghi vấn đề theo shot rồi chốt animatic-review.json; chỉ bản duyệt mới mở bước 15.";
+  "Máy dựng animatic từ khung storyboard và giọng đọc, bạn xem cả mạch, ghi vấn đề theo shot rồi chốt animatic-review.json; chỉ bản duyệt mới mở bước 15.";
 
 /** The screen of the step that locks each input of step 14. */
 const STEP_ROUTES: Record<number, (projectId: string) => string> = {
@@ -84,8 +84,8 @@ function stripOf(s: AnimaticState): StepStripProps {
   if (voiceBox(s)?.state === "reading")
     return {
       tone: "run",
-      label: "Đang đọc giọng tạm",
-      message: "Dựng animatic khi giọng tạm đủ câu.",
+      label: "Đang tạo giọng đọc",
+      message: "Dựng animatic khi giọng đọc đủ câu.",
     };
   if (!s.document?.animatic)
     return { tone: "wait", label: "Chưa có animatic", message: "Dựng animatic để xem cả mạch." };
@@ -150,7 +150,7 @@ function lockChip(s: AnimaticState) {
 
 /**
  * Step 14 of the 21-step flow: animatic and pre-production review. From the locked motion-spec,
- * the storyboard frames and the temporary voice-over (each line read with the project voice),
+ * the storyboard frames and the narration voice-over (each line read with the project voice),
  * the machine builds an animatic mp4; the Creator watches it shot by shot before the review
  * decides whether production may start.
  */
@@ -232,7 +232,7 @@ export function AnimaticStepPage() {
             <StoryboardSection
               {...section(0)}
               title="Input"
-              intro="Phiên bản đang dùng của từng tài liệu đầu vào và giọng đọc tạm. Bước này chỉ chạy khi mọi input bắt buộc đã chốt."
+              intro="Phiên bản đang dùng của từng tài liệu đầu vào và giọng đọc. Bước này chỉ chạy khi mọi input bắt buộc đã chốt."
               chip={inputsChip(state)}
               testId="an-section-inputs"
             >
@@ -249,7 +249,7 @@ export function AnimaticStepPage() {
             <StoryboardSection
               {...section(1)}
               title="Animatic"
-              intro="Dựng từ khung tĩnh của storyboard và giọng đọc tạm; mỗi lần dựng là một bản animatic mới."
+              intro="Dựng từ khung tĩnh của storyboard và giọng đọc; mỗi lần dựng là một bản animatic mới."
               chip={animaticChip(state)}
               testId="an-section-animatic"
             >

@@ -125,6 +125,17 @@ type shotRenderUseCase interface {
 	Dispatch(ctx context.Context, projectID string, buildNo int, plan map[string]interface{}) error
 }
 
+type pictureLockUseCase interface {
+	Dispatch(ctx context.Context, projectID string, buildNo int, plan map[string]interface{}) error
+}
+
+// WithPictureLock enables POST /internal/v1/projects/{id}/picture-lock, the
+// call visual-service makes to have a picture lock built.
+func (rt *Router) WithPictureLock(p pictureLockUseCase) *Router {
+	rt.pictureLock = p
+	return rt
+}
+
 // WithShotRender enables POST /internal/v1/projects/{id}/shot-render, the call
 // visual-service makes to have a shot rendered.
 func (rt *Router) WithShotRender(a shotRenderUseCase) *Router {
@@ -154,6 +165,7 @@ type Router struct {
 	draftVoice         draftVoiceUseCase
 	animatic           animaticUseCase
 	shotRender         shotRenderUseCase
+	pictureLock        pictureLockUseCase
 	reviewOutline      reviewOutlineUseCase
 	projects           projectStore
 	channelAssets      channelAssetsUseCase
@@ -337,6 +349,7 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/internal/v1/projects/{project_id}/draft-voice", rt.handleInternalDraftVoice)
 	r.Post("/internal/v1/projects/{project_id}/animatic", rt.handleInternalAnimatic)
 	r.Post("/internal/v1/projects/{project_id}/shot-render", rt.handleInternalShotRender)
+	r.Post("/internal/v1/projects/{project_id}/picture-lock", rt.handleInternalPictureLock)
 	r.Post("/internal/v1/projects/{project_id}/errors", rt.handleInternalAppendError)
 	r.Post("/internal/v1/projects/{project_id}/events", rt.handleInternalAppendEvent)
 	r.Post("/v1/sagas/render", rt.handleStartRenderSaga)
@@ -1149,6 +1162,31 @@ func (rt *Router) handleInternalShotRender(w http.ResponseWriter, r *http.Reques
 	}
 	if err := rt.shotRender.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.BuildNo, body.Plan); err != nil {
 		if errors.Is(err, application.ErrInvalidShotRenderRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalPictureLock queues the picture lock build visual-service planned.
+func (rt *Router) handleInternalPictureLock(w http.ResponseWriter, r *http.Request) {
+	if rt.pictureLock == nil {
+		writeError(w, http.StatusNotFound, "picture lock is not enabled")
+		return
+	}
+	var body struct {
+		BuildNo int                    `json:"build_no"`
+		Plan    map[string]interface{} `json:"plan"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.pictureLock.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.BuildNo, body.Plan); err != nil {
+		if errors.Is(err, application.ErrInvalidPictureLockRequest) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

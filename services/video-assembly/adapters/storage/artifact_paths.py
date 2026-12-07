@@ -7,8 +7,12 @@ the application/adapter layers rather than injected (dependency-injection.md).
 from __future__ import annotations
 
 import os
+import shutil
 
 SHARED_VOLUME_ROOT = "/shared"
+# Same folder name as domain.picture_lock.EDIT_FOLDER; this module stays
+# import-free so the cross-service contract test can load it on its own.
+EDIT_FOLDER = "edit"
 
 
 def video_output_path(project_id: str) -> str:
@@ -84,14 +88,24 @@ def _rmdir_if_empty(path: str) -> None:
         pass  # not empty (another service's files) or already gone
 
 
+def edit_output_dir(project_id: str) -> str:
+    """Folder of every picture-lock build of a project (step 18):
+    /shared/{project_id}/edit/, one v{n}/b{b}/ subfolder per build."""
+    return os.path.join(SHARED_VOLUME_ROOT, project_id, EDIT_FOLDER)
+
+
 def purge_project_artifacts(project_id: str) -> None:
     """Remove what Video Assembly owns for a deleted project —
-    final.mp4 and final.srt. Never touches rendered.mp4 or
-    timing.json (rendering's) or audio (tts's). Idempotent."""
+    final.mp4, final.srt and the whole edit/ folder. Never touches
+    rendered.mp4 or timing.json (rendering's) or audio (tts's). Idempotent."""
     pid = _safe_project_id(project_id)
     project_dir = os.path.join(SHARED_VOLUME_ROOT, pid)
     video_dir = os.path.join(project_dir, "video")
     _remove(os.path.join(video_dir, "final.mp4"))
     _remove(os.path.join(video_dir, "final.srt"))
     _rmdir_if_empty(video_dir)
+    try:
+        shutil.rmtree(edit_output_dir(pid))
+    except FileNotFoundError:
+        pass
     _rmdir_if_empty(project_dir)

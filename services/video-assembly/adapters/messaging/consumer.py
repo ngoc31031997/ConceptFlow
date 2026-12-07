@@ -17,6 +17,7 @@ and must never gate that one durable transaction.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -677,6 +678,12 @@ class QCVideoCommandHandler:
         return status, serialized, None
 
 
+# Commands that belong to no saga step. A cancel of the project's saga step
+# (control.fanout) neither drops them in the queue nor stops them while they
+# run, so the build they answer for always gets its result or failure event.
+SAGA_INDEPENDENT_COMMANDS = frozenset({"assemble_picture_lock"})
+
+
 class VideoAssemblyCommandDispatcher:
     """One queue for all of this service's commands (mirrors
     RenderingCommandDispatcher on the Rendering side):
@@ -685,6 +692,9 @@ class VideoAssemblyCommandDispatcher:
     admin/upload-triggered), `qc_video` and the others — one queue because
     all are this service's own work and all need to queue behind each other
     rather than run concurrently and contend for the same ffmpeg thread pool.
+
+    A cancel of the project's saga step drops or stops every command except
+    those in SAGA_INDEPENDENT_COMMANDS.
     """
 
     def __init__(
@@ -694,10 +704,13 @@ class VideoAssemblyCommandDispatcher:
         qc_video: QCVideoCommandHandler | None = None,
         purge_project_artifacts=None,
         assemble_animatic=None,
+        assemble_picture_lock=None,
     ) -> None:
         self._handlers = {"assemble_video": assemble_video.handle}
         if assemble_animatic is not None:
             self._handlers["assemble_animatic"] = assemble_animatic.handle
+        if assemble_picture_lock is not None:
+            self._handlers["assemble_picture_lock"] = assemble_picture_lock.handle
         if purge_project_artifacts is not None:
             self._handlers["purge_project_artifacts"] = purge_project_artifacts.handle
         if normalize_channel_asset is not None:
@@ -736,15 +749,19 @@ class VideoAssemblyCommandDispatcher:
 
         project_id = envelope.get("project_id", "")
         command_ts = envelope.get("timestamp")
-        if REGISTRY.is_cancelled(project_id, command_ts):
+        saga_bound = command not in SAGA_INDEPENDENT_COMMANDS
+        if saga_bound and REGISTRY.is_cancelled(project_id, command_ts):
             # Cancelled while still queued: run nothing and report nothing — the
             # Orchestrator already marked the step cancelled.
             logger.info("Bỏ lệnh %r của project_id=%s vì đã bị huỷ", command, project_id)
             await message.ack()
             return
 
+        # A saga-bound command runs registered, so a cancel kills its children
+        # and drops its events; a saga-independent one runs unregistered.
+        scope = REGISTRY.command(project_id, command_ts) if saga_bound else contextlib.nullcontext()
         try:
-            with REGISTRY.command(project_id, command_ts):
+            with scope:
                 await handler(message)
         except Exception:
             # Last resort. Each handler already turns a malformed payload

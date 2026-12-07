@@ -6413,3 +6413,190 @@ export function shotReviewDocumentUrl(
 ): string {
   return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
 }
+
+// --- Step 18 "Dựng & compositing" (docs/contracts/edit-manifest-v1.md) -------------
+
+export type EditInputName = "shot_review" | "animation_production" | "motion_spec" | "script";
+
+/** One input box of step 18. */
+export interface EditInputView {
+  input: EditInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+export type EditTransitionType = "cut" | "fade" | "dissolve";
+
+/** How a clip passes into the next one. */
+export interface EditTransition {
+  type: EditTransitionType;
+  duration_seconds: number;
+  target_shot_id: string;
+  source: "motion_spec" | "creator";
+}
+
+/** One clip of the timeline. */
+export interface EditClip {
+  position: number;
+  shot_id: string;
+  render_path: string;
+  render_version: number;
+  approved: boolean;
+  duration_seconds: number;
+  record_in_seconds: number;
+  record_out_seconds: number;
+  /** null on the last clip. */
+  transition_out: EditTransition | null;
+  revision: number;
+  video_url: string;
+  /** Whether the clip is in the latest ready build as it is now. */
+  built: "none" | "current" | "changed";
+  motion_spec_transition: EditTransition | null;
+}
+
+/** One finding of the checks of step 18. */
+export interface EditCheck {
+  code: string;
+  level: "error" | "pending" | "warning";
+  shot_id: string;
+  line_id: string;
+  text: string;
+}
+
+/** The newest build of the shown version. */
+export interface EditBuild {
+  build_no: number;
+  status: "pending" | "running" | "ready" | "failed" | "cancelled";
+  error: string;
+  note: string;
+  requested_at: string;
+  finished_at: string | null;
+  picture_lock_url: string;
+  voiceover_url: string;
+  duration_seconds: number;
+}
+
+/** The parts of edit-manifest.json the screen shows. */
+export interface EditDocument {
+  picture_lock_path: string;
+  edit_project_path: string;
+  timeline: { total_seconds: number };
+  approval: { approved_at: string; build_no: number; note: string } | null;
+  narration: {
+    voice_id: string;
+    script_version: number;
+    voiceover_path: string;
+    lines: { line_id: string; shot_id: string; start_seconds: number; duration_seconds: number }[];
+  };
+  /** The build picture_lock_path points to. */
+  build: { build_no: number; built_at: string; duration_seconds: number } | null;
+}
+
+/** The whole screen of step 18. */
+export interface EditManifestState {
+  inputs: EditInputView[];
+  narration_state: {
+    state: "ready" | "reading" | "missing";
+    lines_ready: number;
+    lines_total: number;
+    voice_id: string;
+    lines: { line_id: string; state: string; error: string }[];
+  };
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  render_settings: { quality: string; width: number; height: number; fps: number };
+  document: EditDocument | null;
+  clips: EditClip[];
+  build: EditBuild | null;
+  checks: EditCheck[];
+  error_count: number;
+  pending_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_build: boolean;
+  can_lock: boolean;
+  can_continue: boolean;
+  locked_version: number;
+  locked_at: string | null;
+}
+
+const editPath = (projectId: string) => `/v1/projects/${projectId}/edit-manifest`;
+
+const editTransitionPath = (projectId: string, shotId: string) =>
+  `${editPath(projectId)}/clips/${encodeURIComponent(shotId)}/transition`;
+
+function sendEdit(path: string, method: string, body: object = {}): Promise<EditManifestState> {
+  return apiFetch<EditManifestState>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
+}
+
+/** The screen of step 18. */
+export function getEditManifest(projectId: string): Promise<EditManifestState> {
+  return apiFetch<EditManifestState>(editPath(projectId));
+}
+
+/** Pins the newest locked shot review and rebuilds the timeline; creates the first draft. */
+export function refreshEditInputs(projectId: string, keepTransitions: boolean): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/inputs/refresh`, "POST", { keep_transitions: keepTransitions });
+}
+
+/** Sets the transition out of a clip; `revision` is the clip's. */
+export function setEditTransition(
+  projectId: string,
+  shotId: string,
+  type: EditTransitionType,
+  durationSeconds: number,
+  revision: number,
+): Promise<EditManifestState> {
+  return sendEdit(editTransitionPath(projectId, shotId), "PUT", { type, duration_seconds: durationSeconds, revision });
+}
+
+/** Gives a clip back the transition of the motion spec; `revision` is the clip's. */
+export function resetEditTransition(projectId: string, shotId: string, revision: number): Promise<EditManifestState> {
+  return sendEdit(`${editTransitionPath(projectId, shotId)}/reset`, "POST", { revision });
+}
+
+/** Reads the narration lines that have no current voice file. */
+export function readEditNarration(projectId: string): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/narration`, "POST", { force: false });
+}
+
+/** Queues a build of the picture lock. */
+export function buildPictureLock(projectId: string, note: string): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/build`, "POST", { note });
+}
+
+/** Drops a running build; its outcome is ignored when it arrives. */
+export function cancelPictureLock(projectId: string, buildNo: number): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/builds/${buildNo}/cancel`, "POST");
+}
+
+/** Approves a build, or withdraws the approval with null. */
+export function setEditApproval(projectId: string, buildNo: number | null): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/approval`, "PUT", { build_no: buildNo });
+}
+
+/** Locks the draft as the next version of edit-manifest.json. */
+export function lockEditManifest(projectId: string, note: string): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/lock`, "POST", { note });
+}
+
+/** Opens a new draft from the locked version. */
+export function unlockEditManifest(projectId: string): Promise<EditManifestState> {
+  return sendEdit(`${editPath(projectId)}/unlock`, "POST");
+}
+
+/** The URL of a project file the gateway serves, from a path starting at /v1. */
+export function editFileUrl(path: string): string {
+  return `${GATEWAY_URL}${path}`;
+}
+
+/** The download URL of edit-manifest.json: the draft's, or the latest locked one's. */
+export function editDocumentUrl(projectId: string, draft: boolean): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/edit-manifest.json${draft ? "?draft=true" : ""}`;
+}

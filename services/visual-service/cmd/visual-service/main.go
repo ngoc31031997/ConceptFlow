@@ -1,5 +1,5 @@
 // Command visual-service is visual-service's composition root. It owns the
-// visual pre-production steps (8–14) and their database (ADR-0049).
+// visual steps 8–18 and their database (ADR-0049, ADR-0063).
 package main
 
 import (
@@ -110,6 +110,13 @@ func main() {
 	router.WithShotReview(application.NewShotReviewDesk(postgres.NewShotReviewRepository(pool),
 		rendering.NewClient(cfg.RenderingURL, measureTimeout), cfg.ShotMeasure).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
+	editBuildTimeout, err := durationEnv("EDIT_BUILD_TIMEOUT", domain.EditBuildTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	router.WithEditManifest(application.NewEditManifestDesk(postgres.NewEditManifestRepository(pool), authoringVoice, authoringVoice,
+		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithBuildTimeout(editBuildTimeout))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

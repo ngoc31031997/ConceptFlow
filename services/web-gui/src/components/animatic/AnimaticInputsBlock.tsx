@@ -22,7 +22,7 @@ export interface AnimaticInputsBlockProps {
 }
 
 /**
- * Block 1 of step 14: the four locked documents the draft pins and the temporary voice-over,
+ * Block 1 of step 14: the four locked documents the draft pins and the narration voice-over,
  * each with its state. A missing document offers "Mở bước N"; a newer motion-spec or visual
  * concept offers "Dùng v{n}" (with its impact first); a newer storyboard or script sends the
  * Creator to step 13, whose motion-spec decides them. With no draft yet the block starts the step.
@@ -111,7 +111,7 @@ export function AnimaticInputsBlock({
       )}
       {voice?.state === "reading" && (
         <p className={storyboardStyles.notice} role="status" data-testid="an-voice-reading">
-          Đang đọc giọng tạm {voice.lines_ready ?? 0}/{voice.lines_total ?? 0} câu; màn tự cập nhật
+          Đang tạo giọng đọc {voice.lines_ready ?? 0}/{voice.lines_total ?? 0} câu; màn tự cập nhật
           khi đọc xong.
         </p>
       )}
@@ -120,7 +120,7 @@ export function AnimaticInputsBlock({
           className={`${storyboardStyles.notice} ${storyboardStyles.noticeWarn}`}
           data-testid="an-voice-missing"
         >
-          Giọng tạm thiếu {(voice.lines_total ?? 0) - (voice.lines_ready ?? 0)} câu. Bấm “Đọc câu
+          Giọng đọc thiếu {(voice.lines_total ?? 0) - (voice.lines_ready ?? 0)} câu. Bấm “Đọc câu
           còn thiếu” ở khối Animatic trước khi dựng.
         </p>
       )}
@@ -258,7 +258,7 @@ function DocumentBox({
 }
 
 /**
- * The temporary voice-over: how many lines have a voice file and the voice they are read with.
+ * The narration voice-over: how many lines have a voice file and the voice they are read with.
  * Reading the lines is started from the Animatic block, next to the build it feeds.
  */
 function VoiceBox({ voice }: { voice: AnimaticInputView }) {
@@ -289,7 +289,7 @@ function VoiceBox({ voice }: { voice: AnimaticInputView }) {
         {chip}
       </div>
       <span className={researchStyles.hint}>
-        Bước {voice.step} · giọng tạm · {ready}/{total} câu
+        Bước {voice.step} · giọng đọc · {ready}/{total} câu
         {voice.voice_id ? ` · ${voice.voice_id}` : ""}
       </span>
     </div>

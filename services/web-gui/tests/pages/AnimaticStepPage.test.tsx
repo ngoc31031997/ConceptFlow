@@ -370,7 +370,7 @@ describe("AnimaticStepPage", () => {
     );
     expect(screen.getByTestId("an-build")).toBeDisabled();
     expect(screen.getByTestId("an-input-voiceover_temp")).toHaveTextContent("thiếu 1 câu");
-    expect(screen.getByTestId("an-voice-missing")).toHaveTextContent("Giọng tạm thiếu 1 câu");
+    expect(screen.getByTestId("an-voice-missing")).toHaveTextContent("Giọng đọc thiếu 1 câu");
     fireEvent.click(screen.getByTestId("an-voice-read-missing"));
     await waitFor(() => expect(read).toHaveBeenCalledWith("p1", false));
   });
@@ -409,7 +409,7 @@ describe("AnimaticStepPage", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("an-voice-regenerate"));
     const dialog = await screen.findByTestId("an-voice-dialog");
-    expect(dialog).toHaveTextContent("Tạo lại giọng tạm?");
+    expect(dialog).toHaveTextContent("Tạo lại giọng đọc?");
     expect(within(dialog).getByTestId("an-voice-impact")).toHaveTextContent(
       "Animatic cần dựng lại với giọng mới.",
     );
@@ -427,7 +427,7 @@ describe("AnimaticStepPage", () => {
     );
     await waitFor(() => expect(read).toHaveBeenCalledWith("p1", true));
     expect(await screen.findByTestId("an-voice-reading")).toHaveTextContent(
-      "Đang đọc giọng tạm 0/4 câu",
+      "Đang tạo giọng đọc 0/4 câu",
     );
     expect(screen.getByTestId("an-voice-regenerate")).toBeDisabled();
   });

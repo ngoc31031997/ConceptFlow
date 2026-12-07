@@ -379,6 +379,83 @@ CREATE TABLE IF NOT EXISTS shot_review_versions (
     PRIMARY KEY (project_id, version)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS shot_review_one_draft ON shot_review_versions (project_id) WHERE status = 'draft';
+-- The draft and the locked versions of a video's edit-manifest (step 18), one
+-- row each (ADR-0060). A draft's doc holds only the approval ({approval});
+-- its clips are rows of edit_timeline; a locked row holds the whole
+-- edit-manifest.json. input_refs are the shot-review version the row pins and
+-- the animation-production, motion-spec and script versions and render
+-- quality of its chain. A locked row is never written again; at most one
+-- draft per video.
+CREATE TABLE IF NOT EXISTS edit_manifest_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS edit_manifest_one_draft ON edit_manifest_versions (project_id) WHERE status = 'draft';
+-- One clip of one edit-manifest version: a shot of the pinned
+-- animation-production at its place on the timeline (seconds; source_* inside
+-- the shot's mp4, record_* on the timeline) and its transition out
+-- (transition_type NULL on the last clip). clip_hash covers what the clip puts
+-- on screen; built_build_no and built_clip_hash are the clip in the latest
+-- ready build, written by the build result without touching revision, which
+-- grows only when the Creator writes the row. Rows of a locked version are
+-- never written again.
+CREATE TABLE IF NOT EXISTS edit_timeline (
+    project_id         TEXT             NOT NULL,
+    version            INTEGER          NOT NULL,
+    shot_id            TEXT             NOT NULL,
+    position           INTEGER          NOT NULL,
+    render_path        TEXT             NOT NULL,
+    render_version     INTEGER          NOT NULL,
+    duration_seconds   DOUBLE PRECISION NOT NULL,
+    source_in_seconds  DOUBLE PRECISION NOT NULL,
+    source_out_seconds DOUBLE PRECISION NOT NULL,
+    record_in_seconds  DOUBLE PRECISION NOT NULL,
+    record_out_seconds DOUBLE PRECISION NOT NULL,
+    transition_type    TEXT             NULL CHECK (transition_type IN ('cut', 'fade', 'dissolve')),
+    transition_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+    transition_source  TEXT             NOT NULL CHECK (transition_source IN ('motion_spec', 'creator')),
+    clip_hash          TEXT             NOT NULL,
+    built_build_no     INTEGER          NULL,
+    built_clip_hash    TEXT             NOT NULL DEFAULT '',
+    revision           INTEGER          NOT NULL DEFAULT 0,
+    updated_at         TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, version, shot_id),
+    FOREIGN KEY (project_id, version) REFERENCES edit_manifest_versions (project_id, version) ON DELETE CASCADE
+);
+-- Every picture lock build of a video (ADR-0065): build_no counts per video;
+-- version is the edit-manifest version it was built for; plan is the command
+-- sent; the hashes are the timeline and narration it was made from; the
+-- outcome video-assembly reports through the orchestrator fills the paths
+-- (relative to /shared/{project_id}/, under edit/v{n}/b{b}/), the length and
+-- the error.
+CREATE TABLE IF NOT EXISTS edit_builds (
+    project_id        TEXT             NOT NULL,
+    build_no          INTEGER          NOT NULL,
+    version           INTEGER          NOT NULL,
+    status            TEXT             NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled')),
+    plan              JSONB            NOT NULL,
+    timeline_hash     TEXT             NOT NULL,
+    narration_hash    TEXT             NOT NULL,
+    picture_lock_path TEXT             NOT NULL DEFAULT '',
+    edit_project_path TEXT             NOT NULL DEFAULT '',
+    voiceover_path    TEXT             NOT NULL DEFAULT '',
+    duration_seconds  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    note              TEXT             NOT NULL DEFAULT '',
+    error             TEXT             NOT NULL DEFAULT '',
+    requested_at      TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    finished_at       TIMESTAMPTZ      NULL,
+    PRIMARY KEY (project_id, build_no)
+);
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

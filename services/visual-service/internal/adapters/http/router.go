@@ -31,6 +31,7 @@ type Router struct {
 	production       assetProductionDesk
 	animation        animationProductionDesk
 	shotReview       shotReviewDesk
+	edit             editManifestDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -79,6 +80,9 @@ func (rt *Router) Handler() http.Handler {
 	}
 	if rt.shotReview != nil {
 		rt.mountShotReview(r)
+	}
+	if rt.edit != nil {
+		rt.mountEditManifest(r)
 	}
 	rt.mountReferenceLibrary(r)
 	if rt.aiRuns != nil {

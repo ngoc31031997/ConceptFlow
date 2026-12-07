@@ -34,6 +34,7 @@ import { AnimaticStepPage } from "./pages/AnimaticStepPage";
 import { AssetProductionStepPage } from "./pages/AssetProductionStepPage";
 import { AnimationProductionStepPage } from "./pages/AnimationProductionStepPage";
 import { ShotReviewStepPage } from "./pages/ShotReviewStepPage";
+import { EditManifestStepPage } from "./pages/EditManifestStepPage";
 import { CurrentStepRedirect } from "./components/CurrentStepRedirect";
 import { VIEW_FIRST_COMING, comingRoute } from "./utils/flow";
 
@@ -116,6 +117,7 @@ export function App() {
             <Route path="/projects/:id/asset-production" element={<AssetProductionStepPage />} />
             <Route path="/projects/:id/animation-production" element={<AnimationProductionStepPage />} />
             <Route path="/projects/:id/shot-review" element={<ShotReviewStepPage />} />
+            <Route path="/projects/:id/edit-manifest" element={<EditManifestStepPage />} />
             <Route path="/projects/:id/coming/:n" element={<ComingStepPage />} />
             <Route path="/create/coming/:n" element={<ComingStepPage />} />
             <Route path="/projects/:id/resume" element={<ResumeProjectPage />} />

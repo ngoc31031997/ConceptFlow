@@ -134,22 +134,51 @@ func voiceChecks(p AnimaticPlan) []AnimaticCheck {
 	for _, s := range p.Shots {
 		ends[s.ShotID] = s.StartSeconds + s.DurationSeconds
 	}
-	for i, l := range p.Lines {
-		if i > 0 {
-			prev := p.Lines[i-1]
-			if l.StartSeconds < prev.EndSeconds()-animaticVoiceTolerance {
-				out = append(out, AnimaticCheck{Code: "AR-VOICE-OVERLAP", Level: AnimaticLevelWarn, ShotID: l.ShotID,
-					Text: fmt.Sprintf("%s · %s bắt đầu %s s, %s còn đọc tới %s s.", l.ShotID, l.LineID,
-						viSeconds(l.StartSeconds), prev.LineID, viSeconds(prev.EndSeconds()))})
-			}
-		}
-		last := i == len(p.Lines)-1 || p.Lines[i+1].ShotID != l.ShotID
-		if end, ok := ends[l.ShotID]; ok && last && l.EndSeconds() > end+animaticVoiceTolerance {
-			out = append(out, AnimaticCheck{Code: "AR-VOICE-OVERRUN", Level: AnimaticLevelWarn, ShotID: l.ShotID,
-				Text: fmt.Sprintf("%s · lời đọc tới %s s, shot hết ở %s s.", l.ShotID, viSeconds(l.EndSeconds()), viSeconds(end))})
-		}
+	lines := make([]PlacedLine, 0, len(p.Lines))
+	for _, l := range p.Lines {
+		lines = append(lines, PlacedLine{LineID: l.LineID, ShotID: l.ShotID, StartSeconds: l.StartSeconds, DurationSeconds: l.DurationSeconds})
+	}
+	overlaps, overruns := voiceTiming(lines, ends)
+	for _, o := range overlaps {
+		out = append(out, AnimaticCheck{Code: "AR-VOICE-OVERLAP", Level: AnimaticLevelWarn, ShotID: o.line.ShotID,
+			Text: fmt.Sprintf("%s · %s bắt đầu %s s, %s còn đọc tới %s s.", o.line.ShotID, o.line.LineID,
+				viSeconds(o.line.StartSeconds), o.prev.LineID, viSeconds(o.prev.EndSeconds()))})
+	}
+	for _, o := range overruns {
+		out = append(out, AnimaticCheck{Code: "AR-VOICE-OVERRUN", Level: AnimaticLevelWarn, ShotID: o.line.ShotID,
+			Text: fmt.Sprintf("%s · lời đọc tới %s s, shot hết ở %s s.", o.line.ShotID, viSeconds(o.line.EndSeconds()), viSeconds(o.shotEnd))})
 	}
 	return out
+}
+
+// voiceOverlap is a line that starts while prev is still being read.
+type voiceOverlap struct {
+	line, prev PlacedLine
+}
+
+// voiceOverrun is a shot's last line that is read past the shot's end.
+type voiceOverrun struct {
+	line    PlacedLine
+	shotEnd float64
+}
+
+// voiceTiming finds, in placed lines, every line that starts more than the
+// tolerance before the line before it has been read, and every shot whose
+// last line is read more than the tolerance past the shot's end (ends maps a
+// shot to its end on the timeline). The animatic and the edit report both.
+func voiceTiming(lines []PlacedLine, ends map[string]float64) ([]voiceOverlap, []voiceOverrun) {
+	var overlaps []voiceOverlap
+	var overruns []voiceOverrun
+	for i, l := range lines {
+		if i > 0 && l.StartSeconds < lines[i-1].EndSeconds()-animaticVoiceTolerance {
+			overlaps = append(overlaps, voiceOverlap{line: l, prev: lines[i-1]})
+		}
+		last := i == len(lines)-1 || lines[i+1].ShotID != l.ShotID
+		if end, ok := ends[l.ShotID]; ok && last && l.EndSeconds() > end+animaticVoiceTolerance {
+			overruns = append(overruns, voiceOverrun{line: l, shotEnd: end})
+		}
+	}
+	return overlaps, overruns
 }
 
 // AnimaticErrorCount counts the findings that block the lock.
