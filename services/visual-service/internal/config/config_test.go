@@ -1,6 +1,30 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"visual/internal/domain"
+)
+
+func TestLoad_ShotMeasureThresholds(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("AUTHORING_SERVICE_URL", "http://authoring")
+	t.Setenv("LLM_SERVICE_URL", "http://llm")
+	cfg, err := Load()
+	if err != nil || cfg.ShotMeasure != domain.DefaultMeasureThresholds() {
+		t.Fatalf("unset thresholds keep the defaults: %+v %v", cfg, err)
+	}
+	t.Setenv("SHOT_REVIEW_FREEZE_MIN_SECONDS", "1.5")
+	if cfg, err = Load(); err != nil || cfg.ShotMeasure.FreezeMinSeconds != 1.5 || cfg.ShotMeasure.BlackMinSeconds != 0.1 {
+		t.Fatalf("one threshold set: %+v %v", cfg, err)
+	}
+	for _, bad := range []string{"0", "-1", "abc", "NaN", "+Inf"} {
+		t.Setenv("SHOT_REVIEW_READ_MIN_SECONDS", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("SHOT_REVIEW_READ_MIN_SECONDS=%q must be an error", bad)
+		}
+	}
+}
 
 func TestLoad_RequiresTheDatabase(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")

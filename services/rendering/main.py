@@ -56,6 +56,7 @@ from adapters.rendering.remotion_renderer import (
 from adapters.rendering.typescript_checker import TypeScriptChecker
 from adapters.storage.artifact_paths import purge_project_artifacts
 from adapters.storage.shot_render_files import ShotRenderFiles
+from adapters.storage.shot_video_probe import DEFAULT_MEASURE_TIMEOUT_SECONDS, ShotVideoProbe
 from adapters.storage.asset_production_files import AssetProductionFiles
 from adapters.storage.illustration_files import ILLUSTRATIONS_ROOT, IllustrationFiles
 from adapters.storage.project_asset_files import ProjectAssetFiles
@@ -70,6 +71,7 @@ from application.materials import Materials
 from application.preview_illustration import PreviewIllustrationUseCase
 from application.project_assets import ProjectAssets
 from application.render_script import RenderScriptUseCase
+from application.shot_measure import ShotMeasure
 from application.shot_render import ShotRender
 from application.shot_timeline import ShotTimelineCheck
 from application.stills import StillsUseCase
@@ -243,8 +245,11 @@ async def run() -> None:
         preview_gate, production_files, ShotRenderFiles())))
     # Bước Sản xuất animation: kiểm timeline của một shot và dựng một khung bằng bộ dựng cảnh, đọc file tsx
     # đã chốt ở Sản xuất hình. See ADR-0063.
+    # Bước Review shot đo mp4 đã render bằng ffprobe/ffmpeg. See ADR-0064.
+    shot_measure = ShotMeasure(ShotVideoProbe(timeout_seconds=int(
+        os.environ.get("SHOT_MEASURE_TIMEOUT_SECONDS", DEFAULT_MEASURE_TIMEOUT_SECONDS))))
     library_router.include_router(create_animation_router(ShotTimelineCheck(
-        ProjectAssetRepository(pool), production_files, previewer, preview_gate)))
+        ProjectAssetRepository(pool), production_files, previewer, preview_gate), shot_measure))
     library_router.include_router(create_material_router(materials))
     library_router.include_router(create_drawer_guide_router(guides))
     system_prompts, missing_prompts = load_system_prompts(Path(__file__).parent / "domain" / "system_prompts")

@@ -9,7 +9,7 @@ import (
 
 // projectTables are the tables that hold one video's data. reference_styles is
 // shared by every video and is not one of them.
-var projectTables = []string{"review_units", "visual_concept_versions", "visual_plan_versions", "visual_plan_seq", "visual_sequence_versions", "asset_manifest_versions", "motion_spec_versions", "animatic_review_versions", "animatic_builds", "asset_production_versions", "animation_builds", "shot_production", "animation_production_versions", "project_reference_picks", "project_visual", "ai_runs"}
+var projectTables = []string{"review_units", "visual_concept_versions", "visual_plan_versions", "visual_plan_seq", "visual_sequence_versions", "asset_manifest_versions", "motion_spec_versions", "animatic_review_versions", "animatic_builds", "asset_production_versions", "animation_builds", "shot_production", "animation_production_versions", "shot_review_versions", "project_reference_picks", "project_visual", "ai_runs"}
 
 // ProjectDataRepository implements application.ProjectDataPort.
 type ProjectDataRepository struct {

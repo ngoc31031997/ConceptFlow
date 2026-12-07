@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AiChannel, AnimationProductionState } from "../../api/client";
+import type { AiChannel } from "../../api/client";
 
 /** The shot whose AI run dialog the queue has open, the channel, and where it stands in the queue. */
 export interface ShotRunSession {
@@ -27,7 +27,7 @@ interface ShotRunQueue {
 const ShotRunQueueContext = createContext<ShotRunQueue | null>(null);
 
 /**
- * The queue behind "Tạo timeline AI theo shot": one AI run per shot, in shot order, each previewed
+ * The queue behind the per-shot AI button of steps 16 and 17: one AI run per shot, in shot order, each previewed
  * before it is stored. The next shot opens only once the current run was applied or dropped, so its
  * prompt reads the stored parameters of the shot before it; closing the dialog ends the queue.
  */
@@ -35,7 +35,8 @@ export function ShotRunQueueProvider({
   state,
   children,
 }: {
-  state: AnimationProductionState;
+  /** The screen the queue runs over; a queued shot that leaves it ends the queue. */
+  state: { shots: readonly { shot_id: string }[] };
   children: ReactNode;
 }) {
   const [session, setSession] = useState<ShotRunSession | null>(null);

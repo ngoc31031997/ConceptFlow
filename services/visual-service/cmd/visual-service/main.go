@@ -28,6 +28,11 @@ import (
 // asset runs up to three turns of the drawing AI.
 const storyboardRenderingTimeout = 20 * time.Minute
 
+// shotMeasureTimeout bounds one measurement of a shot's mp4 at rendering
+// (ffprobe and one ffmpeg pass that decodes the whole file), unless
+// SHOT_MEASURE_TIMEOUT says otherwise.
+const shotMeasureTimeout = 60 * time.Second
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -97,6 +102,14 @@ func main() {
 	router.WithAnimationProduction(application.NewAnimationProductionDesk(postgres.NewAnimationProductionRepository(pool), storyboardRendering,
 		referenceLibrary, animationOrchestrator, animationOrchestrator).WithBuildTimeout(animationBuildTimeout).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
+	measureTimeout, err := durationEnv("SHOT_MEASURE_TIMEOUT", shotMeasureTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	router.WithShotReview(application.NewShotReviewDesk(postgres.NewShotReviewRepository(pool),
+		rendering.NewClient(cfg.RenderingURL, measureTimeout), cfg.ShotMeasure).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)
@@ -139,7 +152,7 @@ func durationEnv(name string, fallback time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// pushSystemPrompts sends the shipped prompts of steps 8 to 14 to llm-service,
+// pushSystemPrompts sends the shipped prompts of steps 8 to 17 to llm-service,
 // retrying with a growing pause until it accepts them or the process stops.
 func pushSystemPrompts(ctx context.Context, logger *slog.Logger, client *llm.Client) {
 	pause := 2 * time.Second

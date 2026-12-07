@@ -62,6 +62,8 @@ func TestLibrary(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		case r.URL.Path == "/internal/v1/step-models":
 			_, _ = w.Write([]byte(`{"step_models":{"visual_concept":"ollama"}}`))
+		case r.URL.Path == "/v1/settings/ai-channel":
+			_, _ = w.Write([]byte(`{"effective":{"visual_shot_review":"manual"}}`))
 		case r.URL.Path == "/internal/v1/models":
 			_, _ = w.Write([]byte(`{"models":[{"id":"ollama","label":"O","local":true}]}`))
 		default:
@@ -77,7 +79,7 @@ func TestLibrary(t *testing.T) {
 	if _, err := c.ActiveTemplate(ctx, "nope"); !errors.Is(err, application.ErrPromptNotFound) {
 		t.Errorf("%v", err)
 	}
-	if err := c.PushSystemPrompts(ctx, domain.PromptOwner, domain.SystemPrompts()); err != nil || pushed["owner"] != "visual" || len(pushed["prompts"].([]any)) != 25 {
+	if err := c.PushSystemPrompts(ctx, domain.PromptOwner, domain.SystemPrompts()); err != nil || pushed["owner"] != "visual" || len(pushed["prompts"].([]any)) != 26 {
 		t.Errorf("push %v %v", pushed["owner"], err)
 	}
 	if m, err := c.StepDefaultModel(ctx, "visual_concept"); err != nil || m != "ollama" {
@@ -85,6 +87,12 @@ func TestLibrary(t *testing.T) {
 	}
 	if _, err := c.StepDefaultModel(ctx, "other"); !errors.Is(err, application.ErrLLMFailed) {
 		t.Error("a step llm-service does not know is an error")
+	}
+	if ch, err := c.StepChannel(ctx, "visual_shot_review"); err != nil || ch != "manual" {
+		t.Errorf("%q %v", ch, err)
+	}
+	if _, err := c.StepChannel(ctx, "other"); !errors.Is(err, application.ErrLLMFailed) {
+		t.Error("a step with no channel is an error")
 	}
 	if ms, err := c.Models(ctx); err != nil || len(ms) != 1 || !ms[0].Local {
 		t.Errorf("%v %v", ms, err)

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { AnimationProductionState } from "../api/client";
 import { AiRunsProvider } from "../components/airun/AiRunsContext";
 import {
@@ -17,6 +17,7 @@ import { countChip } from "../components/assetdesign/AssetDesignBlocks";
 import researchStyles from "../components/research/research.module.css";
 import type { StepStripProps } from "../components/StepStrip";
 import { StoryboardSection } from "../components/storyboard/StoryboardSection";
+import storyboardStyles from "../components/storyboard/storyboard.module.css";
 import { Button } from "../components/ui";
 import { WizardNav } from "../components/WizardNav";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
@@ -25,10 +26,11 @@ import { useAnimationProduction } from "../hooks/useAnimationProduction";
 import {
   FLOW_VIEW,
   VIEW_ANIMATION_PRODUCTION,
+  animationFixOf,
   assetProductionRoute,
-  comingRoute,
   readOnlyReason,
   screenRoute,
+  shotReviewRoute,
 } from "../utils/flow";
 import { revealElement } from "../utils/revealElement";
 
@@ -84,6 +86,11 @@ export function AnimationProductionStepPage() {
   const animation = useAnimationProduction(projectId);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
   const [editing, setEditing] = useState<AnimationProductionState["shots"][number] | null>(null);
+  const [search, setSearch] = useSearchParams();
+  const fix = animationFixOf(search);
+  /** The shot's AI dialog opens on the fix note once; closing it does not bring it back. */
+  const [fixOpened, setFixOpened] = useState(false);
+  const markFixOpened = useCallback(() => setFixOpened(true), []);
 
   const toggle = useCallback((i: number) => {
     setToggled((prev) => {
@@ -103,7 +110,8 @@ export function AnimationProductionStepPage() {
   /** A done block starts folded and an open one starts open; the Creator's click flips it. */
   const section = (i: number) => {
     const st = states[i] ?? "locked";
-    const open = st !== "done";
+    // The shot step 17 sent here must be on screen, so its block starts open.
+    const open = st !== "done" || (i === 2 && fix !== null);
     return {
       number: i + 1,
       state: st,
@@ -124,7 +132,7 @@ export function AnimationProductionStepPage() {
     if (!section(2).expanded) toggle(2);
     revealElement(`an-shot-${shotId}`, "center");
   };
-  const next = () => navigate(comingRoute(VIEW_ANIMATION_PRODUCTION + 1, projectId));
+  const next = () => navigate(shotReviewRoute(projectId));
   const rs = state?.render_settings;
 
   return (
@@ -165,6 +173,26 @@ export function AnimationProductionStepPage() {
         )}
         {state && (
           <div className={researchStyles.body}>
+            {fix && (
+              <div className={storyboardStyles.notice} role="status" data-testid="an-fix-request">
+                <strong>Từ bước 17: sửa {fix.shotId}.</strong>
+                {fix.note && <p className={styles.params}>{fix.note}</p>}
+                <p>
+                  {!state.shots.some((x) => x.shot_id === fix.shotId)
+                    ? `${fix.shotId} không có trong bản này.`
+                    : state.status === "locked"
+                      ? "Bước này đã chốt: bấm “Mở khoá để sửa” ở khối Chốt, rồi chạy lại shot với ghi chú trên."
+                      : "Hộp “Dựng lại” của shot được điền sẵn ghi chú này; render xong thì chốt lại để bước 17 thấy bản mới."}
+                </p>
+                <Button
+                  variant="ghost"
+                  onClick={() => setSearch({}, { replace: true })}
+                  data-testid="an-fix-dismiss"
+                >
+                  Bỏ ghi chú
+                </Button>
+              </div>
+            )}
             {animation.pollError && (
               <p className={researchStyles.error} role="alert" data-testid="an-poll-error">
                 Không đọc lại được trạng thái: {animation.pollError}
@@ -240,6 +268,9 @@ export function AnimationProductionStepPage() {
                     readOnly={readOnly}
                     onEdit={openEdit}
                     onOpenStep={openStep}
+                    fix={fix}
+                    fixOpened={fixOpened}
+                    onFixOpened={markFixOpened}
                   />
                 </StoryboardSection>
                 <StoryboardSection

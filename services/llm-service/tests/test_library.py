@@ -340,3 +340,11 @@ async def test_ai_channel_routes_read_and_change_the_defaults(client):
     assert body["default"] == "manual" and body["effective"]["visual_storyboard"] == "extension"
     bad = await client.put("/v1/settings/ai-channel", json={"channel": "fax"})
     assert bad.status_code == 400 and "fax" in bad.json()["error"]
+
+
+async def test_the_visual_shot_review_step_has_a_default_model_and_a_channel(lib):
+    assert "visual_shot_review" in (await lib.step_models())["step_models"]
+    await lib.set_step_model("visual_shot_review", "zai-org/glm-5.3-flash")
+    assert (await lib.step_models())["step_models"]["visual_shot_review"] == "zai-org/glm-5.3-flash"
+    await lib.set_step_channel("visual_shot_review", "manual")
+    assert (await lib.ai_channels())["effective"]["visual_shot_review"] == "manual"

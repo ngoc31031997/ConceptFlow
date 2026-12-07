@@ -244,3 +244,18 @@ func (c *Client) StepDefaultModel(ctx context.Context, step string) (string, err
 	}
 	return m, nil
 }
+
+// StepChannel returns the AI channel (api, extension or manual) step runs on.
+func (c *Client) StepChannel(ctx context.Context, step string) (string, error) {
+	var out struct {
+		Effective map[string]string `json:"effective"`
+	}
+	if err := c.libraryCall(ctx, http.MethodGet, "/v1/settings/ai-channel", nil, &out); err != nil {
+		return "", fmt.Errorf("lấy kênh AI từ llm-service: %w", err)
+	}
+	ch, ok := out.Effective[step]
+	if !ok {
+		return "", fmt.Errorf("%w: llm-service chưa có bước %q", application.ErrLLMFailed, step)
+	}
+	return ch, nil
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   animationFileSrc,
   animationShotGeneratePath,
@@ -10,6 +10,8 @@ import {
   type AnimationShot,
 } from "../../api/client";
 import type { AnimationProductionControls } from "../../hooks/useAnimationProduction";
+import type { AnimationFixRequest } from "../../utils/flow";
+import { revealElement } from "../../utils/revealElement";
 import { visualErrorText } from "../../hooks/useVisualConcept";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { isOpen, useAiRuns } from "../airun/AiRunsContext";
@@ -51,6 +53,11 @@ interface ShotsProps {
   onEdit: (shotId: string) => void;
   /** Opens the screen of a step of the flow. */
   onOpenStep: (step: number) => void;
+  /** The shot step 17 asked to fix, with its note. */
+  fix: AnimationFixRequest | null;
+  /** Whether that shot's dialog has already been opened on arrival. */
+  fixOpened: boolean;
+  onFixOpened: () => void;
 }
 
 /**
@@ -64,6 +71,9 @@ export function AnimationShotsBlock({
   readOnly,
   onEdit,
   onOpenStep,
+  fix,
+  fixOpened,
+  onFixOpened,
 }: ShotsProps) {
   const ai = useAiRuns();
   const queue = useShotRunQueue();
@@ -237,6 +247,9 @@ export function AnimationShotsBlock({
                 onPlay={() => setPlaying(s.shot_id)}
                 onEdit={() => onEdit(s.shot_id)}
                 onOpenStep={onOpenStep}
+                fixNote={fix?.shotId === s.shot_id ? fix.note : null}
+                fixOpened={fixOpened}
+                onFixOpened={onFixOpened}
               />
             ))}
           </tbody>
@@ -312,6 +325,10 @@ interface ShotRowProps {
   onPlay: () => void;
   onEdit: () => void;
   onOpenStep: (step: number) => void;
+  /** The note step 17 sent for this shot; null for every other shot. */
+  fixNote: string | null;
+  fixOpened: boolean;
+  onFixOpened: () => void;
 }
 
 /** One shot: its last frame, version, status, assets, errors, actions and its AI run dialog. */
@@ -326,6 +343,9 @@ function ShotRow({
   onPlay,
   onEdit,
   onOpenStep,
+  fixNote,
+  fixOpened,
+  onFixOpened,
 }: ShotRowProps) {
   const queue = useShotRunQueue();
   const [aiOpen, setAiOpen] = useState(false);
@@ -341,6 +361,17 @@ function ShotRow({
   const stale = (shot.checks ?? []).some((c) => c.code === "AN-TIMELINE-STALE");
   const written = hasTimeline(shot);
   const error = animation.errorFor(`render:${id}`) ?? animation.errorFor(`confirm:${id}`);
+  const arriving = fixNote !== null && !fixOpened;
+  const canOpenFix = draft && !blocked && fillable(shot);
+
+  // Arriving from step 17 shows the shot and, when it can run, its dialog with the note filled in.
+  useEffect(() => {
+    if (!arriving) return;
+    revealElement(testId, "center");
+    if (!canOpenFix) return;
+    setAiOpen(true);
+    onFixOpened();
+  }, [arriving, canOpenFix, testId, onFixOpened]);
 
   return (
     <tr
@@ -478,6 +509,7 @@ function ShotRow({
           onSettled={queued ? queue.settled : undefined}
           title={written ? `Dựng lại ${id}` : `Tạo timeline ${id}`}
           runPath={runPath}
+          initialNote={queued ? "" : (fixNote ?? "")}
           describe={(note) =>
             describeAiRequest((external) =>
               generateAnimationShot(projectId, id, note, { external }),

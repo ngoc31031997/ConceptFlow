@@ -4,6 +4,7 @@ import { getBeats, getProject, getResearch, getScript, getScriptLock, getStory, 
   getMotionSpec, getAnimaticReview,
   getAssetProduction,
   getAnimationProduction,
+  getShotReview,
   getStoryboard, getVisualConcept, getVisualPlan, getVisualSequence } from "../api/client";
 import { ProjectDraftContext } from "./ProjectDraftContext";
 import type { Project } from "../types";
@@ -63,6 +64,8 @@ export interface ProjectFlow {
   assetProductionLocked: boolean;
   /** A version of the animation production is locked. Only read once the asset production is locked; false before that. */
   animationLocked: boolean;
+  /** The newest locked shot review approves a shot. Only read once the animation production is locked; false before that. */
+  shotReviewApproved: boolean;
   /**
    * The server has answered for this project at least once, so a null
    * `project` means "not on the server yet" rather than "still asking".
@@ -72,7 +75,7 @@ export interface ProjectFlow {
 }
 
 const noFlow: ProjectFlow = {
-  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, animationLocked: false, loaded: true,
+  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, animationLocked: false, shotReviewApproved: false, loaded: true,
   refetch: () => {},
 };
 
@@ -97,6 +100,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
   const [animaticApproved, setAnimaticApproved] = useState(false);
   const [assetProductionLocked, setAssetProductionLocked] = useState(false);
   const [animationLocked, setAnimationLocked] = useState(false);
+  const [shotReviewApproved, setShotReviewApproved] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(() => {
@@ -121,6 +125,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         const animaticDone = motionDone ? await getAnimaticReview(projectId).then((v) => v.can_continue, () => false) : false;
         const productionDone = animaticDone ? await getAssetProduction(projectId).then((v) => v.locked_version > 0, () => false) : false;
         const animationDone = productionDone ? await getAnimationProduction(projectId).then((v) => v.locked_version > 0, () => false) : false;
+        const reviewDone = animationDone ? await getShotReview(projectId).then((v) => v.can_continue, () => false) : false;
         setProject(p);
         setResearchResolved(resolved);
         setStoryApproved(storyDone);
@@ -136,6 +141,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         setAnimaticApproved(animaticDone);
         setAssetProductionLocked(productionDone);
         setAnimationLocked(animationDone);
+        setShotReviewApproved(reviewDone);
       })
       .catch(() => setProject(null)) // no such project on the server yet
       .finally(() => setLoaded(true));
@@ -157,6 +163,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     setAnimaticApproved(false);
     setAssetProductionLocked(false);
     setAnimationLocked(false);
+    setShotReviewApproved(false);
     setLoaded(!projectId);
     load();
     if (!projectId) return;
@@ -185,6 +192,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     animaticApproved,
     assetProductionLocked,
     animationLocked,
+    shotReviewApproved,
     loaded,
     refetch: load,
   };

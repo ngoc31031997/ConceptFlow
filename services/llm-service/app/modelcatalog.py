@@ -33,11 +33,11 @@ CATALOG: tuple[ModelOption, ...] = (
 #: own model choices in authoring-service, the publish step, the drawings of the
 #: illustration library, which belong to no video, and visual-service's steps
 #: (visual concept, visual plan, visual sequence, visual storyboard, motion design,
-#: animatic review, animation production).
+#: animatic review, animation production, shot review).
 STEPS: tuple[str, ...] = (
     "brief", "research", "story_frame", "beat_sheet", "story", "storyboard", "code", "publish", "illustrations",
     "visual_concept", "visual_plan", "visual_sequence", "visual_storyboard", "visual_motion",
-    "visual_animatic", "visual_animation",
+    "visual_animatic", "visual_animation", "visual_shot_review",
 )
 
 

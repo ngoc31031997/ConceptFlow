@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+
+	"visual/internal/domain"
 )
 
 // Config is visual-service's runtime configuration.
@@ -27,6 +29,11 @@ type Config struct {
 	RunCancelWaitSeconds int
 	// OrchestratorURL is where an animatic build is handed over to be relayed to video-assembly.
 	OrchestratorURL string
+	// ShotMeasure are the limits of the shot measurement rules of step 17
+	// (SHOT_REVIEW_TIMING_TOLERANCE_FRAMES, SHOT_REVIEW_BLACK_MIN_SECONDS,
+	// SHOT_REVIEW_FREEZE_MIN_SECONDS, SHOT_REVIEW_READ_MIN_SECONDS,
+	// SHOT_REVIEW_READ_WORDS_PER_SECOND); unset ones keep the proposed defaults.
+	ShotMeasure domain.MeasureThresholds
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -70,6 +77,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	shotMeasure, err := shotMeasureThresholds()
+	if err != nil {
+		return nil, err
+	}
 	httpPort := os.Getenv("HTTP_PORT")
 	if httpPort == "" {
 		httpPort = "8000"
@@ -78,8 +89,35 @@ func Load() (*Config, error) {
 		DatabaseURL: databaseURL, DatabaseMaxConns: int32(maxConns), HTTPPort: httpPort,
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
 		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
-		OrchestratorURL: orchestratorURL,
+		OrchestratorURL: orchestratorURL, ShotMeasure: shotMeasure,
 	}, nil
+}
+
+// shotMeasureThresholds reads the limits of the shot measurement rules over
+// their defaults.
+func shotMeasureThresholds() (domain.MeasureThresholds, error) {
+	t := domain.DefaultMeasureThresholds()
+	for _, f := range []struct {
+		key    string
+		target *float64
+	}{
+		{"SHOT_REVIEW_TIMING_TOLERANCE_FRAMES", &t.TimingToleranceFrames},
+		{"SHOT_REVIEW_BLACK_MIN_SECONDS", &t.BlackMinSeconds},
+		{"SHOT_REVIEW_FREEZE_MIN_SECONDS", &t.FreezeMinSeconds},
+		{"SHOT_REVIEW_READ_MIN_SECONDS", &t.ReadMinSeconds},
+		{"SHOT_REVIEW_READ_WORDS_PER_SECOND", &t.ReadWordsPerSecond},
+	} {
+		v := os.Getenv(f.key)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(n > 0) {
+			return t, fmt.Errorf("%s must be a positive number, got %q", f.key, v)
+		}
+		*f.target = n
+	}
+	return t, t.Validate()
 }
 
 func intEnvOrDefault(key string, def int) (int, error) {

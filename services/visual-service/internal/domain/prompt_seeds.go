@@ -38,7 +38,7 @@ const PromptRoleReferenceYouTube = "reference_style_youtube"
 const ReferenceYouTubeName = "Đọc link YouTube thành mô tả tham chiếu"
 
 // SystemPrompts lists the shipped prompts: the writers of step 8 in part order,
-// its reviewer, the reference-library prompt, then those of steps 9 to 16.
+// its reviewer, the reference-library prompt, then those of steps 9 to 17.
 func SystemPrompts() []SystemPrompt {
 	out := make([]SystemPrompt, 0, len(ConceptUnits)+10)
 	for _, u := range ConceptUnits {
@@ -52,7 +52,8 @@ func SystemPrompts() []SystemPrompt {
 	out = append(out, assetManifestPrompts()...)
 	out = append(out, motionPrompts()...)
 	out = append(out, animaticPrompts()...)
-	return append(out, animationPrompts()...)
+	out = append(out, animationPrompts()...)
+	return append(out, shotReviewPrompts()...)
 }
 
 const conceptRole = `Bạn là ĐẠO DIỄN HÌNH ẢNH của một kênh video phổ biến kiến thức. Ở bước này bạn đặt NGÔN NGỮ HÌNH ẢNH chung cho cả video: video trông như thế nào và người xem tiếp nhận thông tin qua hình ra sao. Bạn không chọn shot, không làm storyboard, không vẽ tài nguyên. Bộ quy tắc gồm tám phần; lượt này bạn chỉ viết MỘT phần.`

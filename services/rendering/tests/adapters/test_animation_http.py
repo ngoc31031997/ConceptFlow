@@ -8,6 +8,8 @@ import httpx
 from fastapi import FastAPI
 
 from adapters.http.animation import create_animation_router
+from adapters.storage.shot_video_probe import ShotVideoProbe
+from application.shot_measure import ShotMeasure
 from application.shot_timeline import ShotTimelineCheck
 from tests.shot_timeline_fakes import PROJECT, FakeBuilder, FakeFiles, FakeRecords, body, track
 
@@ -17,7 +19,7 @@ URL = f"/internal/v1/projects/{PROJECT}/animation/timeline-check"
 def client(builder: FakeBuilder | None = None) -> httpx.AsyncClient:
     check = ShotTimelineCheck(FakeRecords(), FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
     app = FastAPI()
-    app.include_router(create_animation_router(check))
+    app.include_router(create_animation_router(check, ShotMeasure(ShotVideoProbe())))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rendering")
 
 

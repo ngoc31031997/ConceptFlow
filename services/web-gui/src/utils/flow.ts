@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -118,7 +118,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], screen: "animatic", output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
   { n: 15, phase: 2, label: "Sản xuất hình", server: [], screen: "asset-production", output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
   { n: 16, phase: 2, label: "Sản xuất animation", server: [], screen: "animation-production", output: "animation-production.json", note: "Từng shot: AI điền tham số timeline, bộ dựng Remotion ghép cảnh và render" },
-  { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
+  { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], screen: "shot-review", output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
   { n: 19, phase: 3, label: "Âm thanh & mix", server: [], output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
   { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
@@ -227,6 +227,8 @@ export interface ScreenStanding {
   assetProductionLocked: boolean;
   /** A version of the animation production is locked. */
   animationLocked: boolean;
+  /** The newest locked version of the shot review approves at least one shot. */
+  shotReviewApproved: boolean;
 }
 
 /**
@@ -278,6 +280,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "animation-production":
       if (!standing.assetProductionLocked) return "pending";
       return standing.animationLocked ? "done" : "waiting";
+    case "shot-review":
+      if (!standing.animationLocked) return "pending";
+      return standing.shotReviewApproved ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -350,6 +355,38 @@ export const VIEW_ANIMATION_PRODUCTION = 16;
 /** The screen of the animation production step. */
 export function animationProductionRoute(projectId: string): string {
   return `/projects/${projectId}/animation-production`;
+}
+
+/** The number, in the 21-step flow, of the shot review step. */
+export const VIEW_SHOT_REVIEW = 17;
+
+/** The screen of the shot review step. */
+export function shotReviewRoute(projectId: string): string {
+  return `/projects/${projectId}/shot-review`;
+}
+
+/** The query parameters step 17 sends to step 16: the shot to fix and the note for it. */
+export const ANIMATION_FIX_SHOT_PARAM = "shot";
+export const ANIMATION_FIX_NOTE_PARAM = "fix_note";
+
+/** What step 17 asks of step 16: fix one shot, following a note. */
+export interface AnimationFixRequest {
+  shotId: string;
+  note: string;
+}
+
+/** The screen of step 16 opened on one shot, with the note that prefills its AI run. */
+export function animationFixRoute(projectId: string, shotId: string, note: string): string {
+  const q = new URLSearchParams({ [ANIMATION_FIX_SHOT_PARAM]: shotId });
+  if (note.trim() !== "") q.set(ANIMATION_FIX_NOTE_PARAM, note.trim());
+  return `${animationProductionRoute(projectId)}?${q.toString()}`;
+}
+
+/** The fix request in the URL of step 16; null when there is none. */
+export function animationFixOf(params: URLSearchParams): AnimationFixRequest | null {
+  const shotId = params.get(ANIMATION_FIX_SHOT_PARAM);
+  if (!shotId) return null;
+  return { shotId, note: params.get(ANIMATION_FIX_NOTE_PARAM) ?? "" };
 }
 
 /** The screen of the asset design step. */

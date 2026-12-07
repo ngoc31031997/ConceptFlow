@@ -44,7 +44,8 @@ describe("FlowMapPage", () => {
     expect(screen.getByTestId("flow-map-step-2")).toHaveTextContent("◆ bạn duyệt");
     expect(screen.getByTestId("flow-map-step-16")).not.toHaveTextContent("◆");
     expect(screen.getByTestId("flow-map-step-17")).toHaveTextContent("◆ bạn duyệt");
-    for (let step = 17; step <= 21; step += 1) expect(screen.getByTestId(`flow-map-step-${step}`)).toHaveTextContent("sắp có");
+    for (let step = 18; step <= 21; step += 1) expect(screen.getByTestId(`flow-map-step-${step}`)).toHaveTextContent("sắp có");
+    expect(screen.getByTestId("flow-map-step-17")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-16")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-15")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-14")).not.toHaveTextContent("sắp có");
@@ -63,8 +64,8 @@ describe("FlowMapPage", () => {
 
   it("opens the not-developed page of a step that is not built", () => {
     renderMap();
-    fireEvent.click(screen.getByTestId("flow-map-step-17"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/17");
+    fireEvent.click(screen.getByTestId("flow-map-step-18"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/18");
   });
 
   it("opens the research screen of the video last worked on, and only when there is one", async () => {
@@ -100,8 +101,8 @@ describe("FlowMapPage", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/create/preview/4");
     cleanup();
     renderMap();
-    fireEvent.click(screen.getByTestId("flow-map-step-17"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/17");
+    fireEvent.click(screen.getByTestId("flow-map-step-18"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/18");
   });
 
   it("is in the main menu with how many steps it shows", () => {

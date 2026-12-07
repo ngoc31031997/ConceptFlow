@@ -6152,3 +6152,264 @@ export function animationDocumentUrl(
 export function animationFileSrc(path: string): string {
   return `${GATEWAY_URL}${path}`;
 }
+
+// --- Step 17 "Review shot & sửa" (docs/contracts/shot-review-v1.md) ----------------
+
+export type ShotDecision = "pending" | "approve" | "revise" | "blocked";
+export type ShotIssueSeverity = "critical" | "major" | "minor";
+export type ShotIssueStatus = "open" | "fixing" | "closed";
+
+/** One input box of step 17. */
+export interface ShotReviewInputView {
+  input: "animation_production" | "motion_spec" | "storyboard" | "visual_concept";
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+/** What was measured on a shot's mp4. */
+export interface ShotMeasure {
+  render_version: number;
+  measured_at: string;
+  duration_seconds: number;
+  fps: number;
+  width: number;
+  height: number;
+  has_video: boolean;
+  has_audio: boolean;
+  black_segments: { start: number; end: number }[] | null;
+  freeze_segments: { start: number; end: number }[] | null;
+}
+
+export interface ShotReviewIssueEvent {
+  at: string;
+  event: string;
+  by: string;
+  render_version: number;
+  note: string;
+}
+
+export interface ShotReviewIssue {
+  issue_id: string;
+  shot_id: string;
+  severity: ShotIssueSeverity;
+  issue: string;
+  action: string;
+  status: ShotIssueStatus;
+  source: "creator" | "machine" | "ai";
+  /** The measuring rule of a machine issue; "" otherwise. */
+  rule: string;
+  fix_note: string;
+  render_version: number;
+  created_at: string;
+  closed_at: string | null;
+  history: ShotReviewIssueEvent[] | null;
+}
+
+/** One shot card of step 17. */
+export interface ShotReviewShot {
+  shot_id: string;
+  render_path: string;
+  render_version: number;
+  decision: ShotDecision;
+  reviewed_render_version: number | null;
+  note: string;
+  decided_at: string | null;
+  measure: ShotMeasure | null;
+  measure_error: string;
+  duration_seconds: number;
+  is_static: boolean;
+  video_url: string;
+  preview_url: string;
+  newer_render_version: number | null;
+  open_issue_ids: string[] | null;
+  can_approve: boolean;
+}
+
+export interface ShotReviewApprovalSummary {
+  approved_shots: string[] | null;
+  decision_counts: Record<ShotDecision, number>;
+  open_issue_counts: Record<ShotIssueSeverity, number>;
+  approved_by: string | null;
+  approved_at: string | null;
+  note: string;
+}
+
+export interface ShotReviewCheck {
+  code: string;
+  level: "error" | "pending" | "warning";
+  shot_id: string;
+  issue_id: string;
+  text: string;
+}
+
+/** The screen of step 17. */
+export interface ShotReviewState {
+  inputs: ShotReviewInputView[];
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  document: { issues: ShotReviewIssue[] | null; approval_summary: ShotReviewApprovalSummary | null } | null;
+  shots: ShotReviewShot[];
+  checks: ShotReviewCheck[];
+  error_count: number;
+  pending_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  can_continue: boolean;
+  review_running: string[];
+  locked_version: number;
+  locked_at: string | null;
+  versions: { version: number; note: string; locked_at: string | null; approved_count: number }[];
+  model: string;
+  default_model: string;
+  models: { id: string; label: string; local: boolean }[];
+  channel: AiChannel | "";
+}
+
+/** What the Creator writes of an issue. */
+export interface ShotIssueFields {
+  shot_id: string;
+  severity: ShotIssueSeverity;
+  issue: string;
+  action: string;
+}
+
+/** What applying a shot's AI review would add. */
+export interface ShotReviewPreview {
+  shot_id: string;
+  render_version: number;
+  issues: ShotIssueFields[] | null;
+  revision: number;
+}
+
+/** Where the Creator goes to fix a shot, with the note to carry. */
+export interface ShotReviewFixResult {
+  state: ShotReviewState;
+  fix: { step: number; shot_id: string; note: string };
+}
+
+const shotReviewPath = (projectId: string) => `/v1/projects/${projectId}/shot-review`;
+
+const reviewShotPath = (projectId: string, shotId: string) =>
+  `${shotReviewPath(projectId)}/shots/${encodeURIComponent(shotId)}`;
+
+const reviewIssuePath = (projectId: string, issueId: string) =>
+  `${shotReviewPath(projectId)}/issues/${encodeURIComponent(issueId)}`;
+
+function sendShotReview<T = ShotReviewState>(
+  path: string,
+  method: string,
+  body: object = {},
+  call?: AiCall,
+): Promise<T> {
+  const init = operationInit(call);
+  return apiFetch<T>(path, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 17. */
+export function getShotReview(projectId: string): Promise<ShotReviewState> {
+  return apiFetch<ShotReviewState>(shotReviewPath(projectId));
+}
+
+/** Pins the newest locked animation production and measures new renders; creates draft v1 if there is none. */
+export function refreshShotReviewInputs(projectId: string): Promise<ShotReviewState> {
+  return sendShotReview(`${shotReviewPath(projectId)}/inputs/refresh`, "POST");
+}
+
+/** Sets the model of step 17 for this video; "" is the step default. */
+export function setShotReviewModel(projectId: string, model: string): Promise<ShotReviewState> {
+  return sendShotReview(`${shotReviewPath(projectId)}/model`, "PUT", { model });
+}
+
+/** The path of a shot's AI request, which is also the key of its AI run. */
+export function shotReviewAiPath(projectId: string, shotId: string): string {
+  return `${reviewShotPath(projectId, shotId)}/review`;
+}
+
+/** Has the AI propose issues of one shot; an AI run replays this request and previews it. */
+export function reviewShotWithAi(projectId: string, shotId: string, note: string, call?: AiCall): Promise<ShotReviewState> {
+  return sendShotReview(shotReviewAiPath(projectId, shotId), "POST", { note }, call);
+}
+
+export function setShotDecision(
+  projectId: string,
+  shotId: string,
+  decision: ShotDecision,
+  note: string,
+  revision: number,
+): Promise<ShotReviewState> {
+  return sendShotReview(`${reviewShotPath(projectId, shotId)}/decision`, "PUT", { decision, note, revision });
+}
+
+/** Measures a shot's mp4 again. */
+export function measureShot(projectId: string, shotId: string, revision: number): Promise<ShotReviewState> {
+  return sendShotReview(`${reviewShotPath(projectId, shotId)}/measure`, "POST", { revision });
+}
+
+/** Marks issues as being fixed at step 16. */
+export function requestShotFix(
+  projectId: string,
+  shotId: string,
+  issueIds: string[],
+  note: string,
+  revision: number,
+): Promise<ShotReviewFixResult> {
+  return sendShotReview<ShotReviewFixResult>(`${reviewShotPath(projectId, shotId)}/fix`, "POST", {
+    issue_ids: issueIds,
+    note,
+    revision,
+  });
+}
+
+export function addShotIssue(projectId: string, fields: ShotIssueFields, revision: number): Promise<ShotReviewState> {
+  return sendShotReview(`${shotReviewPath(projectId)}/issues`, "POST", { ...fields, revision });
+}
+
+export function editShotIssue(
+  projectId: string,
+  issueId: string,
+  fields: Partial<ShotIssueFields>,
+  revision: number,
+): Promise<ShotReviewState> {
+  return sendShotReview(reviewIssuePath(projectId, issueId), "PUT", { ...fields, revision });
+}
+
+export function closeShotIssue(projectId: string, issueId: string, note: string, revision: number): Promise<ShotReviewState> {
+  return sendShotReview(`${reviewIssuePath(projectId, issueId)}/close`, "POST", { note, revision });
+}
+
+export function reopenShotIssue(projectId: string, issueId: string, note: string, revision: number): Promise<ShotReviewState> {
+  return sendShotReview(`${reviewIssuePath(projectId, issueId)}/reopen`, "POST", { note, revision });
+}
+
+export function deleteShotIssue(projectId: string, issueId: string, revision: number): Promise<ShotReviewState> {
+  return sendShotReview(reviewIssuePath(projectId, issueId), "DELETE", { revision });
+}
+
+export function lockShotReview(projectId: string, note: string): Promise<ShotReviewState> {
+  return sendShotReview(`${shotReviewPath(projectId)}/lock`, "POST", { note });
+}
+
+export function unlockShotReview(projectId: string): Promise<ShotReviewState> {
+  return sendShotReview(`${shotReviewPath(projectId)}/unlock`, "POST");
+}
+
+/** The download URL of a file of step 17: the draft's, or the latest locked one's. */
+export function shotReviewDocumentUrl(
+  projectId: string,
+  file: "shot-review.json" | "shot-review-log.csv",
+  draft: boolean,
+): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
+}

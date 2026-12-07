@@ -90,7 +90,7 @@ describe("StepRail — second-layer vertical menu", () => {
   it("shows the steps the app does not have yet as “sắp có”, and opens a page saying so", async () => {
     renderRail(rendering);
     await waitForStepRail();
-    for (const step of [17, 18, 19, 20, 21]) {
+    for (const step of [18, 19, 20, 21]) {
       const item = screen.getByTestId(`rail-step-${step}`);
       expect(item).toHaveAttribute("data-status", "coming");
       expect(item).toHaveTextContent("sắp có");
@@ -102,8 +102,8 @@ describe("StepRail — second-layer vertical menu", () => {
     renderRailWithRoutes(rendering);
     await waitFor(() => expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-status", "done"));
 
-    fireEvent.click(screen.getByTestId("rail-step-17"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/17");
+    fireEvent.click(screen.getByTestId("rail-step-18"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/18");
   });
 
   it("opens the research screen from the step menu and shows where the project stands on it", async () => {
@@ -158,17 +158,17 @@ describe("StepRail — second-layer vertical menu", () => {
     await waitFor(() => expect(screen.getByTestId("rail-phase-count-2")).toHaveTextContent("7/7"));
     expect(screen.getByTestId("rail-phase-count-1")).toHaveTextContent("7/7");
     expect(screen.getByTestId("rail-phase-count-2")).toHaveTextContent("7/7");
-    expect(screen.getByTestId("rail-phase-count-3")).toHaveTextContent("2/4");
+    expect(screen.getByTestId("rail-phase-count-3")).toHaveTextContent("3/4");
     expect(screen.getByTestId("rail-phase-count-4")).toHaveTextContent("0/3");
-    expect(screen.getByTestId("step-rail-meta")).toHaveTextContent("16/21 bước xong");
+    expect(screen.getByTestId("step-rail-meta")).toHaveTextContent("17/21 bước xong");
   });
 
   it("marks the built steps where the Creator approves with ◆", async () => {
     renderRail(rendering);
     await waitForStepRail();
-    for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14]) expect(screen.getByTestId(`rail-gate-${step}`)).toHaveTextContent("◆");
+    for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 17]) expect(screen.getByTestId(`rail-gate-${step}`)).toHaveTextContent("◆");
     // A step not built yet carries "sắp có" instead of the approval mark.
-    for (const step of [17, 20, 21]) expect(screen.queryByTestId(`rail-gate-${step}`)).not.toBeInTheDocument();
+    for (const step of [20, 21]) expect(screen.queryByTestId(`rail-gate-${step}`)).not.toBeInTheDocument();
   });
 
   it("opens a built step only once the project has reached it", async () => {

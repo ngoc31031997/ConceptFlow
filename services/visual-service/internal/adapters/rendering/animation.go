@@ -8,12 +8,52 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"visual/internal/application"
 	"visual/internal/domain"
 )
 
-var _ application.AnimationRenderingPort = (*Client)(nil)
+var (
+	_ application.AnimationRenderingPort  = (*Client)(nil)
+	_ application.ShotReviewRenderingPort = (*Client)(nil)
+)
+
+// MeasureShot posts {video_path} to
+// POST /internal/v1/projects/{id}/animation/measure: rendering measures the
+// mp4 with ffprobe and ffmpeg (blackdetect, freezedetect) and answers raw
+// numbers, writing nothing. Any answer but a readable 200 wraps
+// application.ErrShotMeasureFailed with rendering's status and reason: 400 a
+// path outside the project's animation folder, 404 no such file, 422 a file
+// ffprobe cannot read, 503 ffmpeg does not run.
+func (c *Client) MeasureShot(ctx context.Context, projectID, videoPath string) (domain.ShotMeasurement, error) {
+	fail := func(format string, args ...any) (domain.ShotMeasurement, error) {
+		return domain.ShotMeasurement{}, fmt.Errorf("%w: %s", application.ErrShotMeasureFailed, fmt.Sprintf(format, args...))
+	}
+	status, raw, err := c.send(ctx, http.MethodPost, "/internal/v1/projects/"+url.PathEscape(projectID)+"/animation/measure",
+		map[string]string{"video_path": videoPath})
+	if err != nil {
+		// send words a lost call as a failure of the font list; keep only its cause.
+		return fail("%s", strings.TrimPrefix(err.Error(), application.ErrRenderingFailed.Error()+": "))
+	}
+	if status != http.StatusOK {
+		return fail("%v", refusal(status, raw))
+	}
+	var out domain.ShotMeasurement
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fail("câu trả lời không đọc được: %v", err)
+	}
+	if out.DurationSeconds < 0 || out.Width < 0 || out.Height < 0 || out.FPS < 0 {
+		return fail("câu trả lời có số âm")
+	}
+	if out.BlackSegments == nil {
+		out.BlackSegments = []domain.TimeSegment{}
+	}
+	if out.FreezeSegments == nil {
+		out.FreezeSegments = []domain.TimeSegment{}
+	}
+	return out, nil
+}
 
 // ShotTimelineCheck posts a shot's scene to
 // POST /internal/v1/projects/{id}/animation/timeline-check: rendering's shot

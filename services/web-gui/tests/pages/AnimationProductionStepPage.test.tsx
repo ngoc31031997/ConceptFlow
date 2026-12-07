@@ -150,10 +150,10 @@ const PROJECT = {
   run_state: "idle",
 } as unknown as Project;
 
-function renderPage() {
+function renderPage(url = "/projects/p1/animation-production") {
   return render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={["/projects/p1/animation-production"]}>
+      <MemoryRouter initialEntries={[url]}>
         <ProjectDraftProvider>
           <ProjectFlowProvider>
             <Routes>
@@ -192,6 +192,13 @@ afterEach(() => {
 });
 
 describe("AnimationProductionStepPage", () => {
+  it("opens the shot step 17 sent with its note filled in", async () => {
+    renderPage("/projects/p1/animation-production?shot=SH-001&fix_note=SR-001%3A+nhanh");
+    expect((await screen.findByTestId("an-fix-request")).textContent).toContain("SR-001: nhanh");
+    const note = await screen.findByTestId("an-shot-SH-001-ai-dialog-note");
+    expect((note as HTMLTextAreaElement).value).toBe("SR-001: nhanh");
+  });
+
   it("says it cannot run and opens the step that is missing", async () => {
     current = screenState({
       status: "empty",
@@ -407,7 +414,7 @@ describe("AnimationProductionStepPage", () => {
     expect(screen.getByTestId("an-unlock")).toBeInTheDocument();
     expect(screen.getByTestId("an-section-shots")).toHaveAttribute("data-state", "done");
     fireEvent.click(screen.getByTestId("an-lock-next"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/17");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/shot-review");
   });
 
   it("shows why the screen could not be loaded", async () => {

@@ -31,6 +31,7 @@ const CHANNEL_STEPS: { step: string; label: string }[] = [
   { step: "visual_storyboard", label: "Bước 11 · Storyboard" },
   { step: "visual_motion", label: "Bước 13 · Thiết kế chuyển động" },
   { step: "visual_animation", label: "Bước 16 · Sản xuất animation" },
+  { step: "visual_shot_review", label: "Bước 17 · Review shot & sửa" },
 ];
 
 function errorText(err: unknown): string {
