@@ -17,6 +17,13 @@
  *       "on_screen_text": [{text, min_px, target: asset_id of a placement, style: sign|print|callout}],
  *       "text_color", "output": path}   (1280x720 storyboard frame)
  *   <- {"id", "ok": true, "path": output}
+ *   -> {"id", "op": "shot", "kit", "materials", "background", "placements": [{asset_id, code, name, position,
+ *       tier, angle?, state?, source}], "camera_view", "on_screen_text", "text_color", "tracks",
+ *       "width", "height", "fps", "frames", "frame", "output": path}   (one frame of a shot, see ShotScene)
+ *   <- {"id", "ok": true, "path": output}
+ *   -> {"id", "op": "shot_video", ...as "shot" without "frame", "output": mp4 path, "poster": png path}
+ *       (the whole shot as an h264 mp4 without audio, and its last frame as a png)
+ *   <- {"id", "ok": true, "path": output}
  *   <- {"id", "ok": false, "error": "..."}
  *
  * Every request carries `kit` and `materials` (the material table rendering
@@ -90,8 +97,47 @@ async function handleFrame(req) {
   return {id: req.id, ok: true, path: req.output};
 }
 
+/**
+ * One frame of a shot built by the shot builder (`shot` composition) at `width`x`height`, `fps`, `frames`
+ * long, written to `req.output`. Placements and backdrop carry their locked TSX as `code`.
+ */
+async function shotProps(req) {
+  requireDrawingProps(req);
+  const placements = [];
+  for (const pl of req.placements ?? []) {
+    placements.push({asset_id: pl.asset_id, name: pl.name, position: pl.position, tier: pl.tier, source: pl.source,
+      ...(pl.angle ? {angle: pl.angle} : {}), ...(pl.state ? {state: pl.state} : {}), js: await compile(pl.code, pl.name)});
+  }
+  const bd = req.background?.backdrop;
+  const background = {color: req.background?.color ?? '#FFFFFF',
+    backdrop: bd ? {js: await compile(bd.code, bd.name), name: bd.name, props: bd.props ?? {}} : null};
+  const inputProps = {kit: req.kit, materials: req.materials, background, placements, camera_view: req.camera_view,
+    on_screen_text: req.on_screen_text ?? [], text_color: req.text_color ?? '#FFFFFF', tracks: req.tracks ?? [],
+    width: req.width, height: req.height, fps: req.fps, frames: req.frames};
+  const composition = await selectComposition({serveUrl, id: 'shot', inputProps, puppeteerInstance: browser});
+  return {composition, inputProps};
+}
+
+async function handleShot(req) {
+  const {composition, inputProps} = await shotProps(req);
+  await renderStill({composition, serveUrl, inputProps, frame: req.frame, output: req.output, puppeteerInstance: browser});
+  return {id: req.id, ok: true, path: req.output};
+}
+
+/** The whole shot as an h264 mp4 at `req.output` (no audio), and its last frame as a png at `req.poster`. */
+async function handleShotVideo(req) {
+  const {composition, inputProps} = await shotProps(req);
+  await renderMedia({composition, serveUrl, inputProps, codec: 'h264', muted: true, outputLocation: req.output,
+    puppeteerInstance: browser});
+  await renderStill({composition, serveUrl, inputProps, frame: composition.durationInFrames - 1, output: req.poster,
+    puppeteerInstance: browser});
+  return {id: req.id, ok: true, path: req.output};
+}
+
 async function handle(req) {
   if (req.op === 'frame') return handleFrame(req);
+  if (req.op === 'shot') return handleShot(req);
+  if (req.op === 'shot_video') return handleShotVideo(req);
   if (req.op === 'still') return handleStill(req);
   requireDrawingProps(req);
   let js = '';

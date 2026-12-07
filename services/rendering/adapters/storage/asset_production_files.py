@@ -51,6 +51,18 @@ class AssetProductionFiles:
         relative = f"{FOLDER}/v{version}"
         return [(a, f"{relative}/{a}.tsx", f"{relative}/{a}.png") for a, _, _ in items]
 
+    def read_code(self, project_id: str, file_path: str) -> str:
+        """Code tsx của một file đã chốt; `file_path` tuyệt đối dưới `/shared/{project_id}/asset-production/`.
+
+        Đường dẫn ra ngoài thư mục Sản xuất hình của dự án → ValueError; không có file → FileNotFoundError.
+        """
+        folder = self._folder(project_id)
+        relative = Path(file_path).relative_to(Path(SHARED_ROOT) / project_id / FOLDER)
+        path = (folder / relative).resolve()
+        if not path.is_relative_to(folder.resolve()) or path.suffix != ".tsx":
+            raise ValueError(f"file tài nguyên phải là .tsx dưới {FOLDER}/ của dự án: {file_path!r}")
+        return path.read_text(encoding="utf-8")
+
     def remove_project(self, project_id: str) -> None:
         """Xoá cả thư mục Sản xuất hình của dự án; không có thì không phải lỗi."""
         shutil.rmtree(self._folder(project_id), ignore_errors=True)

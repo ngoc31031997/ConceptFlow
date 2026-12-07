@@ -222,13 +222,21 @@ class RenderingCommandDispatcher:
     chung một queue vì các lệnh dựng hình cùng cần toolchain Remotion và cùng
     phải xếp hàng sau nhau — nhiều queue chỉ tạo ra khả năng chúng chạy song
     song và tranh nhau CPU của cùng một container.
+
+    `render_shot` (bước Sản xuất animation) đi cùng queue nhưng không thuộc saga của dự án: lệnh huỷ bước
+    saga không bỏ nó, cũng không chặn sự kiện kết quả của nó — một bản render bị bỏ im lặng sẽ treo ở
+    orchestrator tới hết hạn.
     """
+
+    #: Lệnh không thuộc saga của dự án, nên lệnh huỷ bước không chạm tới.
+    SAGA_FREE_COMMANDS = frozenset({"render_shot"})
 
     def __init__(
         self,
         validate: ValidateScriptCommandHandler,
         render: RenderScriptCommandHandler,
         purge_project_artifacts=None,
+        render_shot=None,
     ) -> None:
         self._handlers = {
             "validate_script": validate.handle,
@@ -236,6 +244,8 @@ class RenderingCommandDispatcher:
         }
         if purge_project_artifacts is not None:
             self._handlers["purge_project_artifacts"] = purge_project_artifacts.handle
+        if render_shot is not None:
+            self._handlers["render_shot"] = render_shot.handle
 
     async def handle(self, message: AckableMessage) -> None:
         try:
@@ -253,7 +263,8 @@ class RenderingCommandDispatcher:
 
         project_id = envelope.get("project_id", "")
         command_ts = envelope.get("timestamp")
-        if REGISTRY.is_cancelled(project_id, command_ts):
+        saga_free = command in self.SAGA_FREE_COMMANDS
+        if not saga_free and REGISTRY.is_cancelled(project_id, command_ts):
             # Creator cancelled this step while the command still waited in the
             # queue (or a retry has not been sent yet): do nothing, and do not
             # report — the Orchestrator already marked the step cancelled.
@@ -270,8 +281,11 @@ class RenderingCommandDispatcher:
             return
 
         try:
-            with REGISTRY.command(project_id, command_ts):
+            if saga_free:
                 await handler(message)
+            else:
+                with REGISTRY.command(project_id, command_ts):
+                    await handler(message)
         except Exception:
             # Lưới cuối. Handler đã tự lo payload sai (thành event *_failed),
             # nên tới đây chỉ còn lỗi hạ tầng — reject không requeue, và quan trọng

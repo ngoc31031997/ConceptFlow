@@ -104,15 +104,22 @@ func (r *ExternalAIRun) Preview() (json.RawMessage, bool) {
 	return *p, true
 }
 
+// previewWanted reports whether the flow under ctx stops at a preview, so a
+// flow can make what only the preview shows (an image) and skip it otherwise.
+func previewWanted(ctx context.Context) bool {
+	run := externalAIFrom(ctx)
+	return run != nil && (run.mode == ExternalAIPreview || run.mode == ExternalAICapture)
+}
+
 // stopForPreview is called by a flow right after the reply is read and checked
 // and before anything is stored. In preview or capture mode it keeps v as the
 // preview and stops the flow with ErrExternalAIPreviewReady; otherwise it does
 // nothing.
 func stopForPreview(ctx context.Context, v any) error {
-	run := externalAIFrom(ctx)
-	if run == nil || (run.mode != ExternalAIPreview && run.mode != ExternalAICapture) {
+	if !previewWanted(ctx) {
 		return nil
 	}
+	run := externalAIFrom(ctx)
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

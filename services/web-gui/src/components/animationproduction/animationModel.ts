@@ -1,0 +1,136 @@
+import type {
+  AnimationProductionState,
+  AnimationShot,
+  AnimationShotStatus,
+} from "../../api/client";
+import type { SectionState } from "../storyboard/StoryboardSection";
+
+/** How the screen names each status of a shot, and the chip colour it gets. */
+export const SHOT_STATUS: Record<
+  AnimationShotStatus,
+  { text: string; tone: "ok" | "bad" | "wait" | "run" }
+> = {
+  not_started: { text: "chưa có timeline", tone: "wait" },
+  timeline_ready: { text: "đã có timeline", tone: "wait" },
+  rendering: { text: "đang render", tone: "run" },
+  ready_for_review: { text: "đã render", tone: "ok" },
+  needs_fix: { text: "lỗi", tone: "bad" },
+};
+
+/** Why a batch render left a shot out. */
+export const SKIP_REASONS: Record<string, string> = {
+  timeline_incomplete: "timeline còn action chưa có tham số",
+  checks_failed: "còn lỗi máy kiểm chặn render",
+  build_running: "đang render",
+  draft_changed: "shot vừa được ghi ở nơi khác, thử lại",
+};
+
+/** Which shots the AI queue fills. */
+export type ShotScope = "unfinished" | "all" | "errors";
+
+/**
+ * The shots an AI run may fill. A static shot has no action to write parameters for, and a shot
+ * that renders takes no new timeline until it settles.
+ */
+export function fillable(shot: AnimationShot): boolean {
+  return !shot.is_static && shot.status !== "rendering";
+}
+
+/** The shot ids of a queue scope, in shot order. */
+export function shotsInScope(state: AnimationProductionState, scope: ShotScope): string[] {
+  return state.shots
+    .filter(fillable)
+    .filter((s) =>
+      scope === "all"
+        ? true
+        : scope === "errors"
+          ? s.status === "needs_fix"
+          : s.status !== "ready_for_review",
+    )
+    .map((s) => s.shot_id);
+}
+
+/** Whether every action of the shot has its parameters. */
+export function timelineComplete(shot: AnimationShot): boolean {
+  return shot.is_static || shot.timeline.tracks.every((t) => t.params !== null);
+}
+
+/** Whether any parameter of the shot has been written. */
+export function hasTimeline(shot: AnimationShot): boolean {
+  return (
+    shot.timeline.tracks.some((t) => t.params !== null) || shot.timeline.extra_placements.length > 0
+  );
+}
+
+/** The check codes that keep a shot from being sent to render. */
+const RENDER_BLOCKING = new Set([
+  "AN-TIMELINE-STALE",
+  "AN-UNSUPPORTED",
+  "AN-PLACEMENT",
+  "AN-POSITION-TAKEN",
+  "AN-OVERLAP",
+]);
+
+/** Whether the server would take the shot for render now: a complete timeline and nothing blocking. */
+export function canRender(shot: AnimationShot): boolean {
+  return (
+    shot.status !== "rendering" &&
+    timelineComplete(shot) &&
+    !(shot.checks ?? []).some((c) => RENDER_BLOCKING.has(c.code))
+  );
+}
+
+/** The shots with no up-to-date render that can be sent to render together. */
+export function renderable(state: AnimationProductionState): string[] {
+  return state.shots
+    .filter((s) => s.status !== "ready_for_review" && canRender(s))
+    .map((s) => s.shot_id);
+}
+
+/**
+ * The errors shown on a shot's row. A missing parameter or a shot not rendered yet is work left to
+ * do, which the status already says.
+ */
+export function shotErrors(shot: AnimationShot): string[] {
+  const checks = shot.checks ?? [];
+  const found = checks
+    .filter((c) => c.level === "error" && c.code !== "AN-PARAMS" && c.code !== "AN-NOT-RENDERED")
+    .map((c) => c.text);
+  if (shot.error && !checks.some((c) => c.code === "AN-RENDER-FAILED")) found.push(shot.error);
+  return found;
+}
+
+/** Whether the draft pins the newest inputs and the step may run: the AI and renders need both. */
+export function runBlocker(state: AnimationProductionState): string {
+  if (!state.can_run) return state.run_blocker;
+  if (state.inputs.some((i) => i.state === "stale"))
+    return "Input đã đổi: bấm “Dùng bản mới” ở khối Input trước";
+  return "";
+}
+
+/** Whether every input is locked at its newest version. */
+export function inputsFine(state: AnimationProductionState): boolean {
+  return state.inputs.every((i) => i.state === "locked");
+}
+
+/**
+ * Where each block stands: Inputs, Render settings, Shots, Checks, Lock. Once locked only the lock
+ * block opens itself; the checks open themselves while one fails.
+ */
+export function sectionStates(state: AnimationProductionState): SectionState[] {
+  const inputs: SectionState =
+    inputsFine(state) && state.can_run && state.status !== "empty" ? "done" : "current";
+  if (state.status === "locked") return [inputs, "done", "done", "done", "current"];
+  if (state.status === "empty") return ["current", "locked", "locked", "locked", "locked"];
+  return [inputs, "open", "current", state.error_count > 0 ? "current" : "done", "open"];
+}
+
+/** A date and time of the server, in the Creator's words. */
+export function when(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString("vi-VN") : "";
+}
+
+/** Seconds written the Vietnamese way ("7,6 s"). */
+export function seconds(value: number): string {
+  return `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} s`;
+}

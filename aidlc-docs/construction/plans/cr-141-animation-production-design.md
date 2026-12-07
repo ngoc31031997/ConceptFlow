@@ -48,7 +48,7 @@ Route `GET /v1/projects/{id}/documents/shot-status.csv` xuất đúng 5 cột c�
 | 2 | `motion-spec.json` | 13 | visual-service | cùng DB, **bản asset-production ghim** | shot, thời lượng, action |
 | 3 | `storyboard.json` | 11 | rendering | HTTP `GET /internal/v1/visual/{id}/storyboard?version=` **bản motion-spec ghim** | bố cục khung (vị trí, góc, trạng thái, `camera_view`, nhãn, nền) |
 | 4 | kit tham chiếu | — | visual-service | kit của dự án | gửi cho bộ dựng; ghim `kit_hash` |
-| 5 | cài đặt render | — | orchestrator | HTTP `GET /internal/v1/projects/{id}` (`render_quality`, `video_output_mode`) | `render_settings`, cổng 16:9 |
+| 5 | cài đặt render | — | orchestrator | HTTP `GET /internal/v1/projects/{id}` (khoá `RenderQuality`, `VideoOutputMode`, xem G3) | `render_settings`, cổng 16:9 |
 
 Bước 8–10 không là ô input riêng: màu nền và màu chữ của khung lấy từ đúng các bản mà storyboard ghim, như bước 11 dựng khung.
 
@@ -243,7 +243,7 @@ Giả định (T-code phải kiểm, sai thì báo lại trước khi làm tiế
 
 - **G1.** Bản chốt `storyboard.json` (rendering `storyboard_versions.document`) giữ đủ `composition` (chủ thể, vật chính, vị trí, góc, `camera_view`), `asset_refs`, `on_screen_text` và `source_versions` của bước 8–10, để visual-service dựng lại `FrameSpec` bằng `BuildFrameSpec`. Đã thấy `BuildFrameSpec` đọc các trường đó từ shot; chưa đọc lược đồ tài liệu chốt.
 - **G2.** Đường đọc storyboard của bước sau là `GET /internal/v1/visual/{id}/storyboard?version=` như contract bước 14–15 ghi; chưa đối chiếu với route thật của rendering (`/internal/v1/projects/{id}/storyboard/versions/{n}`).
-- **G3.** orchestrator `GET /internal/v1/projects/{id}` trả struct `Project` không có thẻ JSON, nên tên trường có thể là `RenderQuality`, `VideoOutputMode` (chữ hoa) chứ không phải snake_case. T6 kiểm; nếu cần thì thêm DTO ở orchestrator (một thay đổi nữa ở T8).
+- **G3.** orchestrator `GET /internal/v1/projects/{id}` trả struct `Project` không có thẻ JSON, nên tên trường có thể là `RenderQuality`, `VideoOutputMode` (chữ hoa) chứ không phải snake_case. **Đã kiểm ở T6:** đúng là `RenderQuality`, `VideoOutputMode` (`services/orchestrator/internal/domain/project.go`, `handleInternalGetProject` ghi thẳng struct); hai cột luôn có giá trị (`DEFAULT '1080p60'`, `DEFAULT 'long'`). visual-service đọc đúng hai khoá này, có test ghim khoá; không cần DTO ở orchestrator.
 - **G4.** Hạng (`hero`/`support`) của tài sản trong khung lấy được ở visual-service (dữ liệu tài sản bước 11/12) để gửi trong lệnh; nếu không, rendering tự đọc hạng từ `project_assets` như khi vẽ khung.
 - **G5.** File `.tsx` của bước 15 import đúng các module mà host cho phép (`MODULES` của `host.tsx`); rủi ro CR-140 §14 nêu, T4 kiểm trên file thật.
 - **G6.** `ANIMATION_BUILD_TIMEOUT` mặc định 30 phút và ngưỡng `AN-RENDER-DURATION` một khung hình là đề xuất, chưa đo.

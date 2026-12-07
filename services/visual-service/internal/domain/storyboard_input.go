@@ -210,13 +210,33 @@ type UnitInput struct {
 }
 
 // paletteHex returns the colour of palette token, or "".
-func (in StoryboardInput) paletteHex(token string) string {
-	for _, s := range in.Seq.Concept.ColorSystem.Palette {
+func paletteHex(cs ColorSystem, token string) string {
+	for _, s := range cs.Palette {
 		if s.Token == token {
 			return s.Hex
 		}
 	}
 	return ""
+}
+
+// FrameColors is how a frame of a unit in beat beatID is coloured by the
+// visual concept's colour system: the background is the palette colour of the
+// beat's journey step when it names one, else the concept's background; the
+// text is the palette colour of the contrast text token. journey is the beat's
+// step, nil when none. A colour the palette does not give is "".
+func FrameColors(cs ColorSystem, beatID string) (background, text string, journey *JourneyStep) {
+	background, text = cs.Background, paletteHex(cs, cs.Contrast.TextToken)
+	for i := range cs.Journey {
+		if contains(cs.Journey[i].BeatKeys, beatID) {
+			step := cs.Journey[i]
+			journey = &step
+			if hex := paletteHex(cs, step.BackgroundToken); hex != "" {
+				background = hex
+			}
+			break
+		}
+	}
+	return background, text, journey
 }
 
 // Unit returns the input of plan unit id; false when the plan has no such unit
@@ -231,24 +251,12 @@ func (in StoryboardInput) Unit(unitID string) (UnitInput, bool) {
 		return UnitInput{}, false
 	}
 	beat, _ := in.Seq.Beat(u.BeatID)
-	cs := in.Seq.Concept.ColorSystem
 	out := UnitInput{
 		Unit: u, Beat: beat, Item: item, Lines: in.unitLines(u.ScriptRefs),
 		Typography:       in.Seq.Concept.RepresentationRules.Typography,
 		CompositionRules: in.Seq.Concept.VisualLanguage.CompositionRules,
-		BackgroundColor:  cs.Background,
-		TextColor:        in.paletteHex(cs.Contrast.TextToken),
 	}
-	for i := range cs.Journey {
-		if contains(cs.Journey[i].BeatKeys, u.BeatID) {
-			step := cs.Journey[i]
-			out.Journey = &step
-			if hex := in.paletteHex(step.BackgroundToken); hex != "" {
-				out.BackgroundColor = hex
-			}
-			break
-		}
-	}
+	out.BackgroundColor, out.TextColor, out.Journey = FrameColors(in.Seq.Concept.ColorSystem, u.BeatID)
 	return out, true
 }
 

@@ -507,7 +507,7 @@ describe("AssetProductionStepPage", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("ap-lock-next"));
     await waitFor(() =>
-      expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/16"),
+      expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/animation-production"),
     );
   });
 

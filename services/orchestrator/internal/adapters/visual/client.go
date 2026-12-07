@@ -20,7 +20,7 @@ import (
 )
 
 // Client implements application.VisualCleanupPort, application.KitPort and
-// application.AnimaticVisualPort.
+// application.AnimaticVisualPort and application.ShotRenderVisualPort.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -96,6 +96,33 @@ func (c *Client) ProjectKit(ctx context.Context, projectID string) (map[string]i
 // would never succeed, so both return nil.
 func (c *Client) SaveAnimaticResult(ctx context.Context, projectID string, buildNo int, result application.AnimaticResult) error {
 	path := "/internal/v1/visual/" + url.PathEscape(projectID) + "/animatic/builds/" + strconv.Itoa(buildNo) + "/result"
+	body, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("visual-service POST %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("visual-service POST %s: status %d: %s", path, resp.StatusCode, msg)
+}
+
+// SaveShotRenderResult hands the outcome of shot build buildNo to
+// visual-service. A 409 means the build already has its outcome and a 404
+// that visual-service has no such build; neither has anything left to record,
+// and retrying would never succeed, so both return nil.
+func (c *Client) SaveShotRenderResult(ctx context.Context, projectID string, buildNo int, result application.ShotRenderResult) error {
+	path := "/internal/v1/visual/" + url.PathEscape(projectID) + "/animation/builds/" + strconv.Itoa(buildNo) + "/result"
 	body, err := json.Marshal(result)
 	if err != nil {
 		return err

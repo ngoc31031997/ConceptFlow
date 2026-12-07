@@ -1,0 +1,112 @@
+/* Step 16 "Sản xuất animation": the shot table, the preview of an AI run and the timeline dialog. */
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rowRunning td {
+  background: var(--run-soft);
+}
+
+.rowBad td {
+  background: var(--danger-soft);
+}
+
+.assets {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.errors {
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.thumb {
+  display: block;
+  width: 130px;
+  padding: 0;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.noThumb {
+  display: grid;
+  width: 130px;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  border: var(--border-w) dashed var(--border-color);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+.media {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.params {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings dt {
+  font-weight: 600;
+}
+
+.settings dd {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.download {
+  text-decoration: none;
+}

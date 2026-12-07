@@ -23,6 +23,7 @@
 import React from 'react';
 import {useCurrentFrame, useVideoConfig} from 'remotion';
 import {currentKit} from './kits';
+import {useFigureFrame} from './material';
 import skeletonTable from './skeletons.json';
 import {CYCLE_NAMES, MECHANISM_VIEWS, MOODS, PART_MOTIONS} from './vocabulary';
 
@@ -619,6 +620,68 @@ export function partTransform(
   return '';
 }
 
+// --- parts driven from outside the drawing --------------------------------------------------------
+
+/**
+ * How the shot builder poses one named `<Part>` at the current frame. Shifts are shares of the drawing's
+ * longer edge (x to the right, y down); `rotate` is degrees clockwise on screen; `scale`, `rotate` and the
+ * deform turn around the Part's own `pivot`. Deform: `stretch` > 0 makes the part taller and narrower
+ * (area kept), `skewX` > 0 moves its top edge to the right of its bottom edge, `skewY` > 0 lifts its right
+ * edge above its left edge.
+ */
+export interface PartPose {
+  dx: number;
+  dy: number;
+  rotate: number;
+  scale: number;
+  opacity: number;
+  stretch: number;
+  skewX: number;
+  skewY: number;
+}
+
+/** The pose a Part takes when nothing drives it: where the drawing put it. */
+export const REST_PART_POSE: PartPose = {dx: 0, dy: 0, rotate: 0, scale: 1, opacity: 1, stretch: 0, skewX: 0, skewY: 0};
+
+/**
+ * What drives Parts from outside a drawing. `pose` returns the pose of the Part `name`, or `null` for a
+ * Part the builder leaves alone (it keeps its own `motion`); `drawn` is told every driven Part that was
+ * drawn, so the builder can refuse a shot whose driven Part never appeared.
+ */
+export interface PartControl {
+  pose(name: string): PartPose | null;
+  drawn(name: string): void;
+}
+
+const PartControlContext = React.createContext<PartControl | null>(null);
+
+/**
+ * Drives the `<Part>`s of the drawings inside it. Without it every Part moves only by its own `motion`,
+ * exactly as the drawing declares; with it a driven Part drops its own `motion` for the whole shot.
+ */
+export function PartControlProvider({control, children}: {control: PartControl; children: React.ReactNode}) {
+  return <PartControlContext.Provider value={control}>{children}</PartControlContext.Provider>;
+}
+
+/**
+ * Linear part of a deform as an SVG/CSS matrix `[a, b, c, d]` (x' = a·x + c·y, y' = b·x + d·y): vertical
+ * stretch by `1 + stretch` with the width divided by the same factor, then the shears `skewX` (x' = x − k·y,
+ * so with y down the top edge moves right) and `skewY` (y' = y − k·x, so the right edge moves up).
+ */
+export function deformLinear(stretch: number, skewX: number, skewY: number): [number, number, number, number] {
+  const tall = 1 + stretch;
+  if (tall <= 0) throw new Error(`stretch ${stretch} flattens the shape to nothing`);
+  return [(1 + skewX * skewY) / tall, -skewY * tall, -skewX / tall, tall];
+}
+
+/** SVG transform of a driven Part around `pivot`, its shifts measured on a drawing whose longer edge is `long`. */
+export function partPoseTransform(pose: PartPose, pivot: P2, long: number): string {
+  const [a, b, c, d] = deformLinear(pose.stretch, pose.skewX, pose.skewY);
+  const s = pose.scale;
+  return `translate(${pose.dx * long} ${pose.dy * long}) translate(${pivot[0]} ${pivot[1]}) rotate(${pose.rotate}) `
+    + `matrix(${a * s} ${b * s} ${c * s} ${d * s} 0 0) translate(${-pivot[0]} ${-pivot[1]})`;
+}
+
 /**
  * A machine made of `<Part>`s. `view` shows it whole (`outside`), with the
  * parts marked `inside` revealed and the casing parts hidden (`cutaway`), or
@@ -635,7 +698,8 @@ export function Mechanism({view = 'outside', children}: {view?: MechanismView; c
  * around `pivot`; hinge: swings up to `angle` deg; slide: travels `offset`).
  * `inside` marks parts that show only in the cut-away; `casing` marks parts
  * that the cut-away removes. `explode` is the direction the part moves in the
- * exploded view, in drawing units.
+ * exploded view, in drawing units. Inside a `PartControlProvider` that drives `name`, the provider's pose
+ * replaces `motion`.
  */
 export function Part({
   name,
@@ -661,15 +725,27 @@ export function Part({
   children?: React.ReactNode;
 }) {
   const machine = React.useContext(MechanismContext);
+  const control = React.useContext(PartControlContext);
+  const figure = useFigureFrame();
   if (!machine) throw new Error(`<Part name="${name}"> phải nằm trong <Mechanism>`);
   if (inside && casing) throw new Error(`Bộ phận "${name}" không thể vừa nằm trong vừa là vỏ`);
+  const pose = control ? control.pose(name) : null;
+  if (pose) control?.drawn(name);
   const {view, seconds} = machine;
   if (view === 'outside' && inside) return null;
   if (view === 'cutaway' && casing) return null;
-  const move = partTransform(motion, pivot, seconds, {speed, angle, offset});
+  let move = partTransform(motion, pivot, seconds, {speed, angle, offset});
+  let opacity: number | undefined;
+  if (pose) {
+    if (!figure && (pose.dx !== 0 || pose.dy !== 0)) {
+      throw new Error(`<Part name="${name}"> được dời nhưng không nằm trong một Figure: không biết cạnh dài của hình`);
+    }
+    move = partPoseTransform(pose, pivot, figure ? Math.max(figure.vw, figure.vh) : 1);
+    opacity = pose.opacity;
+  }
   const apart = view === 'exploded' ? `translate(${explode[0] * EXPLODE_STEP} ${explode[1] * EXPLODE_STEP})` : '';
   return (
-    <g data-cf-part={name} transform={`${apart} ${move}`.trim()}>
+    <g data-cf-part={name} transform={`${apart} ${move}`.trim()} opacity={opacity}>
       {children}
     </g>
   );

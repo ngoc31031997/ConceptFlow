@@ -1,0 +1,191 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"visual/internal/domain"
+)
+
+// draftWithTimeline is the fixture's draft with SH-001's translate written.
+func draftWithTimeline(t *testing.T) animationDeskFixture {
+	t.Helper()
+	f := newAnimationDesk()
+	ctx := context.Background()
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.desk.EditTimeline(ctx, "p1", "SH-001", TimelineEdit{Tracks: tracks(map[string]any{"to_position": "center", "arc": 0.2})}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// The render_shot payload of SH-001, field for field as the contract writes it
+// (the kit is compared on its own).
+const shotOneCommand = `{"event_type":"render_shot","build_no":1,"shot_id":"SH-001","shot_version":1,
+ "output":{"dir":"/shared/p1/animation/v1/shots","name":"SH-001_v1","width":1920,"height":1080,"fps":60,"codec":"h264"},
+ "duration_seconds":5,
+ "frame":{"background":{"asset_id":"","color":"#0F1B3D"},"camera_view":"wide","text_color":"#FFFFFF",
+   "placements":[{"asset_id":"AST-A","role":"subject","position":"lower_left","angle":"","state":"idle","source":"storyboard"}],
+   "on_screen_text":[{"text":"Phi hành gia","min_px":28,"target":"AST-A","style":"callout"}]},
+ "assets":[{"asset_id":"AST-A","name":"AstA","version":1,"file_path":"/shared/p1/asset-production/v1/AST-A.tsx"}],
+ "tracks":[{"action_id":"ACT-001","target_asset_id":"AST-A","part":"","type":"translate","start_time_seconds":0,"end_time_seconds":3,
+   "easing":"linear","to_state":"","params":{"to_position":"center","arc":0.2}}]}`
+
+func jsonObject(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("not a JSON object: %v: %s", err, raw)
+	}
+	return out
+}
+
+func TestAnimationRenderSendsTheContractPayloadAndRecordsTheBuild(t *testing.T) {
+	ctx := context.Background()
+	f := draftWithTimeline(t)
+	st, err := f.desk.Render(ctx, "p1", "SH-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, ok := f.renders.sent[1]
+	if !ok {
+		t.Fatalf("build 1 is handed to the orchestrator: %+v", f.renders.sent)
+	}
+	if string(sent) != string(f.store.builds[1].Request) {
+		t.Error("the stored request is exactly the command sent")
+	}
+	got := jsonObject(t, sent)
+	kit, _ := json.Marshal(domain.ReferenceKit{Outline: 2})
+	if !reflect.DeepEqual(got["kit"], any(jsonObject(t, kit))) {
+		t.Errorf("the kit is sent as the project picked it: %v", got["kit"])
+	}
+	delete(got, "kit")
+	if want := jsonObject(t, []byte(shotOneCommand)); !reflect.DeepEqual(got, want) {
+		gotRaw, _ := json.Marshal(got)
+		t.Errorf("render_shot payload\n got %s\nwant %s", gotRaw, shotOneCommand)
+	}
+	b := f.store.builds[1]
+	row := f.store.shots[1][0]
+	if b.Status != domain.BuildPending || b.ShotID != "SH-001" || b.ShotVersion != 1 || b.Version != 1 || b.RenderHash != st.built.RenderHashes["SH-001"] {
+		t.Errorf("build row %+v", b)
+	}
+	if row.BuildNo == nil || *row.BuildNo != 1 || row.RenderStatus != domain.BuildPending {
+		t.Errorf("the shot row points at the build: %+v", row)
+	}
+	if st.Shots[0].Status != domain.ShotRendering || st.Shots[0].Build == nil || st.Shots[0].Build.BuildNo != 1 {
+		t.Errorf("screen after render: %+v", st.Shots[0])
+	}
+
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrAnimationBuildRunning) {
+		t.Errorf("a second render while the first runs: %v", err)
+	}
+	// Past the timeout with no outcome the shot can render again, at its next version.
+	f.desk.now = func() time.Time { return time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC) }
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+		t.Fatalf("render after the timeout: %v", err)
+	}
+	again := jsonObject(t, f.renders.sent[2])
+	if again["shot_version"] != float64(2) || again["output"].(map[string]any)["name"] != "SH-001_v2" {
+		t.Errorf("the next render takes the next shot version: %v", again["output"])
+	}
+}
+
+func TestAnimationRenderOfAStaticShotHasNoTracks(t *testing.T) {
+	f := draftWithTimeline(t)
+	if _, err := f.desk.Render(context.Background(), "p1", "SH-002"); err != nil {
+		t.Fatal(err)
+	}
+	got := jsonObject(t, f.renders.sent[1])
+	if tr, ok := got["tracks"].([]any); !ok || len(tr) != 0 || got["duration_seconds"] != float64(2) {
+		t.Errorf("static shot payload: tracks %v duration %v", got["tracks"], got["duration_seconds"])
+	}
+}
+
+func TestAnimationRenderGates(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationDesk()
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrTimelineIncomplete) {
+		t.Errorf("no parameters yet: %v", err)
+	}
+	if _, err := f.desk.Render(ctx, "p1", "SH-404"); !errors.Is(err, domain.ErrUnknownAnimationShot) {
+		t.Errorf("unknown shot: %v", err)
+	}
+
+	f = draftWithTimeline(t)
+	f.store.shots[1][0].InputHash = "a.b.c"
+	var blocked *domain.ShotRenderChecksError
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.As(err, &blocked) || !errors.Is(err, domain.ErrAnimationChecksFailed) ||
+		len(blocked.Checks) != 1 || blocked.Checks[0].Code != domain.ANTimelineStale {
+		t.Errorf("a stale timeline blocks the render: %v", err)
+	}
+
+	f = draftWithTimeline(t)
+	f.store.productions = append(f.store.productions, domain.AssetProduction{Version: 2,
+		SourceVersions: domain.AssetProductionSourceVersions{AssetManifest: 4, MotionSpec: 2, Storyboard: 3}})
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrAnimationInputsOutdated) {
+		t.Errorf("older pins: %v", err)
+	}
+	if len(f.store.builds) != 0 || len(f.renders.sent) != 0 {
+		t.Error("a refused render records and sends nothing")
+	}
+}
+
+func TestAnimationRenderTheOrchestratorRefusesIsRecordedFailed(t *testing.T) {
+	ctx := context.Background()
+	f := draftWithTimeline(t)
+	f.renders.err = errors.New("orchestrator POST /internal/v1/projects/p1/shot-render: trả 503")
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrShotRenderRequestFailed) || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("want ErrShotRenderRequestFailed naming the cause, got %v", err)
+	}
+	if b := f.store.builds[1]; b.Status != domain.BuildFailed || !strings.Contains(b.Error, "không gửi được lệnh render tới orchestrator") {
+		t.Errorf("the build is recorded failed: %+v", b)
+	}
+	st, err := f.desk.State(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Shots[0].Status != domain.ShotNeedsFix || !strings.Contains(st.Shots[0].Error, "503") {
+		t.Errorf("the shot shows the failed render: %+v", st.Shots[0])
+	}
+}
+
+func TestAnimationRenderShotsSkipsShotsThatCannotRender(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationDesk()
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{nil, {"SH-404"}, {"SH-002", "SH-002"}} {
+		if _, err := f.desk.RenderShots(ctx, "p1", bad); !errors.Is(err, domain.ErrInvalidEdit) {
+			t.Errorf("%v: want ErrInvalidEdit, got %v", bad, err)
+		}
+	}
+	st, err := f.desk.RenderShots(ctx, "p1", []string{"SH-001", "SH-002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Skipped) != 1 || st.Skipped[0] != (RenderSkip{ShotID: "SH-001", Code: "timeline_incomplete"}) {
+		t.Errorf("skipped %+v", st.Skipped)
+	}
+	if len(f.renders.sent) != 1 || jsonObject(t, f.renders.sent[1])["shot_id"] != "SH-002" {
+		t.Errorf("only SH-002 is sent: %v", f.renders.sent)
+	}
+	raw, _ := json.Marshal(st)
+	if body := jsonObject(t, raw); body["skipped"] == nil || body["shots"] == nil {
+		t.Errorf("the answer is the screen with skipped: %s", raw)
+	}
+	st, err = f.desk.RenderShots(ctx, "p1", []string{"SH-002"})
+	if err != nil || len(st.Skipped) != 1 || st.Skipped[0].Code != "build_running" {
+		t.Errorf("a running render is skipped: %+v %v", st, err)
+	}
+}

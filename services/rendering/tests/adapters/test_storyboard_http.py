@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from adapters.http.storyboard import create_storyboard_router
 from adapters.storage.asset_production_files import AssetProductionFiles
+from adapters.storage.shot_render_files import ShotRenderFiles
 from adapters.storage.storyboard_files import StoryboardFiles
 from application.storyboard import Storyboard
 from domain.project_asset import AssetState, AssetStatus, ProjectAsset
@@ -47,7 +48,7 @@ class Env:
         app = FastAPI()
         app.include_router(create_storyboard_router(
             Storyboard(self.repo, self.assets, self.files, self.renderer, asyncio.Semaphore(1),
-                       AssetProductionFiles(tmp_path))))
+                       AssetProductionFiles(tmp_path), ShotRenderFiles(tmp_path))))
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://r")
 
     def seed_asset(
@@ -334,9 +335,13 @@ async def test_delete_removes_rows_and_the_folder_and_is_idempotent(env):
     locked = env.root / PROJECT / "asset-production" / "v1"
     locked.mkdir(parents=True)
     (locked / "AST-HERO-001.tsx").write_text("export function Hero() { return null; }")
+    shots = env.root / PROJECT / "animation" / "v1" / "shots"
+    shots.mkdir(parents=True)
+    (shots / "SH-001_v1.mp4").write_bytes(b"x")
     assert (await env.client.delete(BASE)).status_code == 204
     assert not (env.root / PROJECT / "storyboard").exists()
     assert not (env.root / PROJECT / "asset-production").exists()
+    assert not (env.root / PROJECT / "animation").exists()
     assert env.repo.shots == {} and env.repo.versions == {}
     assert (await env.client.delete(BASE)).status_code == 204, "a missing folder is not an error"
 

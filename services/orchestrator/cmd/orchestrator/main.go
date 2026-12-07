@@ -115,9 +115,13 @@ func main() {
 	// Building an animatic also runs outside any saga: visual-service sends the
 	// plan, video-assembly builds it, and the answer goes back to visual-service.
 	animatic := application.NewAnimaticUseCase(visualClient, outboxRepo)
+	// Rendering one animation shot runs outside any saga as well; the answer goes
+	// back to visual-service.
+	shotRender := application.NewShotRenderUseCase(visualClient, outboxRepo)
 	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).
 		WithDraftVoice(draftVoice).
-		WithAnimatic(animatic)
+		WithAnimatic(animatic).
+		WithShotRender(shotRender)
 	if err := consumer.Start(ctx); err != nil {
 		logger.Error("failed to start amqp consumer", "error", err)
 		os.Exit(1)
@@ -156,6 +160,7 @@ func main() {
 		WithDeleteProject(deleteProject).
 		WithDraftVoice(draftVoice).
 		WithAnimatic(animatic).
+		WithShotRender(shotRender).
 		WithQCReports(qcReportRepo).
 		WithProjectErrors(projectRepo).
 		WithProjectEvents(projectRepo).

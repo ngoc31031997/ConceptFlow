@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -87,6 +88,15 @@ func main() {
 		authoringVoice, authoringVoice, orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	router.WithAssetProduction(application.NewAssetProductionDesk(postgres.NewAssetProductionRepository(pool), storyboardRendering))
+	animationBuildTimeout, err := durationEnv("ANIMATION_BUILD_TIMEOUT", domain.AnimationBuildTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	animationOrchestrator := orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)
+	router.WithAnimationProduction(application.NewAnimationProductionDesk(postgres.NewAnimationProductionRepository(pool), storyboardRendering,
+		referenceLibrary, animationOrchestrator, animationOrchestrator).WithBuildTimeout(animationBuildTimeout).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)
@@ -113,6 +123,20 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http server shutdown error", "error", err)
 	}
+}
+
+// durationEnv reads a positive Go duration ("45m") from the environment, or
+// fallback when the variable is unset.
+func durationEnv(name string, fallback time.Duration) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return fallback, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 30m, got %q", name, v)
+	}
+	return d, nil
 }
 
 // pushSystemPrompts sends the shipped prompts of steps 8 to 14 to llm-service,

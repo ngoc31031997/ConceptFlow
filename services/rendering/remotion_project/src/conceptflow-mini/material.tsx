@@ -38,6 +38,11 @@ export function FigureFrameProvider({value, children}: {value: FigureFrameValue;
   return <FigureFrame.Provider value={value}>{children}</FigureFrame.Provider>;
 }
 
+/** The placement of the figure being drawn, or `null` outside a `Figure`. */
+export function useFigureFrame(): FigureFrameValue | null {
+  return React.useContext(FigureFrame);
+}
+
 export type Vec = [number, number];
 
 /**

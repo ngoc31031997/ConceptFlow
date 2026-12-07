@@ -210,6 +210,8 @@ ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS storyboard_model TEXT NOT NU
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS motion_model TEXT NOT NULL DEFAULT '';
 -- '' = the default model of step 14 (visual_animatic).
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS animatic_review_model TEXT NOT NULL DEFAULT '';
+-- '' = the default model of step 16 (visual_animation).
+ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS animation_model TEXT NOT NULL DEFAULT '';
 -- The draft and the locked versions of a video's animatic-review (step 14),
 -- one row each (ADR-0060). doc is animatic-review.json; input_refs the
 -- motion-spec, storyboard, script and visual-concept versions the row pins;
@@ -271,6 +273,86 @@ CREATE TABLE IF NOT EXISTS asset_production_versions (
     PRIMARY KEY (project_id, version)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS asset_production_one_draft ON asset_production_versions (project_id) WHERE status = 'draft';
+-- The draft and the locked versions of a video's animation-production (step
+-- 16), one row each (ADR-0060). A draft's doc holds only the pinned
+-- render_settings (its shots are rows of shot_production); a locked row holds
+-- the whole animation-production.json. input_refs are the asset-production,
+-- motion-spec, storyboard and asset-manifest versions, the kit hash and the
+-- render quality the row pins. A locked row is never written again; at most
+-- one draft per video.
+CREATE TABLE IF NOT EXISTS animation_production_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS animation_production_one_draft ON animation_production_versions (project_id) WHERE status = 'draft';
+-- One shot of one animation-production version. A shot's render results
+-- arrive one by one while the Creator edits other shots, so each row has its
+-- own revision instead of bumping the draft's. timeline holds only what the AI
+-- or the Creator wrote ({extra_placements, tracks[{action_id, params}]});
+-- creator_fields names the fields the Creator wrote; input_hash is the shot's
+-- input when the timeline was written or confirmed. build_no and
+-- render_status are the shot's latest render; render_hash, shot_version, the
+-- paths (relative to /shared/{project_id}/), rendered_duration_seconds and
+-- used_assets its last ready render; render_error its latest failure. Rows of
+-- a locked version are never written again.
+CREATE TABLE IF NOT EXISTS shot_production (
+    project_id                TEXT             NOT NULL,
+    version                   INTEGER          NOT NULL,
+    shot_id                   TEXT             NOT NULL,
+    position                  INTEGER          NOT NULL,
+    timeline                  JSONB            NOT NULL,
+    creator_fields            JSONB            NOT NULL DEFAULT '[]',
+    input_hash                TEXT             NOT NULL DEFAULT '',
+    written_at                TIMESTAMPTZ      NULL,
+    review_note               TEXT             NOT NULL DEFAULT '',
+    build_no                  INTEGER          NULL,
+    render_status             TEXT             NOT NULL DEFAULT 'none' CHECK (render_status IN ('none', 'pending', 'running', 'ready', 'failed')),
+    render_hash               TEXT             NOT NULL DEFAULT '',
+    shot_version              INTEGER          NOT NULL DEFAULT 0,
+    render_path               TEXT             NOT NULL DEFAULT '',
+    preview_path              TEXT             NOT NULL DEFAULT '',
+    source_project            TEXT             NOT NULL DEFAULT '',
+    rendered_duration_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+    used_assets               JSONB            NOT NULL DEFAULT '[]',
+    render_error              TEXT             NOT NULL DEFAULT '',
+    revision                  INTEGER          NOT NULL DEFAULT 0,
+    updated_at                TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, version, shot_id),
+    FOREIGN KEY (project_id, version) REFERENCES animation_production_versions (project_id, version) ON DELETE CASCADE
+);
+-- Every render of a shot: build_no counts per video, shot_version (the k of
+-- <shot_id>_v{k}.mp4) per shot across the video, never reused. request is the
+-- command sent; the outcome rendering reports through the orchestrator fills
+-- the rest. The files live under /shared/{project_id}/animation/.
+CREATE TABLE IF NOT EXISTS animation_builds (
+    project_id       TEXT             NOT NULL,
+    build_no         INTEGER          NOT NULL,
+    version          INTEGER          NOT NULL,
+    shot_id          TEXT             NOT NULL,
+    shot_version     INTEGER          NOT NULL,
+    render_hash      TEXT             NOT NULL,
+    request          JSONB            NOT NULL,
+    status           TEXT             NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed')),
+    render_path      TEXT             NOT NULL DEFAULT '',
+    preview_path     TEXT             NOT NULL DEFAULT '',
+    source_project   TEXT             NOT NULL DEFAULT '',
+    duration_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+    used_assets      JSONB            NOT NULL DEFAULT '[]',
+    error            TEXT             NOT NULL DEFAULT '',
+    requested_at     TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    finished_at      TIMESTAMPTZ      NULL,
+    PRIMARY KEY (project_id, build_no)
+);
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

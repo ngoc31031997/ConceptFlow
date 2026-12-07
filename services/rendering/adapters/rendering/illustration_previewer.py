@@ -14,6 +14,7 @@ import os
 import queue
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -22,8 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from adapters.rendering.material_table import MaterialTableError
+from adapters.rendering.remotion_renderer import _probe_duration
 from adapters.rendering.typescript_checker import _pump
 from application.illustration_ports import MaterialTablePort
+from domain.errors import AnimationEngineError
+from domain.shot_timeline import ShotBuilderUnavailableError, ShotBuildFailedError
 
 
 class IllustrationPreviewError(RuntimeError):
@@ -41,11 +45,13 @@ class PreviewResult:
 class IllustrationPreviewer:
     def __init__(
         self, project_dir: str | Path, materials: MaterialTablePort, timeout_seconds: int = 180,
-        node: str = "node",
+        node: str = "node", video_timeout_seconds: int | None = None,
     ) -> None:
         self._dir = Path(project_dir)
         self._materials = materials
         self._timeout = timeout_seconds
+        # Dựng cả một shot thành video lâu hơn nhiều so với một ảnh xem trước.
+        self._video_timeout = video_timeout_seconds or timeout_seconds
         self._node = node
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
@@ -85,14 +91,15 @@ class IllustrationPreviewer:
         with self._lock:
             self._stop()
 
-    def _await(self, match) -> dict:
-        deadline = time.monotonic() + self._timeout
+    def _await(self, match, timeout: int | None = None) -> dict:
+        limit = timeout or self._timeout
+        deadline = time.monotonic() + limit
         while True:
             try:
                 line = self._replies.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
                 self._stop()
-                raise IllustrationPreviewError(f"xem trước quá {self._timeout}s") from None
+                raise IllustrationPreviewError(f"xem trước quá {limit}s") from None
             if line is None:
                 tail = "".join(self._stderr).strip()[-1500:]
                 self._stop()
@@ -197,3 +204,77 @@ class IllustrationPreviewer:
             reply = self._await(lambda r: r.get("id") == rid)
         if not reply.get("ok"):
             raise IllustrationPreviewError(str(reply.get("error", "lỗi không rõ")))
+
+    def shot_still(self, scene: dict, width: int, height: int, fps: int, frames: int, frame: int) -> bytes:
+        """PNG của khung `frame` của một shot do bộ dựng cảnh (`ShotScene`) dựng ở cỡ `width`x`height`.
+
+        `scene` là thân của `domain.shot_timeline.build_scene_spec`. Cảnh không dựng được (code tài nguyên ném
+        lỗi, bộ phận được điều khiển không vẽ ra...) → ShotBuildFailedError; bộ dựng không chạy được →
+        ShotBuilderUnavailableError. File ảnh tạm bị xoá trước khi trả.
+        """
+        try:
+            materials = self.materials()
+        except IllustrationPreviewError as exc:
+            raise ShotBuilderUnavailableError(str(exc)) from exc
+        folder = tempfile.mkdtemp(prefix="shot-still-")
+        output = os.path.join(folder, "still.png")
+        try:
+            with self._lock:
+                try:
+                    if self._proc is None or self._proc.poll() is not None:
+                        self._start()
+                    assert self._proc is not None and self._proc.stdin is not None
+                    rid = uuid.uuid4().hex
+                    msg = {**scene, "materials": materials, "id": rid, "op": "shot", "width": width,
+                           "height": height, "fps": fps, "frames": frames, "frame": frame, "output": output}
+                    try:
+                        self._proc.stdin.write(json.dumps(msg) + "\n")
+                        self._proc.stdin.flush()
+                    except OSError as exc:
+                        self._stop()
+                        raise IllustrationPreviewError(f"bộ dựng xem trước không nhận input: {exc}") from exc
+                    reply = self._await(lambda r: r.get("id") == rid)
+                except IllustrationPreviewError as exc:
+                    raise ShotBuilderUnavailableError(str(exc)) from exc
+            if not reply.get("ok"):
+                raise ShotBuildFailedError(str(reply.get("error", "lỗi không rõ")))
+            return Path(output).read_bytes()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def shot_video(
+        self, scene: dict, width: int, height: int, fps: int, frames: int, video_path: str, poster_path: str,
+    ) -> float:
+        """Dựng cả shot (`ShotScene`) thành mp4 h264 `video_path` và PNG khung cuối `poster_path`.
+
+        Trả thời lượng của mp4 đo bằng ffprobe. Cảnh không dựng được hay file ra không đọc được →
+        ShotBuildFailedError; bộ dựng không chạy được (kể cả quá giờ) → ShotBuilderUnavailableError.
+        """
+        try:
+            materials = self.materials()
+        except IllustrationPreviewError as exc:
+            raise ShotBuilderUnavailableError(str(exc)) from exc
+        with self._lock:
+            try:
+                if self._proc is None or self._proc.poll() is not None:
+                    self._start()
+                assert self._proc is not None and self._proc.stdin is not None
+                rid = uuid.uuid4().hex
+                msg = {**scene, "materials": materials, "id": rid, "op": "shot_video", "width": width,
+                       "height": height, "fps": fps, "frames": frames, "output": video_path,
+                       "poster": poster_path}
+                try:
+                    self._proc.stdin.write(json.dumps(msg) + "\n")
+                    self._proc.stdin.flush()
+                except OSError as exc:
+                    self._stop()
+                    raise IllustrationPreviewError(f"bộ dựng xem trước không nhận input: {exc}") from exc
+                reply = self._await(lambda r: r.get("id") == rid, self._video_timeout)
+            except IllustrationPreviewError as exc:
+                raise ShotBuilderUnavailableError(str(exc)) from exc
+        if not reply.get("ok"):
+            raise ShotBuildFailedError(str(reply.get("error", "lỗi không rõ")))
+        try:
+            return _probe_duration(video_path)
+        except AnimationEngineError as exc:
+            raise ShotBuildFailedError(str(exc)) from exc

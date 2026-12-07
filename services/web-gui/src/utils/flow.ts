@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -117,7 +117,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 13, phase: 1, label: "Thiết kế chuyển động", gate: true, server: [], screen: "motion", output: "motion-spec.json", note: "Trạng thái đầu/cuối, hành động, timing, đồng bộ lời đọc và chuyển cảnh theo từng shot" },
   { n: 14, phase: 1, label: "Animatic & duyệt tiền kỳ", gate: true, server: [], screen: "animatic", output: "animatic-review.json", note: "Ghép khung shot với giọng đọc tạm, xem cả mạch, ghi vấn đề và duyệt tiền kỳ" },
   { n: 15, phase: 2, label: "Sản xuất hình", server: [], screen: "asset-production", output: "asset-production.json", note: "Hoàn thiện từng tài nguyên đến mức sẵn sàng animation: đủ lớp (Part) và state" },
-  { n: 16, phase: 2, label: "Sản xuất animation", server: [], output: "animation-production.json", note: "Từng shot: code cảnh Remotion, tự kiểm, preview, render" },
+  { n: 16, phase: 2, label: "Sản xuất animation", server: [], screen: "animation-production", output: "animation-production.json", note: "Từng shot: AI điền tham số timeline, bộ dựng Remotion ghép cảnh và render" },
   { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
   { n: 19, phase: 3, label: "Âm thanh & mix", server: [], output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
@@ -225,6 +225,8 @@ export interface ScreenStanding {
   animaticApproved: boolean;
   /** A version of the asset production is locked. */
   assetProductionLocked: boolean;
+  /** A version of the animation production is locked. */
+  animationLocked: boolean;
 }
 
 /**
@@ -273,6 +275,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "asset-production":
       if (!standing.animaticApproved) return "pending";
       return standing.assetProductionLocked ? "done" : "waiting";
+    case "animation-production":
+      if (!standing.assetProductionLocked) return "pending";
+      return standing.animationLocked ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -337,6 +342,14 @@ export const VIEW_ASSET_PRODUCTION = 15;
 /** The screen of the asset production step. */
 export function assetProductionRoute(projectId: string): string {
   return `/projects/${projectId}/asset-production`;
+}
+
+/** The number, in the 21-step flow, of the animation production step. */
+export const VIEW_ANIMATION_PRODUCTION = 16;
+
+/** The screen of the animation production step. */
+export function animationProductionRoute(projectId: string): string {
+  return `/projects/${projectId}/animation-production`;
 }
 
 /** The screen of the asset design step. */

@@ -16,6 +16,7 @@ from pathlib import Path
 import aio_pika
 import uvicorn
 
+from adapters.http.animation import create_animation_router
 from adapters.http.check_metrics import CheckMetrics
 from adapters.http.check_server import create_check_app
 from adapters.http.drawer_guides import create_drawer_guide_router
@@ -33,6 +34,7 @@ from adapters.messaging.consumer import (
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.messaging.progress import PROGRESS_EXCHANGE, ProgressPublisher
 from adapters.messaging.purge import PurgeProjectArtifactsCommandHandler
+from adapters.messaging.shot_render import RenderShotCommandHandler
 from adapters.persistence.db import create_pool
 from adapters.persistence.drawer_guide_repository import DrawerGuideRepository
 from adapters.persistence.illustration_repository import IllustrationRepository
@@ -53,6 +55,7 @@ from adapters.rendering.remotion_renderer import (
 )
 from adapters.rendering.typescript_checker import TypeScriptChecker
 from adapters.storage.artifact_paths import purge_project_artifacts
+from adapters.storage.shot_render_files import ShotRenderFiles
 from adapters.storage.asset_production_files import AssetProductionFiles
 from adapters.storage.illustration_files import ILLUSTRATIONS_ROOT, IllustrationFiles
 from adapters.storage.project_asset_files import ProjectAssetFiles
@@ -67,6 +70,8 @@ from application.materials import Materials
 from application.preview_illustration import PreviewIllustrationUseCase
 from application.project_assets import ProjectAssets
 from application.render_script import RenderScriptUseCase
+from application.shot_render import ShotRender
+from application.shot_timeline import ShotTimelineCheck
 from application.stills import StillsUseCase
 from application.storyboard import Storyboard
 from application.validate_script import ValidateScriptUseCase, ValueTables
@@ -143,6 +148,16 @@ async def run() -> None:
     def make_persistent_message(body: bytes) -> aio_pika.Message:
         return aio_pika.Message(body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT)
 
+    # Xem trước hình của thư viện minh hoạ và bộ dựng cảnh của shot (một tiến trình Node, khởi động lúc
+    # cần). Mọi lần dựng của nó, kể cả video shot của `render_shot`, xếp hàng sau nhau qua `preview_gate`.
+    previewer = IllustrationPreviewer(
+        Path(__file__).parent / "remotion_project", material_table,
+        timeout_seconds=int(os.environ.get("ILLUSTRATION_PREVIEW_TIMEOUT_SECONDS", "180")),
+        video_timeout_seconds=int(os.environ.get("SHOT_RENDER_TIMEOUT_SECONDS", timeout_seconds)),
+    )
+    preview_gate = asyncio.Semaphore(1)
+    production_files = AssetProductionFiles()
+
     command_handler = RenderingCommandDispatcher(
         # Cổng kiểm tra chạy trước TTS: script sai bị chặn trước khi
         # tiêu quota giọng đọc.
@@ -155,6 +170,12 @@ async def run() -> None:
         # Dọn video đã dựng và cache Remotion của project bị xoá.
         purge_project_artifacts=PurgeProjectArtifactsCommandHandler(
             lambda project_id: purge_project_artifacts(project_id, CACHE_ROOT), pool, inbox, outbox
+        ),
+        # Video từng shot của bước Sản xuất animation. See ADR-0063.
+        render_shot=RenderShotCommandHandler(
+            ShotRender(ProjectAssetRepository(pool), production_files, previewer, ShotRenderFiles(),
+                       preview_gate),
+            pool, inbox, outbox,
         ),
     )
     relay = OutboxRelay(pool, exchange, make_persistent_message, EVENTS_ROUTING_KEY)
@@ -195,11 +216,6 @@ async def run() -> None:
     check_use_case = CheckScriptUseCase(
         ValidateScriptUseCase(renderer, approved_lottie_ids, value_tables), typescript, layout,
         value_tables)
-    # Xem trước hình của thư viện minh hoạ (tiến trình Node khởi động lúc cần).
-    previewer = IllustrationPreviewer(
-        Path(__file__).parent / "remotion_project", material_table,
-        timeout_seconds=int(os.environ.get("ILLUSTRATION_PREVIEW_TIMEOUT_SECONDS", "180")),
-    )
     stills = StillsUseCase(previewer, os.environ.get("STILLS_DIR", "/shared/stills"))
     preview = PreviewIllustrationUseCase(typescript, previewer, skeletons, vocabulary)
 
@@ -212,7 +228,6 @@ async def run() -> None:
     illustration_repo = IllustrationRepository(pool)
     await illustration_repo.seed()
     illustration_files = IllustrationFiles(os.environ.get("ILLUSTRATIONS_DIR", ILLUSTRATIONS_ROOT))
-    preview_gate = asyncio.Semaphore(1)
     library = IllustrationLibrary(
         illustration_repo, illustration_files, InProcessIllustrationRenderer(preview, preview_gate), visual)
     materials = Materials(material_repo)
@@ -221,12 +236,15 @@ async def run() -> None:
         library, llm, llm, visual, guides, int(os.environ.get("ILLUSTRATION_MAX_OUTPUT_TOKENS", "128000")))
     library_router = create_illustration_router(
         library, drawer, IllustrationBackup(library, illustration_files.read), visual)
-    production_files = AssetProductionFiles()
     library_router.include_router(create_project_asset_router(ProjectAssets(
         ProjectAssetRepository(pool), ProjectAssetFiles(), library, drawer, production_files)))
     library_router.include_router(create_storyboard_router(Storyboard(
         StoryboardRepository(pool), ProjectAssetRepository(pool), StoryboardFiles(), previewer,
-        preview_gate, production_files)))
+        preview_gate, production_files, ShotRenderFiles())))
+    # Bước Sản xuất animation: kiểm timeline của một shot và dựng một khung bằng bộ dựng cảnh, đọc file tsx
+    # đã chốt ở Sản xuất hình. See ADR-0063.
+    library_router.include_router(create_animation_router(ShotTimelineCheck(
+        ProjectAssetRepository(pool), production_files, previewer, preview_gate)))
     library_router.include_router(create_material_router(materials))
     library_router.include_router(create_drawer_guide_router(guides))
     system_prompts, missing_prompts = load_system_prompts(Path(__file__).parent / "domain" / "system_prompts")

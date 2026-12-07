@@ -101,8 +101,10 @@ class Storyboard:
     def __init__(
         self, repo: StoryboardRepoPort, assets: StoryboardAssetsPort, files: StoryboardFilesPort,
         renderer: FrameRendererPort, gate: asyncio.Semaphore, production_files: ProjectFolderPort,
+        animation_files: ProjectFolderPort,
     ) -> None:
         self._production_files = production_files
+        self._animation_files = animation_files
         self._repo = repo
         self._assets = assets
         self._files = files
@@ -191,13 +193,15 @@ class Storyboard:
 
     async def delete_project(self, project_id: str) -> None:
         """Xoá tài sản, khung, bản chốt của dự án và các thư mục `/shared/{project_id}/storyboard` và
-        `/shared/{project_id}/asset-production` (bộ file chốt của bước Sản xuất hình).
+        `/shared/{project_id}/asset-production` (bộ file chốt của bước Sản xuất hình) và
+        `/shared/{project_id}/animation` (các bản render shot).
 
         Chạy lại vẫn đúng (không có gì để xoá thì không phải lỗi).
         """
         await self._repo.delete_project(project_id)
         self._files.remove_project(project_id)
         self._production_files.remove_project(project_id)
+        self._animation_files.remove_project(project_id)
 
     async def _approved_assets(self, request: FrameRequest) -> dict[str, ProjectAsset]:
         found: dict[str, ProjectAsset] = {}

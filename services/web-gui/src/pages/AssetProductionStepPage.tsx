@@ -26,8 +26,8 @@ import {
   FLOW_VIEW,
   VIEW_ASSET_PRODUCTION,
   animaticRoute,
+  animationProductionRoute,
   assetDesignRoute,
-  comingRoute,
   readOnlyReason,
   screenRoute,
   storyboardRedrawRoute,
@@ -230,7 +230,7 @@ export function AssetProductionStepPage() {
                 projectId={projectId}
                 readOnly={readOnly}
                 onLockChanged={flow.refetch}
-                onNext={() => navigate(comingRoute(VIEW_ASSET_PRODUCTION + 1, projectId))}
+                onNext={() => navigate(animationProductionRoute(projectId))}
               />
             </StoryboardSection>
           </div>
@@ -244,7 +244,7 @@ export function AssetProductionStepPage() {
             : "Chốt asset-production để sang bước sau."
         }
         onBack={() => navigate(animaticRoute(projectId))}
-        onNext={() => navigate(comingRoute(VIEW_ASSET_PRODUCTION + 1, projectId))}
+        onNext={() => navigate(animationProductionRoute(projectId))}
         nextDisabled={state?.status !== "locked"}
         nextLabel="Sang Sản xuất animation"
         nextTestId="ap-next-step"

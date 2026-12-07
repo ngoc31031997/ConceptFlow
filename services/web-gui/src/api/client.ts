@@ -5908,3 +5908,247 @@ export function assetProductionDocumentUrl(
   const qs = query.toString();
   return `${GATEWAY_URL}/v1/projects/${projectId}/documents/asset-production.json${qs ? `?${qs}` : ""}`;
 }
+
+// --- Step 16 "Sản xuất animation" (docs/contracts/animation-production-v1.md) ----------------
+
+/** One input of step 16. */
+export type AnimationInputName = "asset_production" | "motion_spec" | "storyboard" | "kit" | "render_settings";
+
+/**
+ * One input box. The kit and the render settings have no document version: they show `value` and
+ * `latest_value`. `step` is 0 for an input that no step of the flow makes (the project settings).
+ */
+export interface AnimationInputView {
+  input: AnimationInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  value: string;
+  latest_value: string;
+  state: "locked" | "missing" | "stale";
+}
+
+/** The size, frame rate and encoding every shot is rendered at. */
+export interface AnimationRenderSettings {
+  quality: string;
+  width: number;
+  height: number;
+  fps: number;
+  container: string;
+  codec: string;
+}
+
+/** Where a shot of step 16 stands. */
+export type AnimationShotStatus = "not_started" | "timeline_ready" | "rendering" | "ready_for_review" | "needs_fix";
+
+/** One finding of the checks; `shot_id` and `action_id` are "" for a finding about more than one. */
+export interface AnimationCheck {
+  code: string;
+  level: "error" | "warning";
+  shot_id: string;
+  action_id: string;
+  text: string;
+}
+
+/** An asset the timeline puts in the shot beside those the storyboard frame places. */
+export interface AnimationExtraPlacement {
+  asset_id: string;
+  position: string;
+  angle: string;
+  state: string;
+}
+
+/** The parameters written for one action of the motion spec. */
+export interface AnimationTrackParams {
+  action_id: string;
+  params: Record<string, unknown> | null;
+}
+
+/** One action of a shot with the parameters written for it (null until written). */
+export interface AnimationTrack extends AnimationTrackParams {
+  target_asset_id: string;
+  part: string;
+  type: string;
+  start_time_seconds: number;
+  end_time_seconds: number;
+  easing: string;
+  to_state: string;
+}
+
+/** One shot of the screen of step 16. */
+export interface AnimationShot {
+  shot_id: string;
+  asset_ids: string[];
+  render_path: string;
+  status: AnimationShotStatus;
+  review_note: string;
+  /** The version of the render; 0 before the first one. */
+  version: number;
+  is_static: boolean;
+  duration_seconds: number;
+  rendered_duration_seconds: number;
+  used_assets: { asset_id: string; version: number }[];
+  timeline: { extra_placements: AnimationExtraPlacement[]; tracks: AnimationTrack[] };
+  error: string;
+  creator_fields: string[];
+  checks: AnimationCheck[] | null;
+  build: { build_no: number; status: string; requested_at: string; finished_at: string | null } | null;
+  video_url: string;
+  preview_url: string;
+  /** The step that fixes the shot's errors, null when they are fixed here. */
+  fix_step: number | null;
+}
+
+/** The screen of step 16. */
+export interface AnimationProductionState {
+  inputs: AnimationInputView[];
+  can_run: boolean;
+  run_blocker: string;
+  render_settings: AnimationRenderSettings | null;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  shots: AnimationShot[];
+  rendered_count: number;
+  total: number;
+  checks: AnimationCheck[];
+  error_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_lock: boolean;
+  locked_version: number;
+  locked_at: string | null;
+  versions: { version: number; note: string; locked_at: string | null }[];
+  model: string;
+  default_model: string;
+  models: { id: string; label: string; local: boolean }[];
+}
+
+/** A shot a batch render left out, and why. */
+export interface AnimationRenderSkip {
+  shot_id: string;
+  code: string;
+}
+
+/**
+ * What applying a shot's AI run would store. Either `still_png_base64` (the shot's last frame) or
+ * `render_errors` (what the shot builder cannot build) is present.
+ */
+export interface AnimationShotPreview {
+  shot_id: string;
+  timeline: { extra_placements: AnimationExtraPlacement[]; tracks: AnimationTrackParams[] };
+  checks: AnimationCheck[] | null;
+  creator_kept: string[] | null;
+  still_png_base64?: string;
+  render_errors?: { code: string; action_id: string; text: string }[];
+  revision: number;
+}
+
+/** What the Creator changes on a shot; every field sent replaces the stored one. */
+export interface AnimationTimelineFields {
+  tracks?: AnimationTrackParams[];
+  extra_placements?: AnimationExtraPlacement[];
+  review_note?: string;
+}
+
+const animationPath = (projectId: string) => `/v1/projects/${projectId}/animation-production`;
+
+const animationShotPath = (projectId: string, shotId: string) =>
+  `${animationPath(projectId)}/shots/${encodeURIComponent(shotId)}`;
+
+function sendAnimation<T = AnimationProductionState>(
+  path: string,
+  method: string,
+  body: object = {},
+  call?: AiCall,
+): Promise<T> {
+  const init = operationInit(call);
+  return apiFetch<T>(path, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 16. */
+export function getAnimationProduction(projectId: string): Promise<AnimationProductionState> {
+  return apiFetch<AnimationProductionState>(animationPath(projectId));
+}
+
+/** Pins the draft to the newest locked inputs; with no version yet it creates draft v1. */
+export function refreshAnimationInputs(projectId: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationPath(projectId)}/inputs/refresh`, "POST");
+}
+
+/** Sets the model of step 16 for this video; "" is the step default. */
+export function setAnimationModel(projectId: string, model: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationPath(projectId)}/model`, "PUT", { model });
+}
+
+/** The path of a shot's AI request, which is also the key of its AI run. */
+export function animationShotGeneratePath(projectId: string, shotId: string): string {
+  return `${animationShotPath(projectId, shotId)}/generate`;
+}
+
+/** Has the AI fill one shot's timeline; an AI run replays this request and previews it. */
+export function generateAnimationShot(
+  projectId: string,
+  shotId: string,
+  note: string,
+  call?: AiCall,
+): Promise<AnimationProductionState> {
+  return sendAnimation(animationShotGeneratePath(projectId, shotId), "POST", { note }, call);
+}
+
+/** Saves the Creator's version of a shot's timeline or review note. */
+export function saveAnimationTimeline(
+  projectId: string,
+  shotId: string,
+  fields: AnimationTimelineFields,
+): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationShotPath(projectId, shotId)}/timeline`, "PUT", { fields });
+}
+
+/** Keeps a timeline written from older inputs as it is. */
+export function confirmAnimationShot(projectId: string, shotId: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationShotPath(projectId, shotId)}/confirm`, "POST");
+}
+
+/** Sends one shot to render. */
+export function renderAnimationShot(projectId: string, shotId: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationShotPath(projectId, shotId)}/render`, "POST");
+}
+
+/** Sends several shots to render; the answer lists those it left out. */
+export function renderAnimationShots(
+  projectId: string,
+  shots: string[],
+): Promise<AnimationProductionState & { skipped: AnimationRenderSkip[] }> {
+  return sendAnimation(`${animationPath(projectId)}/render`, "POST", { shots });
+}
+
+/** Locks the draft as a fixed version. */
+export function lockAnimationProduction(projectId: string, note: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationPath(projectId)}/lock`, "POST", { note });
+}
+
+/** Opens the locked version as draft version + 1. */
+export function unlockAnimationProduction(projectId: string): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationPath(projectId)}/unlock`, "POST");
+}
+
+/** The download URL of a file of step 16: the draft's, or the latest locked one's. */
+export function animationDocumentUrl(
+  projectId: string,
+  file: "animation-production.json" | "shot-status.csv",
+  draft: boolean,
+): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
+}
+
+/** The URL of a shot's video or last frame, from the path the server gives. */
+export function animationFileSrc(path: string): string {
+  return `${GATEWAY_URL}${path}`;
+}

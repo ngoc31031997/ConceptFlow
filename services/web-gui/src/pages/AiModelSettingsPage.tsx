@@ -20,6 +20,7 @@ const STEP_LABELS: Record<string, string> = {
   illustrations: "Vẽ hình minh hoạ (Thư viện hình)",
   visual_concept: "Ngôn ngữ hình ảnh",
   visual_motion: "Thiết kế chuyển động",
+  visual_animation: "Sản xuất animation",
 };
 
 /** Steps whose output is code, where the local model can time out. */

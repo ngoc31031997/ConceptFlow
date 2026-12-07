@@ -54,3 +54,11 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
     assert present() == set(files) - {"tts", "rendering", "rendering2"}
     va.purge_project_artifacts("P")
     assert present() == {"gateway", "gateway2"}  # the Gateway's uploads are not theirs to delete
+
+
+def test_project_folders_of_rendering_are_in_the_contract():
+    doc = (ROOT.parent / "docs" / "contracts" / "shared-artifacts.md").read_text(encoding="utf-8")
+    storage = ROOT / "rendering" / "adapters" / "storage"
+    for module, folder in (("asset_production_files", "asset-production"), ("shot_render_files", "animation")):
+        assert f"/shared/{{project_id}}/{folder}/" in doc
+        assert f'"{folder}"' in (storage / f"{module}.py").read_text(encoding="utf-8")

@@ -21,7 +21,7 @@ Bước này **không vẽ và không viết code**. AI chỉ điền tham số;
 | `motion-spec.json` | 13 | `motion_spec_versions`, **đúng bản asset-production ghim** ([`motion-spec-v1.md`](motion-spec-v1.md)) | `shots[]`: `shot_id`, `is_static`, `duration_seconds`, `actions[]` (`action_id`, `target_asset_id`, `type`, `description`, `start_time_seconds`, `end_time_seconds`, `easing`, `part`, `to_state`), `start_state`, `end_state`, `beat_id`, `unit_id` |
 | `storyboard.json` | 11 | rendering `GET /internal/v1/visual/{id}/storyboard?version=`, **đúng bản motion-spec ghim** ([`storyboard-v1.md`](storyboard-v1.md)) | mỗi shot: `composition` (chủ thể, vật chính, vị trí, góc, `camera_view`), `asset_refs[{asset_id, state}]`, `on_screen_text[]`, `frame_path` |
 | kit tham chiếu | — | visual-service, kit của dự án (như `GET /internal/v1/visual/{id}/kit`) | gửi nguyên cho bộ dựng; ghim bằng `kit_hash` |
-| cài đặt render | — | orchestrator `GET /internal/v1/projects/{id}`: `render_quality`, `video_output_mode` | `render_settings` (mục dưới) |
+| cài đặt render | — | orchestrator `GET /internal/v1/projects/{id}`: khoá `RenderQuality`, `VideoOutputMode` (orchestrator trả struct `domain.Project` không có thẻ JSON nên khoá là tên trường Go, viết hoa; thiếu khoá → `502`) | `render_settings` (mục dưới) |
 
 Màu nền và màu chữ của khung lấy như bước 11 dựng khung (`BuildFrameSpec` của visual-service, từ các bản bước 8–10 mà storyboard đã ghim).
 
@@ -33,7 +33,8 @@ Bước 16 chạy khi:
 
 - có bản chốt `asset-production` (mọi tài nguyên đã `completed`, vì bước 15 không chốt được khi chưa đủ);
 - motion-spec mà bản chốt asset-production đó ghim là bản chốt motion-spec mới nhất;
-- dự án xuất video ngang (`video_output_mode = "long"`).
+- dự án xuất video ngang (`VideoOutputMode = "long"`);
+- dự án đã chọn phong cách tham chiếu có kit (bước 8); thiếu thì `inputs_missing` ("kit tham chiếu chưa có ở bước 8").
 
 Không qua cổng → `409` (`inputs_missing`, `chain_outdated`, `output_mode_unsupported`), ô input hiện "Chưa chạy được: … ở bước {n}" kèm nút "Mở bước {n}".
 
@@ -41,7 +42,7 @@ Không qua cổng → `409` (`inputs_missing`, `chain_outdated`, `output_mode_un
 
 Máy tính từ dự án, không ai sửa ở bước này (đổi ở Cài đặt dự án):
 
-| `render_quality` | `width` × `height` | `fps` |
+| `RenderQuality` | `width` × `height` | `fps` |
 |---|---|---|
 | `480p15` | 854 × 480 | 15 |
 | `720p30` | 1280 × 720 | 30 |
@@ -62,7 +63,7 @@ AI hay Creator chỉ ghi hai thứ: `tracks[].params` và `extra_placements[]`. 
 ```
 
 - `tracks`: đúng một mục cho mỗi action của shot trong motion-spec; shot `is_static` có `tracks: []`.
-- `extra_placements`: tài sản có trong `asset_refs` của shot, bị action nhắm tới, nhưng khung storyboard không đặt (khung chỉ đặt chủ thể và vật chính). `position` trong từ vựng đóng của khung (`upper_left` … `full`) và chưa có tài sản nào ở đó; `angle` trong `views` của tài sản (trống = góc đầu); `state` là `state_id` của tài sản (trống = trạng thái của `asset_refs`, rồi trạng thái đầu). Tài sản đặt thêm có hạng `support`.
+- `extra_placements`: tài sản có trong `asset_refs` của shot, bị action nhắm tới, nhưng khung storyboard không đặt (khung chỉ đặt chủ thể và vật chính). `position` trong từ vựng đóng của khung (`upper_left` … `full`) và chưa có tài sản nào ở đó; `angle` trong `views` của tài sản (trống = góc đầu); `state` là `state_id` của tài sản (trống = trạng thái của `asset_refs`, rồi trạng thái đầu). Tài sản đặt thêm có hạng `support`. Thiếu `asset_id`, `position` ngoài từ vựng, `angle` không có trong `views` hay `state` không có trong `states` (asset-production) của tài sản là lỗi hình dạng: `PUT` trả `400`, reply AI bị từ chối (`502`). Vị trí đã có tài sản hay tài sản không có trong `asset_refs` không phải lỗi hình dạng mà là mục máy kiểm `AN-POSITION-TAKEN`.
 
 ### Tham số theo loại action
 
@@ -79,6 +80,8 @@ Toạ độ tính trên **sân khấu 1280 × 720** (đúng khung storyboard), r
 | `state_change` | `transition` ∈ `cut` (đổi ngay ở `start_time_seconds`), `crossfade` (hoà hai trạng thái suốt action) | không hỗ trợ (`AN-UNSUPPORTED`) |
 
 Khoá lạ, thiếu khoá bắt buộc, sai kiểu, ngoài khoảng → không phải mục máy kiểm: `PUT` trả `400`, reply AI bị từ chối (`502`).
+
+`state_change` trên bộ phận (`part ≠ ""`) vẫn nhận `params` `{transition}` như cả tài sản (hình dạng đúng thì lưu được); bộ dựng chưa làm được nên máy kiểm báo `AN-UNSUPPORTED` (lỗi, chặn render, "Sửa ở bước 13"), rendering `timeline-check` cũng báo `AN-UNSUPPORTED`.
 
 ### Bộ dựng làm gì (tất định)
 
@@ -132,7 +135,7 @@ Mỗi phần tử `shots[]`:
 Luật của `status` (theo thứ tự):
 
 1. `rendering`: bản render mới nhất của shot đang `pending` hoặc `running` (chưa quá hạn).
-2. `needs_fix`: shot có lỗi máy kiểm (trừ `AN-NOT-RENDERED`), hoặc bản render mới nhất `failed`.
+2. `needs_fix`: shot có lỗi máy kiểm (trừ `AN-NOT-RENDERED` và `AN-PARAMS`: hai mã này là "chưa làm xong", không phải "sai"; tính cả thì `not_started` không bao giờ xảy ra), hoặc bản render mới nhất `failed` (kể cả quá `ANIMATION_BUILD_TIMEOUT`).
 3. `ready_for_review`: bản render `ready` mới nhất có `render_hash` bằng `render_hash` hiện tại.
 4. `timeline_ready`: shot tĩnh, hoặc mọi action đã có tham số.
 5. `not_started`: còn lại.
@@ -168,7 +171,7 @@ Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, s
 |---|---|---|---|
 | `AN-INPUT-STALE` | lỗi | input ghim = bản mới nhất (asset-production, kit, cài đặt render) | "{file} đã có v{m}, bước này đang dùng v{n}. Bấm “Dùng v{m}”." / "Kit tham chiếu đã đổi sau khi bước này ghim. Bấm “Dùng bản mới” rồi render lại." / "Cài đặt render đã đổi ({cũ} → {mới}). Bấm “Dùng bản mới” rồi render lại." |
 | `AN-CHAIN` | lỗi | motion-spec mà asset-production ghim = bản chốt motion-spec mới nhất | "motion-spec.json đã có v{m}, asset-production v{p} chốt theo v{n}. Duyệt lại bước 14 rồi chốt lại bước 15." |
-| `AN-ASPECT` | lỗi | `video_output_mode = long` | "Dự án xuất video dọc; bước 16 hiện chỉ dựng được khung ngang 16:9 của storyboard." |
+| `AN-ASPECT` | lỗi | `VideoOutputMode = long` | "Dự án xuất video dọc; bước 16 hiện chỉ dựng được khung ngang 16:9 của storyboard." |
 | `AN-PARAMS` | lỗi | mọi action của shot không tĩnh có `params` | "{shot} · {act} ({type}) chưa có tham số. Bấm “Tạo timeline” hoặc “Sửa”." |
 | `AN-TIMELINE-STALE` | lỗi | `input_hash` lúc viết timeline = `input_hash` hiện tại | "{shot} · timeline viết khi {phần} khác bây giờ. Tạo lại hoặc xác nhận vẫn hợp." (`{phần}` ∈ "action ở bước 13", "khung ở bước 11", "tài nguyên ở bước 15") |
 | `AN-UNSUPPORTED` | lỗi | bộ dựng làm được action | "{shot} · {act}: bộ dựng chưa làm được hành động trên nền {asset}. Sửa action ở bước 13." / "{shot} · {act}: bộ dựng chưa đổi trạng thái riêng một bộ phận (“{part}”). Sửa action ở bước 13." |
@@ -194,7 +197,7 @@ Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, s
 
 Cột `project_visual.animation_model` (`''` = mặc định của bước `visual_animation`). Xoá dự án xoá mọi dòng của ba bảng.
 
-`input_hash` của shot = băm của: action của shot ở motion-spec (trừ `description`), spec khung (vị trí, góc, trạng thái, `camera_view`, nhãn, nền), `version` các tài sản trong shot ở asset-production. `render_hash` = băm của `input_hash`, `timeline` (kể cả `extra_placements`), `render_settings`, `kit_hash`.
+`input_hash` của shot = ba băm nối bằng dấu chấm, theo thứ tự: action của shot ở motion-spec (trừ `description`); spec khung (vị trí, góc, trạng thái, `camera_view`, nhãn, tài sản nền, cùng các bản bước 8–10 mà storyboard ghim, vì chúng quyết màu nền và màu chữ); `version` ở asset-production của mọi tài sản shot nêu (`asset_refs` và đích action). Phần nào khác thì `AN-TIMELINE-STALE` nêu đúng phần đó. Ở dòng `shot_production`, `build_no`/`render_status` là bản render mới nhất; `render_hash`, `shot_version`, các đường dẫn, `rendered_duration_seconds`, `used_assets` là bản render `ready` gần nhất; `render_error` là lỗi của bản mới nhất nếu nó hỏng. `render_hash` = băm của `input_hash`, `timeline` (kể cả `extra_placements`), `render_settings`, `kit_hash`.
 
 ## Route công khai (`/v1/projects/{id}/animation-production`)
 
@@ -202,19 +205,19 @@ Mọi route ghi trả toàn màn như `GET /`.
 
 | Method | Đường dẫn | Thân | Thành công | Lỗi |
 |---|---|---|---|---|
-| GET | `/` | — | `200` toàn màn | `502` orchestrator/rendering không trả lời |
+| GET | `/` | — | `200` toàn màn | `404` dự án không có ở orchestrator; `502` orchestrator/rendering không trả lời |
 | POST | `/inputs/refresh` | — | `200`; chưa có bản nào thì tạo bản nháp v1; ghim input mới nhất; thêm/bỏ dòng `shot_production` theo motion-spec; giữ timeline, ghi chú, bản render của shot còn lại | `409 inputs_missing`, `chain_outdated`, `output_mode_unsupported`, `animation_locked`, `build_running` |
 | PUT | `/model` | `{model}` | `200`; `''` = mặc định | `400` |
-| POST | `/shots/{shot}/generate` | `{note}` | `200`; lượt AI của shot (qua `/visual/ai-runs`, xem trước rồi áp dụng). Áp dụng ghi timeline, `input_hash`, rồi tạo một bản render như `/shots/{shot}/render` nếu shot không có lỗi chặn render (có lỗi thì chỉ lưu, shot về `needs_fix`) | `404`; `409 inputs_missing`, `inputs_outdated`, `animation_locked`, `animation_no_draft`, `unit_running`, `build_running`, `shot_changed_since_preview`, `run_cancelled`; `502` |
+| POST | `/shots/{shot}/generate` | `{note}` | `200`; lượt AI của shot (qua `/visual/ai-runs`, xem trước rồi áp dụng). Áp dụng ghi timeline, `input_hash`, rồi tạo một bản render như `/shots/{shot}/render` nếu shot không có lỗi chặn render (thiếu tham số hay có lỗi chặn render thì chỉ lưu, shot về `needs_fix`) | `404`; `409 inputs_missing`, `inputs_outdated` (bản nháp ghim input cũ hơn bản mới nhất), `animation_locked`, `animation_no_draft`, `unit_running` (shot đang có lượt AI, mục "Lượt AI"), `build_running`, `shot_changed_since_preview` (dòng shot đã được ghi sau lúc xem trước), `run_cancelled`; `502` (AI trả lời không dùng được; rendering `timeline-check` không trả lời, trả mã khác `200` hay không lỗi mà không ảnh; đã lưu timeline nhưng orchestrator không nhận lệnh render) |
 | PUT | `/shots/{shot}/timeline` | `{fields:{tracks?, extra_placements?, review_note?}}` | `200`; trường gửi lên thay toàn bộ và thành của Creator | `404`; `400` sai hình dạng; `409 animation_locked`, `animation_no_draft`, `unit_running`, `build_running`, `draft_changed` |
 | POST | `/shots/{shot}/confirm` | — | `200`; timeline lấy `input_hash` hiện tại | `404`; `409 timeline_incomplete`, `animation_locked`, `animation_no_draft` |
-| POST | `/shots/{shot}/render` | — | `200`; thêm dòng `animation_builds` `pending`, gửi orchestrator | `404`; `409 timeline_incomplete`, `checks_failed` (shot có lỗi chặn render: `AN-TIMELINE-STALE`, `AN-UNSUPPORTED`, `AN-PLACEMENT`, `AN-POSITION-TAKEN`, `AN-OVERLAP`; kèm `checks[]`), `build_running`, `inputs_outdated`, `animation_locked`, `animation_no_draft`; `502` orchestrator (bản render ghi `failed`) |
-| POST | `/render` | `{shots:[shot_id]}` | `200`; như trên cho từng shot; shot không render được nằm trong `skipped[{shot_id, code}]` | `400` danh sách rỗng hay shot lạ; `409` như trên ở mức bản nháp |
+| POST | `/shots/{shot}/render` | — | `200`; trong một giao dịch: `build_no` kế tiếp của dự án, `shot_version` kế tiếp của shot, dòng `animation_builds` `pending` giữ `request` = đúng payload `render_shot` gửi đi, dòng `shot_production` trỏ `build_no` mới (`render_status = pending`); rồi gửi orchestrator (mục "Route nội bộ") | `404`; `409 timeline_incomplete`, `checks_failed` (shot có lỗi chặn render: `AN-TIMELINE-STALE`, `AN-UNSUPPORTED`, `AN-PLACEMENT`, `AN-POSITION-TAKEN`, `AN-OVERLAP`; thân `{error, code:"checks_failed", checks[]}`), `build_running` (bản render mới nhất chưa có kết quả và chưa quá `ANIMATION_BUILD_TIMEOUT`), `inputs_outdated`, `draft_changed` (dòng shot vừa được ghi ở request khác), `animation_locked`, `animation_no_draft`, cổng vào (`inputs_missing`, `chain_outdated`, `output_mode_unsupported`); `502` orchestrator không trả `202` (bản render ghi `failed` kèm lý do, shot về `needs_fix` với `AN-RENDER-FAILED`) |
+| POST | `/render` | `{shots:[shot_id]}` (khoá lạ → `400`) | `200`; toàn màn cộng `skipped[{shot_id, code}]`; gửi từng shot theo thứ tự như trên; shot không render được lúc này nằm trong `skipped`, `code` ∈ `timeline_incomplete`, `checks_failed`, `build_running`, `draft_changed` | `400` danh sách rỗng, shot lạ hay shot lặp; `409` như trên ở mức bản nháp; lỗi khác (orchestrator `502`, …) dừng lượt, các shot đã gửi vẫn giữ |
 | POST | `/lock` | `{note}` | `200` | `409 checks_failed` (kèm `blockers[]`), `nothing_changed`, `animation_no_draft` |
 | POST | `/unlock` | — | `200`; bản nháp `version + 1`, chép dòng `shot_production` (timeline, ghi chú, bản render) | `409 animation_draft_exists`, `animation_not_locked` |
 | GET | `/versions/{n}` | — | `200 {version, status, note, locked_at, input_refs, document}` | `400`; `404` |
 
-Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, state}`; `input` ∈ `asset_production`, `motion_spec`, `storyboard`, `kit`, `render_settings`; `state` ∈ `locked`, `missing`, `stale`), `can_run`, `run_blocker`, `render_settings`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `shots[]` (phần tử `shots[]` của tài liệu cộng `creator_fields[]`, `checks[]`, `build` (`{build_no, status, requested_at, finished_at}` hoặc `null`; quá `ANIMATION_BUILD_TIMEOUT` chưa có kết quả thì hiện `failed`), `video_url`, `preview_url`, `fix_step` (`11`, `13`, `15` hoặc `null`)), `rendered_count`, `total`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `locked_version`, `locked_at`, `versions[]`, `model`, `default_model`, `models[]`.
+Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, value, latest_value, state}`; `kit` và `render_settings` không có số phiên bản (`version = 0`) mà hiện `value`/`latest_value` (băm kit, `RenderQuality`); `step` của `render_settings` là `0` (Cài đặt dự án); `input` ∈ `asset_production`, `motion_spec`, `storyboard`, `kit`, `render_settings`; `state` ∈ `locked`, `missing`, `stale`; ô tài liệu không có phiên bản nào để hiện (`version = 0`) luôn là `missing`; chưa có asset-production thì ô `motion_spec` hiện bản chốt mới nhất, ô `storyboard` là `missing` vì chỉ biết storyboard qua bản asset-production ghim), `can_run`, `run_blocker`, `render_settings`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `shots[]` (phần tử `shots[]` của tài liệu cộng `creator_fields[]`, `checks[]`, `build` (`{build_no, status, requested_at, finished_at}` hoặc `null`; quá `ANIMATION_BUILD_TIMEOUT` chưa có kết quả thì hiện `failed`), `video_url`, `preview_url`, `fix_step` (`11`, `13`, `15` hoặc `null`)), `rendered_count`, `total`, `checks[]`, `error_count`, `warning_count`, `blockers[]`, `can_lock`, `locked_version`, `locked_at`, `versions[]`, `model`, `default_model`, `models[]`.
 
 ### Xuất và phát file
 
@@ -224,11 +227,17 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 
 ## Lượt AI theo shot
 
-- Vai `shot_timeline`, bước kênh `visual_animation`, qua `/v1/projects/{id}/visual/ai-runs` ([`ai-runs-v1.md`](ai-runs-v1.md)); cờ đang chạy `{scope: "animation", key: shot_id}`.
+- Vai `shot_timeline`, qua `/v1/projects/{id}/visual/ai-runs` ([`ai-runs-v1.md`](ai-runs-v1.md)). Khoá bước ở llm-service là `visual_animation` (thư viện prompt và kênh/model mặc định của bước; `project_visual.animation_model = ''` dùng mặc định này). Prompt seed do visual-service đẩy lên với owner `visual` (`domain.PromptOwner`).
+- Cờ đang chạy `{scope: "animation", key: shot_id}`: lượt thứ hai cho cùng shot → `409 {error, code:"unit_running", running:{scope:"animation", key:"<shot_id>", run_id, started_at}}`. Cờ chỉ giữ trong lúc model trả lời; khi còn cờ, khối Chốt có blocker "Còn {n} shot đang chạy lượt AI.".
 - Web-gui chạy hàng đợi: mỗi shot (theo phạm vi Creator chọn: chưa xong / tất cả / chỉ shot lỗi) một lượt, theo thứ tự shot; lượt kế chỉ mở khi lượt trước `applied` hoặc `cancelled`; đóng hộp thoại thì dừng hàng.
 - Prompt nhận: shot (action đầy đủ kèm `description`, `start_state`, `end_state`, thời lượng), bố cục khung (vị trí, góc, trạng thái, `camera_view`, nhãn), tài sản của shot (tên, loại, bộ phận, trạng thái), từ vựng vị trí, bảng tham số theo loại, tham số cuối của shot trước (cùng tài sản), trường Creator đã sửa, ghi chú. Lời prompt do Creator duyệt (task soạn lời riêng).
 - Reply: `{"shot_id":"SH-002","extra_placements":[…],"tracks":[{"action_id":"ACT-003","params":{…}}]}`. Khoá lạ ở bất kỳ cấp nào (kể cả code, tsx, svg), tập `action_id` khác action của shot, tham số sai hình dạng hay ngoài khoảng → `502`, không ghi. Vi phạm luật máy kiểm giữ lại và hiện ở máy kiểm.
-- Xem trước: `{shot_id, timeline, checks, creator_kept, still_png_base64, revision}`; `still_png_base64` là khung cuối shot do rendering `timeline-check` dựng (không ghi gì). Áp dụng ghi timeline và `input_hash`, rồi tạo bản render; `revision` của dòng shot đã đổi sau xem trước → `409 shot_changed_since_preview`.
+- Xem trước: `{shot_id, timeline, checks, creator_kept, still_png_base64 | render_errors, revision}`. rendering `timeline-check` kiểm đúng cảnh mà `render_shot` sẽ dựng (cùng bộ dựng payload; `still_at_seconds = duration_seconds`; không ghi gì):
+  - `errors[]` rỗng và có ảnh → `still_png_base64` là khung cuối shot; không có `render_errors`.
+  - `errors[]` khác rỗng → `render_errors: [{code, action_id, text}]` đúng như rendering trả; không có khoá `still_png_base64` (không chuỗi rỗng). Vẫn áp dụng được: timeline được lưu và render theo luật dưới; nếu bộ dựng vẫn từ chối thì bản render ghi `failed` như mọi lần render hỏng.
+  - `errors[]` rỗng mà `png_base64` rỗng, rendering trả mã khác `200` hay không trả lời → `502` ("rendering không kiểm được timeline của shot: …" hoặc "rendering không dựng được ảnh xem trước của shot …"), không có bản xem trước.
+  - Ảnh chỉ dựng khi lượt dừng ở xem trước; bước áp dụng không gọi `timeline-check` lại.
+- Áp dụng ghi timeline và `input_hash`; `revision` của dòng shot đã đổi sau xem trước → `409 shot_changed_since_preview`. Rồi tạo bản render như `POST /shots/{shot}/render`; shot còn thiếu tham số hay có lỗi chặn render thì chỉ lưu. Orchestrator không nhận lệnh → `502` "đã lưu timeline của {shot} nhưng chưa render được: …" (bản render ghi `failed`).
 
 ## Route nội bộ
 
@@ -239,7 +248,7 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 
 ### orchestrator: `POST /internal/v1/projects/{project_id}/shot-render`
 
-visual-service gọi `{build_no, plan}` → `202`. Như animatic: gửi lệnh ngoài saga, chờ sự kiện rồi gọi route `result`; lệnh dead-letter hoặc sự kiện không ghi được sau số lần thử → gọi `result` với `failed`. Thiếu `build_no`/`plan` → `400`.
+visual-service gọi `{build_no, plan}` → `202`. Như animatic: gửi lệnh ngoài saga, chờ sự kiện rồi gọi route `result`; lệnh dead-letter hoặc sự kiện không ghi được sau số lần thử → gọi `result` với `failed`. Thiếu `build_no`/`plan` → `400`. `plan` là đúng payload dưới (kể cả `event_type`, `build_no`; orchestrator ghi lại hai khoá này cùng giá trị) và là `animation_builds.request`. Mã khác `202` hay không trả lời → visual-service ghi bản render `failed` ("không gửi được lệnh render tới orchestrator: …") và trả `502`.
 
 Lệnh `render_shot` (exchange `commands.direct`, routing key `rendering`, queue có sẵn `rendering.commands`), envelope như `render_scenes`; `payload`:
 
@@ -256,9 +265,24 @@ Lệnh `render_shot` (exchange `commands.direct`, routing key `rendering`, queue
 
 Rendering kiểm: mọi đường dẫn nằm trong `/shared/{project_id}/`; file tài nguyên có; component có export đúng tên; Part mà track nhắm có `<Part name>` trong code; tham số đúng bảng trên. Rồi dựng, ghi `<name>.mp4`, `<name>.png` (khung cuối), `<name>.json` (đúng payload) vào thư mục tạm, đổi tên vào `output.dir`; không ghi đè file đã có (trùng tên → lỗi). Sự kiện (outbox của rendering, `orchestrator.events`): `{event_type:"shot_rendered", build_no, video_path, poster_path, source_path, duration_seconds, used_assets}` hoặc `{event_type:"shot_render_failed", build_no, error_message}`. Thiếu `build_no` → bỏ lệnh. Lệnh `render_shot` không bị huỷ theo lệnh huỷ bước saga của dự án; nếu bị bỏ thì phải phát `shot_render_failed`.
 
+visual-service điền payload từ các input đã ghim (một bộ dựng dùng chung cho `render_shot` và `timeline-check`):
+
+- `output`: `dir` = `/shared/{project_id}/animation/v{n}/shots` (`n` = phiên bản bản nháp), `name` = `<shot_id>_v<shot_version>`, `width`/`height`/`fps`/`codec` = `render_settings` đã ghim; `shot_version` = lớn nhất của shot trong `animation_builds` của dự án + 1.
+- `duration_seconds` và `tracks`: shot của motion-spec ghim; mỗi action một track theo thứ tự motion-spec (`action_id`, `target_asset_id`, `part`, `type`, `start_time_seconds`, `end_time_seconds`, `easing`, `to_state`) cộng `params` của timeline; shot tĩnh `tracks: []`. Action thiếu `params` thì không gửi (`409 timeline_incomplete`).
+- `kit`: kit hiện tại của dự án, gửi nguyên; băm khác `kit_hash` ghim → `409 inputs_outdated`.
+- `frame`: bố cục của shot ở storyboard ghim như khung bước 11: `background.asset_id` = backdrop đầu tiên trong `asset_refs` (`""` khi không có); `background.color`, `text_color` lấy từ `color_system` của ngôn ngữ hình ảnh mà storyboard ghim (`source_versions.visual_concept`) theo `beat_id` của shot (màu nền của bước `journey` chứa beat nếu bảng màu có, không thì `background`; màu chữ = màu của `contrast.text_token`), như `BuildFrameSpec`. `placements`: chủ thể rồi vật chính của khung (`source:"storyboard"`, `role` `subject`/`main`, `angle` của khung, `state` của `asset_refs`; trống = góc/trạng thái đầu), rồi mỗi `extra_placements` (`source:"timeline"`, `role:""`, `state` trống lấy trạng thái của `asset_refs`). `on_screen_text`: nhãn của shot, `min_px` = `representation_rules.typography.labels.min_px` của ngôn ngữ hình ảnh đó.
+- `assets`: file bước 15 của nền, mọi placement rồi mọi đích action, mỗi tài sản một lần theo thứ tự đó: `{asset_id, name, version, file_path}` từ asset-production ghim, `file_path` tuyệt đối `/shared/{project_id}/asset-production/v{p}/<asset_id>.tsx`. Tài sản không có file thì không có mục (rendering báo `asset_file_missing`).
+
+Chi tiết dựng (chung cho `render_shot` và `timeline-check`):
+
+- `frame.placements[].source` ∈ {`storyboard`, `timeline`}: `storyboard` là placement của khung storyboard đã duyệt, `timeline` là tài sản timeline đặt thêm (`extra_placements`); placement đặt thêm có `role` rỗng và luôn dựng ở hạng `support`.
+- Rendering đọc hạng, loại, góc nhìn và trạng thái của từng tài sản từ hồ sơ tài sản ở bước Storyboard của chính nó; thiếu hồ sơ → mục `asset_file_missing`.
+- Nền (`frame.background.asset_id`) dựng với props rỗng, như khung storyboard.
+- `render_shot` dựng mp4 h264 không âm thanh ở đúng `output.width` × `output.height`, `output.fps`, số khung `round(duration_seconds × fps)`; `<name>.png` là khung cuối; `duration_seconds` của `shot_rendered` đo từ file mp4; `used_assets` là các tài sản của placement và nền, theo thứ tự đặt. Kiểm thêm: `output.dir` = `/shared/{project_id}/animation/v{n}/shots`, `output.name` = `<shot_id>_v<shot_version>`, `output.codec` = `h264`. Payload sai, timeline có mục lỗi, bộ dựng hỏng, file trùng tên → `shot_render_failed` với thông báo.
+
 ### rendering: `POST /internal/v1/projects/{project_id}/animation/timeline-check`
 
-Thân như `payload` của `render_shot` bỏ `output`, `build_no`, `shot_version`, thêm `still_at_seconds` (mặc định `duration_seconds`). Không ghi gì. `200 {"errors":[{"code","action_id","text"}], "png_base64"}`: `code` ∈ `asset_file_missing`, `component_missing`, `part_missing`, `params_invalid`, `build_failed`; có lỗi thì `png_base64` rỗng. Thân hỏng → `400`. Bộ dựng không chạy được → `503`.
+Thân như `payload` của `render_shot` bỏ `output`, `build_no`, `shot_version`, thêm `still_at_seconds` (mặc định `duration_seconds`). Không ghi gì. `200 {"errors":[{"code","action_id","text"}], "png_base64"}`: `code` ∈ `asset_file_missing`, `component_missing`, `part_missing`, `params_invalid`, `build_failed`, `AN-UNSUPPORTED` (điều bộ dựng chưa hỗ trợ); có lỗi thì `png_base64` rỗng. Ảnh xem trước dựng ở 30 fps, cỡ 1280×720 (cỡ khung storyboard), bất kể `render_settings`. Thân hỏng → `400`. Bộ dựng không chạy được → `503`.
 
 Xoá dự án: visual-service xoá dòng ba bảng; rendering xoá `/shared/{project_id}/animation` cùng route xoá storyboard của dự án (như `asset-production`).
 
@@ -267,7 +291,7 @@ Xoá dự án: visual-service xoá dòng ba bảng; rendering xoá `/shared/{pro
 | HTTP | `code` | Khi nào |
 |---|---|---|
 | `400` | — | thân hỏng; trường lạ; tham số sai hình dạng hay ngoài khoảng; số phiên bản sai |
-| `404` | — | shot, phiên bản, bản render lạ; chưa chốt (nội bộ, xuất file) |
+| `404` | — | dự án không có ở orchestrator (orchestrator trả `404 {"error":"project not found"}`; `404` khác của nó vẫn là `502`); shot, phiên bản, bản render lạ; chưa chốt (nội bộ, xuất file) |
 | `409` | `inputs_missing` | chưa có bản chốt asset-production ("asset-production.json chưa chốt ở bước 15") |
 | `409` | `chain_outdated` | motion-spec có bản chốt mới hơn bản asset-production ghim |
 | `409` | `output_mode_unsupported` | dự án xuất video dọc |
@@ -275,8 +299,9 @@ Xoá dự án: visual-service xoá dòng ba bảng; rendering xoá `/shared/{pro
 | `409` | `animation_locked`, `animation_no_draft`, `animation_draft_exists`, `animation_not_locked` | sai trạng thái bản nháp/chốt |
 | `409` | `timeline_incomplete` | render hay xác nhận khi còn action chưa có tham số |
 | `409` | `build_running` | shot đang có bản render chưa xong |
-| `409` | `unit_running`, `shot_changed_since_preview`, `run_cancelled` | lượt AI |
+| `409` | `unit_running` | shot đang có lượt AI; thân `{error, code, running:{scope:"animation", key:<shot_id>, run_id, started_at}}` |
+| `409` | `shot_changed_since_preview`, `run_cancelled` | lượt AI: dòng shot đổi sau xem trước; Creator dừng lượt |
 | `409` | `draft_changed` | dòng shot vừa được ghi ở request khác |
 | `409` | `build_finished` | kết quả thứ hai cho một bản render (route nội bộ) |
-| `409` | `checks_failed`, `nothing_changed` | render shot còn lỗi; chốt |
-| `502` | — | AI trả lời không dùng được; orchestrator không nhận lệnh (bản render ghi `failed`); rendering hay orchestrator không trả lời; cài đặt render lạ |
+| `409` | `checks_failed`, `nothing_changed` | render shot còn lỗi chặn render (thân kèm `checks[]`); chốt (thân kèm `blockers[]`) |
+| `502` | — | AI trả lời không dùng được (kể cả khoá lạ, `angle`/`state` lạ trong `extra_placements`); rendering `timeline-check` không trả lời, trả mã khác `200` hay không lỗi mà ảnh rỗng (`errors[]` khác rỗng không phải `502`: xem trước hiện `render_errors`); orchestrator không nhận lệnh `render_shot` (bản render ghi `failed`); rendering hay orchestrator không trả lời; cài đặt render lạ |

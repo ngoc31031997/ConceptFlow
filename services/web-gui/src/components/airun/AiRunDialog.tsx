@@ -89,6 +89,8 @@ interface ChannelButtonProps {
   disabled?: boolean;
   /** Channels that cannot run this task, with the reason shown in the menu. */
   unavailable?: Partial<Record<AiChannel, string>>;
+  /** `impact` when the run redoes work that already exists (docs/ux-ui-design-rules.md, rule 6). */
+  variant?: "run" | "impact";
   testId: string;
 }
 
@@ -96,7 +98,7 @@ interface ChannelButtonProps {
  * "▶ <label> (<kênh>)" with ▾ beside it: the main part runs on the step's channel from Settings,
  * the menu runs this once on another channel without changing the setting.
  */
-export function ChannelButton({ channel, label, onRun, disabled, unavailable = {}, testId }: ChannelButtonProps) {
+export function ChannelButton({ channel, label, onRun, disabled, unavailable = {}, variant = "run", testId }: ChannelButtonProps) {
   const [menu, setMenu] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -120,11 +122,11 @@ export function ChannelButton({ channel, label, onRun, disabled, unavailable = {
   const main = unavailable[channel] ? CHANNELS.find((c) => !unavailable[c]) ?? channel : channel;
   return (
     <div className={styles.split} ref={wrap}>
-      <Button variant="run" onClick={() => onRun(main)} disabled={disabled} data-testid={testId}>
+      <Button variant={variant} onClick={() => onRun(main)} disabled={disabled} data-testid={testId}>
         ▶ {label} ({CHANNEL_LABEL[main]})
       </Button>
       <Button
-        variant="run"
+        variant={variant}
         onClick={() => setMenu((m) => !m)}
         disabled={disabled}
         aria-haspopup="menu"

@@ -1,0 +1,543 @@
+import { useState } from "react";
+import {
+  animationFileSrc,
+  animationShotGeneratePath,
+  cancelAiRun,
+  describeAiRequest,
+  generateAnimationShot,
+  type AiChannel,
+  type AnimationProductionState,
+  type AnimationShot,
+} from "../../api/client";
+import type { AnimationProductionControls } from "../../hooks/useAnimationProduction";
+import { visualErrorText } from "../../hooks/useVisualConcept";
+import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
+import { isOpen, useAiRuns } from "../airun/AiRunsContext";
+import motionStyles from "../motion/motion.module.css";
+import researchStyles from "../research/research.module.css";
+import storyboardStyles from "../storyboard/storyboard.module.css";
+import { Button, Dialog, Dropdown } from "../ui";
+import { FormDialog } from "../visualplan/PlanDialogs";
+import {
+  SHOT_STATUS,
+  SKIP_REASONS,
+  canRender,
+  fillable,
+  hasTimeline,
+  renderable,
+  runBlocker,
+  seconds,
+  shotErrors,
+  shotsInScope,
+  type ShotScope,
+} from "./animationModel";
+import styles from "./animationProduction.module.css";
+import { ShotRunPreview, TimelineViewDialog } from "./ShotDialogs";
+import { useShotRunQueue } from "./ShotRunQueue";
+
+const CHIP_TONE = {
+  ok: researchStyles.chipOk,
+  bad: storyboardStyles.tagBad,
+  wait: researchStyles.chipWait,
+  run: researchStyles.chipRun,
+};
+
+interface ShotsProps {
+  animation: AnimationProductionControls;
+  state: AnimationProductionState;
+  projectId: string;
+  readOnly: boolean;
+  /** Opens the edit dialog of the shot. */
+  onEdit: (shotId: string) => void;
+  /** Opens the screen of a step of the flow. */
+  onOpenStep: (step: number) => void;
+}
+
+/**
+ * Block 3 of step 16: the run bar (model, scope, the one AI button that fills the shots in a queue,
+ * and the render of every shot that is ready) over the table of shots.
+ */
+export function AnimationShotsBlock({
+  animation,
+  state,
+  projectId,
+  readOnly,
+  onEdit,
+  onOpenStep,
+}: ShotsProps) {
+  const ai = useAiRuns();
+  const queue = useShotRunQueue();
+  const [scope, setScope] = useState<ShotScope>("unfinished");
+  const [rebuildOn, setRebuildOn] = useState<AiChannel | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+
+  const draft = state.status === "draft";
+  const blocker = runBlocker(state);
+  const inScope = shotsInScope(state, scope);
+  const rebuilt = state.shots.filter((s) => inScope.includes(s.shot_id) && s.version > 0);
+  const anyTimeline = state.shots.some(hasTimeline);
+  const ready = renderable(state);
+  const session = queue.session;
+  const blocked = readOnly || !draft || blocker !== "";
+  const viewed = state.shots.find((s) => s.shot_id === viewing) ?? null;
+  const played = state.shots.find((s) => s.shot_id === playing) ?? null;
+
+  const modelOptions = [
+    { value: "", label: `Theo mặc định của bước (${state.default_model || "chưa đặt"})` },
+    ...state.models.map((m) => ({
+      value: m.id,
+      label: m.label || m.id,
+      hint: m.local ? "chạy trên máy" : undefined,
+    })),
+  ];
+  const scopeOptions = [
+    {
+      value: "unfinished",
+      label: `Các shot chưa xong · ${shotsInScope(state, "unfinished").length}`,
+    },
+    { value: "all", label: `Tất cả shot · ${shotsInScope(state, "all").length}` },
+    { value: "errors", label: `Chỉ shot lỗi · ${shotsInScope(state, "errors").length}` },
+  ];
+
+  /** Stops the shot's run on the server and ends the queue; the shots already applied stay. */
+  async function cancelQueue() {
+    if (!session) return;
+    setCancelError(null);
+    const run = ai.runs[animationShotGeneratePath(projectId, session.shotId)];
+    queue.stop();
+    if (!isOpen(run)) return;
+    try {
+      ai.put(await cancelAiRun("visual", projectId, run.id));
+    } catch (err) {
+      setCancelError(visualErrorText(err));
+    }
+  }
+
+  const actionError =
+    animation.errorFor("model") ?? animation.errorFor("render-all") ?? cancelError;
+
+  return (
+    <>
+      {draft && (
+        <div className={motionStyles.bar} data-testid="an-run-bar">
+          <Dropdown
+            aria-label="Model của bước"
+            value={state.model}
+            options={modelOptions}
+            onChange={(m) => void animation.setModel(m)}
+            disabled={readOnly || animation.isPending("model") || session !== null}
+            data-testid="an-model"
+          />
+          <Dropdown
+            aria-label="Phạm vi"
+            value={scope}
+            options={scopeOptions}
+            onChange={(v) => setScope(v as ShotScope)}
+            disabled={blocked || session !== null}
+            data-testid="an-scope"
+          />
+          <span className={motionStyles.grow} />
+          {session ? (
+            <>
+              <span
+                className={`${researchStyles.chip} ${researchStyles.chipRun}`}
+                data-testid="an-queue-progress"
+              >
+                AI đang chạy · shot {session.index}/{session.total} · {session.shotId}
+              </span>
+              <Button
+                variant="danger"
+                onClick={() => void cancelQueue()}
+                data-testid="an-queue-cancel"
+              >
+                Huỷ hàng đợi
+              </Button>
+            </>
+          ) : (
+            <>
+              {ready.length > 0 && (
+                <Button
+                  variant="run"
+                  disabled={blocked || animation.isPending("render-all")}
+                  onClick={() => void animation.renderShots(ready)}
+                  data-testid="an-render-all"
+                >
+                  {animation.isPending("render-all") ? "Đang gửi…" : `Render ${ready.length} shot`}
+                </Button>
+              )}
+              <ChannelButton
+                channel={ai.defaultChannel}
+                variant={rebuilt.length > 0 ? "impact" : "run"}
+                label={`${anyTimeline ? "Dựng lại" : "Tạo timeline AI theo shot"} · ${inScope.length}`}
+                onRun={(c) => (rebuilt.length > 0 ? setRebuildOn(c) : queue.start(inScope, c))}
+                disabled={blocked || inScope.length === 0}
+                unavailable={
+                  ai.queue.available
+                    ? {}
+                    : { extension: "Chưa có extension AI Bridge trên trình duyệt này" }
+                }
+                testId="an-generate"
+              />
+            </>
+          )}
+        </div>
+      )}
+      {draft && blocker && (
+        <p className={researchStyles.hint} data-testid="an-shots-blocker">
+          {blocker}.
+        </p>
+      )}
+      {actionError && (
+        <p className={researchStyles.error} role="alert" data-testid="an-run-error">
+          {actionError}
+        </p>
+      )}
+      {animation.skipped.length > 0 && (
+        <div
+          className={`${storyboardStyles.notice} ${storyboardStyles.noticeWarn}`}
+          role="status"
+          data-testid="an-skipped"
+        >
+          Chưa gửi render:
+          <ul className={storyboardStyles.noticeList}>
+            {animation.skipped.map((s) => (
+              <li key={s.shot_id}>
+                {s.shot_id}: {SKIP_REASONS[s.code] ?? s.code}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className={styles.scroll}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th>Shot</th>
+              <th>Xem trước</th>
+              <th>Phiên bản</th>
+              <th>Trạng thái</th>
+              <th>Tài nguyên dùng</th>
+              <th>Lỗi</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.shots.map((s) => (
+              <ShotRow
+                key={s.shot_id}
+                shot={s}
+                animation={animation}
+                projectId={projectId}
+                draft={draft}
+                blocked={blocked}
+                readOnly={readOnly}
+                onView={() => setViewing(s.shot_id)}
+                onPlay={() => setPlaying(s.shot_id)}
+                onEdit={() => onEdit(s.shot_id)}
+                onOpenStep={onOpenStep}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className={storyboardStyles.notice}>
+        Bước này không vẽ lại tài nguyên: lỗi của tài nguyên sửa ở bước 15 hoặc 11, chốt lại bước đó
+        rồi bấm “Dùng bản mới” ở khối Input.
+      </p>
+      <TimelineViewDialog shot={viewed} onClose={() => setViewing(null)} />
+      <Dialog
+        open={played !== null}
+        onClose={() => setPlaying(null)}
+        title={played ? `Xem ${played.shot_id} · v${played.version}` : "Xem shot"}
+        size="xl"
+        testId="an-video-dialog"
+        footer={
+          <Button variant="ghost" onClick={() => setPlaying(null)} data-testid="an-video-close">
+            Đóng
+          </Button>
+        }
+      >
+        {played && (
+          // A shot is rendered without any sound, so there is nothing to caption.
+          // eslint-disable-next-line jsx-a11y/media-has-caption
+          <video
+            className={styles.media}
+            src={animationFileSrc(played.video_url)}
+            poster={animationFileSrc(played.preview_url)}
+            controls
+            data-testid="an-video"
+          />
+        )}
+      </Dialog>
+      <FormDialog
+        open={rebuildOn !== null}
+        onClose={() => setRebuildOn(null)}
+        title={`Dựng lại ${inScope.length} shot?`}
+        confirmLabel="Dựng lại"
+        confirmVariant="impact"
+        onConfirm={async () => {
+          if (rebuildOn) queue.start(inScope, rebuildOn);
+        }}
+        hasInput={false}
+        size="md"
+        testId="an-rebuild-dialog"
+      >
+        <ul className={storyboardStyles.noticeList}>
+          <li>
+            AI điền lại timeline từng shot: {inScope.join(", ")}. Mỗi shot xem trước rồi mới áp
+            dụng.
+          </li>
+          <li>
+            Áp dụng xong thì shot render lại và tăng phiên bản:{" "}
+            {rebuilt.map((s) => s.shot_id).join(", ")} đã có bản render.
+          </li>
+          <li>Tham số bạn đã sửa tay và các shot ngoài phạm vi giữ nguyên.</li>
+        </ul>
+      </FormDialog>
+    </>
+  );
+}
+
+interface ShotRowProps {
+  shot: AnimationShot;
+  animation: AnimationProductionControls;
+  projectId: string;
+  draft: boolean;
+  /** The AI and renders are not available (read-only, locked or inputs to settle). */
+  blocked: boolean;
+  readOnly: boolean;
+  onView: () => void;
+  onPlay: () => void;
+  onEdit: () => void;
+  onOpenStep: (step: number) => void;
+}
+
+/** One shot: its last frame, version, status, assets, errors, actions and its AI run dialog. */
+function ShotRow({
+  shot,
+  animation,
+  projectId,
+  draft,
+  blocked,
+  readOnly,
+  onView,
+  onPlay,
+  onEdit,
+  onOpenStep,
+}: ShotRowProps) {
+  const queue = useShotRunQueue();
+  const [aiOpen, setAiOpen] = useState(false);
+  const [rerender, setRerender] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const id = shot.shot_id;
+  const testId = `an-shot-${id}`;
+  const queued = queue.session?.shotId === id ? queue.session : null;
+  const runPath = animationShotGeneratePath(projectId, id);
+  const rendering = shot.status === "rendering";
+  const errors = shotErrors(shot);
+  const status = SHOT_STATUS[shot.status];
+  const stale = (shot.checks ?? []).some((c) => c.code === "AN-TIMELINE-STALE");
+  const written = hasTimeline(shot);
+  const error = animation.errorFor(`render:${id}`) ?? animation.errorFor(`confirm:${id}`);
+
+  return (
+    <tr
+      id={testId}
+      className={
+        rendering ? styles.rowRunning : shot.status === "needs_fix" ? styles.rowBad : undefined
+      }
+      data-testid={testId}
+    >
+      <td>
+        <span className={storyboardStyles.mono}>{id}</span>
+        <br />
+        <span className={researchStyles.hint}>
+          {seconds(shot.duration_seconds)}
+          {shot.is_static ? " · tĩnh" : ""}
+        </span>
+      </td>
+      <td>
+        {shot.video_url ? (
+          <button
+            type="button"
+            className={styles.thumb}
+            onClick={onPlay}
+            data-testid={`${testId}-play`}
+          >
+            <img src={animationFileSrc(shot.preview_url)} alt={`Phát video của ${id}`} />▶ Xem
+          </button>
+        ) : (
+          <span className={styles.noThumb}>{rendering ? "đang render…" : "chưa có"}</span>
+        )}
+      </td>
+      <td>
+        {shot.version > 0 ? `v${shot.version}` : "—"}
+        {shot.version > 0 && (
+          <>
+            <br />
+            <span className={researchStyles.hint}>{seconds(shot.rendered_duration_seconds)}</span>
+          </>
+        )}
+      </td>
+      <td>
+        <span
+          className={`${researchStyles.chip} ${CHIP_TONE[status.tone]}`}
+          data-testid={`${testId}-status`}
+        >
+          {status.text}
+        </span>
+        <AiRunPill runPath={runPath} onOpen={() => setAiOpen(true)} testId={`${testId}-pill`} />
+      </td>
+      <td className={storyboardStyles.mono}>
+        <span className={styles.assets}>
+          {shot.asset_ids.map((a) => {
+            const used = shot.used_assets.find((u) => u.asset_id === a);
+            return <span key={a}>{used ? `${a} v${used.version}` : a}</span>;
+          })}
+        </span>
+      </td>
+      <td>
+        <div className={styles.errors} data-testid={`${testId}-errors`}>
+          {errors.length === 0 && !error && <span className={researchStyles.hint}>—</span>}
+          {errors.map((text) => (
+            <span key={text}>{text}</span>
+          ))}
+          {error && (
+            <span className={researchStyles.error} role="alert">
+              {error}
+            </span>
+          )}
+        </div>
+      </td>
+      <td>
+        <div className={styles.actions}>
+          <Button variant="view" onClick={onView} data-testid={`${testId}-view`}>
+            Xem timeline
+          </Button>
+          {draft && (
+            <Button
+              variant="ghost"
+              onClick={onEdit}
+              disabled={readOnly || rendering}
+              data-testid={`${testId}-edit`}
+            >
+              Sửa
+            </Button>
+          )}
+          {draft && stale && (
+            <Button
+              variant="primary"
+              onClick={() => void animation.confirmShot(id)}
+              disabled={readOnly || animation.isPending(`confirm:${id}`)}
+              data-testid={`${testId}-confirm`}
+            >
+              Vẫn hợp
+            </Button>
+          )}
+          {draft && fillable(shot) && (
+            <Button
+              variant={shot.version > 0 ? "impact" : "run"}
+              onClick={() => setAiOpen(true)}
+              disabled={blocked || queue.session !== null}
+              data-testid={`${testId}-generate`}
+            >
+              {written ? "Dựng lại shot" : "Tạo timeline"}
+            </Button>
+          )}
+          {draft && canRender(shot) && (
+            <Button
+              variant={shot.version > 0 ? "impact" : "run"}
+              onClick={() => (shot.version > 0 ? setRerender(true) : void animation.renderShot(id))}
+              disabled={blocked || animation.isPending(`render:${id}`)}
+              data-testid={`${testId}-render`}
+            >
+              {animation.isPending(`render:${id}`)
+                ? "Đang gửi…"
+                : shot.version > 0
+                  ? "Render lại"
+                  : "Render"}
+            </Button>
+          )}
+          {draft && shot.fix_step !== null && (
+            <Button variant="impact" onClick={() => setFixing(true)} data-testid={`${testId}-fix`}>
+              Sửa ở bước {shot.fix_step}
+            </Button>
+          )}
+        </div>
+        <AiRunDialog
+          key={queued ? `queue-${queued.seq}` : "own"}
+          open={aiOpen || queued !== null}
+          onClose={() => {
+            setAiOpen(false);
+            if (queued) queue.stop();
+            void animation.reload();
+          }}
+          autoChannel={queued?.channel}
+          onSettled={queued ? queue.settled : undefined}
+          title={written ? `Dựng lại ${id}` : `Tạo timeline ${id}`}
+          runPath={runPath}
+          describe={(note) =>
+            describeAiRequest((external) =>
+              generateAnimationShot(projectId, id, note, { external }),
+            )
+          }
+          renderPreview={(p) => <ShotRunPreview preview={p} />}
+          impact={
+            <ul className={storyboardStyles.noticeList} data-testid={`${testId}-ai-impact`}>
+              <li>AI chỉ điền tham số timeline của {id}; tham số bạn đã sửa tay được giữ.</li>
+              <li>
+                Áp dụng xong thì shot được render
+                {shot.version > 0 ? `; bản v${shot.version} được thay bằng bản mới` : ""}. Các shot
+                khác giữ nguyên.
+              </li>
+            </ul>
+          }
+          onApplied={animation.reload}
+          testId={`${testId}-ai-dialog`}
+        />
+        <FormDialog
+          open={rerender}
+          onClose={() => setRerender(false)}
+          title={`Render lại ${id}?`}
+          confirmLabel="Render lại"
+          confirmVariant="impact"
+          onConfirm={async () => {
+            void animation.renderShot(id);
+          }}
+          hasInput={false}
+          size="sm"
+          testId={`${testId}-render-dialog`}
+        >
+          <p>
+            Bản render v{shot.version} của {id} được thay bằng bản mới; các shot khác giữ nguyên.
+          </p>
+        </FormDialog>
+        <FormDialog
+          open={fixing}
+          onClose={() => setFixing(false)}
+          title={`Sửa ở bước ${shot.fix_step} · ${id}`}
+          confirmLabel={`Mở bước ${shot.fix_step}`}
+          confirmVariant="impact"
+          onConfirm={async () => {
+            if (shot.fix_step !== null) onOpenStep(shot.fix_step);
+          }}
+          hasInput={false}
+          size="md"
+          testId={`${testId}-fix-dialog`}
+        >
+          <ul className={storyboardStyles.noticeList}>
+            {errors.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <p className={storyboardStyles.notice}>
+            Sửa và chốt lại bước {shot.fix_step} làm các bước sau nó hiện “input đã đổi”. Shot đã
+            render không đổi cho đến khi bạn dựng lại.
+          </p>
+        </FormDialog>
+      </td>
+    </tr>
+  );
+}

@@ -308,6 +308,14 @@ async def test_the_visual_animatic_step_has_a_default_model_and_a_channel(lib):
     assert (await lib.ai_channels())["effective"]["visual_animatic"] == "manual"
 
 
+async def test_the_visual_animation_step_has_a_default_model_and_a_channel(lib):
+    assert "visual_animation" in (await lib.step_models())["step_models"]
+    await lib.set_step_model("visual_animation", "zai-org/glm-5.3-flash")
+    assert (await lib.step_models())["step_models"]["visual_animation"] == "zai-org/glm-5.3-flash"
+    await lib.set_step_channel("visual_animation", "manual")
+    assert (await lib.ai_channels())["effective"]["visual_animation"] == "manual"
+
+
 async def test_ai_channels_default_to_api_and_a_step_can_follow_its_own(lib):
     first = await lib.ai_channels()
     assert first["default"] == "api" and first["effective"]["visual_storyboard"] == "api"

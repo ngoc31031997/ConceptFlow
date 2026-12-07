@@ -143,7 +143,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "medium",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "Prompt đã duyệt trước; điểm mở §9: quy ước dấu (T4 chốt), nguồn views của tài sản, angle/state lạ trong extra_placements (đề xuất parser từ chối), state_change có part -> AN-UNSUPPORTED"
     },
     {
       "id": "141-T4",
@@ -176,7 +177,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "high",
       "default_model": "fable",
-      "status": "pending"
+      "status": "done",
+      "note": "104 test mới đạt (tự chạy lại trong container); 11 test hỏng cùng tên với HEAD (layout_checker, rig_probe, previewer); khung storyboard giữ nguyên từng byte; crossfade giữa action hơi trong theo contract; quy ước dấu = SIGN_CONVENTIONS; 6 file ngoài danh sách được duyệt"
     },
     {
       "id": "141-T5",
@@ -187,13 +189,15 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Consumer RabbitMQ + use case render",
         "Ghi file tạm rồi đổi tên; không ghi đè bản khác",
         "Event kết quả; đăng ký queue/binding nếu cần (infra/rabbitmq/definitions.json)",
-        "Test với renderer giả"
+        "Test với renderer giả",
+        "Ghi vào docs/contracts/animation-production-v1.md: AN-UNSUPPORTED hợp lệ trong errors của timeline-check; placement có source storyboard|timeline (placement đặt thêm role rỗng, hạng support); rendering đọc hạng/loại/góc/trạng thái tài sản từ hồ sơ Storyboard; nền dựng props rỗng; ảnh xem trước 30 fps cỡ 1280x720"
       ],
       "files": [
         "services/rendering/application/",
         "services/rendering/adapters/messaging/",
         "services/rendering/adapters/storage/",
-        "infra/rabbitmq/definitions.json"
+        "infra/rabbitmq/definitions.json",
+        "docs/contracts/animation-production-v1.md"
       ],
       "acceptance": [
         "Lỗi render báo về chứ không im lặng",
@@ -208,7 +212,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "107 test rendering liên quan đạt (tự chạy lại); chưa dựng video thật đầu-cuối bằng Remotion (op shot_video chỉ qua node --check), để smoke 141-T10 kiểm; sửa thêm illustration_previewer.py và illustration_preview.mjs; xoá dự án chưa xoá /shared/{id}/animation -> 141-T8"
     },
     {
       "id": "141-T6",
@@ -245,7 +250,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "go vet/gofmt/go test pass, repo test chạy trên visual-db thật rồi dọn; khoá orchestrator thật là RenderQuality/VideoOutputMode (đã sửa contract); việc xoá dự án chưa dọn 3 bảng mới -> chuyển sang 141-T7"
     },
     {
       "id": "141-T7",
@@ -256,13 +262,17 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "Vai AI + prompt builder + parser reply trong application",
         "Seed prompt đúng nguyên văn Creator đã duyệt (kiểm tra trùng prompt Creator đang active)",
         "Áp dụng reply: luật kiểm lại, lỗi reply báo rõ",
-        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt"
+        "Test với reply giả; rebuild+restart service nạp seed trong cùng lượt",
+        "Thêm 3 bảng animation_production_versions, shot_production, animation_builds vào projectTables (services/visual-service/internal/adapters/postgres/project_data_repository.go) để xoá dự án dọn đủ; test",
+        "Làm nốt phần T6 để lại: POST /shots/{shot}/generate, PUT /model, cột project_visual.animation_model, model/default_model/models[] của màn, chặn chốt khi lượt AI đang chạy; quy ước dấu lấy từ hằng của bộ dựng rendering (141-T4)",
+        "Quy ước dấu cho {{param_table}} lấy từ SIGN_CONVENTIONS trong services/rendering/domain/shot_timeline.py (sân khấu 1280x720, y hướng xuống; to_degrees dương = chiều kim đồng hồ; arc dương = vồng lên; squash_stretch dương = giãn dọc); không sửa contract (T5 sửa)"
       ],
       "files": [
         "services/visual-service/internal/application/animation_production_prompt.go",
         "services/visual-service/internal/domain/animation_production_prompt_seeds.go",
         "services/visual-service/internal/application/animation_production_desk.go",
-        "services/visual-service/internal/adapters/http/animation_production.go"
+        "services/visual-service/internal/adapters/http/animation_production.go",
+        "services/visual-service/internal/adapters/postgres/project_data_repository.go"
       ],
       "acceptance": [
         "Prompt khớp bản đã duyệt từng chữ",
@@ -278,7 +288,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "opus",
       "effort": "low",
       "default_model": "opus",
-      "status": "pending"
+      "status": "done",
+      "note": "go vet/gofmt/go test visual-service đạt (tự chạy lại), llm-service 250 pass; seed khớp bản prompt đã duyệt; chưa có still_png_base64 trong xem trước và chưa có test DB thật cho AnimationModel -> 141-T8b; venv tạm llmvenv trong scratchpad cần xoá tay"
     },
     {
       "id": "141-T8",
@@ -288,11 +299,15 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "steps": [
         "Đọc animatic.go và test",
         "Route + publisher + consumer event",
-        "Test"
+        "Test",
+        "Rendering: khi xoá dự án phải xoá cả /shared/{id}/animation/ (route xoá ở services/rendering/adapters/http/storyboard.py hoặc nơi xoá artifact dự án); cập nhật docs/contracts/shared-artifacts.md và tests/contracts/test_shared_artifacts_contract.py cho /shared/{id}/animation/ và /shared/{id}/asset-production/ nếu chưa có; test"
       ],
       "files": [
         "services/orchestrator/internal/application/",
-        "services/orchestrator/internal/adapters/"
+        "services/orchestrator/internal/adapters/",
+        "services/rendering/adapters/http/storyboard.py",
+        "docs/contracts/shared-artifacts.md",
+        "tests/contracts/test_shared_artifacts_contract.py"
       ],
       "acceptance": [
         "Giống mẫu animatic",
@@ -308,7 +323,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "sonnet",
       "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "go vet + go test orchestrator đạt (tự chạy lại); test hỏng test_illustration_kit mà agent báo chạy lại đạt (hỏng tạm do file đang sửa song song); 2 test contract hỏng từ trước (video-assembly clip_output_path)"
     },
     {
       "id": "141-T9",
@@ -338,14 +354,16 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
         "141-T1",
         "141-T6",
         "141-T7",
-        "141-T8"
+        "141-T8",
+        "141-T8b"
       ],
       "difficulty": 3,
       "reason": "UI + route theo mẫu bước 13–15",
       "model": "sonnet",
       "effort": "low",
       "default_model": "sonnet",
-      "status": "pending"
+      "status": "done",
+      "note": "gateway 421/421; web 1187/1188 (1 test ResearchStepPage chập chờn khi chạy cả bộ, chạy riêng 51/51); tsc sạch (agent chạy); chưa so mockup bằng mắt; không có nút 'Xem ở Cài đặt' (app không có màn đổi chất lượng render); chưa có màn xem phiên bản cũ"
     },
     {
       "id": "141-T10",
@@ -372,7 +390,8 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "model": "haiku",
       "effort": "low",
       "default_model": "haiku",
-      "status": "pending"
+      "status": "done",
+      "note": "service healthy; dựng mp4 Remotion thật 1280x720/30fps/5s; gateway đúng; 2 lỗi tìm ra đã sửa; CHƯA kiểm luồng đầy đủ mở bước 16 -> render -> chốt (cần dự án chốt đủ bước 1-15); mp4 pix_fmt yuvj420p; dữ liệu test đã dọn"
     },
     {
       "id": "142-T1",
@@ -1689,6 +1708,48 @@ ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
       "effort": "low",
       "default_model": "haiku",
       "status": "pending"
+    },
+    {
+      "id": "141-T8b",
+      "title": "CR-141 · visual-service: gửi lệnh render shot sang orchestrator (nút Render)",
+      "service": "visual-service",
+      "goal": "visual-service dựng payload `render_shot` (khung từ bản chốt storyboard, tài sản + file tsx bước 15, tracks từ timeline, kit, render_settings) và gửi `POST /internal/v1/projects/{id}/shot-render` tới orchestrator; routes công khai `POST /shots/{shot}/render` và `POST /render` (render lại), ghi `animation_builds`/`shot_production.build_no`, áp dụng kết quả AI thì tự render (Creator đã chốt), huỷ/timeout theo contract (`ANIMATION_BUILD_TIMEOUT`).",
+      "steps": [
+        "Đọc design/contract (mục render, build, timeout) và khuôn animatic (visual-service gửi lệnh dựng animatic)",
+        "Client orchestrator + builder payload + routes render + ghi build",
+        "Áp dụng reply AI xong thì kích render; kiểm lại khi build kết thúc đã có route result (T6)",
+        "Test với client orchestrator giả; go vet/gofmt/go test",
+        "Xem trước AI (Generate) cần trả still_png_base64: gọi timeline-check của rendering với payload dựng shot (dùng chung builder với lệnh render_shot); chưa có thì không để trường rỗng giả",
+        "Test AnimationModel/SetAnimationModel trên DB thật (TEST_DATABASE_URL) rồi dọn",
+        "Cập nhật docs/contracts/animation-production-v1.md: 409 inputs_outdated và shot_changed_since_preview; unit_running theo {scope:animation,key:shot_id}; angle/state lạ trong extra_placements = 502; state_change báo AN-UNSUPPORTED; khoá bước visual_animation; owner seed là `visual`"
+      ],
+      "files": [
+        "services/visual-service/internal/application/animation_production_render.go",
+        "services/visual-service/internal/application/animation_production_desk.go",
+        "services/visual-service/internal/adapters/orchestrator/client.go",
+        "services/visual-service/internal/adapters/http/animation_production.go",
+        "services/visual-service/internal/adapters/postgres/animation_production_repository.go",
+        "docs/contracts/animation-production-v1.md",
+        "services/visual-service/internal/application/animation_production_ai.go",
+        "services/visual-service/internal/adapters/rendering/"
+      ],
+      "acceptance": [
+        "Payload khớp contract từng field",
+        "Mỗi build một dòng animation_builds, build trùng/đang chạy bị từ chối đúng mã",
+        "Lỗi gửi báo rõ, không im lặng",
+        "go vet, gofmt, go test pass"
+      ],
+      "depends_on": [
+        "141-T7",
+        "141-T5"
+      ],
+      "difficulty": 4,
+      "reason": "Dựng payload xuyên service + trạng thái build; lấp chỗ hổng của plan",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "go vet/gofmt/go test đạt (tự chạy lại); test DB trên database tạm đã drop; xem trước có render_errors khi rendering báo lỗi; chưa chạy end-to-end trên stack thật -> 141-T10"
     }
   ]
 }

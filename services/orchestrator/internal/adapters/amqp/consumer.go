@@ -119,6 +119,7 @@ type Consumer struct {
 	logger     *slog.Logger
 	draftVoice draftVoiceHandler
 	animatic   animaticHandler
+	shotRender shotRenderHandler
 }
 
 // animaticHandler is the capability the consumer needs from
@@ -133,6 +134,21 @@ type animaticHandler interface {
 // command when it is dead-lettered, to h instead of the saga.
 func (c *Consumer) WithAnimatic(h animaticHandler) *Consumer {
 	c.animatic = h
+	return c
+}
+
+// shotRenderHandler is the capability the consumer needs from
+// application.ShotRenderUseCase: the answers to render_shot commands, which
+// belong to no saga step.
+type shotRenderHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithShotRender routes the answers to render_shot commands, and such a
+// command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithShotRender(h shotRenderHandler) *Consumer {
+	c.shotRender = h
 	return c
 }
 
@@ -278,6 +294,16 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
+	if c.shotRender != nil && application.IsShotRenderEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "shot render",
+			func() error { return c.shotRender.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả dựng shot sau %d lần: %v", attempts, err)
+				return c.shotRender.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
 	err = c.handler.Execute(ctx, application.StepEvent{
 		MessageID: envelope.MessageID,
 		SagaID:    envelope.SagaID,
@@ -374,6 +400,24 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 		}
 		if err != nil {
 			c.logger.ErrorContext(ctx, "failed to fail animatic build for DLQ delivery", "error", err)
+			nackWithBackoff(ctx, d)
+			return
+		}
+		_ = d.Ack(false)
+		return
+	}
+
+	if c.shotRender != nil && envelope.EventType == application.CommandRenderShot {
+		// A shot render belongs to no saga step: only the build fails.
+		err := c.shotRender.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+		if errors.Is(err, application.ErrInvalidShotRenderRequest) {
+			// No build number: there is no build to mark, and retrying cannot add one.
+			c.logger.ErrorContext(ctx, "dropping dead-lettered shot render command without build number", "error", err, "project_id", envelope.ProjectID)
+			_ = d.Ack(false)
+			return
+		}
+		if err != nil {
+			c.logger.ErrorContext(ctx, "failed to fail shot render build for DLQ delivery", "error", err)
 			nackWithBackoff(ctx, d)
 			return
 		}

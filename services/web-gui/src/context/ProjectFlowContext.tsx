@@ -3,6 +3,7 @@ import { useMatch } from "react-router-dom";
 import { getBeats, getProject, getResearch, getScript, getScriptLock, getStory, getAssetManifest,
   getMotionSpec, getAnimaticReview,
   getAssetProduction,
+  getAnimationProduction,
   getStoryboard, getVisualConcept, getVisualPlan, getVisualSequence } from "../api/client";
 import { ProjectDraftContext } from "./ProjectDraftContext";
 import type { Project } from "../types";
@@ -60,6 +61,8 @@ export interface ProjectFlow {
   animaticApproved: boolean;
   /** A version of the asset production is locked. Only read once pre-production is approved; false before that. */
   assetProductionLocked: boolean;
+  /** A version of the animation production is locked. Only read once the asset production is locked; false before that. */
+  animationLocked: boolean;
   /**
    * The server has answered for this project at least once, so a null
    * `project` means "not on the server yet" rather than "still asking".
@@ -69,7 +72,7 @@ export interface ProjectFlow {
 }
 
 const noFlow: ProjectFlow = {
-  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, loaded: true,
+  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, animationLocked: false, loaded: true,
   refetch: () => {},
 };
 
@@ -93,6 +96,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
   const [motionLocked, setMotionLocked] = useState(false);
   const [animaticApproved, setAnimaticApproved] = useState(false);
   const [assetProductionLocked, setAssetProductionLocked] = useState(false);
+  const [animationLocked, setAnimationLocked] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(() => {
@@ -116,6 +120,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         const motionDone = manifestDone ? await getMotionSpec(projectId).then((v) => v.locked_version > 0, () => false) : false;
         const animaticDone = motionDone ? await getAnimaticReview(projectId).then((v) => v.can_continue, () => false) : false;
         const productionDone = animaticDone ? await getAssetProduction(projectId).then((v) => v.locked_version > 0, () => false) : false;
+        const animationDone = productionDone ? await getAnimationProduction(projectId).then((v) => v.locked_version > 0, () => false) : false;
         setProject(p);
         setResearchResolved(resolved);
         setStoryApproved(storyDone);
@@ -130,6 +135,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         setMotionLocked(motionDone);
         setAnimaticApproved(animaticDone);
         setAssetProductionLocked(productionDone);
+        setAnimationLocked(animationDone);
       })
       .catch(() => setProject(null)) // no such project on the server yet
       .finally(() => setLoaded(true));
@@ -150,6 +156,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     setMotionLocked(false);
     setAnimaticApproved(false);
     setAssetProductionLocked(false);
+    setAnimationLocked(false);
     setLoaded(!projectId);
     load();
     if (!projectId) return;
@@ -177,6 +184,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     motionLocked,
     animaticApproved,
     assetProductionLocked,
+    animationLocked,
     loaded,
     refetch: load,
   };

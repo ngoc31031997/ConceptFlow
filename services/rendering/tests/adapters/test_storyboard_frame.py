@@ -11,6 +11,7 @@ import pytest
 
 from adapters.rendering.illustration_previewer import IllustrationPreviewer, IllustrationPreviewError
 from adapters.storage.asset_production_files import AssetProductionFiles
+from adapters.storage.shot_render_files import ShotRenderFiles
 from adapters.storage.storyboard_files import StoryboardFiles
 from application.storyboard import Storyboard
 from domain.project_asset import AssetStatus, ProjectAsset
@@ -93,7 +94,8 @@ async def test_use_case_draws_a_real_frame_from_approved_assets_and_caches_it(tm
     previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
     files = StoryboardFiles(tmp_path)
     storyboard = Storyboard(
-        FakeStoryboardRepo(), assets, files, previewer, asyncio.Semaphore(1), AssetProductionFiles(tmp_path))
+        FakeStoryboardRepo(), assets, files, previewer, asyncio.Semaphore(1), AssetProductionFiles(tmp_path),
+        ShotRenderFiles(tmp_path))
     request = build_frame_request(
         "p1", "SH-001", "VP-001", "B1", "c" * 64, KIT,
         [{"asset_id": "AST-PERSON-001", "role": "subject", "position": "lower_left"},
@@ -120,7 +122,7 @@ async def test_a_placement_draws_its_asset_from_the_chosen_angle_given_as_the_an
     previewer = IllustrationPreviewer(PROJECT, StaticMaterialTable(), timeout_seconds=240)
     storyboard = Storyboard(
         FakeStoryboardRepo(), assets, StoryboardFiles(tmp_path), previewer, asyncio.Semaphore(1),
-        AssetProductionFiles(tmp_path))
+        AssetProductionFiles(tmp_path), ShotRenderFiles(tmp_path))
     try:
         for shot_id, angle in (("SH-001", "side"), ("SH-002", None)):
             placement = {"asset_id": "AST-TURN-001", "role": "subject", "position": "center"}
