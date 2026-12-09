@@ -136,6 +136,17 @@ func (rt *Router) WithPictureLock(p pictureLockUseCase) *Router {
 	return rt
 }
 
+type soundMixUseCase interface {
+	Dispatch(ctx context.Context, projectID string, mixNo int, plan map[string]interface{}) error
+}
+
+// WithSoundMix enables POST /internal/v1/projects/{id}/sound-mix, the call
+// visual-service makes to have the audio mixed.
+func (rt *Router) WithSoundMix(s soundMixUseCase) *Router {
+	rt.soundMix = s
+	return rt
+}
+
 // WithShotRender enables POST /internal/v1/projects/{id}/shot-render, the call
 // visual-service makes to have a shot rendered.
 func (rt *Router) WithShotRender(a shotRenderUseCase) *Router {
@@ -166,6 +177,7 @@ type Router struct {
 	animatic           animaticUseCase
 	shotRender         shotRenderUseCase
 	pictureLock        pictureLockUseCase
+	soundMix           soundMixUseCase
 	reviewOutline      reviewOutlineUseCase
 	projects           projectStore
 	channelAssets      channelAssetsUseCase
@@ -350,6 +362,7 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/internal/v1/projects/{project_id}/animatic", rt.handleInternalAnimatic)
 	r.Post("/internal/v1/projects/{project_id}/shot-render", rt.handleInternalShotRender)
 	r.Post("/internal/v1/projects/{project_id}/picture-lock", rt.handleInternalPictureLock)
+	r.Post("/internal/v1/projects/{project_id}/sound-mix", rt.handleInternalSoundMix)
 	r.Post("/internal/v1/projects/{project_id}/errors", rt.handleInternalAppendError)
 	r.Post("/internal/v1/projects/{project_id}/events", rt.handleInternalAppendEvent)
 	r.Post("/v1/sagas/render", rt.handleStartRenderSaga)
@@ -1187,6 +1200,31 @@ func (rt *Router) handleInternalPictureLock(w http.ResponseWriter, r *http.Reque
 	}
 	if err := rt.pictureLock.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.BuildNo, body.Plan); err != nil {
 		if errors.Is(err, application.ErrInvalidPictureLockRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalSoundMix queues the sound mix visual-service planned.
+func (rt *Router) handleInternalSoundMix(w http.ResponseWriter, r *http.Request) {
+	if rt.soundMix == nil {
+		writeError(w, http.StatusNotFound, "sound mix is not enabled")
+		return
+	}
+	var body struct {
+		MixNo int                    `json:"mix_no"`
+		Plan  map[string]interface{} `json:"plan"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.soundMix.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.MixNo, body.Plan); err != nil {
+		if errors.Is(err, application.ErrInvalidSoundMixRequest) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest" | "sound-mix";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -120,7 +120,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 16, phase: 2, label: "Sản xuất animation", server: [], screen: "animation-production", output: "animation-production.json", note: "Từng shot: AI điền tham số timeline, bộ dựng Remotion ghép cảnh và render" },
   { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], screen: "shot-review", output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], screen: "edit-manifest", output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
-  { n: 19, phase: 3, label: "Âm thanh & mix", server: [], output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
+  { n: 19, phase: 3, label: "Âm thanh & mix", server: [], screen: "sound-mix", output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
   { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
   { n: 21, phase: 3, label: "Xuất & bàn giao", gate: true, server: [], output: "delivery-manifest.json", note: "Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata, giấy phép và thông tin bàn giao" },
 ];
@@ -231,6 +231,8 @@ export interface ScreenStanding {
   shotReviewApproved: boolean;
   /** A version of the edit manifest is locked. */
   editLocked: boolean;
+  /** A version of the sound mix is locked. */
+  soundLocked: boolean;
 }
 
 /**
@@ -288,6 +290,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "edit-manifest":
       if (!standing.shotReviewApproved) return "pending";
       return standing.editLocked ? "done" : "waiting";
+    case "sound-mix":
+      if (!standing.editLocked) return "pending";
+      return standing.soundLocked ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -376,6 +381,14 @@ export const VIEW_EDIT_MANIFEST = 18;
 /** The screen of the edit and compositing step. */
 export function editManifestRoute(projectId: string): string {
   return `/projects/${projectId}/edit-manifest`;
+}
+
+/** The number, in the 21-step flow, of the audio and mix step. */
+export const VIEW_SOUND_MIX = 19;
+
+/** The screen of the audio and mix step. */
+export function soundMixRoute(projectId: string): string {
+  return `/projects/${projectId}/sound-mix`;
 }
 
 /** The query parameters step 17 sends to step 16: the shot to fix and the note for it. */

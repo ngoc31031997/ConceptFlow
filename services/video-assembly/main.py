@@ -20,6 +20,7 @@ from adapters.assembly.ffmpeg_picture_lock import (
     DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS,
     FfmpegPictureLockBuilder,
 )
+from adapters.assembly.ffmpeg_sound_mix import DEFAULT_SOUND_MIX_TIMEOUT_SECONDS, FfmpegSoundMixer
 from adapters.messaging.animatic import AssembleAnimaticCommandHandler
 from adapters.messaging.cancellation import CancelAwareOutbox, listen_for_cancels
 from adapters.messaging.consumer import (
@@ -32,6 +33,7 @@ from adapters.messaging.picture_lock import AssemblePictureLockCommandHandler
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.messaging.progress import PROGRESS_EXCHANGE, ProgressPublisher
 from adapters.messaging.purge import PurgeProjectArtifactsCommandHandler
+from adapters.messaging.sound_mix import MixAudioCommandHandler
 from adapters.persistence.channel_assets import ChannelAssetsRepository
 from adapters.persistence.db import create_pool
 from adapters.persistence.inbox import InboxRepository
@@ -88,7 +90,7 @@ async def run() -> None:
     qc_handler = QCVideoCommandHandler(pool, inbox, outbox, QCThresholds.from_env())
     command_dispatcher = VideoAssemblyCommandDispatcher(
         assemble_video_handler, normalize_handler, qc_handler,
-        # Dọn final.mp4/final.srt và thư mục edit/ của project bị xoá.
+        # Dọn final.mp4/final.srt và các thư mục edit/, sound/ của project bị xoá.
         purge_project_artifacts=PurgeProjectArtifactsCommandHandler(
             purge_project_artifacts, pool, inbox, outbox
         ),
@@ -101,6 +103,17 @@ async def run() -> None:
             FfmpegPictureLockBuilder(
                 timeout_seconds=int(
                     os.environ.get("PICTURE_LOCK_TIMEOUT_SECONDS", DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS)
+                )
+            ),
+            pool,
+            inbox,
+            outbox,
+        ),
+        # Sound mix of step 19, relayed outside any saga.
+        mix_audio=MixAudioCommandHandler(
+            FfmpegSoundMixer(
+                timeout_seconds=int(
+                    os.environ.get("SOUND_MIX_TIMEOUT_SECONDS", DEFAULT_SOUND_MIX_TIMEOUT_SECONDS)
                 )
             ),
             pool,

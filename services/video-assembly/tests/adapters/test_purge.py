@@ -109,3 +109,21 @@ def test_purge_removes_every_picture_lock_build_but_not_shot_renders(tmp_path, m
     assert artifact_paths.edit_output_dir("p") == f"{tmp_path}/p/edit"
     assert not (tmp_path / "p" / "edit").exists()
     assert shot.exists(), "shot renders belong to rendering"
+
+
+def test_purge_removes_every_sound_mix_but_not_the_shared_audio_library(tmp_path, monkeypatch):
+    monkeypatch.setattr(artifact_paths, "SHARED_VOLUME_ROOT", str(tmp_path))
+    mix = tmp_path / "p" / "sound" / "v1" / "m2"
+    (mix / "stems").mkdir(parents=True)
+    (mix / "final-mix.wav").write_bytes(b"x")
+    (mix / "stems" / "bed.wav").write_bytes(b"x")
+    library = tmp_path / "audio-library" / "AUDLIB-0001" / "source.wav"
+    library.parent.mkdir(parents=True)
+    library.write_bytes(b"x")
+
+    artifact_paths.purge_project_artifacts("p")
+    artifact_paths.purge_project_artifacts("p")
+
+    assert artifact_paths.sound_output_dir("p") == f"{tmp_path}/p/sound"
+    assert not (tmp_path / "p").exists()
+    assert library.exists(), "the audio library is shared by every project"

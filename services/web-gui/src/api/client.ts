@@ -6600,3 +6600,266 @@ export function editFileUrl(path: string): string {
 export function editDocumentUrl(projectId: string, draft: boolean): string {
   return `${GATEWAY_URL}/v1/projects/${projectId}/documents/edit-manifest.json${draft ? "?draft=true" : ""}`;
 }
+
+// --- Step 19 "Âm thanh & mix" and the licensed audio library (docs/contracts/sound-mix-v1.md) ---
+
+export type SoundInputName = "edit_manifest" | "shot_review" | "animation_production" | "motion_spec" | "script";
+
+/** One input box of step 19. */
+export interface SoundInputView {
+  input: SoundInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+export type AudioAssetStatus = "usable" | "expired" | "missing_license" | "uploading";
+
+/** What the Creator writes about a library file; `expires_on` is YYYY-MM-DD or "" for no expiry. */
+export interface AudioLicenseFields {
+  title: string;
+  license_ref: string;
+  license_source: string;
+  license_url: string;
+  expires_on: string;
+  conditions: string;
+  requires_attribution: boolean;
+  attribution_text: string;
+}
+
+/** One file of the licensed audio library. */
+export interface AudioAsset extends Omit<AudioLicenseFields, "expires_on"> {
+  asset_id: string;
+  kind: "music" | "sfx";
+  original_name: string;
+  duration_seconds: number;
+  expires_on: string | null;
+  status: AudioAssetStatus;
+  revision: number;
+  /** Empty until the upload is stored. */
+  file_url: string;
+  used_by: { project_id: string; version: number; status: "draft" | "locked" }[];
+}
+
+/** One track of the mix as the screen shows it. */
+export interface SoundTrack {
+  track_id: string;
+  type: "voiceover" | "music" | "sfx";
+  source: { kind: "edit_manifest" | "audio_library"; asset_id?: string; file_path: string };
+  start_seconds: number;
+  source_in_seconds: number;
+  duration_seconds: number;
+  gain_db: number;
+  fade_in_seconds: number;
+  fade_out_seconds: number;
+  loop: boolean;
+  ducking: boolean;
+  anchor: { shot_id: string; offset_seconds: number } | null;
+  license_ref: string;
+  end_seconds: number;
+  file_url: string;
+  /** Empty for the narration track. */
+  asset_status: AudioAssetStatus | "deleted" | "";
+}
+
+/** The track fields the Creator can write; a missing one is left as it is. */
+export type SoundTrackFields = Partial<
+  Pick<
+    SoundTrack,
+    | "start_seconds"
+    | "source_in_seconds"
+    | "duration_seconds"
+    | "gain_db"
+    | "fade_in_seconds"
+    | "fade_out_seconds"
+    | "loop"
+    | "ducking"
+    | "anchor"
+  >
+>;
+
+export interface SoundMixSettings {
+  sample_rate: number;
+  channels: number;
+  loudness_target_lufs: number;
+  true_peak_max_dbtp: number;
+  ducking_db: number;
+  ducking_attack_seconds: number;
+  ducking_release_seconds: number;
+  voice_highpass_hz: number;
+}
+
+/** One finding of the checks of step 19. */
+export interface SoundCheck {
+  code: string;
+  level: "error" | "pending" | "warning";
+  track_id: string;
+  line_id: string;
+  at_seconds: number | null;
+  text: string;
+}
+
+/** The parts of sound-mix.json the screen shows. */
+export interface SoundDocument {
+  final_mix_path: string;
+  video_with_final_audio_path: string;
+  measurements: { integrated_lufs?: number; true_peak_dbtp?: number } | null;
+  /** The mix the two paths point to. */
+  mix: { mix_no: number; mixed_at: string } | null;
+  approval: { approved_at: string; mix_no: number; note: string } | null;
+}
+
+/** The whole screen of step 19. */
+export interface SoundMixState {
+  inputs: SoundInputView[];
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  picture_lock: { path: string; url: string; duration_seconds: number; fps: number } | null;
+  tracks: SoundTrack[];
+  mix_settings: SoundMixSettings | null;
+  /** The newest mix of the shown version. */
+  mix: { mix_no: number; status: "pending" | "running" | "ready" | "failed" | "cancelled"; error: string } | null;
+  document: SoundDocument | null;
+  checks: SoundCheck[];
+  error_count: number;
+  pending_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_mix: boolean;
+  can_lock: boolean;
+  can_continue: boolean;
+  locked_version: number;
+  locked_at: string | null;
+  thresholds: {
+    clarity_error_lu: number;
+    clarity_warn_lu: number;
+    loudness_tolerance_lu: number;
+    av_offset_tolerance_seconds: number;
+    license_warn_days: number;
+    max_tracks: number;
+  };
+}
+
+const soundPath = (projectId: string) => `/v1/projects/${projectId}/sound-mix`;
+
+const soundTrackPath = (projectId: string, trackId: string) =>
+  `${soundPath(projectId)}/tracks/${encodeURIComponent(trackId)}`;
+
+function sendSound(path: string, method: string, body: object = {}): Promise<SoundMixState> {
+  return apiFetch<SoundMixState>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
+}
+
+/** The screen of step 19. */
+export function getSoundMix(projectId: string): Promise<SoundMixState> {
+  return apiFetch<SoundMixState>(soundPath(projectId));
+}
+
+/** Pins the newest locked edit manifest; creates the first draft. */
+export function refreshSoundInputs(projectId: string): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/inputs/refresh`, "POST");
+}
+
+/** Adds a track playing a library file; `revision` is the draft's. */
+export function addSoundTrack(
+  projectId: string,
+  assetId: string,
+  fields: SoundTrackFields,
+  revision: number,
+): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/tracks`, "POST", { asset_id: assetId, ...fields, revision });
+}
+
+export function updateSoundTrack(
+  projectId: string,
+  trackId: string,
+  fields: SoundTrackFields,
+  revision: number,
+): Promise<SoundMixState> {
+  return sendSound(soundTrackPath(projectId, trackId), "PUT", { ...fields, revision });
+}
+
+export function deleteSoundTrack(projectId: string, trackId: string, revision: number): Promise<SoundMixState> {
+  return sendSound(soundTrackPath(projectId, trackId), "DELETE", { revision });
+}
+
+export function updateSoundSettings(
+  projectId: string,
+  settings: SoundMixSettings,
+  revision: number,
+): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/settings`, "PUT", { ...settings, revision });
+}
+
+/** Queues a mix. */
+export function startSoundMix(projectId: string, note: string): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/mix`, "POST", { note });
+}
+
+/** Drops a running mix; its outcome is ignored when it arrives. */
+export function cancelSoundMix(projectId: string, mixNo: number): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/mixes/${mixNo}/cancel`, "POST");
+}
+
+/** Approves a mix, or withdraws the approval with null. */
+export function setSoundApproval(projectId: string, mixNo: number | null): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/approval`, "PUT", { mix_no: mixNo });
+}
+
+/** Locks the draft as the next version of sound-mix.json. */
+export function lockSoundMix(projectId: string, note: string): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/lock`, "POST", { note });
+}
+
+/** Opens a new draft from the locked version. */
+export function unlockSoundMix(projectId: string): Promise<SoundMixState> {
+  return sendSound(`${soundPath(projectId)}/unlock`, "POST");
+}
+
+/** The URL of a file the gateway serves, from a path starting at /v1. */
+export function soundFileUrl(path: string): string {
+  return `${GATEWAY_URL}${path}`;
+}
+
+/** The download URL of sound-mix.json: the draft's, or the latest locked one's. */
+export function soundDocumentUrl(projectId: string, draft: boolean): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/sound-mix.json${draft ? "?draft=true" : ""}`;
+}
+
+const AUDIO_LIBRARY_PATH = "/v1/audio-library";
+
+/** Every file of the licensed audio library. */
+export async function listAudioLibrary(): Promise<AudioAsset[]> {
+  const body = await apiFetch<{ assets: AudioAsset[] }>(AUDIO_LIBRARY_PATH);
+  return body.assets;
+}
+
+/** Uploads a file with its licence into the library. */
+export async function uploadAudioAsset(file: File, kind: AudioAsset["kind"], licence: AudioLicenseFields): Promise<void> {
+  const form = new FormData();
+  form.append("kind", kind);
+  for (const [key, value] of Object.entries(licence)) form.append(key, String(value));
+  form.append("file", file);
+  await apiFetch<unknown>(AUDIO_LIBRARY_PATH, { method: "POST", body: form });
+}
+
+/** Replaces the licence of a library file; `revision` is the row's. */
+export async function updateAudioLicense(assetId: string, licence: AudioLicenseFields, revision: number): Promise<void> {
+  await apiFetch<unknown>(`${AUDIO_LIBRARY_PATH}/${encodeURIComponent(assetId)}`, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ ...licence, revision }),
+  });
+}
+
+/** Deletes a library file; `confirm` also drops it from the drafts that use it. */
+export function deleteAudioAsset(assetId: string, confirm: boolean): Promise<{ file_left?: boolean }> {
+  return apiFetch<{ file_left?: boolean }>(
+    `${AUDIO_LIBRARY_PATH}/${encodeURIComponent(assetId)}${confirm ? "?confirm=true" : ""}`,
+    { method: "DELETE" },
+  );
+}

@@ -32,6 +32,8 @@ type Router struct {
 	animation        animationProductionDesk
 	shotReview       shotReviewDesk
 	edit             editManifestDesk
+	audio            audioLibraryDesk
+	sound            soundMixDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -84,7 +86,13 @@ func (rt *Router) Handler() http.Handler {
 	if rt.edit != nil {
 		rt.mountEditManifest(r)
 	}
+	if rt.sound != nil {
+		rt.mountSoundMix(r)
+	}
 	rt.mountReferenceLibrary(r)
+	if rt.audio != nil {
+		rt.mountAudioLibrary(r)
+	}
 	if rt.aiRuns != nil {
 		rt.mountAIRuns(r)
 	}

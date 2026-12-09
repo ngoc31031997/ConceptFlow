@@ -456,6 +456,84 @@ CREATE TABLE IF NOT EXISTS edit_builds (
     finished_at       TIMESTAMPTZ      NULL,
     PRIMARY KEY (project_id, build_no)
 );
+-- The licensed audio library shared by every video (ADR-0066): one row per
+-- uploaded music or sound effect file; a file is never replaced. api-gateway
+-- writes the file (file_path is relative to /shared/) while the row is
+-- 'uploading'. A deleted row is kept with deleted_at, so locked documents can
+-- still be traced to it.
+CREATE TABLE IF NOT EXISTS licensed_audio_assets (
+    asset_id             TEXT             PRIMARY KEY,
+    kind                 TEXT             NOT NULL CHECK (kind IN ('music', 'sfx')),
+    title                TEXT             NOT NULL,
+    file_path            TEXT             NOT NULL,
+    original_name        TEXT             NOT NULL,
+    format               TEXT             NOT NULL CHECK (format IN ('wav', 'mp3', 'flac')),
+    codec                TEXT             NOT NULL,
+    size_bytes           BIGINT           NOT NULL,
+    sha256               TEXT             NOT NULL,
+    duration_seconds     DOUBLE PRECISION NOT NULL,
+    sample_rate          INTEGER          NOT NULL,
+    channels             INTEGER          NOT NULL,
+    license_ref          TEXT             NOT NULL DEFAULT '',
+    license_source       TEXT             NOT NULL DEFAULT '',
+    license_url          TEXT             NOT NULL DEFAULT '',
+    expires_on           DATE             NULL,
+    conditions           TEXT             NOT NULL DEFAULT '',
+    requires_attribution BOOLEAN          NOT NULL DEFAULT FALSE,
+    attribution_text     TEXT             NOT NULL DEFAULT '',
+    state                TEXT             NOT NULL CHECK (state IN ('uploading', 'ready')),
+    revision             INTEGER          NOT NULL DEFAULT 0,
+    created_at           TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    updated_at           TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    deleted_at           TIMESTAMPTZ      NULL
+);
+-- The counter behind AUDLIB-nnnn; an id is never given twice.
+CREATE TABLE IF NOT EXISTS audio_library_seq (
+    id   BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    last INTEGER NOT NULL
+);
+-- The draft and the locked versions of a video's sound-mix (step 19), one row
+-- each (ADR-0060). doc->'audio_tracks' holds the tracks; a track made from the
+-- library names it in source.asset_id. At most one draft per video; a locked
+-- row is never written again.
+CREATE TABLE IF NOT EXISTS sound_mix_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sound_mix_one_draft ON sound_mix_versions (project_id) WHERE status = 'draft';
+CREATE INDEX IF NOT EXISTS sound_mix_doc_gin ON sound_mix_versions USING GIN (doc jsonb_path_ops);
+-- Every mix of a video's sound-mix (step 19): the plan sent to video-assembly
+-- through the orchestrator, the hash of what it mixes, and the outcome. Paths
+-- are relative to /shared/{project_id}/; mix_no counts per video.
+CREATE TABLE IF NOT EXISTS sound_mixes (
+    project_id       TEXT        NOT NULL,
+    mix_no           INTEGER     NOT NULL,
+    version          INTEGER     NOT NULL,
+    status           TEXT        NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled')),
+    plan             JSONB       NOT NULL,
+    mix_hash         TEXT        NOT NULL,
+    final_mix_path   TEXT        NOT NULL DEFAULT '',
+    video_path       TEXT        NOT NULL DEFAULT '',
+    mix_project_path TEXT        NOT NULL DEFAULT '',
+    voice_stem_path  TEXT        NOT NULL DEFAULT '',
+    bed_stem_path    TEXT        NOT NULL DEFAULT '',
+    measurements     JSONB       NULL,
+    note             TEXT        NOT NULL DEFAULT '',
+    error            TEXT        NOT NULL DEFAULT '',
+    requested_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at      TIMESTAMPTZ NULL,
+    PRIMARY KEY (project_id, mix_no)
+);
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

@@ -129,3 +129,39 @@ func TestRequestPictureLockAnythingButAcceptedIsAnError(t *testing.T) {
 		t.Fatalf("a 400 must surface with the orchestrator's reason: %v", err)
 	}
 }
+
+func TestRequestSoundMixPostsTheMixAndThePlanInTheContractShape(t *testing.T) {
+	var got map[string]any
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	m := domain.EditManifest{PictureLockPath: "edit/v1/b3/picture-lock-v1.mp4", Timeline: domain.EditTimeline{TotalSeconds: 12},
+		Narration: domain.EditNarration{VoiceoverPath: "edit/v1/b3/voiceover-v1.wav"}, RenderSettings: domain.RenderSettings{FPS: 60}}
+	plan := domain.BuildSoundMixPlan("p1", 1, 2, m, domain.NewSoundDraft(1, m).AudioTracks, domain.DefaultSoundMixSettings())
+	if err := NewClient(srv.URL, time.Second).RequestSoundMix(context.Background(), "p1", 2, plan); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := got["plan"].(map[string]any)
+	if path != "/internal/v1/projects/p1/sound-mix" || got["mix_no"] != float64(2) || p == nil {
+		t.Fatalf("posted %s %+v", path, got)
+	}
+	for _, key := range []string{"output", "picture_lock", "voiceover", "tracks", "ducking", "narration_windows"} {
+		if _, ok := p[key]; !ok {
+			t.Errorf("plan lacks %s: %+v", key, p)
+		}
+	}
+}
+
+func TestRequestSoundMixAnythingButAcceptedIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	if err := NewClient(srv.URL, time.Second).RequestSoundMix(context.Background(), "p1", 1, domain.SoundMixPlan{}); err == nil {
+		t.Fatal("a 400 must be an error")
+	}
+}

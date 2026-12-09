@@ -199,6 +199,6 @@ describe("step 18 screen", () => {
     renderPage();
     expect(await screen.findByTestId("ed-unlock")).toBeEnabled();
     fireEvent.click(screen.getByTestId("ed-lock-next"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/19");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/sound-mix");
   });
 });

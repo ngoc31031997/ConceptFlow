@@ -18,6 +18,7 @@
  *   llmServiceUrl: string,
  *   visualServiceUrl: string,
  *   renderingUrl: string,
+ *   audioLibrary: { maxBytes: number, maxSeconds: number },
  * }}
  */
 function loadConfig(env = process.env) {
@@ -32,6 +33,11 @@ function loadConfig(env = process.env) {
     port: Number(env.PORT) || 8080,
     webGuiOrigin: env.WEB_GUI_ORIGIN || 'http://localhost:3000',
     sharedDir: env.SHARED_DIR || '/shared',
+    // 200 MB holds a 10 minute 48 kHz 24-bit stereo wav.
+    audioLibrary: {
+      maxBytes: Number(env.AUDIO_LIBRARY_MAX_BYTES) || 200 * 1024 * 1024,
+      maxSeconds: Number(env.AUDIO_LIBRARY_MAX_SECONDS) || 1800,
+    },
   };
 }
 

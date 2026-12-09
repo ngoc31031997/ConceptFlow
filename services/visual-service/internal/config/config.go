@@ -34,6 +34,12 @@ type Config struct {
 	// SHOT_REVIEW_FREEZE_MIN_SECONDS, SHOT_REVIEW_READ_MIN_SECONDS,
 	// SHOT_REVIEW_READ_WORDS_PER_SECOND); unset ones keep the proposed defaults.
 	ShotMeasure domain.MeasureThresholds
+	// SoundMix are the limits of the measurement and licence rules of step 19
+	// (SOUND_MIX_CLARITY_ERROR_LU, SOUND_MIX_CLARITY_WARN_LU,
+	// SOUND_MIX_LOUDNESS_TOLERANCE_LU, SOUND_MIX_AV_OFFSET_TOLERANCE_SECONDS,
+	// SOUND_MIX_LICENSE_WARN_DAYS, SOUND_MIX_MAX_TRACKS); unset ones keep the
+	// proposed defaults.
+	SoundMix domain.SoundThresholds
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -81,6 +87,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	soundMix, err := soundMixThresholds()
+	if err != nil {
+		return nil, err
+	}
 	httpPort := os.Getenv("HTTP_PORT")
 	if httpPort == "" {
 		httpPort = "8000"
@@ -89,7 +99,7 @@ func Load() (*Config, error) {
 		DatabaseURL: databaseURL, DatabaseMaxConns: int32(maxConns), HTTPPort: httpPort,
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
 		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
-		OrchestratorURL: orchestratorURL, ShotMeasure: shotMeasure,
+		OrchestratorURL: orchestratorURL, ShotMeasure: shotMeasure, SoundMix: soundMix,
 	}, nil
 }
 
@@ -116,6 +126,38 @@ func shotMeasureThresholds() (domain.MeasureThresholds, error) {
 			return t, fmt.Errorf("%s must be a positive number, got %q", f.key, v)
 		}
 		*f.target = n
+	}
+	return t, t.Validate()
+}
+
+// soundMixThresholds reads the limits of the step 19 rules over their defaults.
+func soundMixThresholds() (domain.SoundThresholds, error) {
+	t := domain.DefaultSoundThresholds()
+	for _, f := range []struct {
+		key    string
+		target *float64
+	}{
+		{"SOUND_MIX_CLARITY_ERROR_LU", &t.ClarityErrorLU},
+		{"SOUND_MIX_CLARITY_WARN_LU", &t.ClarityWarnLU},
+		{"SOUND_MIX_LOUDNESS_TOLERANCE_LU", &t.LoudnessToleranceLU},
+		{"SOUND_MIX_AV_OFFSET_TOLERANCE_SECONDS", &t.AVOffsetToleranceSeconds},
+	} {
+		v := os.Getenv(f.key)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(n > 0) {
+			return t, fmt.Errorf("%s must be a positive number, got %q", f.key, v)
+		}
+		*f.target = n
+	}
+	var err error
+	if t.LicenseWarnDays, err = intEnvOrDefault("SOUND_MIX_LICENSE_WARN_DAYS", t.LicenseWarnDays); err != nil {
+		return t, err
+	}
+	if t.MaxTracks, err = intEnvOrDefault("SOUND_MIX_MAX_TRACKS", t.MaxTracks); err != nil {
+		return t, err
 	}
 	return t, t.Validate()
 }

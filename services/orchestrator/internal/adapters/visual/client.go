@@ -1,8 +1,8 @@
 // Package visual is the orchestrator's client for visual-service, which owns
 // the visual pre-production steps. Over its internal HTTP API the orchestrator
 // reads the drawing kit a render uses, removes a deleted project's data and
-// hands back the outcomes of animatic, shot and picture
-// lock builds.
+// hands back the outcomes of animatic, shot and picture lock builds and of
+// sound mixes.
 package visual
 
 import (
@@ -21,8 +21,8 @@ import (
 )
 
 // Client implements application.VisualCleanupPort, application.KitPort and
-// application.AnimaticVisualPort, application.ShotRenderVisualPort and
-// application.PictureLockVisualPort.
+// application.AnimaticVisualPort, application.ShotRenderVisualPort,
+// application.PictureLockVisualPort and application.SoundMixVisualPort.
 type Client struct {
 	baseURL string
 	http    *http.Client

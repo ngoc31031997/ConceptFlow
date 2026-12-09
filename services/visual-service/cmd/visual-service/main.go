@@ -1,5 +1,5 @@
 // Command visual-service is visual-service's composition root. It owns the
-// visual steps 8–18 and their database (ADR-0049, ADR-0063).
+// visual steps 8–19 and their database (ADR-0049, ADR-0063).
 package main
 
 import (
@@ -58,6 +58,7 @@ func main() {
 	deleteProject := application.NewDeleteProjectUseCase(postgres.NewProjectDataRepository(pool)).WithStoryboardPurge(storyboardRendering, logger)
 	router := httpadapter.NewRouter(deleteProject)
 	router.WithReferenceLibrary(referenceLibrary)
+	router.WithAudioLibrary(application.NewAudioLibrary(postgres.NewLicensedAudioRepository(pool)))
 
 	runRegistry := application.NewRunRegistry(time.Duration(cfg.RunCancelWaitSeconds) * time.Second)
 	llmClient := llm.NewClient(cfg.LLMServiceURL, time.Duration(cfg.LLMTimeoutSeconds)*time.Second)
@@ -117,6 +118,13 @@ func main() {
 	}
 	router.WithEditManifest(application.NewEditManifestDesk(postgres.NewEditManifestRepository(pool), authoringVoice, authoringVoice,
 		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithBuildTimeout(editBuildTimeout))
+	soundMixTimeout, err := durationEnv("SOUND_MIX_TIMEOUT", domain.SoundMixTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	router.WithSoundMix(application.NewSoundMixDesk(postgres.NewSoundMixRepository(pool), authoringVoice,
+		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithThresholds(cfg.SoundMix).WithMixTimeout(soundMixTimeout))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

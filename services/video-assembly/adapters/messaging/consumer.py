@@ -681,7 +681,7 @@ class QCVideoCommandHandler:
 # Commands that belong to no saga step. A cancel of the project's saga step
 # (control.fanout) neither drops them in the queue nor stops them while they
 # run, so the build they answer for always gets its result or failure event.
-SAGA_INDEPENDENT_COMMANDS = frozenset({"assemble_picture_lock"})
+SAGA_INDEPENDENT_COMMANDS = frozenset({"assemble_picture_lock", "mix_audio"})
 
 
 class VideoAssemblyCommandDispatcher:
@@ -705,12 +705,15 @@ class VideoAssemblyCommandDispatcher:
         purge_project_artifacts=None,
         assemble_animatic=None,
         assemble_picture_lock=None,
+        mix_audio=None,
     ) -> None:
         self._handlers = {"assemble_video": assemble_video.handle}
         if assemble_animatic is not None:
             self._handlers["assemble_animatic"] = assemble_animatic.handle
         if assemble_picture_lock is not None:
             self._handlers["assemble_picture_lock"] = assemble_picture_lock.handle
+        if mix_audio is not None:
+            self._handlers["mix_audio"] = mix_audio.handle
         if purge_project_artifacts is not None:
             self._handlers["purge_project_artifacts"] = purge_project_artifacts.handle
         if normalize_channel_asset is not None:

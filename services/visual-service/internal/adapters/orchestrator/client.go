@@ -1,8 +1,8 @@
 // Package orchestrator is visual-service's client of the orchestrator: it
-// hands an animatic build of step 14, a shot render of step 16 and a picture
-// lock build of step 18 to it, and the orchestrator relays them to
-// video-assembly and rendering outside any saga (see ADR-0061, ADR-0063,
-// ADR-0065); it also reads the project's render settings for step 16.
+// hands an animatic build of step 14, a shot render of step 16, a picture
+// lock build of step 18 and a mix of step 19 to it, and the orchestrator
+// relays them to video-assembly and rendering outside any saga (see ADR-0061,
+// ADR-0063, ADR-0065, ADR-0066); it also reads the project's render settings for step 16.
 package orchestrator
 
 import (
@@ -21,7 +21,8 @@ import (
 )
 
 // Client implements application.AnimaticBuildPort, application.ShotRenderPort,
-// application.EditBuildPort and application.ProjectSettingsPort.
+// application.EditBuildPort, application.SoundMixPort and
+// application.ProjectSettingsPort.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -32,6 +33,7 @@ var (
 	_ application.ShotRenderPort      = (*Client)(nil)
 	_ application.EditBuildPort       = (*Client)(nil)
 	_ application.ProjectSettingsPort = (*Client)(nil)
+	_ application.SoundMixPort        = (*Client)(nil)
 )
 
 // NewClient returns a client of the orchestrator at baseURL.
@@ -57,6 +59,19 @@ func (c *Client) RequestPictureLock(ctx context.Context, projectID string, build
 	return c.postBuild(ctx, "/internal/v1/projects/"+url.PathEscape(projectID)+"/picture-lock", buildNo, plan)
 }
 
+// RequestSoundMix posts mix mixNo and its plan to
+// POST /internal/v1/projects/{id}/sound-mix; anything but 202 is an error.
+func (c *Client) RequestSoundMix(ctx context.Context, projectID string, mixNo int, plan domain.SoundMixPlan) error {
+	body, err := json.Marshal(struct {
+		MixNo int                 `json:"mix_no"`
+		Plan  domain.SoundMixPlan `json:"plan"`
+	}{mixNo, plan})
+	if err != nil {
+		return err
+	}
+	return c.postAccepted(ctx, "/internal/v1/projects/"+url.PathEscape(projectID)+"/sound-mix", body)
+}
+
 // postBuild posts {build_no, plan} to path and wants 202.
 func (c *Client) postBuild(ctx context.Context, path string, buildNo int, plan any) error {
 	body, err := json.Marshal(struct {
@@ -66,6 +81,11 @@ func (c *Client) postBuild(ctx context.Context, path string, buildNo int, plan a
 	if err != nil {
 		return err
 	}
+	return c.postAccepted(ctx, path, body)
+}
+
+// postAccepted posts the JSON body to path and wants 202.
+func (c *Client) postAccepted(ctx context.Context, path string, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return err

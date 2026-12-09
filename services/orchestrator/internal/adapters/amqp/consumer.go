@@ -121,6 +121,7 @@ type Consumer struct {
 	animatic    animaticHandler
 	shotRender  shotRenderHandler
 	pictureLock pictureLockHandler
+	soundMix    soundMixHandler
 }
 
 // animaticHandler is the capability the consumer needs from
@@ -165,6 +166,21 @@ type pictureLockHandler interface {
 // such a command when it is dead-lettered, to h instead of the saga.
 func (c *Consumer) WithPictureLock(h pictureLockHandler) *Consumer {
 	c.pictureLock = h
+	return c
+}
+
+// soundMixHandler is the capability the consumer needs from
+// application.SoundMixUseCase: the answers to mix_audio commands, which belong
+// to no saga step.
+type soundMixHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithSoundMix routes the answers to mix_audio commands, and such a command
+// when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithSoundMix(h soundMixHandler) *Consumer {
+	c.soundMix = h
 	return c
 }
 
@@ -330,6 +346,16 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
+	if c.soundMix != nil && application.IsSoundMixEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "sound mix",
+			func() error { return c.soundMix.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả mix âm thanh sau %d lần: %v", attempts, err)
+				return c.soundMix.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
 	err = c.handler.Execute(ctx, application.StepEvent{
 		MessageID: envelope.MessageID,
 		SagaID:    envelope.SagaID,
@@ -462,6 +488,24 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 		}
 		if err != nil {
 			c.logger.ErrorContext(ctx, "failed to fail picture lock build for DLQ delivery", "error", err)
+			nackWithBackoff(ctx, d)
+			return
+		}
+		_ = d.Ack(false)
+		return
+	}
+
+	if c.soundMix != nil && envelope.EventType == application.CommandMixAudio {
+		// A sound mix belongs to no saga step: only the mix fails.
+		err := c.soundMix.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+		if errors.Is(err, application.ErrInvalidSoundMixRequest) {
+			// No mix number: there is no mix to mark, and retrying cannot add one.
+			c.logger.ErrorContext(ctx, "dropping dead-lettered sound mix command without mix number", "error", err, "project_id", envelope.ProjectID)
+			_ = d.Ack(false)
+			return
+		}
+		if err != nil {
+			c.logger.ErrorContext(ctx, "failed to fail sound mix for DLQ delivery", "error", err)
 			nackWithBackoff(ctx, d)
 			return
 		}

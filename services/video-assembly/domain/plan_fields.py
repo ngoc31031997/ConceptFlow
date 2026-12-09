@@ -27,14 +27,28 @@ class Transition:
     duration_seconds: float
 
 
-def inside_project(path, project_dir: str, what: str) -> str:
-    """The normalized path, refused unless it lies strictly inside project_dir."""
+def inside_folder(path, folder: str, what: str, folder_label: str) -> str:
+    """The normalized path, refused unless it lies strictly inside folder;
+    folder_label names the folder in the refusal."""
     if not isinstance(path, str) or not path:
         raise MissingArtifactError(f"{what}: thiếu đường dẫn")
     norm = os.path.normpath(path)
-    if os.path.commonpath([project_dir, norm]) != project_dir or norm == project_dir:
-        raise MissingArtifactError(f"{what}: {path} nằm ngoài thư mục của dự án")
+    if os.path.commonpath([folder, norm]) != folder or norm == folder:
+        raise MissingArtifactError(f"{what}: {path} nằm ngoài {folder_label}")
     return norm
+
+
+def inside_project(path, project_dir: str, what: str) -> str:
+    """The normalized path, refused unless it lies strictly inside project_dir."""
+    return inside_folder(path, project_dir, what, "thư mục của dự án")
+
+
+def number_in(raw: dict, key: str, low: float, high: float, what: str) -> float:
+    """raw[key] as a finite float within [low, high]."""
+    value = number(raw, key, what)
+    if not low <= value <= high:
+        raise MissingArtifactError(f"{what}: {key} {value:g} ngoài khoảng {low:g} … {high:g}")
+    return value
 
 
 def number(raw: dict, key: str, what: str) -> float:

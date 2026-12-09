@@ -43,7 +43,7 @@ Output: `sound-mix.json` ở visual-service (`sound_mix_versions`, `sound_mixes`
 | "cân bằng nhạc và voice-over" | `gain_db`, `ducking`, `mix_settings.ducking_*` | |
 | "đồng bộ hiệu ứng" | `start_seconds`, `anchor` | `anchor` **mở rộng** |
 | "kiểm tra clipping và âm lượng" | `SM-CLIP`, `SM-LOUDNESS` + `measurements` | |
-| "lời dẫn rõ" | `SM-CLARITY` + `measurements.clarity[]` | |
+| "lời dẫn rõ" | `SM-CLARITY`, `SM-VOICE-SILENT` + `measurements.clarity[]` | |
 | "âm thanh đồng bộ" | `SM-SYNC`, `SM-DURATION` | |
 | "đáp ứng yêu cầu phát hành" | `SM-LOUDNESS`, `SM-CLIP`, `SM-LICENSE` | thông số hình phát hành thuộc bước 20 |
 
@@ -178,6 +178,7 @@ Domain visual-service (dữ liệu giả, không gọi service thật):
 | `SM-CLIP` | −1,3 dBTP, trần −1,0 | −0,2 dBTP → lỗi nêu −0,2 và −1 |
 | `SM-LOUDNESS` | −14,2 LUFS | −16,0 LUFS → lỗi |
 | `SM-CLARITY` | mọi câu ≥ 10 LU; nền im (`diff null`) | 8 LU → cảnh báo; 4 LU → lỗi nêu mã câu và khoảng giây |
+| `SM-VOICE-SILENT` | mọi câu từ 0,4 s có `voice_lufs`; nền im; câu ngắn hơn 0,4 s | câu từ 0,4 s có `voice_lufs: null` → lỗi nêu mã câu và khoảng giây, chặn chốt |
 | `SM-DURATION` | 60 fps, wav 12,00 s, picture lock 12,00 s | wav 12,05 s → lỗi |
 | `SM-NOT-REVIEWED` | `approval.mix_no` = bản hiện tại | chưa duyệt; duyệt m2 rồi mix m3 → nêu "m3" |
 | `SM-TRACK-TRIM` | nhạc hết trong timeline | nhạc 0–15 s, timeline 12 s → cảnh báo |

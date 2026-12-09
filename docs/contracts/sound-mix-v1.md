@@ -77,8 +77,8 @@ Tình trạng hiển thị (`status`, tính mỗi lần đọc, không lưu): `u
 | Method | Đường dẫn | Thân | Thành công | Lỗi |
 |---|---|---|---|---|
 | GET | `/v1/audio-library` | `?kind=music\|sfx`, `?usable=true` | `200 {assets:[…]}`: mọi cột trên (trừ `deleted_at`) cộng `status`, `file_url`, `used_by: [{project_id, version, status}]` | |
-| POST | `/v1/audio-library` | multipart: `file` (bắt buộc), `kind`, `title`, `license_ref`, `license_source`, `license_url`, `expires_on` (`YYYY-MM-DD` hoặc rỗng), `conditions`, `requires_attribution`, `attribution_text` | `201` dòng mới | `400` thiếu file, `kind` lạ, ngày sai; `413` file quá lớn; `415` định dạng không nhận; `422` ffprobe không đọc được / không có luồng audio / thời lượng ngoài giới hạn; `502` visual-service không trả lời (file tạm bị xoá) |
-| PUT | `/v1/audio-library/{asset_id}` | JSON: các trường giấy phép, `title`, `revision` | `200` dòng | `400`; `404`; `409 asset_changed` (`revision` khác) |
+| POST | `/v1/audio-library` | multipart: `file` (bắt buộc), `kind`, `title`, `license_ref`, `license_source`, `license_url`, `expires_on` (`YYYY-MM-DD` hoặc rỗng), `conditions`, `requires_attribution`, `attribution_text` | `201` dòng mới | `400` thiếu file, thiếu `license_ref` hoặc `license_source`, `kind` lạ, ngày sai; `413` file quá lớn; `415` định dạng không nhận; `422` ffprobe không đọc được / không có luồng audio / thời lượng ngoài giới hạn; `502` visual-service không trả lời (file tạm bị xoá) |
+| PUT | `/v1/audio-library/{asset_id}` | JSON: `title`, mọi trường giấy phép (thay toàn bộ), `revision` | `200` dòng | `400` (kể cả thiếu `title`, `license_ref`, `license_source`); `404`; `409 asset_changed` (`revision` khác) |
 | DELETE | `/v1/audio-library/{asset_id}` | `?confirm=true` khi bản nháp đang dùng | `200 {removed_from_drafts:[{project_id, version, track_ids}]}` | `404`; `409 audio_in_use_locked` (kèm `used_by` các bản chốt); `409 audio_in_use_draft` (chưa `confirm`, kèm danh sách) |
 | GET | `/v1/audio-library/{asset_id}/file` | — | file, có Range | `404` |
 
@@ -88,7 +88,7 @@ Upload (api-gateway, theo mẫu `musicUploadHandler`/`channelAssetUploadHandler`
 2. Đuôi và MIME: `.wav` (`audio/wav`, `audio/x-wav`, `audio/wave`), `.mp3` (`audio/mpeg`), `.flac` (`audio/flac`, `audio/x-flac`). Khác → `415` "Chỉ nhận wav, mp3, flac.".
 3. ffprobe file tạm: phải có luồng audio, `codec_name` thuộc danh sách trên, `0,1 s ≤ duration ≤ AUDIO_LIBRARY_MAX_SECONDS` (đề xuất 1800 s). Sai → `422`, file tạm bị xoá, **không ghi gì vào `/shared`**.
 4. Gọi visual-service `POST /internal/v1/audio-library` (siêu dữ liệu + số đo + `sha256`) → `{asset_id, file_path}`, dòng `state = uploading`.
-5. Chép file tạm vào `/shared/audio-library/{asset_id}/.source.{ext}.tmp`, đổi tên thành `source.{ext}`; gọi `POST /internal/v1/audio-library/{asset_id}/stored` → `state = ready`.
+5. Chép file tạm vào `/shared/audio-library/{asset_id}/.source.{ext}.tmp`, đổi tên thành `source.{ext}`; gọi `POST /internal/v1/audio-library/{asset_id}/stored` → `state = ready`. Container và codec ffprobe đọc được phải khớp đuôi file (`422`).
 6. Lỗi ở bước 5: gateway xoá file tạm, gọi `DELETE /internal/v1/audio-library/{asset_id}?abort=true` (xoá dòng `uploading`) và trả `500`. Dòng `uploading` quá 1 giờ (gateway chết giữa chừng) hiện trong kho với nút xoá.
 
 **api-gateway hiện không có ffprobe** (đã kiểm trong container đang chạy: `ffprobe: not found`; `Dockerfile` là `node:20-alpine` không cài `ffmpeg`). Task code của api-gateway phải thêm gói `ffmpeg` vào image. Xem design §4.
@@ -100,7 +100,7 @@ Xoá (`DELETE`): gateway gọi visual-service `DELETE /internal/v1/audio-library
 ### Route kho (nội bộ, visual-service; chỉ api-gateway gọi)
 
 - `POST /internal/v1/audio-library` → `201 {asset_id, file_path}`; `400` trường sai.
-- `POST /internal/v1/audio-library/{asset_id}/stored` → `204`; `404`; `409` không ở `uploading`.
+- `POST /internal/v1/audio-library/{asset_id}/stored` → `200` dòng (gateway trả lại cho `201` của upload); `404`; `409` không ở `uploading`.
 - `DELETE /internal/v1/audio-library/{asset_id}` (`?confirm=true`, `?abort=true` chỉ cho dòng `uploading`) → `200 {file_path, removed_from_drafts}`; `404`; `409` như trên.
 - `PUT`, `GET` của kho đi qua gateway như route proxy thường (`/v1/audio-library…` → visual-service), trừ `POST` (gateway tự xử lý multipart) và `GET …/file` (gateway đọc thẳng `/shared`).
 
@@ -195,7 +195,7 @@ Ví dụ (dữ liệu minh hoạ):
 
 ## Máy kiểm
 
-Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, track_id, line_id, at_seconds, text}`; `level` ∈ `error`, `pending` (việc còn dở, chặn chốt), `warning`. Lỗi và `pending` chặn chốt; cảnh báo không chặn. Số viết kiểu Việt (dấu phẩy). Cột "Chặn mix" là các mã làm `POST /mix` trả `409 checks_failed`. Mã đo (`SM-CLIP`, `SM-LOUDNESS`, `SM-CLARITY`, `SM-DURATION`, `SM-SYNC` phần b) đọc `measurements` của bản mix `ready` mới nhất; thiếu số đo không bao giờ coi là đạt (`SM-MEASURE-MISSING`).
+Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, track_id, line_id, at_seconds, text}`; `level` ∈ `error`, `pending` (việc còn dở, chặn chốt), `warning`. Lỗi và `pending` chặn chốt; cảnh báo không chặn. Số viết kiểu Việt (dấu phẩy). Cột "Chặn mix" là các mã làm `POST /mix` trả `409 checks_failed`. Mã đo (`SM-CLIP`, `SM-LOUDNESS`, `SM-CLARITY`, `SM-VOICE-SILENT`, `SM-DURATION`, `SM-SYNC` phần b) đọc `measurements` của bản mix `ready` mới nhất; thiếu số đo không bao giờ coi là đạt (`SM-MEASURE-MISSING`).
 
 | Mã | Mức | Chặn mix | Luật | Thông điệp |
 |---|---|---|---|---|
@@ -212,6 +212,7 @@ Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, t
 | `SM-CLIP` | lỗi | — | `true_peak_dbtp ≤ true_peak_max_dbtp` | "True peak {p} dBTP vượt trần {max} dBTP; âm thanh có thể méo. Hạ gain track to nhất hoặc hạ loudness đích." |
 | `SM-LOUDNESS` | lỗi | — | `|integrated_lufs − loudness_target_lufs| ≤ SOUND_MIX_LOUDNESS_TOLERANCE_LU` (đề xuất 1,5 LU = `QC_LOUDNESS_TOLERANCE_LU` hiện có, chưa đo trên mix hai lượt) | "Loudness {l} LUFS, đích {t} LUFS (± {tol} LU)." |
 | `SM-CLARITY` | lỗi / cảnh báo | — | mỗi câu trong `measurements.clarity`: `diff_lu ≥ SOUND_MIX_CLARITY_ERROR_LU` (đề xuất 6 LU) là không lỗi, `≥ SOUND_MIX_CLARITY_WARN_LU` (đề xuất 10 LU) là không cảnh báo; cả hai chưa đo | lỗi: "{line} ({a}–{b} s): lời đọc chỉ cao hơn nhạc và hiệu ứng {d} LU (tối thiểu {e} LU); lời dẫn khó nghe. Hạ gain hoặc bật ducking." / cảnh báo: "{line} ({a}–{b} s): lời đọc cao hơn nền {d} LU (khuyến nghị {w} LU)." |
+| `SM-VOICE-SILENT` | lỗi | — | mỗi câu trong `measurements.clarity` dài từ 0,4 s phải có `voice_lufs` (`null` = lời đọc dưới −70 LUFS, không nghe thấy); câu ngắn hơn 0,4 s không đo được, bỏ qua | "{line} ({a}–{b} s): không nghe thấy lời đọc trong bản mix. Kiểm gain track lời dẫn và stem lời dẫn của bước 18, rồi mix lại." |
 | `SM-DURATION` | lỗi | — | `|final_mix_duration − picture_lock_duration|`, `|video_audio_duration − video_duration|`, `|video_duration − picture_lock_duration|` đều ≤ 1 / `fps` | "final-mix.wav dài {a} s, picture lock {p} s, lệch hơn một khung hình." / "Âm thanh trong video dài {a} s, hình {v} s." |
 | `SM-NOT-REVIEWED` | chưa xong | — | `approval.mix_no` = bản mix `ready` hợp lệ hiện tại | "Chưa nghe duyệt bản mix m{m}. Nghe video rồi bấm “Duyệt”." |
 | `SM-TRACK-TRIM` | cảnh báo | — | — (báo track có `start + duration` > `total_seconds`) | "{track} · kéo tới {e} s, picture lock hết ở {T} s; phần thừa bị cắt." |
@@ -293,7 +294,7 @@ video-assembly kiểm, rồi mới mix (kế hoạch sai → `audio_mix_failed` 
 - picture lock có luồng hình; stem lời dẫn dài `duration_seconds` ± 1/`fps`;
 - giá trị track theo luật `SM-TRACK`; cửa sổ lời đọc trong `[0; duration_seconds]`.
 
-Mix theo §Cách mix. Đo (ffmpeg/ffprobe, cùng cách `adapters/qc/ffmpeg_probe.py`): thời lượng `final-mix.wav`, thời lượng luồng hình và luồng tiếng của mp4, `av_offset_seconds` = `start_time` luồng tiếng − `start_time` luồng hình; `integrated_lufs`, `true_peak_dbtp`, `loudness_range_lu` của `final-mix.wav` (`ebur128=peak=true`); `clarity[]`: với mỗi cửa sổ lời đọc, loudness của `stems/voiceover.wav` và `stems/bed.wav` trong cửa sổ (trung bình năng lượng của loudness momentary 400 ms, sau `gain`, trước chuẩn hoá; nền dưới −70 LUFS ghi `bed_lufs: null`, `diff_lu: null` = nền im; câu ngắn hơn 0,4 s ghi `diff_lu: null`, `note: "câu quá ngắn"`; `SM-CLARITY` bỏ qua phần tử có `diff_lu: null`). Phép đo hỏng → trường đó vắng, không ghi số giả. Ghi `mix-project/mix.json` (đúng `payload`). Mọi file ghi vào thư mục tạm cạnh `output.dir` rồi đổi tên cả thư mục vào chỗ; lỗi thì xoá thư mục tạm.
+Mix theo §Cách mix. Đo (ffmpeg/ffprobe, cùng cách `adapters/qc/ffmpeg_probe.py`): thời lượng `final-mix.wav`, thời lượng luồng hình và luồng tiếng của mp4, `av_offset_seconds` = `start_time` luồng tiếng − `start_time` luồng hình; `integrated_lufs`, `true_peak_dbtp`, `loudness_range_lu` của `final-mix.wav` (`ebur128=peak=true`); `clarity[]`: với mỗi cửa sổ lời đọc, loudness của `stems/voiceover.wav` và `stems/bed.wav` trong cửa sổ (trung bình năng lượng của loudness momentary 400 ms, sau `gain`, trước chuẩn hoá; nền dưới −70 LUFS ghi `bed_lufs: null`, `diff_lu: null` = nền im; câu ngắn hơn 0,4 s ghi `voice_lufs`, `bed_lufs`, `diff_lu` đều `null`, `note: "câu quá ngắn"`; lời đọc dưới −70 LUFS ghi `voice_lufs: null`, `diff_lu: null`, `note: "không nghe thấy lời đọc"`; `SM-CLARITY` bỏ qua phần tử có `diff_lu: null`, còn lời không nghe thấy do `SM-VOICE-SILENT` bắt). Phép đo hỏng → trường đó vắng, không ghi số giả. Ghi `mix-project/mix.json` (đúng `payload`). Mọi file ghi vào thư mục tạm cạnh `output.dir` rồi đổi tên cả thư mục vào chỗ; lỗi thì xoá thư mục tạm.
 
 Sự kiện (outbox của video-assembly, `orchestrator.events`): `{event_type:"audio_mixed", mix_no, final_mix_path, video_path, project_path, voice_stem_path, bed_stem_path, measurements}` hoặc `{event_type:"audio_mix_failed", mix_no, error_message}`. Thiếu `mix_no` → bỏ lệnh. Lệnh `mix_audio` không thuộc saga: nếu bị bỏ do lệnh huỷ bước saga của dự án (`REGISTRY.is_cancelled` trong dispatcher, `CancelAwareOutbox`) thì phải phát `audio_mix_failed`, không im lặng.
 

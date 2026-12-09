@@ -23,6 +23,7 @@ def test_paths_match_the_contract():
     assert va.video_output_path("P") == "/shared/P/video/final.mp4"
     assert va.caption_output_path("P") == "/shared/P/video/final.srt"
     assert va.edit_output_dir("P") == "/shared/P/edit"
+    assert va.sound_output_dir("P") == "/shared/P/sound"
     assert not hasattr(rendering, "compute_channel_asset_path")  # intro/outro only come from uploads
     assert va.normalized_channel_asset_path("intro", "q").startswith("/shared/channel-assets/intro/q/")
 
@@ -33,6 +34,7 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
         "tts": "audio/0.wav", "rendering": "video/rendered.mp4", "rendering2": "video/timing.json",
         "va": "video/final.mp4", "va2": "video/final.srt",
         "va3": "edit/v1/b2/picture-lock-v1.mp4", "va4": "edit/v1/b2/edit-project/timeline.json",
+        "va5": "sound/v1/m2/final-mix.wav", "va6": "sound/v1/m2/stems/bed.wav",
         "gateway": "thumbnail/t.png", "gateway2": "music/m.mp3",
     }
 
@@ -55,6 +57,7 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
     va.purge_project_artifacts("P")
     assert present() == {"gateway", "gateway2"}  # the Gateway's uploads are not theirs to delete
     assert not (tmp_path / "P" / "edit").exists(), "video-assembly removes its whole edit/ folder"
+    assert not (tmp_path / "P" / "sound").exists(), "video-assembly removes its whole sound/ folder"
 
 
 def test_project_folders_of_rendering_are_in_the_contract():
@@ -73,3 +76,21 @@ def test_the_picture_lock_folder_of_video_assembly_is_in_the_contract():
     row = next(line for line in doc.splitlines() if f"/shared/{{project_id}}/{folder}/" in line)
     assert "| video-assembly |" in row, "edit/ is written by video-assembly"
     assert va.edit_output_dir("P") == f"/shared/P/{folder}"
+
+
+def test_the_sound_mix_folder_of_video_assembly_is_in_the_contract():
+    doc = (ROOT.parent / "docs" / "contracts" / "shared-artifacts.md").read_text(encoding="utf-8")
+    va = _load("video-assembly")
+    folder = va.SOUND_FOLDER
+    assert f"| `/shared/{{project_id}}/{folder}/v{{n}}/m{{m}}/final-mix.wav`" in doc
+    row = next(line for line in doc.splitlines() if f"/shared/{{project_id}}/{folder}/" in line)
+    assert "| video-assembly |" in row, "sound/ is written by video-assembly"
+    assert va.sound_output_dir("P") == f"/shared/P/{folder}"
+
+
+def test_the_audio_library_folder_of_the_gateway_is_in_the_contract():
+    doc = (ROOT.parent / "docs" / "contracts" / "shared-artifacts.md").read_text(encoding="utf-8")
+    row = next(line for line in doc.splitlines() if line.startswith("| `/shared/audio-library/{asset_id}/source.{ext}`"))
+    assert "| api-gateway |" in row, "audio-library/ is written by api-gateway"
+    handler = ROOT / "api-gateway" / "src" / "handlers" / "audioLibraryHandler.js"
+    assert "'audio-library'" in handler.read_text(encoding="utf-8")

@@ -18,7 +18,7 @@ import { WizardNav } from "../components/WizardNav";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useEditManifest } from "../hooks/useEditManifest";
-import { FLOW_VIEW, VIEW_EDIT_MANIFEST, comingRoute, readOnlyReason, screenRoute, shotReviewRoute } from "../utils/flow";
+import { FLOW_VIEW, VIEW_EDIT_MANIFEST, readOnlyReason, screenRoute, shotReviewRoute, soundMixRoute } from "../utils/flow";
 import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
@@ -101,7 +101,7 @@ export function EditManifestStepPage() {
     if (!section(TIMELINE_BLOCK).expanded) toggle(TIMELINE_BLOCK);
     revealElement(`ed-clip-${check.shot_id}`, "center");
   };
-  const next = () => navigate(comingRoute(VIEW_EDIT_MANIFEST + 1, projectId));
+  const next = () => navigate(soundMixRoute(projectId));
 
   return (
     <div data-testid="edit-manifest-page">

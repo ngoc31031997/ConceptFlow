@@ -555,6 +555,8 @@ services:
       PORT: "8080"
       WEB_GUI_ORIGIN: http://localhost:3000
       SHARED_DIR: /shared
+      AUDIO_LIBRARY_MAX_BYTES: ${AUDIO_LIBRARY_MAX_BYTES:-209715200}
+      AUDIO_LIBRARY_MAX_SECONDS: ${AUDIO_LIBRARY_MAX_SECONDS:-1800}
     ports:
       - "8080:8080"
     deploy:

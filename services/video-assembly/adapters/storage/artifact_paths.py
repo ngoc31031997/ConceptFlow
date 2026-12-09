@@ -13,6 +13,8 @@ SHARED_VOLUME_ROOT = "/shared"
 # Same folder name as domain.picture_lock.EDIT_FOLDER; this module stays
 # import-free so the cross-service contract test can load it on its own.
 EDIT_FOLDER = "edit"
+# Same folder name as domain.sound_mix.SOUND_FOLDER, for the same reason.
+SOUND_FOLDER = "sound"
 
 
 def video_output_path(project_id: str) -> str:
@@ -94,18 +96,26 @@ def edit_output_dir(project_id: str) -> str:
     return os.path.join(SHARED_VOLUME_ROOT, project_id, EDIT_FOLDER)
 
 
+def sound_output_dir(project_id: str) -> str:
+    """Folder of every sound mix of a project (step 19):
+    /shared/{project_id}/sound/, one v{n}/m{m}/ subfolder per mix."""
+    return os.path.join(SHARED_VOLUME_ROOT, project_id, SOUND_FOLDER)
+
+
 def purge_project_artifacts(project_id: str) -> None:
     """Remove what Video Assembly owns for a deleted project —
-    final.mp4, final.srt and the whole edit/ folder. Never touches
-    rendered.mp4 or timing.json (rendering's) or audio (tts's). Idempotent."""
+    final.mp4, final.srt and the whole edit/ and sound/ folders. Never
+    touches rendered.mp4 or timing.json (rendering's), audio (tts's) or the
+    shared audio library. Idempotent."""
     pid = _safe_project_id(project_id)
     project_dir = os.path.join(SHARED_VOLUME_ROOT, pid)
     video_dir = os.path.join(project_dir, "video")
     _remove(os.path.join(video_dir, "final.mp4"))
     _remove(os.path.join(video_dir, "final.srt"))
     _rmdir_if_empty(video_dir)
-    try:
-        shutil.rmtree(edit_output_dir(pid))
-    except FileNotFoundError:
-        pass
+    for folder in (edit_output_dir(pid), sound_output_dir(pid)):
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            pass
     _rmdir_if_empty(project_dir)

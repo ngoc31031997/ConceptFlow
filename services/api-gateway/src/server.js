@@ -13,6 +13,7 @@ const { voicesRouter } = require('./routes/voices');
 const { sagasRouter } = require('./routes/sagas');
 const { projectsRouter } = require('./routes/projects');
 const { channelAssetsRouter } = require('./routes/channelAssets');
+const { audioLibraryRouter } = require('./routes/audioLibrary');
 const { promptsRouter } = require('./routes/prompts');
 const { llmCallsRouter } = require('./routes/llmCalls');
 const { fontsRouter } = require('./routes/fonts');
@@ -33,6 +34,7 @@ const { visualAssetProductionRouter } = require('./routes/visualAssetProduction'
 const { visualAnimationProductionRouter } = require('./routes/visualAnimationProduction');
 const { visualShotReviewRouter } = require('./routes/visualShotReview');
 const { visualEditManifestRouter } = require('./routes/visualEditManifest');
+const { visualSoundMixRouter } = require('./routes/visualSoundMix');
 
 const logger = pino({ level: 'warn' });
 
@@ -94,6 +96,7 @@ function main() {
   app.use(sagasRouter(orchestratorClient));
   app.use(projectsRouter(orchestratorClient, config.sharedDir, orchestratorAiClient, authoringClient, authoringAiClient));
   app.use(channelAssetsRouter(orchestratorClient, config.sharedDir));
+  app.use(audioLibraryRouter(visualClient, config.sharedDir, config.audioLibrary, { logger }));
   app.use(promptsRouter(authoringClient, llmClient));
   app.use(llmCallsRouter(llmClient));
   app.use(fontsRouter(renderingClient));
@@ -112,6 +115,7 @@ function main() {
   app.use(visualAnimationProductionRouter(visualClient, visualAiClient, config.sharedDir));
   app.use(visualShotReviewRouter(visualClient, visualAiClient));
   app.use(visualEditManifestRouter(visualClient, config.sharedDir));
+  app.use(visualSoundMixRouter(visualClient, config.sharedDir));
   app.use(progressRouter(progress));
   app.use(healthRouter());
 

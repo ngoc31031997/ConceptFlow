@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -201,6 +202,127 @@ def _probe_faststart(video_path: str) -> bool | None:
         logger.warning("could not inspect atoms of %s: %s", video_path, exc)
         return None
     return None
+
+
+EBUR128_FILTER = "ebur128=peak=true"
+# The summary block ebur128 prints once the whole input is read.
+_SUMMARY_MARK = "Summary:"
+_INTEGRATED_RE = re.compile(r"I:\s*(-?[\d.]+|-?inf)\s*LUFS")
+_LRA_RE = re.compile(r"LRA:\s*(-?[\d.]+|-?inf)\s*LU\b")
+_TRUE_PEAK_RE = re.compile(r"True peak:\s*Peak:\s*(-?[\d.]+|-?inf)\s*dBFS")
+# One per-100 ms frame line: "t: 1.2  TARGET:-23 LUFS    M: -20.1 S: ...".
+_FRAME_RE = re.compile(r"\bt:\s*([\d.]+)\s+TARGET:.*?\bM:\s*(-?[\d.]+|-?inf)")
+#: Below the EBU R128 absolute gate ebur128 reports −70 LUFS: nothing was measured.
+EBUR128_SILENCE_LUFS = -70.0
+
+
+def _ebur128_stderr(path: str, timeout_seconds: int) -> str | None:
+    result = _run(
+        [
+            FFMPEG_BINARY, "-hide_banner", "-nostats",
+            "-i", path,
+            "-af", EBUR128_FILTER,
+            "-f", "null", "-",
+        ],
+        timeout_seconds,
+    )
+    if result is None or result.returncode != 0:
+        logger.warning("ebur128 could not read %s", path)
+        return None
+    return result.stderr or ""
+
+
+def _finite(raw: str) -> float | None:
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def measure_ebur128(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) -> dict:
+    """Integrated loudness (LUFS), true peak (dBTP) and loudness range (LU)
+    of a whole file, from one `ebur128=peak=true` pass.
+
+    Returns {"integrated_lufs", "true_peak_dbtp", "loudness_range_lu"}; a value
+    that could not be measured is left out (a silent file has no integrated
+    loudness and no true peak), so no number is ever made up.
+    """
+    stderr = _ebur128_stderr(path, timeout_seconds)
+    if stderr is None or _SUMMARY_MARK not in stderr:
+        return {}
+    summary = stderr[stderr.rindex(_SUMMARY_MARK):]
+    out: dict = {}
+    integrated = _INTEGRATED_RE.search(summary)
+    if integrated:
+        value = _finite(integrated.group(1))
+        if value is not None and value > EBUR128_SILENCE_LUFS:
+            out["integrated_lufs"] = value
+    lra = _LRA_RE.search(summary)
+    if lra:
+        value = _finite(lra.group(1))
+        if value is not None:
+            out["loudness_range_lu"] = value
+    peak = _TRUE_PEAK_RE.search(summary)
+    if peak:
+        value = _finite(peak.group(1))
+        if value is not None:
+            out["true_peak_dbtp"] = value
+    return out
+
+
+def measure_momentary_loudness(
+    path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS
+) -> list[tuple[float, float]] | None:
+    """Momentary loudness every 100 ms as (t, lufs): each value is the
+    loudness of [t − 0.4 s; t]; a silent block is −inf. None when the file
+    could not be read."""
+    stderr = _ebur128_stderr(path, timeout_seconds)
+    if stderr is None:
+        return None
+    frames = []
+    for match in _FRAME_RE.finditer(stderr):
+        try:
+            frames.append((float(match.group(1)), float(match.group(2))))
+        except ValueError:
+            continue
+    return frames or None
+
+
+def probe_streams(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) -> list[dict] | None:
+    """Every stream of a media file as {codec_type, start_time, duration,
+    sample_rate, channels}, each value present only when ffprobe reports it as
+    a number. None when ffprobe cannot read the file."""
+    result = _run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "stream=codec_type,start_time,duration,sample_rate,channels",
+            "-of", "json",
+            path,
+        ],
+        timeout_seconds,
+    )
+    if result is None or result.returncode != 0:
+        logger.warning("ffprobe could not read the streams of %s", path)
+        return None
+    try:
+        raw_streams = json.loads(result.stdout or "{}").get("streams") or []
+    except json.JSONDecodeError:
+        return None
+    streams = []
+    for raw in raw_streams:
+        stream: dict = {"codec_type": raw.get("codec_type")}
+        for key in ("start_time", "duration"):
+            value = _finite(str(raw.get(key, "")))
+            if value is not None:
+                stream[key] = value
+        for key in ("sample_rate", "channels"):
+            try:
+                stream[key] = int(raw[key])
+            except (KeyError, TypeError, ValueError):
+                continue
+        streams.append(stream)
+    return streams
 
 
 def measure_narration_durations(
