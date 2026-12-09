@@ -67,7 +67,7 @@ func TestParseProposalsReply_EveryBrokenRuleRejectsTheWholeReply(t *testing.T) {
 
 func TestAssetManifestProposalsPromptShipsBeforeStep13WithItsVariables(t *testing.T) {
 	ps := SystemPrompts()
-	last := ps[len(ps)-5]
+	last := ps[len(ps)-6]
 	if PromptRoleAssetManifestProposals != "asset_manifest_proposals" || last.Role != PromptRoleAssetManifestProposals || last.Name != SystemPromptName {
 		t.Fatalf("last prompt %s", last.Role)
 	}

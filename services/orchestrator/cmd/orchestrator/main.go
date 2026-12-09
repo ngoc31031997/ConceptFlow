@@ -122,12 +122,15 @@ func main() {
 	pictureLock := application.NewPictureLockUseCase(visualClient, outboxRepo)
 	// Mixing the audio follows the same route outside any saga.
 	soundMix := application.NewSoundMixUseCase(visualClient, outboxRepo)
+	// Measuring the final video follows the same route outside any saga.
+	finalQCMeasure := application.NewFinalQCMeasureUseCase(visualClient, outboxRepo)
 	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).
 		WithDraftVoice(draftVoice).
 		WithAnimatic(animatic).
 		WithShotRender(shotRender).
 		WithPictureLock(pictureLock).
-		WithSoundMix(soundMix)
+		WithSoundMix(soundMix).
+		WithFinalQCMeasure(finalQCMeasure)
 	if err := consumer.Start(ctx); err != nil {
 		logger.Error("failed to start amqp consumer", "error", err)
 		os.Exit(1)
@@ -169,6 +172,7 @@ func main() {
 		WithShotRender(shotRender).
 		WithPictureLock(pictureLock).
 		WithSoundMix(soundMix).
+		WithFinalQCMeasure(finalQCMeasure).
 		WithQCReports(qcReportRepo).
 		WithProjectErrors(projectRepo).
 		WithProjectEvents(projectRepo).

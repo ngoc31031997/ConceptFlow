@@ -147,6 +147,17 @@ func (rt *Router) WithSoundMix(s soundMixUseCase) *Router {
 	return rt
 }
 
+type finalQCMeasureUseCase interface {
+	Dispatch(ctx context.Context, projectID string, measureNo int, plan map[string]interface{}) error
+}
+
+// WithFinalQCMeasure enables POST /internal/v1/projects/{id}/final-qc-measure,
+// the call visual-service makes to have the final video measured.
+func (rt *Router) WithFinalQCMeasure(m finalQCMeasureUseCase) *Router {
+	rt.finalQCMeasure = m
+	return rt
+}
+
 // WithShotRender enables POST /internal/v1/projects/{id}/shot-render, the call
 // visual-service makes to have a shot rendered.
 func (rt *Router) WithShotRender(a shotRenderUseCase) *Router {
@@ -178,6 +189,7 @@ type Router struct {
 	shotRender         shotRenderUseCase
 	pictureLock        pictureLockUseCase
 	soundMix           soundMixUseCase
+	finalQCMeasure     finalQCMeasureUseCase
 	reviewOutline      reviewOutlineUseCase
 	projects           projectStore
 	channelAssets      channelAssetsUseCase
@@ -363,6 +375,7 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/internal/v1/projects/{project_id}/shot-render", rt.handleInternalShotRender)
 	r.Post("/internal/v1/projects/{project_id}/picture-lock", rt.handleInternalPictureLock)
 	r.Post("/internal/v1/projects/{project_id}/sound-mix", rt.handleInternalSoundMix)
+	r.Post("/internal/v1/projects/{project_id}/final-qc-measure", rt.handleInternalFinalQCMeasure)
 	r.Post("/internal/v1/projects/{project_id}/errors", rt.handleInternalAppendError)
 	r.Post("/internal/v1/projects/{project_id}/events", rt.handleInternalAppendEvent)
 	r.Post("/v1/sagas/render", rt.handleStartRenderSaga)
@@ -1225,6 +1238,31 @@ func (rt *Router) handleInternalSoundMix(w http.ResponseWriter, r *http.Request)
 	}
 	if err := rt.soundMix.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.MixNo, body.Plan); err != nil {
 		if errors.Is(err, application.ErrInvalidSoundMixRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalFinalQCMeasure queues the final-video measurement visual-service planned.
+func (rt *Router) handleInternalFinalQCMeasure(w http.ResponseWriter, r *http.Request) {
+	if rt.finalQCMeasure == nil {
+		writeError(w, http.StatusNotFound, "final video measurement is not enabled")
+		return
+	}
+	var body struct {
+		MeasureNo int                    `json:"measure_no"`
+		Plan      map[string]interface{} `json:"plan"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.finalQCMeasure.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.MeasureNo, body.Plan); err != nil {
+		if errors.Is(err, application.ErrInvalidFinalQCMeasureRequest) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

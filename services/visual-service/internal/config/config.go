@@ -40,6 +40,13 @@ type Config struct {
 	// SOUND_MIX_LICENSE_WARN_DAYS, SOUND_MIX_MAX_TRACKS); unset ones keep the
 	// proposed defaults.
 	SoundMix domain.SoundThresholds
+	// FinalQC are the limits of the machine items of step 20
+	// (FINAL_QC_LOUDNESS_TARGET_LUFS, FINAL_QC_LOUDNESS_TOLERANCE_LU,
+	// FINAL_QC_TRUE_PEAK_MAX_DBTP, FINAL_QC_BLACK_MIN_SECONDS,
+	// FINAL_QC_BLACK_PIXEL_THRESHOLD, FINAL_QC_BLACK_PICTURE_THRESHOLD,
+	// FINAL_QC_AV_OFFSET_TOLERANCE_SECONDS, FINAL_QC_LICENSE_WARN_DAYS); unset
+	// ones keep the proposed defaults.
+	FinalQC domain.FinalQCThresholds
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -91,6 +98,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	finalQC, err := finalQCThresholds()
+	if err != nil {
+		return nil, err
+	}
 	httpPort := os.Getenv("HTTP_PORT")
 	if httpPort == "" {
 		httpPort = "8000"
@@ -100,6 +111,7 @@ func Load() (*Config, error) {
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
 		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
 		OrchestratorURL: orchestratorURL, ShotMeasure: shotMeasure, SoundMix: soundMix,
+		FinalQC: finalQC,
 	}, nil
 }
 
@@ -158,6 +170,43 @@ func soundMixThresholds() (domain.SoundThresholds, error) {
 	}
 	if t.MaxTracks, err = intEnvOrDefault("SOUND_MIX_MAX_TRACKS", t.MaxTracks); err != nil {
 		return t, err
+	}
+	return t, t.Validate()
+}
+
+// finalQCThresholds reads the limits of the step 20 machine items over their
+// defaults. The loudness target and the true peak ceiling are negative; the
+// licence warning may be 0 days.
+func finalQCThresholds() (domain.FinalQCThresholds, error) {
+	t := domain.DefaultFinalQCThresholds()
+	for _, f := range []struct {
+		key    string
+		target *float64
+	}{
+		{"FINAL_QC_LOUDNESS_TARGET_LUFS", &t.LoudnessTargetLUFS},
+		{"FINAL_QC_LOUDNESS_TOLERANCE_LU", &t.LoudnessToleranceLU},
+		{"FINAL_QC_TRUE_PEAK_MAX_DBTP", &t.TruePeakMaxDBTP},
+		{"FINAL_QC_BLACK_MIN_SECONDS", &t.BlackMinSeconds},
+		{"FINAL_QC_BLACK_PIXEL_THRESHOLD", &t.BlackPixelThreshold},
+		{"FINAL_QC_BLACK_PICTURE_THRESHOLD", &t.BlackPictureThreshold},
+		{"FINAL_QC_AV_OFFSET_TOLERANCE_SECONDS", &t.AVOffsetToleranceSeconds},
+	} {
+		v := os.Getenv(f.key)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return t, fmt.Errorf("%s must be a number, got %q", f.key, v)
+		}
+		*f.target = n
+	}
+	if v := os.Getenv("FINAL_QC_LICENSE_WARN_DAYS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return t, fmt.Errorf("FINAL_QC_LICENSE_WARN_DAYS must be a whole number, got %q", v)
+		}
+		t.LicenseWarnDays = n
 	}
 	return t, t.Validate()
 }

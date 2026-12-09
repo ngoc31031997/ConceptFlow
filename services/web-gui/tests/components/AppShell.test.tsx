@@ -79,12 +79,12 @@ describe("AppShell — the 21-step flow", () => {
     await waitFor(() => expect(screen.getByTestId("rail-step-11")).toHaveAttribute("data-reached", "true"));
     expect(screen.getByTestId("rail-step-6")).toHaveAttribute("data-reached", "true");
     // A step the app does not have yet opens a page that says it is not developed.
-    expect(screen.getByTestId("rail-step-20")).not.toBeDisabled();
+    expect(screen.getByTestId("rail-step-21")).not.toBeDisabled();
 
     fireEvent.click(screen.getByTestId("rail-step-11"));
     expect(screen.getByTestId("where").textContent).toMatch(/^\/projects\/[^/]+\/storyboard$/);
-    fireEvent.click(screen.getByTestId("rail-step-20"));
-    expect(screen.getByTestId("where").textContent).toMatch(/^\/projects\/[^/]+\/coming\/20$/);
+    fireEvent.click(screen.getByTestId("rail-step-21"));
+    expect(screen.getByTestId("where").textContent).toMatch(/^\/projects\/[^/]+\/coming\/21$/);
   });
 
   it("shows the phase and step above the title", async () => {

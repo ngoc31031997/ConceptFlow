@@ -122,6 +122,7 @@ type Consumer struct {
 	shotRender  shotRenderHandler
 	pictureLock pictureLockHandler
 	soundMix    soundMixHandler
+	finalQC     finalQCMeasureHandler
 }
 
 // animaticHandler is the capability the consumer needs from
@@ -181,6 +182,21 @@ type soundMixHandler interface {
 // when it is dead-lettered, to h instead of the saga.
 func (c *Consumer) WithSoundMix(h soundMixHandler) *Consumer {
 	c.soundMix = h
+	return c
+}
+
+// finalQCMeasureHandler is the capability the consumer needs from
+// application.FinalQCMeasureUseCase: the answers to measure_final_video
+// commands, which belong to no saga step.
+type finalQCMeasureHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithFinalQCMeasure routes the answers to measure_final_video commands, and
+// such a command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithFinalQCMeasure(h finalQCMeasureHandler) *Consumer {
+	c.finalQC = h
 	return c
 }
 
@@ -356,6 +372,16 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
+	if c.finalQC != nil && application.IsFinalQCMeasureEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "final video measurement",
+			func() error { return c.finalQC.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả đo video cuối sau %d lần: %v", attempts, err)
+				return c.finalQC.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
 	err = c.handler.Execute(ctx, application.StepEvent{
 		MessageID: envelope.MessageID,
 		SagaID:    envelope.SagaID,
@@ -506,6 +532,24 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 		}
 		if err != nil {
 			c.logger.ErrorContext(ctx, "failed to fail sound mix for DLQ delivery", "error", err)
+			nackWithBackoff(ctx, d)
+			return
+		}
+		_ = d.Ack(false)
+		return
+	}
+
+	if c.finalQC != nil && envelope.EventType == application.CommandMeasureFinalVideo {
+		// A final-video measurement belongs to no saga step: only the measurement fails.
+		err := c.finalQC.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+		if errors.Is(err, application.ErrInvalidFinalQCMeasureRequest) {
+			// No measure number: there is nothing to mark, and retrying cannot add one.
+			c.logger.ErrorContext(ctx, "dropping dead-lettered final video measure command without measure number", "error", err, "project_id", envelope.ProjectID)
+			_ = d.Ack(false)
+			return
+		}
+		if err != nil {
+			c.logger.ErrorContext(ctx, "failed to fail final video measurement for DLQ delivery", "error", err)
 			nackWithBackoff(ctx, d)
 			return
 		}

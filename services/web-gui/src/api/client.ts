@@ -6863,3 +6863,309 @@ export function deleteAudioAsset(assetId: string, confirm: boolean): Promise<{ f
     { method: "DELETE" },
   );
 }
+
+// --- Step 20 "QC cuối" (docs/contracts/final-qc-v1.md) ----------------------------
+
+export type FinalQcInputName =
+  | "sound_mix"
+  | "edit_manifest"
+  | "shot_review"
+  | "animation_production"
+  | "motion_spec"
+  | "script"
+  | "platform_spec";
+
+/** One input box of step 20. */
+export interface FinalQcInputView {
+  input: FinalQcInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale";
+}
+
+export type FinalQcGroup = "content" | "picture" | "audio" | "technical";
+export type FinalQcGate = "hold" | "pass" | "pass_with_notes" | "fail";
+export type FinalQcResult = "pending" | "pass" | "fail" | "accepted";
+export type FinalQcSeverity = "critical" | "major" | "minor";
+export type FinalQcIssueStatus = "open" | "resolved" | "accepted";
+
+/** One item of the checklist; a machine item is ticked by the machine, an `ai` or `creator` one by the Creator. */
+export interface FinalQcItem {
+  item_id: string;
+  text: string;
+  required: boolean;
+  kind: "machine" | "ai" | "creator";
+  checked: boolean;
+  result: FinalQcResult;
+  rule_code: string | null;
+  measured: Record<string, unknown> | null;
+  expected: Record<string, unknown> | null;
+  evidence: Record<string, unknown> | null;
+  message: string;
+  issue_ids: string[] | null;
+  note: string;
+  checked_by: string | null;
+  checked_at: string | null;
+}
+
+export interface FinalQcIssue {
+  issue_id: string;
+  group: FinalQcGroup;
+  item_id: string | null;
+  severity: FinalQcSeverity;
+  issue: string;
+  action: string;
+  fix_step: number | null;
+  at_seconds: number | null;
+  shot_id: string | null;
+  source: "machine" | "creator";
+  rule_code: string | null;
+  status: FinalQcIssueStatus;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinalQcClaim {
+  claim_id: string;
+  line_ids: string[] | null;
+  text: string;
+  fact_ids: string[] | null;
+  verdict: "match" | "check" | "unsupported";
+  reason: string;
+}
+
+export interface FinalQcCentralQuestion {
+  question: string;
+  verdict: "answered" | "partial" | "not_answered";
+  line_ids: string[] | null;
+  reason: string;
+}
+
+export interface FinalQcClaimCounts {
+  match: number;
+  check: number;
+  unsupported: number;
+}
+
+/** The applied AI suggestion. It never ticks an item. */
+export interface FinalQcContentReview {
+  run_id: string;
+  script_version: number;
+  input_hash: string;
+  note: string;
+  applied_at: string;
+  central_question: FinalQcCentralQuestion;
+  claims: FinalQcClaim[] | null;
+  counts: FinalQcClaimCounts;
+}
+
+export interface FinalQcPlatformSpec {
+  platform: string;
+  render_quality: string;
+  width: number;
+  height: number;
+  fps: number;
+  output_mode: string;
+  container: string;
+  video_codec: string;
+  pix_fmt: string;
+  audio_codec: string;
+  audio_sample_rate: number;
+  faststart: boolean;
+  format_id: string;
+  format_version: number;
+  format_name: string;
+  min_seconds: number | null;
+  max_seconds: number | null;
+  loudness_target_lufs: number;
+  loudness_tolerance_lu: number;
+  true_peak_max_dbtp: number;
+}
+
+/** The parts of final-qc.json the screen shows. */
+export interface FinalQcDocument {
+  status: "in_progress" | "locked";
+  video_path: string;
+  checklist: Record<FinalQcGroup, FinalQcItem[] | null>;
+  issues: FinalQcIssue[] | null;
+  decision: { gate: FinalQcGate; text: string; note: string; decided_by: string | null; decided_at: string | null };
+  content_review: FinalQcContentReview | null;
+}
+
+export interface FinalQcCheck {
+  code: string;
+  level: "error" | "pending" | "warning";
+  item_id: string;
+  issue_id: string;
+  at_seconds: number | null;
+  text: string;
+}
+
+/** The whole screen of step 20. */
+export interface FinalQcState {
+  inputs: FinalQcInputView[];
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  video: { path: string; url: string; duration_seconds: number } | null;
+  platform_spec: FinalQcPlatformSpec | null;
+  document: FinalQcDocument | null;
+  measure: {
+    measure_no: number;
+    status: "pending" | "running" | "ready" | "failed" | "cancelled";
+    error: string;
+    requested_at: string;
+    finished_at: string | null;
+  } | null;
+  content_running: boolean;
+  checks: FinalQcCheck[];
+  error_count: number;
+  pending_count: number;
+  warning_count: number;
+  blockers: string[];
+  gate: FinalQcGate;
+  can_lock: boolean;
+  can_continue: boolean;
+  continue_blocker: string;
+  locked_version: number;
+  locked_at: string | null;
+  locked_gate: FinalQcGate | "";
+  versions: { version: number; gate: FinalQcGate; note: string; locked_at: string | null }[];
+  model: string;
+  default_model: string;
+  models: { id: string; label: string; local: boolean }[];
+  channel: AiChannel | "";
+}
+
+/** What the Creator writes of an issue. `fix_step` and `at_seconds` are null when not given. */
+export interface FinalQcIssueFields {
+  severity: FinalQcSeverity;
+  issue: string;
+  action: string;
+  fix_step: number | null;
+  at_seconds: number | null;
+}
+
+/** What applying the AI content review would store. */
+export interface FinalQcContentPreview {
+  central_question: FinalQcCentralQuestion;
+  claims: FinalQcClaim[] | null;
+  counts: FinalQcClaimCounts;
+  script_version: number;
+  input_hash: string;
+  revision: number;
+}
+
+const finalQcPath = (projectId: string) => `/v1/projects/${projectId}/final-qc`;
+
+const finalQcIssuePath = (projectId: string, issueId: string) =>
+  `${finalQcPath(projectId)}/issues/${encodeURIComponent(issueId)}`;
+
+function sendFinalQc(path: string, method: string, body: object = {}, call?: AiCall): Promise<FinalQcState> {
+  const init = operationInit(call);
+  return apiFetch<FinalQcState>(path, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
+}
+
+/** The screen of step 20. */
+export function getFinalQc(projectId: string): Promise<FinalQcState> {
+  return apiFetch<FinalQcState>(finalQcPath(projectId));
+}
+
+/** Pins the newest locked sound mix and measures the final video; creates draft v1 if there is none. */
+export function refreshFinalQcInputs(projectId: string): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/inputs/refresh`, "POST");
+}
+
+/** Queues a measurement of the final video. */
+export function measureFinalQc(projectId: string): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/measure`, "POST");
+}
+
+/** Drops a measurement under way; its outcome is ignored when it arrives. */
+export function cancelFinalQcMeasure(projectId: string, measureNo: number): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/measures/${measureNo}/cancel`, "POST");
+}
+
+/** Ticks an `ai` or `creator` item; `issue` is written with a `fail`. */
+export function setFinalQcItem(
+  projectId: string,
+  itemId: string,
+  result: "pending" | "pass" | "fail",
+  note: string,
+  revision: number,
+  issue?: FinalQcIssueFields,
+): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/items/${encodeURIComponent(itemId)}`, "PUT", {
+    result,
+    note,
+    revision,
+    ...(issue ? { issue } : {}),
+  });
+}
+
+export function addFinalQcIssue(
+  projectId: string,
+  fields: FinalQcIssueFields & { group: FinalQcGroup; item_id?: string },
+  revision: number,
+): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/issues`, "POST", { ...fields, revision });
+}
+
+/** `status` is `open` or `resolved`; a field left out is not changed. */
+export function editFinalQcIssue(
+  projectId: string,
+  issueId: string,
+  fields: Partial<FinalQcIssueFields> & { status?: "open" | "resolved" },
+  revision: number,
+): Promise<FinalQcState> {
+  return sendFinalQc(finalQcIssuePath(projectId, issueId), "PUT", { ...fields, revision });
+}
+
+/** Accepts a minor issue with a note. */
+export function acceptFinalQcIssue(projectId: string, issueId: string, note: string, revision: number): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcIssuePath(projectId, issueId)}/accept`, "POST", { note, revision });
+}
+
+export function deleteFinalQcIssue(projectId: string, issueId: string, revision: number): Promise<FinalQcState> {
+  return sendFinalQc(finalQcIssuePath(projectId, issueId), "DELETE", { revision });
+}
+
+/** Sets the model of step 20 for this video; "" is the step default. */
+export function setFinalQcModel(projectId: string, model: string): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/model`, "PUT", { model });
+}
+
+/** The path of the AI content review request, which is also the key of its AI run. */
+export function finalQcContentPath(projectId: string): string {
+  return `${finalQcPath(projectId)}/content/review`;
+}
+
+/** Has the AI check the narration against the research; an AI run replays this request and previews it. */
+export function reviewFinalQcContent(projectId: string, note: string, call?: AiCall): Promise<FinalQcState> {
+  return sendFinalQc(finalQcContentPath(projectId), "POST", { note }, call);
+}
+
+/** Locks the draft; `gate` must be the one the machine derived. */
+export function lockFinalQc(projectId: string, gate: FinalQcGate, note: string): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/lock`, "POST", { gate, note });
+}
+
+/** Opens a new draft from the locked version; step 21 closes again. */
+export function unlockFinalQc(projectId: string): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/unlock`, "POST");
+}
+
+/** The download URL of final-qc.json or final-qc-report.md: the draft's, or the latest locked one's. */
+export function finalQcDocumentUrl(projectId: string, file: "final-qc.json" | "final-qc-report.md", draft: boolean): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
+}

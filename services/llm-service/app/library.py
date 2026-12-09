@@ -47,11 +47,11 @@ CREATE TABLE IF NOT EXISTS ai_channel_defaults (
 AI_CHANNELS: tuple[str, ...] = ("api", "extension", "manual")
 #: The row of `ai_channel_defaults` that holds the default of every step without its own.
 ALL_STEPS_SCOPE = "*"
-#: The flow steps whose AI buttons run on a channel, by their screen (steps 1 to 14, then 16 and 17).
+#: The flow steps whose AI buttons run on a channel, by their screen (steps 1 to 14, then 16, 17 and 20).
 CHANNEL_STEPS: tuple[str, ...] = (
     "idea", "brief", "research", "story", "beats", "script", "lock",
     "visual_concept", "visual_plan", "visual_sequence", "visual_storyboard", "visual_motion", "visual_animatic",
-    "visual_animation", "visual_shot_review",
+    "visual_animation", "visual_shot_review", "visual_final_qc",
 )
 
 _COLUMNS = "id, role, name, template_text, is_system, is_active, created_at, updated_at"

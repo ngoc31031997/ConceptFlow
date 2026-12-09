@@ -1,0 +1,120 @@
+/* Step 20 "QC cuối": the final video, the checklist and the issue table. */
+
+.scroll {
+  overflow-x: auto;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.group {
+  display: grid;
+  gap: 6px;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 8px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.itemFail {
+  background: var(--danger-soft);
+}
+
+.itemSuggest {
+  background: var(--info-soft);
+}
+
+.tick {
+  min-width: 20px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.sub {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 3px;
+  font-size: 12.5px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.download {
+  text-decoration: none;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .chips {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

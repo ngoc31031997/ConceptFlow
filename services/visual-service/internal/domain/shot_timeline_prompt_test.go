@@ -13,7 +13,7 @@ func TestShotTimelinePromptShipsWordForWordAsApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	ps := SystemPrompts()
-	last := ps[len(ps)-2]
+	last := ps[len(ps)-3]
 	if PromptRoleShotTimeline != "shot_timeline" || last.Role != PromptRoleShotTimeline || last.Name != SystemPromptName {
 		t.Fatalf("last prompt %s %q", last.Role, last.Name)
 	}

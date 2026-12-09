@@ -18,7 +18,7 @@ import { WizardNav } from "../components/WizardNav";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useSoundMix } from "../hooks/useSoundMix";
-import { FLOW_VIEW, VIEW_SOUND_MIX, comingRoute, editManifestRoute, readOnlyReason, screenRoute } from "../utils/flow";
+import { FLOW_VIEW, VIEW_SOUND_MIX, editManifestRoute, finalQcRoute, readOnlyReason, screenRoute } from "../utils/flow";
 import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
@@ -99,7 +99,7 @@ export function SoundMixStepPage() {
     if (!section(TRACKS_BLOCK).expanded) toggle(TRACKS_BLOCK);
     revealElement(`sm-track-${trackId}`, "center");
   };
-  const next = () => navigate(comingRoute(VIEW_SOUND_MIX + 1, projectId));
+  const next = () => navigate(finalQcRoute(projectId));
   // A locked version keeps its licences, so the library is not changed from its screen.
   const libraryReadOnly = readOnly || state?.status === "locked";
 

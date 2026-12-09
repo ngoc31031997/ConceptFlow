@@ -68,3 +68,28 @@ func TestLoad_DefaultsAndOverrides(t *testing.T) {
 		t.Fatal("a non-number DATABASE_MAX_CONNS must be an error")
 	}
 }
+
+func TestLoad_FinalQCThresholds(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("AUTHORING_SERVICE_URL", "http://authoring")
+	t.Setenv("LLM_SERVICE_URL", "http://llm")
+	cfg, err := Load()
+	if err != nil || cfg.FinalQC != domain.DefaultFinalQCThresholds() {
+		t.Fatalf("unset limits keep the defaults: %+v %v", cfg, err)
+	}
+	t.Setenv("FINAL_QC_LOUDNESS_TARGET_LUFS", "-16")
+	t.Setenv("FINAL_QC_TRUE_PEAK_MAX_DBTP", "-2")
+	t.Setenv("FINAL_QC_LICENSE_WARN_DAYS", "0")
+	if cfg, err = Load(); err != nil || cfg.FinalQC.LoudnessTargetLUFS != -16 || cfg.FinalQC.TruePeakMaxDBTP != -2 || cfg.FinalQC.LicenseWarnDays != 0 {
+		t.Fatalf("negative levels and 0 warning days are read: %+v %v", cfg, err)
+	}
+	for key, bad := range map[string]string{"FINAL_QC_LOUDNESS_TOLERANCE_LU": "0", "FINAL_QC_TRUE_PEAK_MAX_DBTP": "1",
+		"FINAL_QC_BLACK_MIN_SECONDS": "NaN", "FINAL_QC_BLACK_PIXEL_THRESHOLD": "2", "FINAL_QC_LICENSE_WARN_DAYS": "-1",
+		"FINAL_QC_AV_OFFSET_TOLERANCE_SECONDS": "abc"} {
+		t.Setenv(key, bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%s=%q must be an error", key, bad)
+		}
+		t.Setenv(key, "")
+	}
+}

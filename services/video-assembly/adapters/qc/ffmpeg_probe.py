@@ -123,7 +123,9 @@ def measure_peak_dbfs(
 def probe_publish_attributes(
     video_path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS
 ) -> dict:
-    """Độ phân giải / framerate / pix_fmt / +faststart của file cuối.
+    """Thông số luồng hình đầu tiên và +faststart của file cuối: độ phân giải,
+    framerate, pix_fmt, codec_name, profile, duration, start_time (mỗi giá trị
+    chỉ có mặt khi ffprobe báo được).
 
     Trả `{}` khi ffprobe không đọc được — handler coi đó là không chấm được.
     """
@@ -131,7 +133,8 @@ def probe_publish_attributes(
         [
             "ffprobe", "-v", "error",
             "-select_streams", "v:0",
-            "-show_entries", "stream=width,height,pix_fmt,r_frame_rate",
+            "-show_entries",
+            "stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,duration,start_time",
             "-of", "json",
             video_path,
         ],
@@ -154,6 +157,13 @@ def probe_publish_attributes(
         "pix_fmt": stream.get("pix_fmt"),
         "frame_rate": _parse_rational(stream.get("r_frame_rate")),
     }
+    for key in ("codec_name", "profile"):
+        if isinstance(stream.get(key), str) and stream[key]:
+            attributes[key] = stream[key]
+    for key in ("duration", "start_time"):
+        value = _finite(str(stream.get(key, "")))
+        if value is not None:
+            attributes[key] = value
     faststart = _probe_faststart(video_path)
     if faststart is not None:
         attributes["faststart"] = faststart
@@ -290,13 +300,13 @@ def measure_momentary_loudness(
 
 
 def probe_streams(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) -> list[dict] | None:
-    """Every stream of a media file as {codec_type, start_time, duration,
-    sample_rate, channels}, each value present only when ffprobe reports it as
-    a number. None when ffprobe cannot read the file."""
+    """Every stream of a media file as {codec_type, codec_name, start_time,
+    duration, sample_rate, channels}, each value present only when ffprobe
+    reports it (as a number where it is one). None when ffprobe cannot read the file."""
     result = _run(
         [
             "ffprobe", "-v", "error",
-            "-show_entries", "stream=codec_type,start_time,duration,sample_rate,channels",
+            "-show_entries", "stream=codec_type,codec_name,start_time,duration,sample_rate,channels",
             "-of", "json",
             path,
         ],
@@ -312,6 +322,8 @@ def probe_streams(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) 
     streams = []
     for raw in raw_streams:
         stream: dict = {"codec_type": raw.get("codec_type")}
+        if isinstance(raw.get("codec_name"), str) and raw["codec_name"]:
+            stream["codec_name"] = raw["codec_name"]
         for key in ("start_time", "duration"):
             value = _finite(str(raw.get(key, "")))
             if value is not None:
@@ -323,6 +335,74 @@ def probe_streams(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) 
                 continue
         streams.append(stream)
     return streams
+
+
+def probe_format(path: str, timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS) -> dict:
+    """Container-level facts of a media file: {format_name, duration, size,
+    bit_rate}, each present only when ffprobe reports it (numbers as numbers).
+    `{}` when ffprobe cannot read the file."""
+    result = _run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=format_name,duration,size,bit_rate",
+            "-of", "json",
+            path,
+        ],
+        timeout_seconds,
+    )
+    if result is None or result.returncode != 0:
+        logger.warning("ffprobe could not read the container of %s", path)
+        return {}
+    try:
+        raw = json.loads(result.stdout or "{}").get("format") or {}
+    except json.JSONDecodeError:
+        return {}
+    out: dict = {}
+    if isinstance(raw.get("format_name"), str) and raw["format_name"]:
+        out["format_name"] = raw["format_name"]
+    duration = _finite(str(raw.get("duration", "")))
+    if duration is not None:
+        out["duration"] = duration
+    for key in ("size", "bit_rate"):
+        try:
+            out[key] = int(raw[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+_BLACK_RE = re.compile(r"black_start:\s*(-?[\d.]+)\s+black_end:\s*(-?[\d.]+)")
+
+
+def detect_black_segments(
+    path: str,
+    min_seconds: float,
+    pixel_threshold: float,
+    picture_threshold: float,
+    timeout_seconds: int = DEFAULT_QC_TIMEOUT_SECONDS,
+) -> list[dict] | None:
+    """Black stretches of the video stream as [{start_seconds, end_seconds}],
+    from one `blackdetect` pass over the whole file. An empty list means the
+    file was measured and has none; None means it could not be measured."""
+    result = _run(
+        [
+            FFMPEG_BINARY, "-hide_banner", "-nostats",
+            "-i", path,
+            "-an",
+            "-vf", f"blackdetect=d={min_seconds}:pix_th={pixel_threshold}:pic_th={picture_threshold}",
+            "-f", "null", "-",
+        ],
+        timeout_seconds,
+    )
+    if result is None or result.returncode != 0:
+        logger.warning("blackdetect could not read %s", path)
+        return None
+    segments = []
+    for match in _BLACK_RE.finditer(result.stderr or ""):
+        start, end = _finite(match.group(1)), _finite(match.group(2))
+        if start is not None and end is not None:
+            segments.append({"start_seconds": start, "end_seconds": end})
+    return segments
 
 
 def measure_narration_durations(

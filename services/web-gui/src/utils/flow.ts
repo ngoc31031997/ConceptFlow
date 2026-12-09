@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest" | "sound-mix";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest" | "sound-mix" | "final-qc";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -121,7 +121,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 17, phase: 2, label: "Review shot & sửa", gate: true, server: [], screen: "shot-review", output: "shot-review.json", note: "Xem từng shot đã render, ghi lỗi, mức độ, cách sửa và quyết định duyệt" },
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], screen: "edit-manifest", output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
   { n: 19, phase: 3, label: "Âm thanh & mix", server: [], screen: "sound-mix", output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
-  { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
+  { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], screen: "final-qc", output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
   { n: 21, phase: 3, label: "Xuất & bàn giao", gate: true, server: [], output: "delivery-manifest.json", note: "Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata, giấy phép và thông tin bàn giao" },
 ];
 
@@ -233,6 +233,8 @@ export interface ScreenStanding {
   editLocked: boolean;
   /** A version of the sound mix is locked. */
   soundLocked: boolean;
+  /** The newest locked version of the final QC passes and is current, so step 21 may open. */
+  finalQcPassed: boolean;
 }
 
 /**
@@ -293,6 +295,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "sound-mix":
       if (!standing.editLocked) return "pending";
       return standing.soundLocked ? "done" : "waiting";
+    case "final-qc":
+      if (!standing.soundLocked) return "pending";
+      return standing.finalQcPassed ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -389,6 +394,25 @@ export const VIEW_SOUND_MIX = 19;
 /** The screen of the audio and mix step. */
 export function soundMixRoute(projectId: string): string {
   return `/projects/${projectId}/sound-mix`;
+}
+
+/** The number, in the 21-step flow, of the final QC step. */
+export const VIEW_FINAL_QC = 20;
+
+/** The screen of the final QC step. */
+export function finalQcRoute(projectId: string): string {
+  return `/projects/${projectId}/final-qc`;
+}
+
+/**
+ * Whether step `view` lies past the final QC while the QC is not done for the project: its newest
+ * locked version does not pass or is no longer current. Such a step stays closed in the step menu,
+ * the way a step past the pre-production review does.
+ */
+export function closedByFinalQcGate(view: FlowViewStep, flowStep: number, standing: ScreenStanding): boolean {
+  if (view.n <= VIEW_FINAL_QC) return false;
+  const gate = FLOW_VIEW[VIEW_FINAL_QC - 1];
+  return !gate || screenStatus(gate, flowStep, standing) !== "done";
 }
 
 /** The query parameters step 17 sends to step 16: the shot to fix and the note for it. */

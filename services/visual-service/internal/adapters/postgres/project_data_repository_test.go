@@ -49,6 +49,8 @@ func TestDeleteProjectData_RemovesOnlyThatProjectAndKeepsTheLibrary(t *testing.T
 			`INSERT INTO animation_production_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
 			`INSERT INTO sound_mix_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
 			`INSERT INTO sound_mixes (project_id, mix_no, version, status, plan, mix_hash) VALUES ($1, 1, 1, 'pending', '{}', 'h')`,
+			`INSERT INTO final_qc_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
+			`INSERT INTO final_qc_measures (project_id, measure_no, version, status, video_path, plan) VALUES ($1, 1, 1, 'pending', 'sound/v1/m1/video-with-final-audio.mp4', '{}')`,
 			`INSERT INTO shot_production (project_id, version, shot_id, position, timeline) VALUES ($1, 1, 'SH-001', 0, '{}')`,
 			`INSERT INTO animation_builds (project_id, build_no, version, shot_id, shot_version, render_hash, request, status) VALUES ($1, 1, 1, 'SH-001', 1, 'h', '{}', 'pending')`,
 			`INSERT INTO shot_review_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,

@@ -34,6 +34,7 @@ type Router struct {
 	edit             editManifestDesk
 	audio            audioLibraryDesk
 	sound            soundMixDesk
+	finalQC          finalQCDesk
 	aiRuns           aiRunsDesk
 	running          runningRegister
 	handler          http.Handler
@@ -88,6 +89,9 @@ func (rt *Router) Handler() http.Handler {
 	}
 	if rt.sound != nil {
 		rt.mountSoundMix(r)
+	}
+	if rt.finalQC != nil {
+		rt.mountFinalQC(r)
 	}
 	rt.mountReferenceLibrary(r)
 	if rt.audio != nil {

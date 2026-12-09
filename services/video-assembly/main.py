@@ -29,6 +29,7 @@ from adapters.messaging.consumer import (
     QCVideoCommandHandler,
     VideoAssemblyCommandDispatcher,
 )
+from adapters.messaging.final_qc_measure import MeasureFinalVideoCommandHandler
 from adapters.messaging.picture_lock import AssemblePictureLockCommandHandler
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.messaging.progress import PROGRESS_EXCHANGE, ProgressPublisher
@@ -39,6 +40,8 @@ from adapters.persistence.db import create_pool
 from adapters.persistence.inbox import InboxRepository
 from adapters.persistence.outbox import OutboxRepository
 from adapters.persistence.relay import OutboxRelay
+from adapters.qc.ffmpeg_probe import DEFAULT_QC_TIMEOUT_SECONDS
+from adapters.qc.final_video_measure import FfmpegFinalVideoMeasurer
 from adapters.storage.artifact_paths import purge_project_artifacts
 from application.assemble_video import AssembleVideoUseCase
 from domain.qc_rules import QCThresholds
@@ -114,6 +117,17 @@ async def run() -> None:
             FfmpegSoundMixer(
                 timeout_seconds=int(
                     os.environ.get("SOUND_MIX_TIMEOUT_SECONDS", DEFAULT_SOUND_MIX_TIMEOUT_SECONDS)
+                )
+            ),
+            pool,
+            inbox,
+            outbox,
+        ),
+        # Final video measurement of step 20, relayed outside any saga.
+        measure_final_video=MeasureFinalVideoCommandHandler(
+            FfmpegFinalVideoMeasurer(
+                timeout_seconds=int(
+                    os.environ.get("FINAL_QC_MEASURE_TIMEOUT_SECONDS", DEFAULT_QC_TIMEOUT_SECONDS)
                 )
             ),
             pool,

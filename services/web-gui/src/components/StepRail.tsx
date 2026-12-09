@@ -4,6 +4,8 @@ import {
   FLOW_VIEW_PHASES,
   LAST_VIEWED_RUNNING_STEP,
   VIEW_ANIMATIC,
+  VIEW_FINAL_QC,
+  closedByFinalQcGate,
   closedByPreproductionGate,
   isBuilt,
   screenStatus,
@@ -163,8 +165,15 @@ export function StepRail({ currentStep, viewStep, title, collapsed, onToggle, pr
                   const auto = !ownScreen && !coming && view.server.every((step) => AUTO_STEPS.has(step));
                   // A project's steps after the pre-production review stay closed until a
                   // locked version of that review approves.
-                  const gated = nav.hasProject && closedByPreproductionGate(view, flow.flowStep, flow);
-                  const gateHint = gated ? ` · mở sau khi duyệt tiền kỳ ở bước ${VIEW_ANIMATIC}` : "";
+                  const gatedByPreproduction = nav.hasProject && closedByPreproductionGate(view, flow.flowStep, flow);
+                  // The steps after the final QC also stay closed until it passes and is current.
+                  const gatedByQc = nav.hasProject && closedByFinalQcGate(view, flow.flowStep, flow);
+                  const gated = gatedByPreproduction || gatedByQc;
+                  const gateHint = gatedByPreproduction
+                    ? ` · mở sau khi duyệt tiền kỳ ở bước ${VIEW_ANIMATIC}`
+                    : gatedByQc
+                      ? ` · mở sau khi QC cuối đạt ở bước ${VIEW_FINAL_QC}`
+                      : "";
                   const hint = coming
                     ? `${view.n}. ${view.label} · sắp có, chưa phát triển${gateHint}${isHere ? " · video đang ở đây" : ""}`
                     : `${view.n}. ${view.label} · ${STATUS_TEXT[status]}${auto ? " · tự động" : ""}${view.optional ? " · tuỳ chọn" : ""}${view.gate ? " · bạn duyệt ở bước này" : ""}${gateHint}${isHere ? " · video đang ở đây" : ""}`;

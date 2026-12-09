@@ -534,6 +534,48 @@ CREATE TABLE IF NOT EXISTS sound_mixes (
     finished_at      TIMESTAMPTZ NULL,
     PRIMARY KEY (project_id, mix_no)
 );
+-- The draft and the locked versions of a video's final-qc (step 20), one row
+-- each (ADR-0060). A draft's doc holds the Creator's item results, every
+-- issue, the applied AI content review, the last issue number and the pinned
+-- platform spec; a locked row holds the whole final-qc.json. input_refs are
+-- the sound-mix version the row pins, the versions of its chain and the hash
+-- of the platform spec. At most one draft per video; a locked row is never
+-- written again.
+CREATE TABLE IF NOT EXISTS final_qc_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS final_qc_one_draft ON final_qc_versions (project_id) WHERE status = 'draft';
+-- Every measurement of a video's final video (step 20, ADR-0067): measure_no
+-- counts per video; version is the final-qc version it was asked for;
+-- video_path (relative to /shared/{project_id}/) is the video measured; plan
+-- is the command sent; measurements are the raw numbers video-assembly
+-- reported through the orchestrator, NULL until a ready outcome.
+CREATE TABLE IF NOT EXISTS final_qc_measures (
+    project_id   TEXT        NOT NULL,
+    measure_no   INTEGER     NOT NULL,
+    version      INTEGER     NOT NULL,
+    status       TEXT        NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled')),
+    video_path   TEXT        NOT NULL,
+    plan         JSONB       NOT NULL,
+    measurements JSONB       NULL,
+    error        TEXT        NOT NULL DEFAULT '',
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at  TIMESTAMPTZ NULL,
+    PRIMARY KEY (project_id, measure_no)
+);
+-- '' = the default model of step 20 (visual_final_qc).
+ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS final_qc_model TEXT NOT NULL DEFAULT '';
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

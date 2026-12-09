@@ -281,6 +281,6 @@ describe("step 19 screen", () => {
     renderPage();
     expect(await screen.findByTestId("sm-unlock")).toBeEnabled();
     fireEvent.click(screen.getByTestId("sm-lock-next"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/20");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/final-qc");
   });
 });

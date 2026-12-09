@@ -89,7 +89,9 @@ describe("phases of the flow", () => {
       "final-qc.json",
       "delivery-manifest.json",
     ]);
-    expect(FLOW_VIEW.filter((v) => v.n >= 20).every((v) => v.note.length > 0 && !isBuilt(v))).toBe(true);
+    expect(FLOW_VIEW.filter((v) => v.n >= 20).every((v) => v.note.length > 0)).toBe(true);
+    expect(isBuilt(FLOW_VIEW[19])).toBe(true);
+    expect(isBuilt(FLOW_VIEW[20])).toBe(false);
   });
 
   it("opens a running step past the storyboard on the step the project stands at, never an old screen", () => {

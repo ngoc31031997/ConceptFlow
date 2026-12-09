@@ -1,5 +1,5 @@
 // Command visual-service is visual-service's composition root. It owns the
-// visual steps 8–19 and their database (ADR-0049, ADR-0063).
+// visual steps 8–20 and their database (ADR-0049, ADR-0063).
 package main
 
 import (
@@ -125,6 +125,15 @@ func main() {
 	}
 	router.WithSoundMix(application.NewSoundMixDesk(postgres.NewSoundMixRepository(pool), authoringVoice,
 		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithThresholds(cfg.SoundMix).WithMixTimeout(soundMixTimeout))
+	finalQCMeasureTimeout, err := durationEnv("FINAL_QC_MEASURE_TIMEOUT", domain.FinalQCMeasureTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	finalQCOrchestrator := orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)
+	router.WithFinalQC(application.NewFinalQCDesk(postgres.NewFinalQCRepository(pool), authoringVoice, finalQCOrchestrator, finalQCOrchestrator).
+		WithThresholds(cfg.FinalQC).WithMeasureTimeout(finalQCMeasureTimeout).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

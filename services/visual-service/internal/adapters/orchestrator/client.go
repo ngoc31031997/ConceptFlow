@@ -1,8 +1,10 @@
 // Package orchestrator is visual-service's client of the orchestrator: it
 // hands an animatic build of step 14, a shot render of step 16, a picture
-// lock build of step 18 and a mix of step 19 to it, and the orchestrator
-// relays them to video-assembly and rendering outside any saga (see ADR-0061,
-// ADR-0063, ADR-0065, ADR-0066); it also reads the project's render settings for step 16.
+// lock build of step 18, a mix of step 19 and a final-video measurement of
+// step 20 to it, and the orchestrator relays them to video-assembly and
+// rendering outside any saga (see ADR-0061, ADR-0063, ADR-0065, ADR-0066,
+// ADR-0067); it also reads the project's render settings for step 16 and the
+// project settings and video format the platform spec of step 20 is built from.
 package orchestrator
 
 import (
@@ -21,8 +23,9 @@ import (
 )
 
 // Client implements application.AnimaticBuildPort, application.ShotRenderPort,
-// application.EditBuildPort, application.SoundMixPort and
-// application.ProjectSettingsPort.
+// application.EditBuildPort, application.SoundMixPort,
+// application.ProjectSettingsPort, application.FinalQCMeasurePort and
+// application.FinalQCSettingsPort.
 type Client struct {
 	baseURL string
 	http    *http.Client
