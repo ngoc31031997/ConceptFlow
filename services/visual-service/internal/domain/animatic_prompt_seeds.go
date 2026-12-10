@@ -29,7 +29,7 @@ const animaticReviewVI = `Bạn là ĐẠO DIỄN DUYỆT TIỀN KỲ của mộ
 ## THỜI LƯỢNG
 {{timing}}
 
-## CÁC SHOT THEO THỨ TỰ XEM (shot, beat, unit, giây bắt đầu–kết thúc trong animatic; mục đích; khung storyboard; hành động trong khung; chuyển động; chuyển cảnh ra; rủi ro đã ghi)
+## CÁC SHOT THEO THỨ TỰ XEM (shot, beat, unit, giây bắt đầu–kết thúc trong animatic; mục đích; khung storyboard; hành động trong khung; mốc chuyển động theo giây animatic; chuyển cảnh ra)
 {{shots}}
 
 ## LỜI ĐỌC THEO THỨ TỰ (mã câu, giây bắt đầu–kết thúc trong animatic, shot, nội dung)

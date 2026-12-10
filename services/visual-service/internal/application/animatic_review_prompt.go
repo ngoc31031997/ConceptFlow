@@ -11,8 +11,13 @@ import (
 // The variables of the animatic_review prompt: a second-by-second transcript
 // of the draft's animatic (what is on screen and which line is heard when),
 // built from the build's plan, the pinned motion-spec and the storyboard it
-// was written from. Seconds are absolute in the animatic and written as JSON
-// numbers, the same in the shots and the lines, so the AI compares them directly.
+// was written from. Every second is absolute in the animatic and rounded to
+// the millisecond, in the shots, their motion marks and the lines alike, so the
+// AI compares them directly. A shot carries what a viewer meets: its purpose,
+// its storyboard frame and action, the seconds its motions run and its
+// transition out. The motion descriptions and the technical risks are left
+// out: the frame's action already says what moves, and the risks concern
+// production, not how the animatic reads.
 
 // animaticVars fills every variable of the prompt.
 func animaticVars(rc reviewContext, note string) map[string]string {
@@ -63,7 +68,7 @@ func animaticShotsText(rc reviewContext) string {
 	for _, s := range rc.motion.Shots {
 		span := spans[s.ShotID]
 		lines := []string{fmt.Sprintf("%s — beat %s — %s — %s–%s (%s)", s.ShotID, s.BeatID, s.UnitID,
-			motionSeconds(span.StartSeconds), motionSeconds(span.StartSeconds+span.DurationSeconds), motionSeconds(s.DurationSeconds))}
+			animaticSeconds(span.StartSeconds), animaticSeconds(span.StartSeconds+span.DurationSeconds), animaticSeconds(s.DurationSeconds))}
 		if sb, ok := storyboardShot(rc.storyboard, s.ShotID); ok {
 			lines = append(lines, "mục đích: "+orNone(sb.ShotPurpose))
 			if c := compositionText(sb.Composition); c != "" {
@@ -71,21 +76,21 @@ func animaticShotsText(rc reviewContext) string {
 			}
 			lines = append(lines, "hành động trong khung: "+orNone(sb.ActionSummary))
 		}
-		lines = append(lines, "chuyển động: "+animaticMotionText(s))
+		lines = append(lines, "mốc chuyển động: "+animaticMotionMarks(s, span.StartSeconds))
 		if s.TransitionOut == nil {
 			lines = append(lines, "chuyển cảnh ra: hết video")
 		} else {
-			lines = append(lines, fmt.Sprintf("chuyển cảnh ra: %s %s", s.TransitionOut.Type, motionSeconds(s.TransitionOut.DurationSeconds)))
-		}
-		if len(s.TechnicalRisks) > 0 {
-			lines = append(lines, "rủi ro đã ghi: "+strings.Join(s.TechnicalRisks, "; "))
+			lines = append(lines, fmt.Sprintf("chuyển cảnh ra: %s %s", s.TransitionOut.Type, animaticSeconds(s.TransitionOut.DurationSeconds)))
 		}
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
 	return blocksOrNone(blocks)
 }
 
-func animaticMotionText(s domain.MotionShot) string {
+// animaticMotionMarks lists each motion of the shot as its type, its target
+// and the seconds it runs, moved from the shot's own clock onto the
+// animatic's by the shot's start.
+func animaticMotionMarks(s domain.MotionShot, shotStart float64) string {
 	if s.IsStatic || len(s.Actions) == 0 {
 		return "shot tĩnh"
 	}
@@ -95,8 +100,8 @@ func animaticMotionText(s domain.MotionShot) string {
 		if a.Part != "" {
 			target += "." + a.Part
 		}
-		parts = append(parts, fmt.Sprintf("%s %s %s–%s: %s", a.Type, target,
-			motionSeconds(a.StartTimeSeconds), motionSeconds(a.EndTimeSeconds), a.Description))
+		parts = append(parts, fmt.Sprintf("%s %s %s–%s", a.Type, target,
+			animaticSeconds(shotStart+a.StartTimeSeconds), animaticSeconds(shotStart+a.EndTimeSeconds)))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -105,12 +110,14 @@ func animaticLinesText(rc reviewContext) string {
 	var out []string
 	for _, l := range rc.build.Plan.Lines {
 		out = append(out, fmt.Sprintf("%s — %s–%s — %s — %s", l.LineID,
-			motionSeconds(l.StartSeconds), motionSeconds(round3s(l.EndSeconds())), l.ShotID, orNone(rc.lines[l.LineID])))
+			animaticSeconds(l.StartSeconds), animaticSeconds(l.EndSeconds()), l.ShotID, orNone(rc.lines[l.LineID])))
 	}
 	return linesOrNone(out)
 }
 
-func round3s(v float64) float64 { return math.Round(v*1000) / 1000 }
+// animaticSeconds writes a second rounded to the millisecond, so a sum such as
+// 4.8+2.4 reads 7.2 and not 7.199999999999999.
+func animaticSeconds(v float64) string { return motionSeconds(math.Round(v*1000) / 1000) }
 
 func animaticIssuesText(issues []domain.AnimaticIssue) string {
 	var out []string
