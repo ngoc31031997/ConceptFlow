@@ -8,6 +8,7 @@ import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
 import type { ManifestState, MotionShotView, MotionState } from "../../src/api/client";
 import type { Project } from "../../src/types";
+import { MotionRunPreview } from "../../src/components/motion/MotionShotFix";
 
 vi.mock("../../src/hooks/useAiQueue", () => ({
   useAiQueue: () => ({
@@ -457,6 +458,20 @@ describe("MotionStepPage", () => {
     const [, , run] = start.mock.calls[0];
     expect(run.request.path).toBe("/v1/projects/p1/motion-spec/shots/SH-001/fix");
     expect(run.channel).toBe("api");
+  });
+
+  it("names the hand-edited fields a shot fix will replace", () => {
+    const preview = {
+      beat_id: "b1",
+      shots: [],
+      checks: [],
+      creator_kept: {},
+      creator_replaced: { "SH-001": ["actions", "end_state"] },
+      revision: 1,
+    };
+    render(<MotionRunPreview preview={preview} projectId="p1" />);
+    expect(screen.getByTestId("ms-run-replaced")).toHaveTextContent("SH-001 (actions, end_state)");
+    expect(screen.queryByText(/Giữ trường bạn đã sửa/)).not.toBeInTheDocument();
   });
 
   it("folds a shot to its head and a beat to its title, and opens them again", async () => {

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -585,6 +586,38 @@ func MergeProposal(stored MotionShot, p MotionProposal, kept map[string]bool, ne
 	take(ShotFieldTechnicalRisks, func() { out.TechnicalRisks = cand.TechnicalRisks })
 	out.Normalize()
 	return out, keptList, nextSeq, nil
+}
+
+// ChangedShotFields is the fields of MotionShotFields whose value differs
+// between the two shots. Action ids are not compared: a rewrite numbers its
+// actions anew even when they say the same.
+func ChangedShotFields(a, b MotionShot) []string {
+	av, bv := shotFieldValues(a), shotFieldValues(b)
+	var out []string
+	for _, f := range MotionShotFields {
+		if !reflect.DeepEqual(av[f], bv[f]) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func shotFieldValues(s MotionShot) map[string]any {
+	actions := make([]MotionAction, len(s.Actions))
+	for i, a := range s.Actions {
+		a.ActionID = ""
+		actions[i] = a
+	}
+	return map[string]any{
+		ShotFieldIsStatic:       s.IsStatic,
+		ShotFieldDuration:       s.DurationSeconds,
+		ShotFieldStartState:     s.StartState,
+		ShotFieldActions:        actions,
+		ShotFieldEndState:       s.EndState,
+		ShotFieldNarrationSync:  s.NarrationSync,
+		ShotFieldTransitionOut:  s.TransitionOut,
+		ShotFieldTechnicalRisks: s.TechnicalRisks,
+	}
 }
 
 // viSeconds writes seconds with a decimal comma and at most one decimal (8,6; 8).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"visual/internal/domain"
@@ -12,7 +13,9 @@ import (
 // The AI fix of one shot runs the beat prompt, with a note that names the shot,
 // its failed checks and the assets it may move, and stores only that shot of
 // the reply. The other shots of the beat and the beat's input hash stay as they
-// are.
+// are. The fix may rewrite any field of the shot, including those the Creator
+// edited, since a failed check can sit in one of them; a field it changes stops
+// counting as the Creator's.
 
 // shotFixNote is the note of the beat prompt for fixing one shot; creator is the
 // Creator's own note and may be empty.
@@ -42,9 +45,26 @@ func shotErrors(checks []domain.MotionCheck, shotID string) []domain.MotionCheck
 	return out
 }
 
-// mergeShotFix merges the shot's proposal into a copy of the draft and ignores
-// the proposals of every other shot.
-func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, proposals []domain.MotionProposal) (MotionRecord, map[string][]string, error) {
+// withoutCreatorFields is a copy of the Creator's field paths without those of
+// the shot's named fields.
+func withoutCreatorFields(paths []string, shotID string, fields []string) []string {
+	drop := map[string]bool{}
+	for _, f := range fields {
+		drop[domain.CreatorFieldPath(shotID, f)] = true
+	}
+	out := []string{}
+	for _, p := range paths {
+		if !drop[p] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mergeShotFix merges the shot's whole proposal into a copy of the draft and
+// ignores the proposals of every other shot. It also returns the fields the
+// Creator had edited that the proposal changes.
+func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, proposals []domain.MotionProposal) (MotionRecord, []string, error) {
 	i := rec.Doc.Shot(shotID)
 	if i < 0 {
 		return rec, nil, domain.ErrUnknownShot
@@ -59,12 +79,21 @@ func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, pro
 		}
 		byID[shotID] = p
 	}
-	rec, kept, err := mergeShots(rec, []int{i}, byID)
+	stored, marked := rec.Doc.Shots[i], rec.CreatorFields
+	rec.CreatorFields = withoutCreatorFields(marked, shotID, domain.MotionShotFields)
+	rec, _, err := mergeShots(rec, []int{i}, byID)
 	if err != nil {
 		return rec, nil, err
 	}
+	replaced := []string{}
+	for _, f := range domain.ChangedShotFields(stored, rec.Doc.Shots[i]) {
+		if slices.Contains(marked, domain.CreatorFieldPath(shotID, f)) {
+			replaced = append(replaced, f)
+		}
+	}
+	rec.CreatorFields = withoutCreatorFields(marked, shotID, replaced)
 	finish(&rec, src)
-	return rec, kept, nil
+	return rec, replaced, nil
 }
 
 // PreviewShotFix is what applying the AI's fix of the shot would store, with the
@@ -74,7 +103,7 @@ func (d *MotionSpecDesk) PreviewShotFix(ctx context.Context, projectID, shotID s
 	if err != nil {
 		return nil, err
 	}
-	merged, kept, err := mergeShotFix(rec, src, shotID, proposals)
+	merged, replaced, err := mergeShotFix(rec, src, shotID, proposals)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +112,8 @@ func (d *MotionSpecDesk) PreviewShotFix(ctx context.Context, projectID, shotID s
 		return nil, err
 	}
 	shot := merged.Doc.Shots[merged.Doc.Shot(shotID)]
-	out := &MotionBeatPreview{BeatID: shot.BeatID, Shots: []domain.MotionShot{shot}, Checks: []domain.MotionCheck{}, CreatorKept: kept, Revision: rec.Revision}
+	out := &MotionBeatPreview{BeatID: shot.BeatID, Shots: []domain.MotionShot{shot}, Checks: []domain.MotionCheck{},
+		CreatorKept: map[string][]string{}, CreatorReplaced: map[string][]string{shotID: replaced}, Revision: rec.Revision}
 	for _, c := range domain.MotionChecks(domain.MotionCheckInput{Sources: src, Doc: merged.Doc, Refs: merged.InputRefs, Latest: l.versions}) {
 		if c.ShotID == shotID {
 			out.Checks = append(out.Checks, c)
@@ -159,11 +189,15 @@ func (d *MotionSpecDesk) FixShot(ctx context.Context, projectID, shotID, note st
 		return nil, err
 	}
 
+	// The prompt must not tell the model to keep the fields it is asked to fix.
+	asked := rec
+	asked.CreatorFields = withoutCreatorFields(rec.CreatorFields, shotID, domain.MotionShotFields)
+
 	runCtx, done := d.runBeat(ctx, projectID, beat)
 	defer done()
 	reply, err := askJSON(runCtx, d.llm, d.prompts, askCall{ProjectID: projectID, Role: domain.PromptRoleMotionSpecBeat,
 		Step: MotionStep, Model: model, MaxTokens: d.maxTokens},
-		motionVars(rec, src, beat, shotFixNote(shotID, errs, storyboardAssetIDs(src)[shotID], note)))
+		motionVars(asked, src, beat, shotFixNote(shotID, errs, storyboardAssetIDs(src)[shotID], note)))
 	done()
 	if err != nil {
 		return nil, err

@@ -14,10 +14,18 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button } from "../ui";
 import { MotionShotCard } from "./MotionShotCard";
 
-/** What applying an AI run would store: its shots, their checks and the kept fields. */
+/** The shots that have fields, each written as "SH-001 (actions, end_state)". */
+function shotFieldList(fields: Record<string, string[] | null> | null | undefined) {
+  return Object.entries(fields ?? {})
+    .flatMap(([shot, f]) => (f?.length ? [`${shot} (${f.join(", ")})`] : []))
+    .join("; ");
+}
+
+/** What applying an AI run would store: its shots, their checks and the Creator's fields. */
 export function MotionRunPreview({ preview, projectId }: { preview: unknown; projectId: string }) {
   const p = preview as MotionBeatPreview;
-  const kept = Object.entries(p.creator_kept ?? {}).filter(([, f]) => f.length > 0);
+  const kept = shotFieldList(p.creator_kept);
+  const replaced = shotFieldList(p.creator_replaced);
   const checks = p.checks ?? [];
   return (
     <div className={researchStyles.body} data-testid="ms-run-preview">
@@ -30,9 +38,10 @@ export function MotionRunPreview({ preview, projectId }: { preview: unknown; pro
           testId={`ms-preview-${s.shot_id}`}
         />
       ))}
-      {kept.length > 0 && (
-        <p className={storyboardStyles.notice}>
-          Giữ trường bạn đã sửa: {kept.map(([shot, f]) => `${shot} (${f.join(", ")})`).join("; ")}.
+      {kept && <p className={storyboardStyles.notice}>Giữ trường bạn đã sửa: {kept}.</p>}
+      {replaced && (
+        <p className={storyboardStyles.notice} data-testid="ms-run-replaced">
+          Áp dụng sẽ thay trường bạn đã sửa tay: {replaced}.
         </p>
       )}
       {checks
@@ -111,8 +120,9 @@ export function MotionShotFix({
         impact={
           <div className={researchStyles.hint} data-testid={`${testId}-impact`}>
             <p>
-              AI sửa riêng {shot.shot_id} theo {errors.length} lỗi máy kiểm. Các shot khác và trường
-              bạn đã sửa tay được giữ.
+              AI sửa riêng {shot.shot_id} theo {errors.length} lỗi máy kiểm, các shot khác giữ
+              nguyên. AI được thay cả trường bạn đã sửa tay trong shot này; bản xem trước liệt kê
+              các trường đó trước khi bạn áp dụng.
             </p>
             <ul className={storyboardStyles.noticeList}>
               {errors.map((c, i) => (

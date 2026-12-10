@@ -5270,6 +5270,8 @@ export interface MotionBeatPreview {
   checks: MotionCheck[] | null;
   /** The fields of each shot the Creator edited, which the run kept. */
   creator_kept: Record<string, string[]> | null;
+  /** The fields the Creator edited that a shot fix replaces; absent on a beat run. */
+  creator_replaced?: Record<string, string[] | null>;
   revision: number;
 }
 

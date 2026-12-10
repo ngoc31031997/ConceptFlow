@@ -791,14 +791,16 @@ func addCreatorFields(list []string, shotID string, fields []string) []string {
 }
 
 // MotionBeatPreview is what applying the AI's proposal for a beat would store:
-// the merged shots, the checks of the beat's shots, the fields kept for the
-// Creator and the draft revision the preview was made on.
+// the merged shots, the checks of the beat's shots, the Creator's fields it
+// keeps (a beat run) or replaces (a shot fix), by shot id, and the draft
+// revision the preview was made on.
 type MotionBeatPreview struct {
-	BeatID      string               `json:"beat_id"`
-	Shots       []domain.MotionShot  `json:"shots"`
-	Checks      []domain.MotionCheck `json:"checks"`
-	CreatorKept map[string][]string  `json:"creator_kept"`
-	Revision    int                  `json:"revision"`
+	BeatID          string               `json:"beat_id"`
+	Shots           []domain.MotionShot  `json:"shots"`
+	Checks          []domain.MotionCheck `json:"checks"`
+	CreatorKept     map[string][]string  `json:"creator_kept"`
+	CreatorReplaced map[string][]string  `json:"creator_replaced,omitempty"`
+	Revision        int                  `json:"revision"`
 }
 
 // mergeBeat merges the proposals into a copy of the draft.

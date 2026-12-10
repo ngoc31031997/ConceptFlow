@@ -165,8 +165,9 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 
 - Route `POST /shots/{shot}/fix` `{note}`, cùng vai `motion_spec_beat`, bước kênh `visual_motion`, chạy qua `/visual/ai-runs`; cờ đang chạy là beat của shot.
 - Ghi chú gửi vào prompt do server ghép: mã shot cần sửa, các lỗi máy kiểm (mức `error`) của shot, tài sản của shot trong storyboard, ghi chú của Creator nếu có.
-- Chỉ ghép shot được sửa; đề xuất của shot khác trong reply bị bỏ qua. Reply thiếu shot đó → `502`, không ghi. Trường trong `creator_fields` giữ. Hash của beat không đổi.
-- Xem trước và áp dụng như lượt theo beat, `shots[]` chỉ có shot được sửa.
+- Chỉ ghép shot được sửa; đề xuất của shot khác trong reply bị bỏ qua. Reply thiếu shot đó → `502`, không ghi. Hash của beat không đổi.
+- Lượt sửa ghi đè được mọi trường của shot, kể cả trường trong `creator_fields` (prompt không liệt kê các trường đó của shot). Trường Creator bị đổi giá trị thì bỏ khỏi `creator_fields`; trường không đổi và trường của shot khác giữ nguyên.
+- Xem trước và áp dụng như lượt theo beat, `shots[]` chỉ có shot được sửa; `creator_kept` rỗng, `creator_replaced` (`{shot_id: [trường]}`) là các trường Creator sẽ bị thay.
 - `404` shot lạ; `409 shot_has_no_errors` khi shot không còn lỗi, và các mã `409` của lượt theo beat.
 
 ## Route nội bộ
