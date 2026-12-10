@@ -406,6 +406,87 @@
   white-space: nowrap;
 }
 
+/*
+ * The asset list fits its box at any width: fixed column shares, wrapping text and
+ * stacked row actions. The selectors carry both classes to win over the one-line
+ * cells of the other asset tables.
+ */
+.assetListBox {
+  container-type: inline-size;
+}
+
+.assetTable.assetListTable {
+  table-layout: fixed;
+}
+
+.assetTable.assetListTable th,
+.assetTable.assetListTable td {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.assetListTable th:nth-child(1) {
+  width: 25%;
+}
+
+.assetListTable th:nth-child(2) {
+  width: 26%;
+}
+
+.assetListTable th:nth-child(3),
+.assetListTable th:nth-child(4) {
+  width: 11%;
+}
+
+.assetListTable th:nth-child(5) {
+  width: 13%;
+}
+
+.assetListTable th:nth-child(6) {
+  width: 14%;
+}
+
+.assetListActions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.assetListActions button {
+  white-space: normal;
+}
+
+/* Too narrow for columns: each asset becomes one stacked block. */
+@container (max-width: 760px) {
+  .assetListTable thead {
+    display: none;
+  }
+
+  .assetListTable,
+  .assetListTable tbody,
+  .assetListTable tr {
+    display: block;
+  }
+
+  .assetListTable tr {
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--ink-soft);
+  }
+
+  .assetTable.assetListTable td {
+    display: block;
+    border-bottom: 0;
+    padding: 4px 0;
+  }
+
+  .assetListActions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
 /* The beats of the review, each with its state and its own run. */
 .reviewBeats {
   display: grid;

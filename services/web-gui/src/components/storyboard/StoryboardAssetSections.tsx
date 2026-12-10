@@ -196,7 +196,6 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
             : "Chưa gắn unit nào"}
         </span>
       </td>
-      <td className={styles.mono}>{asset.base_illustration_id || "Vẽ mới"}</td>
       <td>
         {busyOn === "detail" ? (
           <span className={`${researchStyles.chip} ${researchStyles.chipRun}`}>● Đang viết</span>
@@ -208,9 +207,12 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
             {asset.has_detail ? "Đã có chi tiết" : "Chưa có chi tiết"}
           </span>
         )}
+        <div className={researchStyles.hint}>
+          Hình gốc: <span className={styles.mono}>{asset.base_illustration_id || "Vẽ mới"}</span>
+        </div>
       </td>
       <td>
-        <div className={styles.rowActions}>
+        <div className={styles.assetListActions}>
           <Button
             variant="ghost"
             onClick={onEdit}
@@ -327,16 +329,15 @@ export function StoryboardAssetListSection({
             storyboard={storyboard}
             readOnly={readOnly}
           />
-          <div className={styles.tableScroll}>
-            <table className={styles.assetTable} data-testid="sb-asset-list">
+          <div className={styles.assetListBox}>
+            <table className={`${styles.assetTable} ${styles.assetListTable}`} data-testid="sb-asset-list">
               <thead>
                 <tr>
                   <th>Tên · mã · cảm giác</th>
                   <th>Loại · hạng · cỡ cảnh · chi tiết</th>
                   <th>Trạng thái</th>
                   <th>Unit</th>
-                  <th>Hình gốc</th>
-                  <th>Chi tiết</th>
+                  <th>Chi tiết · hình gốc</th>
                   <th />
                 </tr>
               </thead>
