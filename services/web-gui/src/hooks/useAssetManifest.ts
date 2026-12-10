@@ -11,7 +11,16 @@ import {
   type ManifestState,
   type ProposalsView,
 } from "../api/client";
+import { rebuildSummary } from "../components/assetdesign/assetDesignModel";
 import { visualErrorText } from "./useVisualConcept";
+
+/** A rebuild answers almost at once; the button stays busy this long so the Creator sees it ran. */
+const MIN_REBUILD_BUSY_MS = 400;
+
+/** A copy of `record` without `key`. */
+function without(record: Readonly<Record<string, string>>, key: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+}
 
 /** What the step 12 screen gets from useAssetManifest. */
 export interface AssetManifestControls {
@@ -25,8 +34,10 @@ export interface AssetManifestControls {
   isPending: (key: string) => boolean;
   /** Why the last action under `key` failed; null when it did not. */
   errorFor: (key: string) => string | null;
+  /** What the last successful action under `key` did; null before it and while it runs. */
+  resultFor: (key: string) => string | null;
   reload: () => Promise<void>;
-  /** Builds the draft again; `key` names the button that asked, so its own state and error show there. */
+  /** Builds the draft again; `key` names the button that asked, so its own state, error and result show there. */
   rebuild: (key: string) => Promise<boolean>;
   /** Accepts a warning or locks the manifest; a refusal is thrown so the dialog can show it. */
   accept: (findingId: string, why: string) => Promise<void>;
@@ -49,6 +60,7 @@ export function useAssetManifest(projectId: string): AssetManifestControls {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [results, setResults] = useState<Readonly<Record<string, string>>>({});
   const seq = useRef(0);
 
   const reload = useCallback(async () => {
@@ -75,13 +87,14 @@ export function useAssetManifest(projectId: string): AssetManifestControls {
   useEffect(() => {
     setState(null);
     setProposals(null);
+    setResults({});
     void reload();
   }, [reload]);
 
   /** An action on one item: only that item is marked pending and its error is kept under its key. */
   const item = useCallback(async <T,>(key: string, call: () => Promise<T>, land: (v: T) => void): Promise<boolean> => {
     setPending((p) => new Set(p).add(key));
-    setErrors(({ [key]: _drop, ...rest }) => rest);
+    setErrors((e) => without(e, key));
     try {
       land(await call());
       return true;
@@ -104,12 +117,24 @@ export function useAssetManifest(projectId: string): AssetManifestControls {
     loadError,
     isPending: (key) => pending.has(key),
     errorFor: (key) => errors[key] ?? null,
+    resultFor: (key) => results[key] ?? null,
     reload,
-    rebuild: (key) =>
-      item(key, () => rebuildAssetManifest(projectId), (next) => {
+    rebuild: (key) => {
+      setResults((r) => without(r, key));
+      const call = async () => {
+        const [next] = await Promise.all([
+          rebuildAssetManifest(projectId),
+          new Promise((resolve) => setTimeout(resolve, MIN_REBUILD_BUSY_MS)),
+        ]);
+        return next;
+      };
+      return item(key, call, (next) => {
         seq.current += 1;
+        const time = new Date().toLocaleTimeString("vi-VN");
+        setResults((r) => ({ ...r, [key]: `${time}: ${rebuildSummary(state, next)}` }));
         setState(next);
-      }),
+      });
+    },
     accept: async (findingId, why) => {
       seq.current += 1;
       setState(await acceptManifestFinding(projectId, findingId, why));

@@ -265,6 +265,29 @@ describe("AssetDesignStepPage", () => {
     expect(await screen.findByTestId("ad-card-AST-NEW-001")).toBeInTheDocument();
   });
 
+  it("keeps the rebuild button busy, then says what the rebuild did", async () => {
+    vi.spyOn(apiClient, "rebuildAssetManifest").mockResolvedValue(
+      baseState({ assets: [asset("AST-NEW-001", "NewOne")], findings: [], blocking_count: 0, warning_count: 0 }),
+    );
+    renderPage();
+    const button = await screen.findByTestId("ad-rebuild");
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveTextContent("Đang dựng…");
+    const result = await screen.findByTestId("ad-rebuild-result");
+    expect(result).toHaveTextContent("1 tài sản, thêm 1");
+    expect(result).toHaveTextContent("Không còn lỗi.");
+    expect(button).toBeEnabled();
+  });
+
+  it("says a re-check changed nothing", async () => {
+    vi.spyOn(apiClient, "rebuildAssetManifest").mockResolvedValue(manifest);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ad-recheck"));
+    expect(await screen.findByTestId("ad-recheck-result")).toHaveTextContent("không có thay đổi");
+  });
+
   it("explains a rebuild that step 11 refuses", async () => {
     vi.spyOn(apiClient, "rebuildAssetManifest").mockRejectedValue(
       new apiClient.ApiError("Storyboard chưa chốt", "storyboard_not_locked", undefined, 409),
