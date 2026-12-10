@@ -157,6 +157,8 @@ Pressing a button changes only what that action touches. The page never reloads,
 - Update only what changed: merge the server's answer into the state so untouched components keep their identity (stable `key`s, no remount, images not refetched). A full-page loading view is only for the first load of the page.
 - A quick toggle (approve, unapprove, select) may show its result at once and settle on the server's answer; when the server refuses, put the item back as it was and show the error beside that item, not across the page.
 - An error from an action is shown next to the component it came from.
+- Every button that calls the server shows loading while it runs (`<Button loading>`: spinner, disabled, "Đang …" text). If the answer comes back too fast to be seen, keep the button busy for a moment (about 0.4 s).
+- When the action ends, the Creator can see that it ran: when it may leave the screen unchanged (rebuild, re-check, sync), say what it did next to the button, including "không có thay đổi".
 - A new action is checked for this before it is done: press it and confirm that nothing outside its component flickers, locks or scrolls.
 
 ## 12. A button that points to an item makes that item light up

@@ -224,12 +224,18 @@ export function SummaryBlock({ manifest, state, readOnly, onOpenStep11 }: BlockP
         <Button
           variant="primary"
           onClick={() => void manifest.rebuild("rebuild:summary")}
-          disabled={readOnly || manifest.isPending("rebuild:summary") || manifest.isPending("rebuild:checks")}
+          loading={manifest.isPending("rebuild:summary")}
+          disabled={readOnly || manifest.isPending("rebuild:checks")}
           data-testid="ad-rebuild"
         >
           {manifest.isPending("rebuild:summary") ? "Đang dựng…" : "Dựng lại manifest"}
         </Button>
       </div>
+      {manifest.resultFor("rebuild:summary") && (
+        <p className={researchStyles.hint} role="status" data-testid="ad-rebuild-result">
+          Đã dựng lại lúc {manifest.resultFor("rebuild:summary")}
+        </p>
+      )}
       {manifest.errorFor("rebuild:summary") && (
         <p className={researchStyles.error} role="alert" data-testid="ad-error">
           {manifest.errorFor("rebuild:summary")}
@@ -317,12 +323,18 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
         <Button
           variant="primary"
           onClick={() => void manifest.rebuild("rebuild:checks")}
-          disabled={readOnly || manifest.isPending("rebuild:summary") || manifest.isPending("rebuild:checks")}
+          loading={manifest.isPending("rebuild:checks")}
+          disabled={readOnly || manifest.isPending("rebuild:summary")}
           data-testid="ad-recheck"
         >
           {manifest.isPending("rebuild:checks") ? "Đang kiểm…" : "Kiểm lại"}
         </Button>
       </div>
+      {manifest.resultFor("rebuild:checks") && (
+        <p className={researchStyles.hint} role="status" data-testid="ad-recheck-result">
+          Đã kiểm lại lúc {manifest.resultFor("rebuild:checks")}
+        </p>
+      )}
       {manifest.errorFor("rebuild:checks") && (
         <p className={researchStyles.error} role="alert" data-testid="ad-recheck-error">
           {manifest.errorFor("rebuild:checks")}

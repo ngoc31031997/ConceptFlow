@@ -209,3 +209,29 @@ export function blocksOf(s: ManifestState, proposals: ProposalsView | null): Blo
   );
   return { states, notes };
 }
+
+/** An asset as built, without the check results the server attaches to it. */
+function builtContent(asset: ManifestAsset): string {
+  // JSON.stringify leaves out the keys set to undefined.
+  return JSON.stringify({ ...asset, findings: undefined, code: undefined });
+}
+
+/** One sentence on what a rebuild changed in the draft and what is still open after it. */
+export function rebuildSummary(before: ManifestState | null, after: ManifestState): string {
+  const old = new Map((before?.assets ?? []).map((a) => [a.asset_id, builtContent(a)]));
+  const added = after.assets.filter((a) => !old.has(a.asset_id)).length;
+  const changed = after.assets.filter((a) => old.has(a.asset_id) && old.get(a.asset_id) !== builtContent(a)).length;
+  const kept = new Set(after.assets.map((a) => a.asset_id));
+  const removed = [...old.keys()].filter((id) => !kept.has(id)).length;
+  const diff = [
+    added > 0 ? `thêm ${added}` : "",
+    changed > 0 ? `đổi ${changed}` : "",
+    removed > 0 ? `bớt ${removed}` : "",
+  ].filter(Boolean);
+  const changes = diff.length > 0 ? `${diff.join(", ")} tài sản` : "không có thay đổi";
+  const open =
+    after.blocking_count === 0 && after.warning_count === 0
+      ? "Không còn lỗi."
+      : `Còn ${after.blocking_count} lỗi chặn, ${after.warning_count} cảnh báo.`;
+  return `${after.assets.length} tài sản, ${changes}. ${open}`;
+}

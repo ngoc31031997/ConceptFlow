@@ -23,6 +23,8 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  /** The button's own action is running: it shows a spinner, is disabled and is announced as busy. */
+  loading?: boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  * The ref reaches the <button>, for a dialog that focuses its main action.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "primary", className, type = "button", ...rest },
+  { variant = "primary", className, type = "button", loading = false, disabled, children, ...rest },
   ref,
 ) {
   const variantClass = VARIANT_CLASS[variant];
@@ -41,7 +43,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={className ? `${variantClass} ${className}` : variantClass}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...rest}
-    />
+    >
+      {loading && <span className={glass.btnSpinner} aria-hidden="true" />}
+      {children}
+    </button>
   );
 });
