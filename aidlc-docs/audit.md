@@ -3824,3 +3824,11 @@ mà theo sơ đồ này tôi không biết ở bước mỹ thuật lượt 1 ha
 **AI Response**: Nhánh feature/cr-126-narration-rule-in-db. Đã làm bản đưa luật lời thoại vào app_settings, rồi bỏ vì không prompt nào dùng `{{narration_language_rule}}`. Kết quả cuối: xoá `narration_rule_*.txt` và biến này; xoá 7 role không còn prompt trong llm-service (story_architect, visual_director, remotion_engineer, visual_director_ai, remotion_engineer_ai, remotion_adjust, thumbnail_design), bộ dựng prompt chung của authoring (`POST /v1/prompt-renders`, `GET /v1/projects/{id}/prompts/{role}`) cùng phần chỉ nó dùng (format_beats, video_archetypes section, frame vars, subtitle zone, voice calibration, golden testdata); gateway bỏ 2 route; web-gui bỏ 7 role khỏi trang Prompt và phần "Prompt tạo thumbnail" (đang lỗi) ở màn Đăng. Sau đó ("có xoá kiểu video và role illustration_style luôn đi"): xoá Kiểu video (bảng `video_archetypes` bị DROP lúc khởi động, chỉ có 6 dòng hệ thống; route, trang Cài đặt, mục menu) và role `illustration_style` khỏi web-gui.
 **Context**: Construction CR-126, chờ Creator duyệt. Chưa commit.
 - **CR-133**: yêu cầu Asset Design (bước 12) đã duyệt — 2026-12-04
+
+## Fix: step 14 temporary voice shown as an input
+**Timestamp**: 2026-12-10
+**User Input**: "voiceover-temp.wav file này ở đâu ra đây, tôi đang ở bước 14" / "bước 14 tạo ra nó sao lại để nó ở input vậy" / "ok sửa đi"
+**AI Response**: Moved the temporary voice (state, notices) out of the step 14 Input block into the Animatic block, beside its read buttons; web-gui only. Step 14 tests (41), tsc, eslint and prettier pass; web-gui rebuilt.
+**Context**: Bug fix on branch fix/animatic-voice-box, waiting for approval to commit.
+
+---

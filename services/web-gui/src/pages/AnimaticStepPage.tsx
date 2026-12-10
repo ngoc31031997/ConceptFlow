@@ -98,12 +98,11 @@ function stripOf(s: AnimaticState): StepStripProps {
   };
 }
 
-/** The chip of the Inputs block: how many documents are locked and how many lines have a voice. */
+/** The chip of the Inputs block: how many documents are locked. */
 function inputsChip(s: AnimaticState) {
   const docs = documentInputs(s);
-  const voice = voiceBox(s);
   const locked = docs.filter((i) => i.state === "locked").length;
-  const text = `${locked}/${docs.length} đã chốt${voice ? ` · giọng ${voice.lines_ready ?? 0}/${voice.lines_total ?? 0} câu` : ""}`;
+  const text = `${locked}/${docs.length} đã chốt`;
   return countChip(inputsFine(s), text, "an-chip-inputs");
 }
 
@@ -232,7 +231,7 @@ export function AnimaticStepPage() {
             <StoryboardSection
               {...section(0)}
               title="Input"
-              intro="Phiên bản đang dùng của từng tài liệu đầu vào và giọng đọc. Bước này chỉ chạy khi mọi input bắt buộc đã chốt."
+              intro="Phiên bản đang dùng của từng tài liệu đầu vào. Bước này chỉ chạy khi mọi input bắt buộc đã chốt."
               chip={inputsChip(state)}
               testId="an-section-inputs"
             >
@@ -249,7 +248,7 @@ export function AnimaticStepPage() {
             <StoryboardSection
               {...section(1)}
               title="Animatic"
-              intro="Dựng từ khung tĩnh của storyboard và giọng đọc; mỗi lần dựng là một bản animatic mới."
+              intro="Dựng từ khung tĩnh của storyboard và giọng đọc tạm (máy đọc lời ngay tại đây); mỗi lần dựng là một bản animatic mới."
               chip={animaticChip(state)}
               testId="an-section-animatic"
             >

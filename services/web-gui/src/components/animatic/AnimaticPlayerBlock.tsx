@@ -1,5 +1,10 @@
 import { useRef, useState } from "react";
-import { animaticFileUrl, type AnimaticInfo, type AnimaticState } from "../../api/client";
+import {
+  animaticFileUrl,
+  type AnimaticInfo,
+  type AnimaticInputView,
+  type AnimaticState,
+} from "../../api/client";
 import type { AnimaticReviewControls } from "../../hooks/useAnimaticReview";
 import motionStyles from "../motion/motion.module.css";
 import { sec } from "../motion/motionModel";
@@ -24,8 +29,9 @@ const MARK_CLASS: Record<ShotMark, string> = {
 };
 
 /**
- * Block 2 of step 14: the run bar (the narration voice, reading its missing lines, "Tạo lại giọng
- * tạm" behind a confirmation, "Dựng animatic"), where the newest build stands, and the animatic
+ * Block 2 of step 14: the run bar (the temporary narration voice and how many lines it has read,
+ * reading the missing lines, "Tạo lại giọng đọc" behind a confirmation, "Dựng animatic"), where
+ * the voice and the newest build stand, and the animatic
  * the draft uses: the player, a strip of its shots sized by duration (a shot with an open issue
  * in red; a click seeks the player to it) and the build's details.
  */
@@ -41,6 +47,7 @@ export function AnimaticPlayerBlock({
   const built = state.document?.animatic ?? null;
   const building = buildInProgress(state);
   const voiceTotal = voice?.lines_total ?? 0;
+  const voiceReady = voice?.lines_ready ?? 0;
   const voiceMissing = voice?.state === "missing" && voiceTotal > 0;
   const voiceBusy = animatic.isPending("voice") || voice?.state === "reading";
   const canTouchVoice = draft && !readOnly && !voiceBusy && voiceTotal > 0;
@@ -54,8 +61,9 @@ export function AnimaticPlayerBlock({
     <>
       <div className={motionStyles.bar} data-testid="an-run-bar">
         <span className={researchStyles.hint}>
-          Giọng đọc: <strong>{voice?.voice_id || "chưa có"}</strong>
+          Giọng đọc tạm: <strong>{voice?.voice_id || "chưa có"}</strong>
         </span>
+        {voice && <VoiceChip voice={voice} />}
         {voiceMissing && (
           <Button
             variant="run"
@@ -92,6 +100,19 @@ export function AnimaticPlayerBlock({
           {building || animatic.isPending("build") ? "Đang dựng…" : "Dựng animatic"}
         </Button>
       </div>
+      {voice?.state === "reading" && (
+        <p className={storyboardStyles.notice} role="status" data-testid="an-voice-reading">
+          Đang tạo giọng đọc {voiceReady}/{voiceTotal} câu; màn tự cập nhật khi đọc xong.
+        </p>
+      )}
+      {draft && voiceMissing && (
+        <p
+          className={`${storyboardStyles.notice} ${storyboardStyles.noticeWarn}`}
+          data-testid="an-voice-missing"
+        >
+          Giọng đọc thiếu {voiceTotal - voiceReady} câu. Bấm “Đọc câu còn thiếu” trước khi dựng.
+        </p>
+      )}
       {!state.can_build && state.build_blocker && !building && (
         <p className={researchStyles.hint} data-testid="an-build-blocker">
           {state.build_blocker}
@@ -168,6 +189,23 @@ export function AnimaticPlayerBlock({
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** How many narration lines have a voice file: all of them, still being read, or some missing. */
+function VoiceChip({ voice }: { voice: AnimaticInputView }) {
+  const ready = voice.lines_ready ?? 0;
+  const total = voice.lines_total ?? 0;
+  const [tone, text] =
+    voice.state === "ready"
+      ? [researchStyles.chipOk, `đủ ${ready}/${total} câu`]
+      : voice.state === "reading"
+        ? [researchStyles.chipRun, `đang đọc ${ready}/${total}`]
+        : [storyboardStyles.tagBad, total > 0 ? `thiếu ${total - ready} câu` : "chưa có câu"];
+  return (
+    <span className={`${researchStyles.chip} ${tone}`} data-testid="an-voice-chip">
+      {text}
+    </span>
   );
 }
 

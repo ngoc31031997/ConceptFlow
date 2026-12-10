@@ -8,15 +8,15 @@ import type {
 } from "../../api/client";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
-/** The input box of the temporary voice-over, which this step produces itself. */
+/** The server's input entry of the temporary voice-over, which this step produces itself. */
 export const VOICE_INPUT = "voiceover_temp";
 
-/** The temporary voice box of the screen; undefined before the server sends one. */
+/** Where the temporary voice stands; undefined before the server sends it. */
 export function voiceBox(state: AnimaticState): AnimaticInputView | undefined {
   return state.inputs.find((i) => i.input === VOICE_INPUT);
 }
 
-/** The four document inputs, without the temporary voice box. */
+/** The four document inputs, without the temporary voice. */
 export function documentInputs(state: AnimaticState): AnimaticInputView[] {
   return state.inputs.filter((i) => i.input !== VOICE_INPUT);
 }
@@ -27,15 +27,11 @@ export function inputsMissing(state: AnimaticState): boolean {
 }
 
 /**
- * Whether the Inputs block has nothing to ask: a draft exists, every document input is the
- * newest locked version and every line has a temporary voice file.
+ * Whether the Inputs block has nothing to ask: a draft exists and every document input is the
+ * newest locked version.
  */
 export function inputsFine(state: AnimaticState): boolean {
-  return (
-    state.status !== "empty" &&
-    documentInputs(state).every((i) => i.state === "locked") &&
-    voiceBox(state)?.state === "ready"
-  );
+  return state.status !== "empty" && documentInputs(state).every((i) => i.state === "locked");
 }
 
 /**
@@ -58,7 +54,11 @@ export function sectionStates(state: AnimaticState): SectionState[] {
   if (state.status === "empty")
     return [inputsFine(state) ? "done" : "current", "locked", "locked", "locked", "locked"];
   const animatic = state.document?.animatic ?? null;
-  const animaticWaits = !animatic || buildInProgress(state) || state.build?.status === "failed";
+  const animaticWaits =
+    !animatic ||
+    buildInProgress(state) ||
+    state.build?.status === "failed" ||
+    voiceBox(state)?.state !== "ready";
   const checks: SectionState =
     state.error_count > 0 ? "current" : state.checks.length === 0 ? "done" : "open";
   return [

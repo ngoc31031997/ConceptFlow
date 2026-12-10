@@ -256,7 +256,7 @@ describe("AnimaticStepPage", () => {
     expect(
       within(screen.getByTestId("an-input-motion_spec")).getByText("chưa chốt"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("an-input-voiceover_temp")).toHaveTextContent("chưa có câu");
+    expect(screen.queryByTestId("an-input-voiceover_temp")).not.toBeInTheDocument();
     expect(screen.queryByTestId("an-start")).not.toBeInTheDocument();
     expect(screen.getByTestId("step-strip")).toHaveTextContent("Chưa chạy được");
 
@@ -369,7 +369,7 @@ describe("AnimaticStepPage", () => {
       "Giọng tạm chưa đủ: b1.2",
     );
     expect(screen.getByTestId("an-build")).toBeDisabled();
-    expect(screen.getByTestId("an-input-voiceover_temp")).toHaveTextContent("thiếu 1 câu");
+    expect(screen.getByTestId("an-voice-chip")).toHaveTextContent("thiếu 1 câu");
     expect(screen.getByTestId("an-voice-missing")).toHaveTextContent("Giọng đọc thiếu 1 câu");
     fireEvent.click(screen.getByTestId("an-voice-read-missing"));
     await waitFor(() => expect(read).toHaveBeenCalledWith("p1", false));
@@ -397,7 +397,8 @@ describe("AnimaticStepPage", () => {
 
     // Every input is fine, so the Input block starts folded.
     expect(screen.getByTestId("an-section-inputs-toggle")).toHaveTextContent("Mở");
-    expect(screen.getByTestId("an-chip-inputs")).toHaveTextContent("4/4 đã chốt · giọng 4/4 câu");
+    expect(screen.getByTestId("an-chip-inputs")).toHaveTextContent("4/4 đã chốt");
+    expect(screen.getByTestId("an-voice-chip")).toHaveTextContent("đủ 4/4 câu");
   });
 
   it("asks before reading the temporary voice again and says the animatic must be rebuilt", async () => {
