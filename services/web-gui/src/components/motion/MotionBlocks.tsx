@@ -6,14 +6,15 @@ import {
   getMotionInputsImpact,
   getMotionSpecDocument,
   motionBeatGeneratePath,
-  type MotionBeatPreview,
   type MotionBeatView,
   type MotionInputsImpact,
   type MotionShot,
   type MotionState,
 } from "../../api/client";
 import type { MotionSpecControls } from "../../hooks/useMotionSpec";
+import { usePresence } from "../../hooks/usePresence";
 import { visualErrorText } from "../../hooks/useVisualConcept";
+import glass from "../../styles/glass.module.css";
 import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { isOpen, useAiRuns } from "../airun/AiRunsContext";
 import researchStyles from "../research/research.module.css";
@@ -22,6 +23,7 @@ import { Button, Dropdown, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { useBeatsRunQueue } from "./BeatsRunQueue";
 import { MotionShotCard } from "./MotionShotCard";
+import { MotionShotFix, MotionRunPreview } from "./MotionShotFix";
 import { BEAT_STATE_LABELS, beatsToWrite, canEditShot, runBlocker, sec } from "./motionModel";
 import styles from "./motion.module.css";
 
@@ -206,45 +208,25 @@ function ImpactList({
 
 // --- 2. Beats ---------------------------------------------------------------------------
 
-/** What applying a beat's AI run would store: its shots, the checks of the beat and the kept fields. */
-export function MotionRunPreview({ preview, projectId }: { preview: unknown; projectId: string }) {
-  const p = preview as MotionBeatPreview;
-  const kept = Object.entries(p.creator_kept ?? {}).filter(([, f]) => f.length > 0);
-  const checks = p.checks ?? [];
-  return (
-    <div className={researchStyles.body} data-testid="ms-run-preview">
-      {p.shots.map((s) => (
-        <MotionShotCard
-          key={s.shot_id}
-          projectId={projectId}
-          shot={s}
-          checks={checks.filter((c) => c.shot_id === s.shot_id)}
-          testId={`ms-preview-${s.shot_id}`}
-        />
-      ))}
-      {kept.length > 0 && (
-        <p className={storyboardStyles.notice}>
-          Giữ trường bạn đã sửa: {kept.map(([shot, f]) => `${shot} (${f.join(", ")})`).join("; ")}.
-        </p>
-      )}
-      {checks
-        .filter((c) => !c.shot_id)
-        .map((c, i) => (
-          <p key={`${c.code}-${i}`} className={researchStyles.hint}>
-            <span className={storyboardStyles.mono}>{c.code}</span> · {c.text}
-          </p>
-        ))}
-    </div>
-  );
-}
-
 interface BeatsBlockProps extends BlockProps {
   /** Opens the edit dialog of the shot. */
   onEdit: (shotId: string) => void;
+  /** The ids of the beats and shots folded to their head. */
+  folded: ReadonlySet<string>;
+  /** Folds or opens the beat or shot with this id. */
+  onToggleFold: (id: string) => void;
 }
 
 /** The run bar (model, one button for every beat still to write, the queue's progress) and the beats. */
-export function BeatsBlock({ motion, state, projectId, readOnly, onEdit }: BeatsBlockProps) {
+export function BeatsBlock({
+  motion,
+  state,
+  projectId,
+  readOnly,
+  onEdit,
+  folded,
+  onToggleFold,
+}: BeatsBlockProps) {
   const ai = useAiRuns();
   const queue = useBeatsRunQueue();
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -343,6 +325,8 @@ export function BeatsBlock({ motion, state, projectId, readOnly, onEdit }: Beats
           readOnly={readOnly || locked}
           blocker={blocker}
           onEdit={(shot) => onEdit(shot.shot_id)}
+          folded={folded}
+          onToggleFold={onToggleFold}
         />
       ))}
     </>
@@ -357,10 +341,25 @@ interface BeatCardProps {
   readOnly: boolean;
   blocker: string;
   onEdit: (shot: MotionShot) => void;
+  folded: ReadonlySet<string>;
+  onToggleFold: (id: string) => void;
 }
 
-/** One beat: its state, its units' timing, "Vẫn hợp" when stale, the redo with a note, and its shots. */
-function BeatCard({ beat, state, motion, projectId, readOnly, blocker, onEdit }: BeatCardProps) {
+/**
+ * One beat: its state, its units' timing, "Vẫn hợp" when stale, the redo with a note, and its
+ * shots, which fold away under the beat's head.
+ */
+function BeatCard({
+  beat,
+  state,
+  motion,
+  projectId,
+  readOnly,
+  blocker,
+  onEdit,
+  folded,
+  onToggleFold,
+}: BeatCardProps) {
   const queue = useBeatsRunQueue();
   const [aiOpen, setAiOpen] = useState(false);
   const queued = queue?.session?.beatId === beat.beat_id ? queue.session : null;
@@ -368,6 +367,8 @@ function BeatCard({ beat, state, motion, projectId, readOnly, blocker, onEdit }:
   const units = (state.timing?.units ?? []).filter((u) => u.beat_id === beat.beat_id);
   const written = beat.state !== "empty";
   const testId = `ms-beat-${beat.beat_id}`;
+  const beatFolded = folded.has(beat.beat_id);
+  const shots = usePresence(!beatFolded);
   const chipTone =
     beat.state === "applied"
       ? researchStyles.chipOk
@@ -412,23 +413,48 @@ function BeatCard({ beat, state, motion, projectId, readOnly, blocker, onEdit }:
         >
           {written ? "Làm lại kèm ghi chú" : "Soạn beat này"}
         </Button>
+        <Button
+          variant="ghost"
+          onClick={() => onToggleFold(beat.beat_id)}
+          aria-expanded={!beatFolded}
+          data-testid={`${testId}-fold`}
+        >
+          {beatFolded ? `Mở ${beat.shots.length} shot` : "Thu gọn"}
+        </Button>
       </div>
       {motion.errorFor(`confirm:${beat.beat_id}`) && (
         <p className={researchStyles.error} role="alert">
           {motion.errorFor(`confirm:${beat.beat_id}`)}
         </p>
       )}
-      {beat.shots.map((s) => (
-        <MotionShotCard
-          key={s.shot_id}
-          projectId={projectId}
-          shot={s}
-          checks={s.checks ?? []}
-          onEdit={() => onEdit(s)}
-          editDisabled={readOnly || beat.state === "running"}
-          testId={`ms-shot-${s.shot_id}`}
-        />
-      ))}
+      {shots.mounted && (
+        <div className={`${styles.shots} ${shots.closing ? glass.revealOut : glass.reveal}`}>
+          {beat.shots.map((s) => (
+            <MotionShotCard
+              key={s.shot_id}
+              projectId={projectId}
+              shot={s}
+              checks={s.checks ?? []}
+              onEdit={() => onEdit(s)}
+              editDisabled={readOnly || beat.state === "running"}
+              aiFix={
+                <MotionShotFix
+                  projectId={projectId}
+                  shot={s}
+                  disabled={
+                    readOnly || blocker !== "" || beat.state === "running" || queue?.session != null
+                  }
+                  onApplied={motion.reload}
+                  testId={`ms-shot-${s.shot_id}-fix`}
+                />
+              }
+              folded={folded.has(s.shot_id)}
+              onToggleFold={() => onToggleFold(s.shot_id)}
+              testId={`ms-shot-${s.shot_id}`}
+            />
+          ))}
+        </div>
+      )}
       <AiRunDialog
         key={queued ? `queue-${queued.seq}` : "own"}
         open={aiOpen || queued !== null}

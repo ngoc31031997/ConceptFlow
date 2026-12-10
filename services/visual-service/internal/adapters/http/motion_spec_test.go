@@ -66,6 +66,23 @@ func (f *fakeMotion) GenerateBeat(ctx context.Context, _ string, beat, note stri
 	return f.st()
 }
 
+func (f *fakeMotion) FixShot(ctx context.Context, _ string, shot, note string) (*application.MotionState, error) {
+	f.shot, f.note, f.external = shot, note, application.UsingExternalAI(ctx)
+	return f.st()
+}
+
+func TestMotionShotFixPassesTheShotAndNote(t *testing.T) {
+	f := &fakeMotion{}
+	rec := motionCall(t, f, "POST", "/v1/projects/p1/motion-spec/shots/SH-004/fix", `{"note":"chậm hơn"}`)
+	if rec.Code != 200 || f.shot != "SH-004" || f.note != "chậm hơn" {
+		t.Fatalf("got %d %q %q", rec.Code, f.shot, f.note)
+	}
+	rec = motionCall(t, &fakeMotion{err: domain.ErrShotHasNoErrors}, "POST", "/v1/projects/p1/motion-spec/shots/SH-004/fix", `{"note":""}`)
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "shot_has_no_errors") {
+		t.Fatalf("a shot with nothing to fix: got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func motionCall(t *testing.T, f *fakeMotion, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	h := NewRouter(nil).WithMotionSpec(f).Handler()

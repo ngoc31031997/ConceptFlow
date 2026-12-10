@@ -26,6 +26,7 @@ type motionSpecDesk interface {
 	Document(ctx context.Context, projectID string, version int, draft bool) (domain.MotionSpec, error)
 	SetModel(ctx context.Context, projectID, model string) (*application.MotionState, error)
 	GenerateBeat(ctx context.Context, projectID, beat, note string) (*application.MotionState, error)
+	FixShot(ctx context.Context, projectID, shotID, note string) (*application.MotionState, error)
 }
 
 // WithMotionSpec adds the routes of step 13 to the router.
@@ -45,6 +46,7 @@ func (rt *Router) mountMotionSpec(r chi.Router) {
 		r.With(externalAI).Post("/beats/{beat}/generate", rt.motionGenerate)
 		r.Post("/beats/{beat}/confirm", rt.motionConfirm)
 		r.Put("/shots/{shot}", rt.motionShot)
+		r.With(externalAI).Post("/shots/{shot}/fix", rt.motionShotFix)
 		r.Post("/lock", rt.motionLock)
 		r.Post("/unlock", rt.motionUnlock)
 		r.Get("/versions/{version}", rt.motionVersion)
@@ -84,6 +86,7 @@ func writeMotion(w http.ResponseWriter, body any, err error) {
 		{domain.ErrMotionDraftChanged, http.StatusConflict, "draft_changed"},
 		{domain.ErrMotionShotChanged, http.StatusConflict, "shot_changed_since_preview"},
 		{domain.ErrNothingToLock, http.StatusConflict, "nothing_changed"},
+		{domain.ErrShotHasNoErrors, http.StatusConflict, "shot_has_no_errors"},
 		{domain.ErrUnknownMotionBeat, http.StatusNotFound, ""},
 	}
 	for _, c := range codes {
@@ -136,6 +139,17 @@ func (rt *Router) motionGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := rt.motion.GenerateBeat(r.Context(), pid(r), chi.URLParam(r, "beat"), in.Note)
+	writeMotion(w, st, err)
+}
+
+// motionShotFix runs the AI turn that fixes the failed checks of one shot.
+func (rt *Router) motionShotFix(w http.ResponseWriter, r *http.Request) {
+	var in noteBody
+	if err := decodeBody(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	st, err := rt.motion.FixShot(r.Context(), pid(r), chi.URLParam(r, "shot"), in.Note)
 	writeMotion(w, st, err)
 }
 

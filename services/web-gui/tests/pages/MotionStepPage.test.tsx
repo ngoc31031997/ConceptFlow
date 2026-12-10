@@ -420,6 +420,61 @@ describe("MotionStepPage", () => {
     expect(await screen.findByTestId("ms-queue-progress")).toHaveTextContent("Đang chạy · 1/1");
   });
 
+  it("offers \"AI sửa\" only on a shot with an error and starts the shot's fix in one click", async () => {
+    const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue({
+      id: "run-fix",
+      project_id: "p1",
+      label: "AI sửa shot SH-001",
+      channel: "api",
+      status: "running",
+      method: "POST",
+      path: "/v1/projects/p1/motion-spec/shots/SH-001/fix",
+      body: "{}",
+      prompt: "",
+      reply: "",
+      preview: null,
+      error: "",
+      created_at: "",
+      updated_at: "",
+    });
+    motion = draftState();
+    motion.beats[0].shots[0].checks = [
+      {
+        code: "MS-ASSET-REF",
+        level: "error",
+        shot_id: "SH-001",
+        beat_id: "b1",
+        unit_id: "VP-001",
+        text: "SH-001 · ACT-001 dùng AST-TABLE-001, không có trong shot.",
+      },
+    ];
+    renderPage();
+    const fix = await screen.findByTestId("ms-shot-SH-001-fix");
+    expect(fix).toHaveTextContent("AI sửa");
+    expect(screen.queryByTestId("ms-shot-SH-002-fix")).not.toBeInTheDocument();
+    fireEvent.click(fix);
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    const [, , run] = start.mock.calls[0];
+    expect(run.request.path).toBe("/v1/projects/p1/motion-spec/shots/SH-001/fix");
+    expect(run.channel).toBe("api");
+  });
+
+  it("folds a shot to its head and a beat to its title, and opens them again", async () => {
+    renderPage();
+    const card = await screen.findByTestId("ms-shot-SH-001");
+    fireEvent.click(screen.getByTestId("ms-shot-SH-001-fold"));
+    await waitFor(() => expect(card).not.toHaveTextContent("hero_position: far"));
+    expect(screen.getByTestId("ms-shot-SH-001-edit")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("ms-shot-SH-001-fold"));
+    expect(card).toHaveTextContent("hero_position: far");
+
+    fireEvent.click(screen.getByTestId("ms-beat-b1-fold"));
+    await waitFor(() => expect(screen.queryByTestId("ms-shot-SH-001")).not.toBeInTheDocument());
+    expect(screen.getByTestId("ms-beat-b1-fold")).toHaveTextContent("Mở 1 shot");
+    fireEvent.click(screen.getByTestId("ms-beat-b1-fold"));
+    expect(screen.getByTestId("ms-shot-SH-001")).toBeInTheDocument();
+  });
+
   it("locks with a note and, once locked, offers unlock and the next step", async () => {
     motion = draftState({
       can_lock: true,

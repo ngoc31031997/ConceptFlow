@@ -24,6 +24,8 @@ var (
 	ErrMotionDraftChanged = errors.New("bản nháp motion-spec vừa được ghi ở nơi khác; tải lại rồi làm lại")
 	// ErrMotionShotChanged: the draft changed after the AI proposal was previewed.
 	ErrMotionShotChanged = errors.New("shot của beat đã đổi sau khi xem trước; chạy lại lượt AI")
+	// ErrShotHasNoErrors: the shot passes every check, so there is nothing to fix.
+	ErrShotHasNoErrors = errors.New("shot này không còn lỗi kiểm để AI sửa")
 	// ErrUnknownMotionBeat: the motion-spec has no shot in this beat.
 	ErrUnknownMotionBeat = errors.New("motion-spec không có beat này")
 	// ErrBeatHasNoMotion: a beat with no motion yet cannot be confirmed.

@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { storyboardFrameUrl, type MotionCheck, type MotionShot } from "../../api/client";
+import { usePresence } from "../../hooks/usePresence";
+import glass from "../../styles/glass.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button } from "../ui";
@@ -105,13 +107,20 @@ interface MotionShotCardProps {
   /** Opens the edit dialog; absent in a preview. */
   onEdit?: () => void;
   editDisabled?: boolean;
+  /** The AI fix of the shot, shown beside "Sửa"; absent in a preview. */
+  aiFix?: ReactNode;
+  /** Whether the card shows only its head: shot id, actions and chips. */
+  folded?: boolean;
+  /** Folds or opens the card; without it the card has no fold button. */
+  onToggleFold?: () => void;
   testId: string;
 }
 
 /**
  * One shot of step 13: its frame, duration, static and transition chips, the action timeline with
- * sync marks, start → end state, the sync points and risks. "Sửa" sits next to the shot id, so
- * long risk text never pushes it out of the card; it turns yellow when the shot has errors.
+ * sync marks, start → end state, the sync points and risks. "Sửa" and the AI fix sit next to the
+ * shot id, so long risk text never pushes them out of the card; "Sửa" turns yellow when the shot
+ * has errors. A folded card keeps its head (id, buttons, chips) and drops the frame and detail.
  */
 export function MotionShotCard({
   projectId,
@@ -119,17 +128,39 @@ export function MotionShotCard({
   checks = [],
   onEdit,
   editDisabled,
+  aiFix,
+  folded = false,
+  onToggleFold,
   testId,
 }: MotionShotCardProps) {
   const errors = checks.filter((c) => c.level === "error").length;
+  const detail = usePresence(!folded);
+  const reveal = detail.closing ? glass.revealOut : glass.reveal;
+  const errorChip = errors > 0 && (
+    <span
+      className={`${researchStyles.chip} ${storyboardStyles.tagBad}`}
+      data-testid={`${testId}-errors`}
+    >
+      {errors} lỗi kiểm
+    </span>
+  );
   return (
-    <article className={styles.shot} id={`ms-shot-${shot.shot_id}`} data-testid={testId}>
+    <article
+      className={`${styles.shot} ${detail.mounted ? "" : styles.shotFolded}`}
+      id={`ms-shot-${shot.shot_id}`}
+      data-testid={testId}
+    >
       <div className={styles.side}>
-        <Frame projectId={projectId} shotId={shot.shot_id} />
+        {detail.mounted && (
+          <div className={reveal}>
+            <Frame projectId={projectId} shotId={shot.shot_id} />
+          </div>
+        )}
         <div className={styles.row}>
           <strong className={storyboardStyles.mono}>{shot.shot_id}</strong>
           <span className={storyboardStyles.mono}>{shot.unit_id}</span>
           <span className={styles.grow} />
+          {aiFix}
           {onEdit && (
             <Button
               variant={errors > 0 ? "primary" : "ghost"}
@@ -138,6 +169,16 @@ export function MotionShotCard({
               data-testid={`${testId}-edit`}
             >
               Sửa
+            </Button>
+          )}
+          {onToggleFold && (
+            <Button
+              variant="ghost"
+              onClick={onToggleFold}
+              aria-expanded={!folded}
+              data-testid={`${testId}-fold`}
+            >
+              {folded ? "Mở" : "Thu gọn"}
             </Button>
           )}
         </div>
@@ -153,55 +194,51 @@ export function MotionShotCard({
               ? `→ ${shot.transition_out.type}${shot.transition_out.duration_seconds > 0 ? ` ${sec(shot.transition_out.duration_seconds)}` : ""}`
               : "shot cuối"}
           </span>
+          {!detail.mounted && errorChip}
         </div>
-        {shot.script_refs.length > 0 && (
+        {detail.mounted && shot.script_refs.length > 0 && (
           <span className={researchStyles.hint}>Lời đọc: {shot.script_refs.join(", ")}</span>
         )}
       </div>
-      <div className={styles.main}>
-        <ShotTimeline shot={shot} />
-        <div className={styles.states}>
-          <StateBox label="Đầu" map={shot.start_state} />
-          <span>→</span>
-          <StateBox label="Cuối" map={shot.end_state} />
-        </div>
-        <div className={styles.row}>
-          {shot.narration_sync.map((m) => (
-            <span
-              key={`${m.script_ref}-${m.sync_point_seconds}`}
-              className={`${researchStyles.chip} ${researchStyles.chipRun}`}
-              title={m.purpose}
-            >
-              {m.script_ref} @ {sec(m.sync_point_seconds)}
-            </span>
-          ))}
-          {shot.technical_risks.map((r) => (
-            <span
-              key={r}
-              className={`${researchStyles.chip} ${researchStyles.chipWait} ${styles.risk}`}
-            >
-              ⚠ {r}
-            </span>
-          ))}
-          {errors > 0 && (
-            <span
-              className={`${researchStyles.chip} ${storyboardStyles.tagBad}`}
-              data-testid={`${testId}-errors`}
-            >
-              {errors} lỗi kiểm
-            </span>
+      {detail.mounted && (
+        <div className={`${styles.main} ${reveal}`}>
+          <ShotTimeline shot={shot} />
+          <div className={styles.states}>
+            <StateBox label="Đầu" map={shot.start_state} />
+            <span>→</span>
+            <StateBox label="Cuối" map={shot.end_state} />
+          </div>
+          <div className={styles.row}>
+            {shot.narration_sync.map((m) => (
+              <span
+                key={`${m.script_ref}-${m.sync_point_seconds}`}
+                className={`${researchStyles.chip} ${researchStyles.chipRun}`}
+                title={m.purpose}
+              >
+                {m.script_ref} @ {sec(m.sync_point_seconds)}
+              </span>
+            ))}
+            {shot.technical_risks.map((r) => (
+              <span
+                key={r}
+                className={`${researchStyles.chip} ${researchStyles.chipWait} ${styles.risk}`}
+              >
+                ⚠ {r}
+              </span>
+            ))}
+            {errorChip}
+          </div>
+          {checks.length > 0 && (
+            <ul className={storyboardStyles.noticeList} data-testid={`${testId}-checks`}>
+              {checks.map((c, i) => (
+                <li key={`${c.code}-${i}`}>
+                  <span className={storyboardStyles.mono}>{c.code}</span> · {c.text}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-        {checks.length > 0 && (
-          <ul className={storyboardStyles.noticeList} data-testid={`${testId}-checks`}>
-            {checks.map((c, i) => (
-              <li key={`${c.code}-${i}`}>
-                <span className={storyboardStyles.mono}>{c.code}</span> · {c.text}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      )}
     </article>
   );
 }

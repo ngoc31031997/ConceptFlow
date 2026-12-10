@@ -53,6 +53,11 @@
   border-radius: var(--radius);
 }
 
+.shots {
+  display: grid;
+  gap: 10px;
+}
+
 .beatRunning {
   background: var(--run-soft);
 }
@@ -65,6 +70,10 @@
   border: var(--border-w) solid var(--border-color);
   border-radius: var(--radius);
   background: var(--card);
+}
+
+.shotFolded {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 640px) {
