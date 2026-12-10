@@ -20,7 +20,7 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, CopyBox, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./assetdesign.module.css";
-import { AcceptFindingDialog, ApproveProposalDialog, AssetInfoDialog } from "./AssetDesignDialogs";
+import { ApproveProposalDialog, AssetInfoDialog } from "./AssetDesignDialogs";
 import type { StoryboardFocus } from "../../utils/flow";
 import {
   cardNotes,
@@ -225,7 +225,7 @@ export function SummaryBlock({ manifest, state, readOnly, onOpenStep11 }: BlockP
           variant="primary"
           onClick={() => void manifest.rebuild("rebuild:summary")}
           loading={manifest.isPending("rebuild:summary")}
-          disabled={readOnly || manifest.isPending("rebuild:checks")}
+          disabled={readOnly || manifest.isPending("rebuild:checks") || manifest.accepting}
           data-testid="ad-rebuild"
         >
           {manifest.isPending("rebuild:summary") ? "Đang dựng…" : "Dựng lại manifest"}
@@ -253,8 +253,10 @@ function assetNameOf(state: ManifestState, finding: ManifestFinding): string {
 
 /** Block 2: the machine checks as a table, with accepting a warning and re-checking. */
 export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockProps) {
-  const [accepting, setAccepting] = useState<ManifestFinding | null>(null);
   const open = state.findings.filter((f) => !f.accepted);
+  const openWarnings = open.filter((f) => f.level === "warning").length;
+  const rebuilding = manifest.isPending("rebuild:checks") || manifest.isPending("rebuild:summary");
+  const acceptDisabled = readOnly || rebuilding || manifest.accepting;
   const accepted = state.findings.filter((f) => f.accepted);
   return (
     <>
@@ -292,7 +294,11 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
                   </td>
                   <td>
                     {f.text}
-                    {f.accepted && f.why && <div className={researchStyles.hint}>Lý do: {f.why}</div>}
+                    {manifest.errorFor(`accept:${f.id}`) && (
+                      <div className={researchStyles.error} role="alert" data-testid={`ad-finding-error-${f.id}`}>
+                        {manifest.errorFor(`accept:${f.id}`)}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <div className={storyboardStyles.foot}>
@@ -304,11 +310,12 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
                       {f.level === "warning" && !f.accepted && (
                         <Button
                           variant="ghost"
-                          disabled={readOnly}
-                          onClick={() => setAccepting(f)}
+                          loading={manifest.isPending(`accept:${f.id}`)}
+                          disabled={acceptDisabled}
+                          onClick={() => void manifest.accept(f.id)}
                           data-testid={`ad-finding-accept-${f.id}`}
                         >
-                          Chấp nhận…
+                          {manifest.isPending(`accept:${f.id}`) ? "Đang nhận…" : "Chấp nhận"}
                         </Button>
                       )}
                     </div>
@@ -324,12 +331,28 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
           variant="primary"
           onClick={() => void manifest.rebuild("rebuild:checks")}
           loading={manifest.isPending("rebuild:checks")}
-          disabled={readOnly || manifest.isPending("rebuild:summary")}
+          disabled={readOnly || manifest.isPending("rebuild:summary") || manifest.accepting}
           data-testid="ad-recheck"
         >
           {manifest.isPending("rebuild:checks") ? "Đang kiểm…" : "Kiểm lại"}
         </Button>
+        {openWarnings > 0 && (
+          <Button
+            variant="primary"
+            loading={manifest.isPending("accept:all")}
+            disabled={acceptDisabled}
+            onClick={() => void manifest.acceptAll()}
+            data-testid="ad-accept-all"
+          >
+            {manifest.isPending("accept:all") ? "Đang nhận…" : `Chấp nhận tất cả cảnh báo (${openWarnings})`}
+          </Button>
+        )}
       </div>
+      {manifest.errorFor("accept:all") && (
+        <p className={researchStyles.error} role="alert" data-testid="ad-accept-all-error">
+          {manifest.errorFor("accept:all")}
+        </p>
+      )}
       {manifest.resultFor("rebuild:checks") && (
         <p className={researchStyles.hint} role="status" data-testid="ad-recheck-result">
           Đã kiểm lại lúc {manifest.resultFor("rebuild:checks")}
@@ -340,11 +363,6 @@ export function ChecksBlock({ manifest, state, readOnly, onOpenStep11 }: BlockPr
           {manifest.errorFor("rebuild:checks")}
         </p>
       )}
-      <AcceptFindingDialog
-        finding={accepting ? { id: accepting.id, assetName: assetNameOf(state, accepting), text: accepting.text } : null}
-        onClose={() => setAccepting(null)}
-        onAccept={manifest.accept}
-      />
     </>
   );
 }

@@ -297,34 +297,39 @@ describe("AssetDesignStepPage", () => {
     expect(await screen.findByTestId("ad-error")).toHaveTextContent("Storyboard chưa chốt");
   });
 
-  it("tables the findings: a blocking error cannot be accepted, a warning needs a reason", async () => {
+  it("tables the findings: one click accepts a warning, a blocking error cannot be accepted", async () => {
     const accept = vi
       .spyOn(apiClient, "acceptManifestFinding")
-      .mockResolvedValue(baseState({ findings: [{ ...WARNING, accepted: true, why: "Giữ cho cảnh sau" }, BLOCKING], warning_count: 0, accepted_count: 1 }));
+      .mockResolvedValue(baseState({ findings: [{ ...WARNING, accepted: true }, BLOCKING], warning_count: 0, accepted_count: 1 }));
     renderPage();
     const table = await screen.findByTestId("ad-findings");
     expect(within(table).getByTestId("ad-finding-F-2")).toHaveTextContent("chặn");
     expect(screen.queryByTestId("ad-finding-accept-F-2")).toBeNull();
     fireEvent.click(screen.getByTestId("ad-finding-accept-F-1"));
-    const confirm = await screen.findByTestId("ad-accept-confirm");
-    expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByTestId("ad-accept-why"), { target: { value: "Giữ cho cảnh sau" } });
-    expect(confirm).toBeEnabled();
-    fireEvent.click(confirm);
-    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "F-1", "Giữ cho cảnh sau"));
-    expect(await screen.findByTestId("ad-finding-F-1")).toHaveTextContent("Lý do: Giữ cho cảnh sau");
+    expect(accept).toHaveBeenCalledWith("p1", "F-1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("ad-finding-F-1")).toHaveTextContent("đã chấp nhận"));
   });
 
-  it("keeps the accept dialog open and shows why when the server refuses", async () => {
+  it("accepts every open warning at once", async () => {
+    const acceptAll = vi
+      .spyOn(apiClient, "acceptAllManifestWarnings")
+      .mockResolvedValue(baseState({ findings: [{ ...WARNING, accepted: true }, BLOCKING], warning_count: 0, accepted_count: 1 }));
+    renderPage();
+    const button = await screen.findByTestId("ad-accept-all");
+    expect(button).toHaveTextContent("Chấp nhận tất cả cảnh báo (1)");
+    fireEvent.click(button);
+    expect(acceptAll).toHaveBeenCalledWith("p1");
+    await waitFor(() => expect(screen.queryByTestId("ad-accept-all")).toBeNull());
+  });
+
+  it("shows why beside the warning when the server refuses to accept it", async () => {
     vi.spyOn(apiClient, "acceptManifestFinding").mockRejectedValue(
       new apiClient.ApiError("Lỗi chặn phải sửa ở bước 11", "finding_blocking", undefined, 409),
     );
     renderPage();
     fireEvent.click(await screen.findByTestId("ad-finding-accept-F-1"));
-    fireEvent.change(await screen.findByTestId("ad-accept-why"), { target: { value: "x" } });
-    fireEvent.click(screen.getByTestId("ad-accept-confirm"));
-    expect(await screen.findByText("Lỗi chặn phải sửa ở bước 11")).toBeInTheDocument();
-    expect(screen.getByTestId("ad-accept")).toBeInTheDocument();
+    expect(await screen.findByTestId("ad-finding-error-F-1")).toHaveTextContent("Lỗi chặn phải sửa ở bước 11");
   });
 
   it("re-checks from the checks block", async () => {

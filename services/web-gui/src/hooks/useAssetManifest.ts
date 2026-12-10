@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  acceptAllManifestWarnings,
   acceptManifestFinding,
   approveAssetProposal,
   dropAssetProposal,
@@ -30,7 +31,7 @@ export interface AssetManifestControls {
   /** Step 11 has no locked version, so step 12 cannot open. */
   notOpen: boolean;
   loadError: string | null;
-  /** Whether the action under `key` (`rebuild:<where>`, `proposal:<id>`) is in flight; other actions stay usable. */
+  /** Whether the action under `key` (`rebuild:<where>`, `accept:<finding id>`, `accept:all`, `proposal:<id>`) is in flight; other actions stay usable. */
   isPending: (key: string) => boolean;
   /** Why the last action under `key` failed; null when it did not. */
   errorFor: (key: string) => string | null;
@@ -39,8 +40,13 @@ export interface AssetManifestControls {
   reload: () => Promise<void>;
   /** Builds the draft again; `key` names the button that asked, so its own state, error and result show there. */
   rebuild: (key: string) => Promise<boolean>;
-  /** Accepts a warning or locks the manifest; a refusal is thrown so the dialog can show it. */
-  accept: (findingId: string, why: string) => Promise<void>;
+  /** Accepts one warning; its state and error are kept under `accept:<finding id>`. */
+  accept: (findingId: string) => Promise<boolean>;
+  /** Accepts every open warning; its state and error are kept under `accept:all`. */
+  acceptAll: () => Promise<boolean>;
+  /** Whether any acceptance is in flight. They all write the same record, so one runs at a time. */
+  accepting: boolean;
+  /** Locks the manifest; a refusal is thrown so the dialog can show it. */
   lock: (note: string) => Promise<void>;
   drop: (proposalId: string) => Promise<boolean>;
   /** Approves a proposal and reads the screen again, since step 11 was reopened. */
@@ -110,6 +116,12 @@ export function useAssetManifest(projectId: string): AssetManifestControls {
     }
   }, []);
 
+  /** Shows the screen a change answered with, over any read still in flight. */
+  const landState = (next: ManifestState) => {
+    seq.current += 1;
+    setState(next);
+  };
+
   return {
     state,
     proposals,
@@ -135,10 +147,9 @@ export function useAssetManifest(projectId: string): AssetManifestControls {
         setState(next);
       });
     },
-    accept: async (findingId, why) => {
-      seq.current += 1;
-      setState(await acceptManifestFinding(projectId, findingId, why));
-    },
+    accept: (findingId) => item(`accept:${findingId}`, () => acceptManifestFinding(projectId, findingId), landState),
+    acceptAll: () => item("accept:all", () => acceptAllManifestWarnings(projectId), landState),
+    accepting: [...pending].some((key) => key.startsWith("accept:")),
     lock: async (note) => {
       seq.current += 1;
       setState(await lockAssetManifest(projectId, note));

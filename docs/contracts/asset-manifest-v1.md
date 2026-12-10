@@ -89,7 +89,8 @@ Thân và trả về đều JSON. Gateway chuyển thẳng tới visual-service;
 |---|---|---|---|
 | `GET …/asset-manifest` | — | `200` trạng thái | — |
 | `POST …/asset-manifest/rebuild` | — | `200` trạng thái sau khi dựng lại bản nháp từ các bản chốt | `409 storyboard_not_locked` khi bước 11 chưa chốt |
-| `POST …/asset-manifest/findings/{finding}/accept` | `{"why": "…"}` | `200` trạng thái (cảnh báo đã nhận) | `400` (không kèm `code`) khi `why` trống; `404` khi không có cảnh báo `{finding}`; `409 finding_blocking` khi là lỗi chặn (phải sửa ở bước 11) |
+| `POST …/asset-manifest/findings/{finding}/accept` | — | `200` trạng thái (cảnh báo đã nhận) | `404` khi không có cảnh báo `{finding}`; `409 finding_blocking` khi là lỗi chặn (phải sửa ở bước 11); `409 manifest_not_built` khi chưa dựng |
+| `POST …/asset-manifest/findings/accept-all` | — | `200` trạng thái (mọi cảnh báo đã nhận; lỗi chặn giữ nguyên) | `409 manifest_not_built` khi chưa dựng |
 | `POST …/asset-manifest/lock` | `{"note": "…"}` | `200` trạng thái; bản mới được ghi vào `versions[]` | `409 manifest_not_built` khi chưa dựng; `409 finding_blocking` khi còn lỗi chặn; `409 storyboard_not_locked`; `409` (không kèm `code`) khi chưa đủ điều kiện chốt hoặc không có thay đổi so với bản đã chốt |
 | `GET …/asset-manifest/versions/{n}` | — | `200 {"version","concept_version","plan_version","storyboard_version","document","note","locked_at"}`; `document` là tài liệu khoá của bản `n` | `400` khi `n` không phải số nguyên dương; `404` (không kèm `code`) khi không có bản `n` |
 | `GET …/asset-manifest/proposals` | — | `200` xem dưới | — |
@@ -122,7 +123,7 @@ Route này không đi qua api-gateway.
 
 | HTTP | `code` | Khi nào |
 |---|---|---|
-| `400` | — | thân hỏng; `why` trống khi nhận cảnh báo; số phiên bản sai |
+| `400` | — | thân hỏng; số phiên bản sai |
 | `404` | — | không có cảnh báo, đề xuất hoặc phiên bản; chưa chốt (route nội bộ) |
 | `409` | `storyboard_not_locked` | bước 11 chưa chốt |
 | `409` | `manifest_not_built` | chưa dựng manifest |

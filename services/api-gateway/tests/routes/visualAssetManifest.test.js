@@ -26,6 +26,7 @@ describe('asset manifest routing', () => {
     ['get', base],
     ['post', `${base}/rebuild`],
     ['post', `${base}/findings/FND-001/accept`],
+    ['post', `${base}/findings/accept-all`],
     ['post', `${base}/lock`],
     ['get', `${base}/versions/1`],
     ['get', `${base}/proposals`],

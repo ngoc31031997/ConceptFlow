@@ -20,6 +20,7 @@ function visualAssetManifestRouter(visualClient, visualAiClient) {
   const ai = proxyHandler(visualAiClient, 'visual-service');
   router.get(base, plain);
   router.post(`${base}/rebuild`, plain);
+  router.post(`${base}/findings/accept-all`, plain);
   router.post(`${base}/findings/:finding/accept`, plain);
   router.post(`${base}/lock`, plain);
   router.get(`${base}/versions/:version`, plain);

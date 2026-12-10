@@ -15,7 +15,8 @@ import (
 type assetManifestDesk interface {
 	State(ctx context.Context, projectID string) (*application.ManifestState, error)
 	Rebuild(ctx context.Context, projectID string) (*application.ManifestState, error)
-	AcceptFinding(ctx context.Context, projectID, findingID, why string) (*application.ManifestState, error)
+	AcceptFinding(ctx context.Context, projectID, findingID string) (*application.ManifestState, error)
+	AcceptAllWarnings(ctx context.Context, projectID string) (*application.ManifestState, error)
 	Lock(ctx context.Context, projectID, note string) (*application.ManifestState, error)
 	Version(ctx context.Context, projectID string, version int) (application.ManifestVersionRecord, error)
 	LatestDocument(ctx context.Context, projectID string) (json.RawMessage, error)
@@ -32,6 +33,7 @@ func (rt *Router) mountAssetManifest(r chi.Router) {
 	r.Route("/v1/projects/{project_id}/asset-manifest", func(r chi.Router) {
 		r.Get("/", rt.manifestState)
 		r.Post("/rebuild", rt.manifestRebuild)
+		r.Post("/findings/accept-all", rt.manifestAcceptAll)
 		r.Post("/findings/{finding}/accept", rt.manifestAccept)
 		r.Post("/lock", rt.manifestLock)
 		r.Get("/versions/{version}", rt.manifestVersion)
@@ -49,14 +51,12 @@ func (rt *Router) manifestRebuild(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Router) manifestAccept(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Why string `json:"why"`
-	}
-	if err := decodeBody(r, &in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	st, err := rt.manifest.AcceptFinding(r.Context(), pid(r), chi.URLParam(r, "finding"), in.Why)
+	st, err := rt.manifest.AcceptFinding(r.Context(), pid(r), chi.URLParam(r, "finding"))
+	writeConcept(w, st, err)
+}
+
+func (rt *Router) manifestAcceptAll(w http.ResponseWriter, r *http.Request) {
+	st, err := rt.manifest.AcceptAllWarnings(r.Context(), pid(r))
 	writeConcept(w, st, err)
 }
 

@@ -18,8 +18,6 @@ var (
 	ErrManifestNotBuilt = errors.New("chưa dựng asset-manifest")
 	// ErrFindingBlocking: a blocking finding is fixed at step 11, never accepted.
 	ErrFindingBlocking = errors.New("lỗi chặn phải sửa ở bước 11, không chấp nhận được")
-	// ErrAcceptReasonMissing: accepting a warning needs the Creator's reason.
-	ErrAcceptReasonMissing = errors.New("ghi lý do chấp nhận cảnh báo")
 )
 
 // ManifestSchemaVersion is the version of the locked asset-manifest format.

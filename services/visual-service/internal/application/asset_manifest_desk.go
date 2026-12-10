@@ -456,14 +456,41 @@ func (d *AssetManifestDesk) Rebuild(ctx context.Context, projectID string) (*Man
 	return d.State(ctx, projectID)
 }
 
-// AcceptFinding records the Creator's acceptance of a warning with the reason.
-// A blocking finding is domain.ErrFindingBlocking; an id no finding has now is
+// AcceptFinding records the Creator's acceptance of a warning. A blocking
+// finding is domain.ErrFindingBlocking; an id no finding has now is
 // domain.ErrUnknownFinding.
-func (d *AssetManifestDesk) AcceptFinding(ctx context.Context, projectID, findingID, why string) (*ManifestState, error) {
-	why = strings.TrimSpace(why)
-	if why == "" {
-		return nil, domain.ErrAcceptReasonMissing
-	}
+func (d *AssetManifestDesk) AcceptFinding(ctx context.Context, projectID, findingID string) (*ManifestState, error) {
+	return d.accept(ctx, projectID, func(findings []domain.ManifestFinding) ([]domain.ManifestFinding, error) {
+		for _, f := range findings {
+			if f.ID != findingID {
+				continue
+			}
+			if f.Level == domain.FindingBlocking {
+				return nil, domain.ErrFindingBlocking
+			}
+			return []domain.ManifestFinding{f}, nil
+		}
+		return nil, domain.ErrUnknownFinding
+	})
+}
+
+// AcceptAllWarnings records the Creator's acceptance of every warning the draft
+// has now, in one save. Blocking findings stay open.
+func (d *AssetManifestDesk) AcceptAllWarnings(ctx context.Context, projectID string) (*ManifestState, error) {
+	return d.accept(ctx, projectID, func(findings []domain.ManifestFinding) ([]domain.ManifestFinding, error) {
+		var warnings []domain.ManifestFinding
+		for _, f := range findings {
+			if f.Level == domain.FindingWarning {
+				warnings = append(warnings, f)
+			}
+		}
+		return warnings, nil
+	})
+}
+
+// accept runs the checks on the built draft and stores an acceptance of each
+// warning pick returns, tied to the warning's text as it reads now.
+func (d *AssetManifestDesk) accept(ctx context.Context, projectID string, pick func([]domain.ManifestFinding) ([]domain.ManifestFinding, error)) (*ManifestState, error) {
 	data, err := d.load(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -475,19 +502,13 @@ func (d *AssetManifestDesk) AcceptFinding(ctx context.Context, projectID, findin
 	if err != nil {
 		return nil, err
 	}
-	var found *domain.ManifestFinding
-	for i := range findings {
-		if findings[i].ID == findingID {
-			found = &findings[i]
-		}
+	picked, err := pick(findings)
+	if err != nil {
+		return nil, err
 	}
-	switch {
-	case found == nil:
-		return nil, domain.ErrUnknownFinding
-	case found.Level == domain.FindingBlocking:
-		return nil, domain.ErrFindingBlocking
+	for _, f := range picked {
+		data.review.Accepted[f.ID] = domain.CheckDecision{Fingerprint: domain.Fingerprint(f.Text)}
 	}
-	data.review.Accepted[findingID] = domain.CheckDecision{Why: why, Fingerprint: domain.Fingerprint(found.Text)}
 	rev := data.revUnit
 	if rev.Content, err = json.Marshal(data.review); err != nil {
 		return nil, err

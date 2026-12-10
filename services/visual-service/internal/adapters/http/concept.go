@@ -169,8 +169,6 @@ func writeConceptError(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "manifest_not_built"
 	case errors.Is(err, domain.ErrFindingBlocking):
 		status, code = http.StatusConflict, "finding_blocking"
-	case errors.Is(err, domain.ErrAcceptReasonMissing):
-		status = http.StatusBadRequest
 	case errors.Is(err, domain.ErrUnknownProposal):
 		status = http.StatusNotFound
 	case errors.Is(err, domain.ErrProposalNotPending):

@@ -4,7 +4,7 @@ import { visualErrorText } from "../../hooks/useVisualConcept";
 import type { StoryboardFocus } from "../../utils/flow";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button, Dialog, FormField, TextArea } from "../ui";
+import { Button, Dialog } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./assetdesign.module.css";
 import { cardNotes, cardTargets, groupLabel, groupOf, proposalTitle } from "./assetDesignModel";
@@ -110,49 +110,6 @@ export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialo
         </div>
       )}
     </Dialog>
-  );
-}
-
-interface AcceptDialogProps {
-  /** The warning to accept; null while the dialog is closed. */
-  finding: { id: string; assetName: string; text: string } | null;
-  onClose: () => void;
-  onAccept: (findingId: string, why: string) => Promise<void>;
-}
-
-/** Accepts a warning of the checks with a reason, which goes into the locked manifest. */
-export function AcceptFindingDialog({ finding, onClose, onAccept }: AcceptDialogProps) {
-  const [why, setWhy] = useState("");
-  useEffect(() => {
-    if (finding) setWhy("");
-  }, [finding]);
-  return (
-    <FormDialog
-      open={finding !== null}
-      onClose={onClose}
-      title={finding ? `Chấp nhận cảnh báo của ${finding.assetName}` : ""}
-      confirmLabel="Chấp nhận cảnh báo"
-      confirmDisabled={why.trim() === ""}
-      onConfirm={() => (finding ? onAccept(finding.id, why.trim()) : Promise.resolve())}
-      testId="ad-accept"
-    >
-      {finding && (
-        <>
-          <p>{finding.text}</p>
-          <FormField label="Vì sao chấp nhận?">
-            <TextArea
-              value={why}
-              onChange={(e) => setWhy(e.target.value)}
-              rows={3}
-              data-testid="ad-accept-why"
-            />
-          </FormField>
-          <p className={researchStyles.hint}>
-            Lý do được ghi vào asset-manifest khi chốt. Cảnh báo đã chấp nhận không chặn việc chốt.
-          </p>
-        </>
-      )}
-    </FormDialog>
   );
 }
 

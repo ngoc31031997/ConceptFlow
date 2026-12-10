@@ -4908,9 +4908,14 @@ export function rebuildAssetManifest(projectId: string): Promise<ManifestState> 
   return postManifest(projectId, "/rebuild");
 }
 
-/** Accepts a warning with a reason; a blocking error is refused with code `finding_blocking`. */
-export function acceptManifestFinding(projectId: string, findingId: string, why: string): Promise<ManifestState> {
-  return postManifest(projectId, `/findings/${encodeURIComponent(findingId)}/accept`, { why });
+/** Accepts a warning; a blocking error is refused with code `finding_blocking`. */
+export function acceptManifestFinding(projectId: string, findingId: string): Promise<ManifestState> {
+  return postManifest(projectId, `/findings/${encodeURIComponent(findingId)}/accept`);
+}
+
+/** Accepts every warning the draft has now; blocking errors stay open. */
+export function acceptAllManifestWarnings(projectId: string): Promise<ManifestState> {
+  return postManifest(projectId, "/findings/accept-all");
 }
 
 /** Locks the manifest as the next version. */

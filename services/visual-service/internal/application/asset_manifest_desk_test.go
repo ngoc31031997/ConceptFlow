@@ -209,7 +209,7 @@ func TestLockIsRefusedWhileABlockingFindingIsOpen(t *testing.T) {
 	if g := f["drawing_not_approved:AST-KEY-002"]; g.Level != domain.FindingBlocking {
 		t.Errorf("an unapproved drawing is blocking: %+v", st.Findings)
 	}
-	if _, err := desk.AcceptFinding(ctx, manifestProject, "code_incomplete:AST-MACHINE-001", "ok"); !errors.Is(err, domain.ErrFindingBlocking) {
+	if _, err := desk.AcceptFinding(ctx, manifestProject, "code_incomplete:AST-MACHINE-001"); !errors.Is(err, domain.ErrFindingBlocking) {
 		t.Errorf("a blocking finding cannot be accepted, got %v", err)
 	}
 	if _, err := desk.Lock(ctx, manifestProject, ""); !errors.Is(err, domain.ErrLockNotReady) {
@@ -226,15 +226,12 @@ func TestLockAcceptedWarningsAndRefuseTheSameAgain(t *testing.T) {
 	if _, err := desk.Rebuild(ctx, manifestProject); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := desk.AcceptFinding(ctx, manifestProject, "state_unused:AST-MACHINE-001:panel_open", " "); !errors.Is(err, domain.ErrAcceptReasonMissing) {
-		t.Errorf("accepting needs a reason, got %v", err)
-	}
-	st, err := desk.AcceptFinding(ctx, manifestProject, "state_unused:AST-MACHINE-001:panel_open", "dùng ở chương sau")
+	st, err := desk.AcceptFinding(ctx, manifestProject, "state_unused:AST-MACHINE-001:panel_open")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := findingIDs(st)["state_unused:AST-MACHINE-001:panel_open"]; !f.Accepted || f.Why != "dùng ở chương sau" {
-		t.Errorf("the warning reads as accepted with its reason: %+v", f)
+	if f := findingIDs(st)["state_unused:AST-MACHINE-001:panel_open"]; !f.Accepted {
+		t.Errorf("the warning reads as accepted: %+v", f)
 	}
 	if st, err = desk.Lock(ctx, manifestProject, ""); err != nil {
 		t.Fatal(err)
@@ -249,11 +246,36 @@ func TestLockAcceptedWarningsAndRefuseTheSameAgain(t *testing.T) {
 	if doc.SchemaVersion != domain.ManifestSchemaVersion || doc.DocumentID != "asset-manifest-v1" || doc.Status != "locked" || len(doc.Assets) != 2 {
 		t.Errorf("locked document header: %+v", doc)
 	}
-	if len(doc.Review.Comments) != 1 || doc.Review.Comments[0].Why != "dùng ở chương sau" {
+	if len(doc.Review.Comments) != 1 {
 		t.Errorf("the accepted warning is kept in the review: %+v", doc.Review)
 	}
 	if _, err := desk.Lock(ctx, manifestProject, ""); !errors.Is(err, domain.ErrNothingToLock) {
 		t.Errorf("locking the same manifest again: want ErrNothingToLock, got %v", err)
+	}
+}
+
+func TestAcceptAllWarningsLeavesBlockingFindingsOpen(t *testing.T) {
+	desk, _, rend := newManifestFixture(storyboardV2)
+	ctx := context.Background()
+	rend.assets[1].Status = domain.AssetDrawn
+	built, err := desk.Rebuild(ctx, manifestProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if built.WarningCount == 0 || built.BlockingCount == 0 {
+		t.Fatalf("the fixture needs both levels: %+v", built.Findings)
+	}
+	st, err := desk.AcceptAllWarnings(ctx, manifestProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.AcceptedCount != st.WarningCount {
+		t.Errorf("every warning is accepted: %d of %d", st.AcceptedCount, st.WarningCount)
+	}
+	for _, f := range st.Findings {
+		if f.Level == domain.FindingBlocking && f.Accepted {
+			t.Errorf("a blocking finding stays open: %+v", f)
+		}
 	}
 }
 
