@@ -38,6 +38,35 @@ def video_published_envelope(
     return build_envelope(saga_id, project_id, payload)
 
 
+def delivery_published_envelope(
+    saga_id: str,
+    project_id: str,
+    publish_no: int,
+    youtube_video_url: str,
+    caption_status: str | None = None,
+) -> dict:
+    """Event of a delivery publication that reached YouTube."""
+    payload = {
+        "event_type": "delivery_published",
+        "publish_no": publish_no,
+        "youtube_video_url": youtube_video_url,
+    }
+    if caption_status is not None:
+        payload["caption_status"] = caption_status
+    return build_envelope(saga_id, project_id, payload)
+
+
+def delivery_publish_failed_envelope(
+    saga_id: str, project_id: str, publish_no: int, error_message: str
+) -> dict:
+    """Event of a delivery publication that was refused or failed."""
+    return build_envelope(
+        saga_id,
+        project_id,
+        {"event_type": "delivery_publish_failed", "publish_no": publish_no, "error_message": error_message},
+    )
+
+
 def publish_failed_envelope(saga_id: str, project_id: str, error_message: str) -> dict:
     return build_envelope(
         saga_id, project_id, {"event_type": "publish_failed", "error_message": error_message}

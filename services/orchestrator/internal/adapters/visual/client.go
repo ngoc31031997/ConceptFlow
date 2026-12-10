@@ -23,7 +23,8 @@ import (
 // Client implements application.VisualCleanupPort, application.KitPort and
 // application.AnimaticVisualPort, application.ShotRenderVisualPort,
 // application.PictureLockVisualPort, application.SoundMixVisualPort and
-// application.FinalQCMeasureVisualPort.
+// application.FinalQCMeasureVisualPort, application.DeliveryExportVisualPort and
+// application.DeliveryPublishVisualPort.
 type Client struct {
 	baseURL string
 	http    *http.Client

@@ -24,6 +24,7 @@ def test_paths_match_the_contract():
     assert va.caption_output_path("P") == "/shared/P/video/final.srt"
     assert va.edit_output_dir("P") == "/shared/P/edit"
     assert va.sound_output_dir("P") == "/shared/P/sound"
+    assert va.delivery_output_dir("P") == "/shared/P/delivery"
     assert not hasattr(rendering, "compute_channel_asset_path")  # intro/outro only come from uploads
     assert va.normalized_channel_asset_path("intro", "q").startswith("/shared/channel-assets/intro/q/")
 
@@ -35,6 +36,7 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
         "va": "video/final.mp4", "va2": "video/final.srt",
         "va3": "edit/v1/b2/picture-lock-v1.mp4", "va4": "edit/v1/b2/edit-project/timeline.json",
         "va5": "sound/v1/m2/final-mix.wav", "va6": "sound/v1/m2/stems/bed.wav",
+        "va7": "delivery/v1/e3/final-video.mp4", "va8": "delivery/v1/.e4.tmp/checksums.sha256",
         "gateway": "thumbnail/t.png", "gateway2": "music/m.mp3",
     }
 
@@ -58,6 +60,7 @@ def test_each_purge_touches_only_its_own_files(tmp_path):
     assert present() == {"gateway", "gateway2"}  # the Gateway's uploads are not theirs to delete
     assert not (tmp_path / "P" / "edit").exists(), "video-assembly removes its whole edit/ folder"
     assert not (tmp_path / "P" / "sound").exists(), "video-assembly removes its whole sound/ folder"
+    assert not (tmp_path / "P" / "delivery").exists(), "video-assembly removes its whole delivery/ folder"
 
 
 def test_project_folders_of_rendering_are_in_the_contract():
@@ -86,6 +89,18 @@ def test_the_sound_mix_folder_of_video_assembly_is_in_the_contract():
     row = next(line for line in doc.splitlines() if f"/shared/{{project_id}}/{folder}/" in line)
     assert "| video-assembly |" in row, "sound/ is written by video-assembly"
     assert va.sound_output_dir("P") == f"/shared/P/{folder}"
+
+
+def test_the_delivery_folder_of_video_assembly_is_in_the_contract():
+    doc = (ROOT.parent / "docs" / "contracts" / "shared-artifacts.md").read_text(encoding="utf-8")
+    va = _load("video-assembly")
+    folder = va.DELIVERY_FOLDER
+    assert f"| `/shared/{{project_id}}/{folder}/v{{n}}/e{{e}}/final-video.mp4`" in doc
+    row = next(line for line in doc.splitlines() if f"/shared/{{project_id}}/{folder}/" in line)
+    assert "| video-assembly |" in row, "delivery/ is written by video-assembly"
+    assert va.delivery_output_dir("P") == f"/shared/P/{folder}"
+    domain = ROOT / "video-assembly" / "domain" / "delivery_package.py"
+    assert f'DELIVERY_FOLDER = "{folder}"' in domain.read_text(encoding="utf-8")
 
 
 def test_the_audio_library_folder_of_the_gateway_is_in_the_contract():

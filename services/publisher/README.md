@@ -41,6 +41,18 @@ is what makes the chooser appear each time.
 | `GOOGLE_OAUTH_REDIRECT_URI` | one redirect for every app; each app must register it verbatim |
 | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | legacy single-app fallback, used only when the directory yields nothing |
 | `DATABASE_URL`, `RABBITMQ_URL`, `UPLOAD_TIMEOUT_SECONDS` | as before |
+| `VISUAL_SERVICE_URL` | base URL of visual-service, which releases the locked delivery-manifest for `publish_delivery` |
+| `SHARED_DIR` | shared artifacts root (default `/shared`); a delivery file must live under `{SHARED_DIR}/{project_id}/delivery/` |
+
+## publish_delivery command
+
+`publish_delivery` (queue `publisher.commands`) publishes a locked delivery-manifest version. The publisher
+asks visual-service for the release (`GET /internal/v1/visual/{id}/delivery-manifest/release`), which
+refuses when final QC has not passed or the manifest is not locked, stale or licence-expired. It then
+hashes the video, thumbnail and caption against the SHA-256 in the manifest and only on a match calls
+the same `PublishVideoUseCase` and OAuth as `publish_video`. The result is `delivery_published` or
+`delivery_publish_failed`, both carrying `publish_no`; a command without `publish_no` is acked and
+dropped. It never changes a project's status. See ADR-0068.
 
 A malformed file in the secrets directory is logged and skipped rather than
 crashing startup. Adding a file requires a service restart.

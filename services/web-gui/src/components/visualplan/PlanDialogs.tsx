@@ -18,7 +18,7 @@ export interface FormDialogProps {
   testId: string;
   size?: DialogProps["size"];
   /** The main action's colour; yellow by default. */
-  confirmVariant?: "primary" | "danger" | "impact";
+  confirmVariant?: "primary" | "danger" | "impact" | "run";
   /** Whether the dialog holds a form; a confirmation without one closes on a backdrop click. */
   hasInput?: boolean;
   children: React.ReactNode;

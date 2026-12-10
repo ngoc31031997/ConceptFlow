@@ -36,6 +36,7 @@ const { visualShotReviewRouter } = require('./routes/visualShotReview');
 const { visualEditManifestRouter } = require('./routes/visualEditManifest');
 const { visualSoundMixRouter } = require('./routes/visualSoundMix');
 const { visualFinalQcRouter } = require('./routes/visualFinalQc');
+const { visualDeliveryManifestRouter } = require('./routes/visualDeliveryManifest');
 
 const logger = pino({ level: 'warn' });
 
@@ -118,6 +119,7 @@ function main() {
   app.use(visualEditManifestRouter(visualClient, config.sharedDir));
   app.use(visualSoundMixRouter(visualClient, config.sharedDir));
   app.use(visualFinalQcRouter(visualClient, visualAiClient));
+  app.use(visualDeliveryManifestRouter(visualClient, config.sharedDir));
   app.use(progressRouter(progress));
   app.use(healthRouter());
 

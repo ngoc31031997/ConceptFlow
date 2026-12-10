@@ -124,7 +124,13 @@ func main() {
 	soundMix := application.NewSoundMixUseCase(visualClient, outboxRepo)
 	// Measuring the final video follows the same route outside any saga.
 	finalQCMeasure := application.NewFinalQCMeasureUseCase(visualClient, outboxRepo)
+	// Exporting the delivery package and publishing the locked delivery follow
+	// the same route outside any saga.
+	deliveryExport := application.NewDeliveryExportUseCase(visualClient, outboxRepo)
+	deliveryPublish := application.NewDeliveryPublishUseCase(visualClient, outboxRepo)
 	consumer := amqp.NewConsumer(connMgr, inboxRepo, handleStepEvent, projectRepo, logger).
+		WithDeliveryExport(deliveryExport).
+		WithDeliveryPublish(deliveryPublish).
 		WithDraftVoice(draftVoice).
 		WithAnimatic(animatic).
 		WithShotRender(shotRender).
@@ -173,6 +179,8 @@ func main() {
 		WithPictureLock(pictureLock).
 		WithSoundMix(soundMix).
 		WithFinalQCMeasure(finalQCMeasure).
+		WithDeliveryExport(deliveryExport).
+		WithDeliveryPublish(deliveryPublish).
 		WithQCReports(qcReportRepo).
 		WithProjectErrors(projectRepo).
 		WithProjectEvents(projectRepo).

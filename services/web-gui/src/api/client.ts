@@ -7169,3 +7169,326 @@ export function unlockFinalQc(projectId: string): Promise<FinalQcState> {
 export function finalQcDocumentUrl(projectId: string, file: "final-qc.json" | "final-qc-report.md", draft: boolean): string {
   return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
 }
+
+// --- Step 21 "Xuất & bàn giao" (docs/contracts/delivery-manifest-v1.md) ---
+
+export type DeliveryInputName =
+  | "final_qc"
+  | "sound_mix"
+  | "edit_manifest"
+  | "asset_production"
+  | "script"
+  | "platform_spec";
+
+/** One input box of step 21. */
+export interface DeliveryInputView {
+  input: DeliveryInputName;
+  file: string;
+  step: number;
+  version: number;
+  latest_version: number;
+  state: "locked" | "missing" | "stale" | "not_passed";
+}
+
+/** One file of the package; `path` is relative to the project folder and "" before an export. */
+export interface DeliveryFile {
+  path: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+/** One folder of the archive block. */
+export interface DeliveryFolder {
+  path: string;
+  file_count: number;
+  size_bytes: number;
+}
+
+export interface DeliveryMetadata {
+  title: string;
+  description: string;
+  tags: string[] | null;
+  language: string;
+  append_credits: boolean;
+  approval: { approved_by: string; approved_at: string; metadata_hash: string } | null;
+}
+
+/** The licence of a music or effect track; `expires_on` is YYYY-MM-DD, "" or null for no expiry. */
+export interface DeliveryAudioLicense {
+  track_id: string;
+  type: string;
+  title: string;
+  license_ref: string;
+  license_source: string;
+  expires_on: string | null;
+  requires_attribution: boolean;
+  attribution_text: string;
+}
+
+/** delivery-manifest.json, as far as the screen reads it. */
+export interface DeliveryManifest {
+  document_id: string;
+  status: "in_progress" | "locked";
+  version: number;
+  final_master: DeliveryFile & { width: number; height: number; fps: number; duration_seconds: number };
+  captions: (DeliveryFile & { language: string; cue_count: number })[] | null;
+  publishing: {
+    thumbnail: DeliveryFile & {
+      width: number;
+      height: number;
+      format: string;
+      source: { kind: "frame" | "upload"; at_seconds?: number; shot_id?: string; path?: string };
+    };
+    video_description: DeliveryFile;
+    credits: DeliveryFile;
+  };
+  archive: {
+    edit_project: DeliveryFolder;
+    audio: DeliveryFolder;
+    assets: DeliveryFolder;
+    script_final: DeliveryFile;
+    final_qc_report: DeliveryFile;
+  };
+  release_status: { status: string; text: string; final_qc_version: number; final_qc_gate: string };
+  platform_outputs: (DeliveryFile & { output_id: string; platform: string; selected: boolean })[] | null;
+  metadata: DeliveryMetadata;
+  credits: {
+    lines: string[] | null;
+    audio_licenses: DeliveryAudioLicense[] | null;
+    extra_lines: string[] | null;
+  };
+  package: {
+    export_no: number;
+    exported_at: string;
+    dir: string;
+    checksums_path: string;
+    checksums_sha256: string;
+    zip_path: string;
+    zip_sha256: string;
+    zip_size_bytes: number;
+    total_size_bytes: number;
+    file_count: number;
+    verified: boolean;
+  } | null;
+  /** Every file of the package; `path` is relative to the export folder. */
+  files: (DeliveryFile & { role: string })[] | null;
+}
+
+export interface DeliveryCue {
+  index: number;
+  line_id: string;
+  start_seconds: number;
+  end_seconds: number;
+  text: string;
+  edited: boolean;
+}
+
+export interface DeliveryCheck {
+  code: string;
+  level: "error" | "pending" | "warning";
+  item_id: string;
+  line_id: string;
+  track_id: string;
+  fix_step: number | null;
+  text: string;
+}
+
+/** The newest export of the version on screen. */
+export interface DeliveryExportView {
+  export_no: number;
+  status: "pending" | "running" | "ready" | "failed" | "cancelled";
+  error: string;
+  requested_at: string;
+  finished_at: string | null;
+  files_url_base: string;
+}
+
+export type DeliveryVisibility = "public" | "unlisted" | "private";
+
+/** One attempt to publish a locked version. */
+export interface DeliveryPublication {
+  publish_no: number;
+  manifest_version: number;
+  output_id: string;
+  channel_id: string;
+  visibility: DeliveryVisibility;
+  publish_at: string | null;
+  status: "pending" | "running" | "published" | "failed" | "cancelled";
+  youtube_video_url: string;
+  caption_status: string;
+  error: string;
+  requested_at: string;
+  finished_at: string | null;
+}
+
+/** The screen of step 21. */
+export interface DeliveryState {
+  inputs: DeliveryInputView[];
+  gate: { open: boolean; reason: string; final_qc_version: number; final_qc_gate: string };
+  can_run: boolean;
+  run_blocker: string;
+  status: "empty" | "draft" | "locked";
+  version: number;
+  revision: number;
+  video: { path: string; url: string; duration_seconds: number } | null;
+  document: DeliveryManifest | null;
+  captions_preview: { language: string; cues: DeliveryCue[] | null } | null;
+  shots: { shot_id: string; record_in_seconds: number; record_out_seconds: number }[];
+  export: DeliveryExportView | null;
+  checks: DeliveryCheck[];
+  error_count: number;
+  pending_count: number;
+  warning_count: number;
+  blockers: string[];
+  can_export: boolean;
+  can_lock: boolean;
+  can_publish: boolean;
+  publish_blocker: string;
+  locked_version: number;
+  locked_at: string | null;
+  versions: {
+    version: number;
+    note: string;
+    locked_at: string | null;
+    final_qc_version: number;
+    published_urls: string[];
+  }[];
+  publications: DeliveryPublication[];
+  limits: {
+    title_max_chars: number;
+    description_max_chars: number;
+    tags_max_chars: number;
+    credits_max_extra_lines: number;
+  };
+}
+
+/** A change of the metadata; a field left out is not changed. */
+export interface DeliveryMetadataPatch {
+  title?: string;
+  description?: string;
+  tags?: string[];
+  append_credits?: boolean;
+}
+
+/** Where the thumbnail comes from: a frame of the video, or an uploaded image. */
+export type DeliveryThumbnailChoice =
+  | { kind: "frame"; at_seconds: number }
+  | { kind: "frame"; shot_id: string }
+  | { kind: "upload"; path: string };
+
+export interface DeliveryPublishRequest {
+  output_id: string;
+  channel_id?: string;
+  visibility: DeliveryVisibility;
+  /** RFC 3339; only for a private video. */
+  publish_at?: string;
+  confirm_republish?: boolean;
+}
+
+const deliveryPath = (projectId: string) => `/v1/projects/${projectId}/delivery`;
+
+function sendDelivery(path: string, method: string, body: object = {}): Promise<DeliveryState> {
+  return apiFetch<DeliveryState>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
+}
+
+/** The screen of step 21. */
+export function getDelivery(projectId: string): Promise<DeliveryState> {
+  return apiFetch<DeliveryState>(deliveryPath(projectId));
+}
+
+/** Pins the newest locked final QC; creates draft v1 if there is none. */
+export function refreshDeliveryInputs(projectId: string): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/inputs/refresh`, "POST");
+}
+
+/** Changes the metadata, which then has to be approved again. */
+export function setDeliveryMetadata(projectId: string, patch: DeliveryMetadataPatch, revision: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/metadata`, "PUT", { ...patch, revision });
+}
+
+/** Approves the metadata as it is now. */
+export function approveDeliveryMetadata(projectId: string, revision: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/metadata/approve`, "POST", { revision });
+}
+
+/** Replaces the Creator's extra credit lines. */
+export function setDeliveryCredits(projectId: string, extraLines: string[], revision: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/credits`, "PUT", { extra_lines: extraLines, revision });
+}
+
+/** Writes the subtitle text of a narration line; null drops the edit. */
+export function setDeliveryCaption(projectId: string, lineId: string, text: string | null, revision: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/captions/${encodeURIComponent(lineId)}`, "PUT", { text, revision });
+}
+
+export function setDeliveryThumbnail(projectId: string, choice: DeliveryThumbnailChoice, revision: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/thumbnail`, "PUT", { ...choice, revision });
+}
+
+/** Chooses the platform outputs and whether the package is also zipped. */
+export function setDeliveryOutputs(
+  projectId: string,
+  outputs: { platform_outputs?: Record<string, boolean>; zip?: boolean },
+  revision: number,
+): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/outputs`, "PUT", { ...outputs, revision });
+}
+
+/** Queues an export of the whole package. */
+export function exportDelivery(projectId: string): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/export`, "POST");
+}
+
+/** Drops an export under way; its outcome is ignored when it arrives. */
+export function cancelDeliveryExport(projectId: string, exportNo: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/exports/${exportNo}/cancel`, "POST");
+}
+
+/** Locks the draft as the next version of delivery-manifest.json. */
+export function lockDelivery(projectId: string, note: string): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/lock`, "POST", { note });
+}
+
+/** Opens a new draft from the locked version. */
+export function unlockDelivery(projectId: string): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/unlock`, "POST");
+}
+
+/** Publishes the latest locked version to YouTube. */
+export function publishDelivery(projectId: string, request: DeliveryPublishRequest): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/publish`, "POST", request);
+}
+
+/** Cancels a publication that has not reached the publisher yet. */
+export function cancelDeliveryPublish(projectId: string, publishNo: number): Promise<DeliveryState> {
+  return sendDelivery(`${deliveryPath(projectId)}/publishes/${publishNo}/cancel`, "POST");
+}
+
+/** The download URL of delivery-manifest.json or .md: the draft's, or the latest locked one's. */
+export function deliveryDocumentUrl(
+  projectId: string,
+  file: "delivery-manifest.json" | "delivery-manifest.md",
+  draft: boolean,
+): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
+}
+
+/** The URL of a file of the package; `path` is relative to the project folder. */
+export function deliveryFileUrl(projectId: string, path: string): string {
+  return `${GATEWAY_URL}/v1/projects/${projectId}/${path}`;
+}
+
+/** Reads a text file the gateway serves, to show it on screen. */
+export async function readTextFile(url: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new ApiError(GENERIC_CONNECTION_ERROR);
+  }
+  if (!response.ok) {
+    const { message, code } = await parseError(response);
+    throw new ApiError(message, code, undefined, response.status);
+  }
+  return response.text();
+}

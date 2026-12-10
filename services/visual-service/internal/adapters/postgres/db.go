@@ -576,6 +576,68 @@ CREATE TABLE IF NOT EXISTS final_qc_measures (
 );
 -- '' = the default model of step 20 (visual_final_qc).
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS final_qc_model TEXT NOT NULL DEFAULT '';
+-- Every version of a video's delivery-manifest (step 21, ADR-0060, ADR-0068):
+-- a draft row holds the Creator's metadata, extra credit lines, caption edits,
+-- thumbnail and platform choice; a locked row holds the whole
+-- delivery-manifest.json. input_refs are the final-qc version the row pins,
+-- the versions of its chain, the platform spec hash and the content language.
+-- At most one draft per video; a locked row is never written again.
+CREATE TABLE IF NOT EXISTS delivery_manifest_versions (
+    project_id TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('draft', 'locked')),
+    doc        JSONB       NOT NULL,
+    input_refs JSONB       NOT NULL,
+    revision   INTEGER     NOT NULL DEFAULT 0,
+    note       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at  TIMESTAMPTZ NULL,
+    locked_by  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS delivery_manifest_one_draft ON delivery_manifest_versions (project_id) WHERE status = 'draft';
+-- Every export of a video's delivery package: export_no counts per video;
+-- version is the manifest version it was made from; plan is the
+-- export_package payload sent (text files included); export_hash and
+-- export_parts are the hash of what it was made from and its parts, so a
+-- stale export names what changed; dir (relative to /shared/{project_id}/) is
+-- the export folder; result is what video-assembly reported, paths relative
+-- to /shared/{project_id}/, NULL until a ready outcome.
+CREATE TABLE IF NOT EXISTS delivery_exports (
+    project_id   TEXT        NOT NULL,
+    export_no    INTEGER     NOT NULL,
+    version      INTEGER     NOT NULL,
+    status       TEXT        NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled')),
+    plan         JSONB       NOT NULL,
+    export_hash  TEXT        NOT NULL,
+    export_parts JSONB       NOT NULL DEFAULT '{}',
+    dir          TEXT        NOT NULL,
+    result       JSONB       NULL,
+    error        TEXT        NOT NULL DEFAULT '',
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at  TIMESTAMPTZ NULL,
+    PRIMARY KEY (project_id, export_no)
+);
+-- Every publication of a locked delivery-manifest: publish_no counts per
+-- video; channel_id '' is the default channel. Rows are never removed when
+-- the manifest is unlocked: they record what was published from which version.
+CREATE TABLE IF NOT EXISTS delivery_publishes (
+    project_id        TEXT        NOT NULL,
+    publish_no        INTEGER     NOT NULL,
+    manifest_version  INTEGER     NOT NULL,
+    output_id         TEXT        NOT NULL,
+    channel_id        TEXT        NOT NULL DEFAULT '',
+    visibility        TEXT        NOT NULL,
+    publish_at        TEXT        NULL,
+    status            TEXT        NOT NULL CHECK (status IN ('pending', 'running', 'published', 'failed', 'cancelled')),
+    youtube_video_url TEXT        NOT NULL DEFAULT '',
+    caption_status    TEXT        NOT NULL DEFAULT '',
+    error             TEXT        NOT NULL DEFAULT '',
+    requested_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at       TIMESTAMPTZ NULL,
+    PRIMARY KEY (project_id, publish_no)
+);
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

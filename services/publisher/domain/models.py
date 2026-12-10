@@ -93,6 +93,42 @@ class PublishRequest:
 
 
 @dataclass(frozen=True)
+class DeliveryRelease:
+    """What visual-service lets the publisher upload for one locked
+    delivery-manifest version and output: absolute file paths with the
+    SHA-256 recorded in the manifest, and the texts to publish with them.
+
+    An empty thumbnail or caption path means the manifest carries none."""
+
+    manifest_version: int
+    output_id: str
+    video_path: str
+    video_sha256: str
+    title: str
+    description: str = ""
+    tags: tuple[str, ...] = ()
+    thumbnail_path: str = ""
+    thumbnail_sha256: str = ""
+    caption_path: str = ""
+    caption_sha256: str = ""
+    caption_language: str = ""
+
+
+@dataclass(frozen=True)
+class DeliveryPublishCommand:
+    """The publish_delivery command: which locked manifest version and output
+    to publish and with which channel settings. Files and texts are not in the
+    command; they come from the released manifest."""
+
+    publish_no: int
+    manifest_version: int
+    output_id: str
+    visibility: str
+    publish_at: str | None = None
+    channel_id: str | None = None  # None => the default channel
+
+
+@dataclass(frozen=True)
 class PublishResult:
     """Output of publishing, returned as the event payload.
 

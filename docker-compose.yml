@@ -271,6 +271,8 @@ services:
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET}
       GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI}
       UPLOAD_TIMEOUT_SECONDS: "600"
+      VISUAL_SERVICE_URL: http://visual-service:8000
+      SHARED_DIR: /shared
     deploy:
       resources:
         limits:

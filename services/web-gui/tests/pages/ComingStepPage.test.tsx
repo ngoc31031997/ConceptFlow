@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterAll, afterEach, beforeAll } from "vitest";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ComingStepPage } from "../../src/pages/ComingStepPage";
@@ -7,6 +7,7 @@ import { ProjectFlowProvider } from "../../src/context/ProjectFlowContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
 import type { Project } from "../../src/types";
+import { FLOW_VIEW, type FlowViewStep } from "../../src/utils/flow";
 
 function Where() {
   return <span data-testid="where">{useLocation().pathname}</span>;
@@ -37,6 +38,15 @@ function renderAt(path: string, project: Project | null = null) {
 const draft = { project_id: "p1", status: "draft", voice_language: "vi", scenes: [], flow_step: 2, run_state: "idle", video_output_mode: "long" } as Project;
 
 describe("ComingStepPage", () => {
+  // Every step has a screen, so the page is exercised by taking step 21's away.
+  const last = FLOW_VIEW[20] as FlowViewStep;
+  const screenName = last.screen;
+  beforeAll(() => {
+    delete last.screen;
+  });
+  afterAll(() => {
+    last.screen = screenName;
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it("says the step is not developed, what it is for, and where it sits in the flow", async () => {

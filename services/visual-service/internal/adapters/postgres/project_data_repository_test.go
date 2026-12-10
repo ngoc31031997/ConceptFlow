@@ -59,6 +59,9 @@ func TestDeleteProjectData_RemovesOnlyThatProjectAndKeepsTheLibrary(t *testing.T
 				source_out_seconds, record_in_seconds, record_out_seconds, transition_source, clip_hash)
 				VALUES ($1, 1, 'SH-001', 1, 'animation/v1/shots/SH-001_v1.mp4', 1, 5, 0, 5, 0, 5, 'motion_spec', 'h')`,
 			`INSERT INTO edit_builds (project_id, build_no, version, status, plan, timeline_hash, narration_hash) VALUES ($1, 1, 1, 'pending', '{}', 't', 'n')`,
+			`INSERT INTO delivery_manifest_versions (project_id, version, status, doc, input_refs) VALUES ($1, 1, 'draft', '{}', '{}')`,
+			`INSERT INTO delivery_exports (project_id, export_no, version, status, plan, export_hash, dir) VALUES ($1, 1, 1, 'pending', '{}', 'h', 'delivery/v1/e1')`,
+			`INSERT INTO delivery_publishes (project_id, publish_no, manifest_version, output_id, visibility, status) VALUES ($1, 1, 1, 'youtube', 'private', 'pending')`,
 			`INSERT INTO project_visual (project_id) VALUES ($1)`,
 			`INSERT INTO project_reference_picks (project_id, ref_id) VALUES ($1, '` + ref + `')`,
 			`INSERT INTO ai_runs (project_id, channel, status, method, path) VALUES ($1, 'api', 'applied', 'POST', '/v1/projects/' || $1 || '/storyboard/review')`,

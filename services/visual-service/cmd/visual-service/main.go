@@ -1,5 +1,5 @@
 // Command visual-service is visual-service's composition root. It owns the
-// visual steps 8–20 and their database (ADR-0049, ADR-0063).
+// visual steps 8–21 and their database (ADR-0049, ADR-0063, ADR-0068).
 package main
 
 import (
@@ -131,9 +131,17 @@ func main() {
 		os.Exit(1)
 	}
 	finalQCOrchestrator := orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)
-	router.WithFinalQC(application.NewFinalQCDesk(postgres.NewFinalQCRepository(pool), authoringVoice, finalQCOrchestrator, finalQCOrchestrator).
+	finalQCDesk := application.NewFinalQCDesk(postgres.NewFinalQCRepository(pool), authoringVoice, finalQCOrchestrator, finalQCOrchestrator).
 		WithThresholds(cfg.FinalQC).WithMeasureTimeout(finalQCMeasureTimeout).
-		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry)
+	router.WithFinalQC(finalQCDesk)
+	deliveryExportTimeout, err := durationEnv("DELIVERY_EXPORT_TIMEOUT", domain.DeliveryExportTimeout)
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+	router.WithDelivery(application.NewDeliveryDesk(postgres.NewDeliveryRepository(pool), finalQCDesk, authoringVoice,
+		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithLimits(cfg.Delivery).WithExportTimeout(deliveryExportTimeout))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

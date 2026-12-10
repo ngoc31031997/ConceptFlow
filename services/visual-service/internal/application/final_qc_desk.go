@@ -234,6 +234,12 @@ func (d *FinalQCDesk) platformSpec(ctx context.Context, projectID string) (domai
 	return domain.BuildFinalQCPlatformSpec(s, format, d.thresholds)
 }
 
+// PlatformSpec is the platform spec of the project settings now, built with
+// step 20's limits; step 21 compares it with the one QC checked.
+func (d *FinalQCDesk) PlatformSpec(ctx context.Context, projectID string) (domain.FinalQCPlatformSpec, error) {
+	return d.platformSpec(ctx, projectID)
+}
+
 // pinned reads the locked sound-mix of the pins and the edit-manifest it was built from.
 func (d *FinalQCDesk) pinned(ctx context.Context, projectID string, refs domain.FinalQCSourceVersions) (domain.SoundMix, domain.EditManifest, error) {
 	sound, err := d.store.SoundVersion(ctx, projectID, refs.SoundMix)

@@ -47,6 +47,13 @@ type Config struct {
 	// FINAL_QC_AV_OFFSET_TOLERANCE_SECONDS, FINAL_QC_LICENSE_WARN_DAYS); unset
 	// ones keep the proposed defaults.
 	FinalQC domain.FinalQCThresholds
+	// Delivery are the limits of the step 21 checks and thumbnail
+	// (DELIVERY_TITLE_MAX_CHARS, DELIVERY_DESCRIPTION_MAX_CHARS,
+	// DELIVERY_TAGS_MAX_CHARS, DELIVERY_CREDITS_MAX_EXTRA_LINES,
+	// DELIVERY_SRT_LINE_CHARS, DELIVERY_SRT_MAX_CPS, DELIVERY_THUMBNAIL_WIDTH,
+	// DELIVERY_THUMBNAIL_HEIGHT, DELIVERY_THUMBNAIL_MAX_BYTES,
+	// DELIVERY_LICENSE_WARN_DAYS); unset ones keep the proposed defaults.
+	Delivery domain.DeliveryLimits
 }
 
 // Load reads the configuration; DATABASE_URL, AUTHORING_SERVICE_URL and
@@ -102,6 +109,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	delivery, err := deliveryLimits()
+	if err != nil {
+		return nil, err
+	}
 	httpPort := os.Getenv("HTTP_PORT")
 	if httpPort == "" {
 		httpPort = "8000"
@@ -111,7 +122,7 @@ func Load() (*Config, error) {
 		AuthoringServiceURL: authoringURL, LLMServiceURL: llmURL, LLMTimeoutSeconds: llmTimeout,
 		MaxOutputTokens: maxTokens, RenderingURL: renderingURL, RunCancelWaitSeconds: cancelWait,
 		OrchestratorURL: orchestratorURL, ShotMeasure: shotMeasure, SoundMix: soundMix,
-		FinalQC: finalQC,
+		FinalQC: finalQC, Delivery: delivery,
 	}, nil
 }
 
@@ -209,6 +220,48 @@ func finalQCThresholds() (domain.FinalQCThresholds, error) {
 		t.LicenseWarnDays = n
 	}
 	return t, t.Validate()
+}
+
+// deliveryLimits reads the limits of the step 21 checks over their defaults.
+// The extra credit lines and the licence warning may be 0.
+func deliveryLimits() (domain.DeliveryLimits, error) {
+	l := domain.DefaultDeliveryLimits()
+	for _, f := range []struct {
+		key    string
+		target *int
+	}{
+		{"DELIVERY_TITLE_MAX_CHARS", &l.TitleMaxChars},
+		{"DELIVERY_DESCRIPTION_MAX_CHARS", &l.DescriptionMaxChars},
+		{"DELIVERY_TAGS_MAX_CHARS", &l.TagsMaxChars},
+		{"DELIVERY_CREDITS_MAX_EXTRA_LINES", &l.CreditsMaxExtraLines},
+		{"DELIVERY_SRT_LINE_CHARS", &l.SRTLineChars},
+		{"DELIVERY_THUMBNAIL_WIDTH", &l.ThumbnailWidth},
+		{"DELIVERY_THUMBNAIL_HEIGHT", &l.ThumbnailHeight},
+		{"DELIVERY_LICENSE_WARN_DAYS", &l.LicenseWarnDays},
+	} {
+		if v := os.Getenv(f.key); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return l, fmt.Errorf("%s must be a whole number, got %q", f.key, v)
+			}
+			*f.target = n
+		}
+	}
+	if v := os.Getenv("DELIVERY_THUMBNAIL_MAX_BYTES"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return l, fmt.Errorf("DELIVERY_THUMBNAIL_MAX_BYTES must be a whole number, got %q", v)
+		}
+		l.ThumbnailMaxBytes = n
+	}
+	if v := os.Getenv("DELIVERY_SRT_MAX_CPS"); v != "" {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return l, fmt.Errorf("DELIVERY_SRT_MAX_CPS must be a number, got %q", v)
+		}
+		l.SRTMaxCPS = n
+	}
+	return l, l.Validate()
 }
 
 func intEnvOrDefault(key string, def int) (int, error) {

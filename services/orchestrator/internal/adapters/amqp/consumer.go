@@ -123,6 +123,30 @@ type Consumer struct {
 	pictureLock pictureLockHandler
 	soundMix    soundMixHandler
 	finalQC     finalQCMeasureHandler
+	deliveryExp deliveryOutcomeHandler
+	deliveryPub deliveryOutcomeHandler
+}
+
+// deliveryOutcomeHandler is the capability the consumer needs from
+// application.DeliveryExportUseCase and DeliveryPublishUseCase: the answers to
+// export_package and publish_delivery commands, which belong to no saga step.
+type deliveryOutcomeHandler interface {
+	HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error
+	FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error
+}
+
+// WithDeliveryExport routes the answers to export_package commands, and such a
+// command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithDeliveryExport(h deliveryOutcomeHandler) *Consumer {
+	c.deliveryExp = h
+	return c
+}
+
+// WithDeliveryPublish routes the answers to publish_delivery commands, and such
+// a command when it is dead-lettered, to h instead of the saga.
+func (c *Consumer) WithDeliveryPublish(h deliveryOutcomeHandler) *Consumer {
+	c.deliveryPub = h
+	return c
 }
 
 // animaticHandler is the capability the consumer needs from
@@ -382,6 +406,26 @@ func (c *Consumer) handleEventDelivery(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
+	if c.deliveryExp != nil && application.IsDeliveryExportEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "delivery export",
+			func() error { return c.deliveryExp.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả xuất gói bàn giao sau %d lần: %v", attempts, err)
+				return c.deliveryExp.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
+	if c.deliveryPub != nil && application.IsDeliveryPublishEvent(eventType) {
+		c.handleOutOfSagaDelivery(ctx, d, envelope, "delivery publish",
+			func() error { return c.deliveryPub.HandleEvent(ctx, envelope.ProjectID, eventType, envelope.Payload) },
+			func(attempts int, err error) error {
+				reason := fmt.Sprintf("không ghi nhận được kết quả đăng video bàn giao sau %d lần: %v", attempts, err)
+				return c.deliveryPub.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, reason)
+			})
+		return
+	}
+
 	err = c.handler.Execute(ctx, application.StepEvent{
 		MessageID: envelope.MessageID,
 		SagaID:    envelope.SagaID,
@@ -449,6 +493,24 @@ func (c *Consumer) handleOutOfSagaDelivery(ctx context.Context, d amqp.Delivery,
 // EventType is the step name it was originally dispatched for (commands are
 // published with EventType = step name, see application's dispatch
 // helpers), so no queue-name-to-step lookup table is needed.
+// failDeadLetteredOutcome marks the delivery export or publication behind a
+// dead-lettered command failed and settles the message: a command with no
+// number is dropped (retrying cannot add one), any other error is retried.
+func (c *Consumer) failDeadLetteredOutcome(ctx context.Context, d amqp.Delivery, envelope domain.Envelope, h deliveryOutcomeHandler, what string) {
+	err := h.FailUndelivered(ctx, envelope.ProjectID, envelope.Payload, deadLetterMessage(d))
+	if errors.Is(err, application.ErrInvalidDeliveryExportRequest) || errors.Is(err, application.ErrInvalidDeliveryPublishRequest) {
+		c.logger.ErrorContext(ctx, "dropping dead-lettered "+what+" command without number", "error", err, "project_id", envelope.ProjectID)
+		_ = d.Ack(false)
+		return
+	}
+	if err != nil {
+		c.logger.ErrorContext(ctx, "failed to fail "+what+" for DLQ delivery", "error", err)
+		nackWithBackoff(ctx, d)
+		return
+	}
+	_ = d.Ack(false)
+}
+
 func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 	envelope, err := DecodeEnvelope(d.Body)
 	if err != nil {
@@ -554,6 +616,17 @@ func (c *Consumer) handleDLQDelivery(ctx context.Context, d amqp.Delivery) {
 			return
 		}
 		_ = d.Ack(false)
+		return
+	}
+
+	if c.deliveryExp != nil && envelope.EventType == application.CommandExportPackage {
+		// A package export belongs to no saga step: only the export fails.
+		c.failDeadLetteredOutcome(ctx, d, envelope, c.deliveryExp, "delivery export")
+		return
+	}
+	if c.deliveryPub != nil && envelope.EventType == application.CommandPublishDelivery {
+		// A delivery publication belongs to no saga step: only the publication fails.
+		c.failDeadLetteredOutcome(ctx, d, envelope, c.deliveryPub, "delivery publish")
 		return
 	}
 

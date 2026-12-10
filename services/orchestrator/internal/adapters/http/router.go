@@ -158,6 +158,28 @@ func (rt *Router) WithFinalQCMeasure(m finalQCMeasureUseCase) *Router {
 	return rt
 }
 
+type deliveryExportUseCase interface {
+	Dispatch(ctx context.Context, projectID string, exportNo int, plan map[string]interface{}) error
+}
+
+// WithDeliveryExport enables POST /internal/v1/projects/{id}/delivery-export,
+// the call visual-service makes to have the delivery package exported.
+func (rt *Router) WithDeliveryExport(e deliveryExportUseCase) *Router {
+	rt.deliveryExport = e
+	return rt
+}
+
+type deliveryPublishUseCase interface {
+	Dispatch(ctx context.Context, projectID string, req application.DeliveryPublishRequest) error
+}
+
+// WithDeliveryPublish enables POST /internal/v1/projects/{id}/delivery-publish,
+// the call visual-service makes to have the locked delivery published.
+func (rt *Router) WithDeliveryPublish(p deliveryPublishUseCase) *Router {
+	rt.deliveryPublish = p
+	return rt
+}
+
 // WithShotRender enables POST /internal/v1/projects/{id}/shot-render, the call
 // visual-service makes to have a shot rendered.
 func (rt *Router) WithShotRender(a shotRenderUseCase) *Router {
@@ -190,6 +212,8 @@ type Router struct {
 	pictureLock        pictureLockUseCase
 	soundMix           soundMixUseCase
 	finalQCMeasure     finalQCMeasureUseCase
+	deliveryExport     deliveryExportUseCase
+	deliveryPublish    deliveryPublishUseCase
 	reviewOutline      reviewOutlineUseCase
 	projects           projectStore
 	channelAssets      channelAssetsUseCase
@@ -376,6 +400,8 @@ func (rt *Router) Handler() http.Handler {
 	r.Post("/internal/v1/projects/{project_id}/picture-lock", rt.handleInternalPictureLock)
 	r.Post("/internal/v1/projects/{project_id}/sound-mix", rt.handleInternalSoundMix)
 	r.Post("/internal/v1/projects/{project_id}/final-qc-measure", rt.handleInternalFinalQCMeasure)
+	r.Post("/internal/v1/projects/{project_id}/delivery-export", rt.handleInternalDeliveryExport)
+	r.Post("/internal/v1/projects/{project_id}/delivery-publish", rt.handleInternalDeliveryPublish)
 	r.Post("/internal/v1/projects/{project_id}/errors", rt.handleInternalAppendError)
 	r.Post("/internal/v1/projects/{project_id}/events", rt.handleInternalAppendEvent)
 	r.Post("/v1/sagas/render", rt.handleStartRenderSaga)
@@ -1263,6 +1289,53 @@ func (rt *Router) handleInternalFinalQCMeasure(w http.ResponseWriter, r *http.Re
 	}
 	if err := rt.finalQCMeasure.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.MeasureNo, body.Plan); err != nil {
 		if errors.Is(err, application.ErrInvalidFinalQCMeasureRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalDeliveryExport queues the package export visual-service planned.
+func (rt *Router) handleInternalDeliveryExport(w http.ResponseWriter, r *http.Request) {
+	if rt.deliveryExport == nil {
+		writeError(w, http.StatusNotFound, "delivery export is not enabled")
+		return
+	}
+	var body struct {
+		ExportNo int                    `json:"export_no"`
+		Plan     map[string]interface{} `json:"plan"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.deliveryExport.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body.ExportNo, body.Plan); err != nil {
+		if errors.Is(err, application.ErrInvalidDeliveryExportRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeUseCaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleInternalDeliveryPublish queues the publication of a locked delivery.
+func (rt *Router) handleInternalDeliveryPublish(w http.ResponseWriter, r *http.Request) {
+	if rt.deliveryPublish == nil {
+		writeError(w, http.StatusNotFound, "delivery publish is not enabled")
+		return
+	}
+	var body application.DeliveryPublishRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := rt.deliveryPublish.Dispatch(r.Context(), chi.URLParam(r, "project_id"), body); err != nil {
+		if errors.Is(err, application.ErrInvalidDeliveryPublishRequest) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

@@ -489,7 +489,7 @@ describe("step 20 screen", () => {
     current = screenState({ status: "locked", locked_version: 1, locked_gate: "pass", can_continue: true, continue_blocker: "", gate: "pass", blockers: [] });
     renderPage();
     fireEvent.click(await screen.findByTestId("fq-gate-next"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/21");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/delivery");
   });
 
   it("keeps step 21 closed in the step menu until the final QC passes and is current", async () => {

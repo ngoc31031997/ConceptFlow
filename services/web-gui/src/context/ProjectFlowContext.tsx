@@ -4,6 +4,7 @@ import { getBeats, getProject, getResearch, getScript, getScriptLock, getStory, 
   getMotionSpec, getAnimaticReview,
   getAssetProduction,
   getAnimationProduction,
+  getDelivery,
   getEditManifest, getFinalQc, getShotReview, getSoundMix,
   getStoryboard, getVisualConcept, getVisualPlan, getVisualSequence } from "../api/client";
 import { ProjectDraftContext } from "./ProjectDraftContext";
@@ -72,6 +73,8 @@ export interface ProjectFlow {
   soundLocked: boolean;
   /** The newest locked version of the final QC passes and is current. */
   finalQcPassed: boolean;
+  /** A version of the delivery manifest is locked. Only read once the final QC passes; false before that. */
+  deliveryLocked: boolean;
   /**
    * The server has answered for this project at least once, so a null
    * `project` means "not on the server yet" rather than "still asking".
@@ -81,7 +84,7 @@ export interface ProjectFlow {
 }
 
 const noFlow: ProjectFlow = {
-  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, animationLocked: false, shotReviewApproved: false, editLocked: false, soundLocked: false, finalQcPassed: false, loaded: true,
+  project: null, projectId: "", status: undefined, flowStep: 0, runState: undefined, editable: true, researchResolved: false, storyApproved: false, beatsApproved: false, scriptApproved: false, scriptLocked: false, conceptLocked: false, planLocked: false, sequenceLocked: false, storyboardLocked: false, assetManifestLocked: false, motionLocked: false, animaticApproved: false, assetProductionLocked: false, animationLocked: false, shotReviewApproved: false, editLocked: false, soundLocked: false, finalQcPassed: false, deliveryLocked: false, loaded: true,
   refetch: () => {},
 };
 
@@ -110,6 +113,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
   const [editLocked, setEditLocked] = useState(false);
   const [soundLocked, setSoundLocked] = useState(false);
   const [finalQcPassed, setFinalQcPassed] = useState(false);
+  const [deliveryLocked, setDeliveryLocked] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(() => {
@@ -138,6 +142,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         const editDone = reviewDone ? await getEditManifest(projectId).then((v) => v.locked_version > 0, () => false) : false;
         const soundDone = editDone ? await getSoundMix(projectId).then((v) => v.locked_version > 0, () => false) : false;
         const qcDone = soundDone ? await getFinalQc(projectId).then((v) => v.can_continue, () => false) : false;
+        const deliveryDone = qcDone ? await getDelivery(projectId).then((v) => v.locked_version > 0, () => false) : false;
         setProject(p);
         setResearchResolved(resolved);
         setStoryApproved(storyDone);
@@ -157,6 +162,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
         setEditLocked(editDone);
         setSoundLocked(soundDone);
         setFinalQcPassed(qcDone);
+        setDeliveryLocked(deliveryDone);
       })
       .catch(() => setProject(null)) // no such project on the server yet
       .finally(() => setLoaded(true));
@@ -182,6 +188,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     setEditLocked(false);
     setSoundLocked(false);
     setFinalQcPassed(false);
+    setDeliveryLocked(false);
     setLoaded(!projectId);
     load();
     if (!projectId) return;
@@ -214,6 +221,7 @@ export function ProjectFlowProvider({ children }: { children: ReactNode }) {
     editLocked,
     soundLocked,
     finalQcPassed,
+    deliveryLocked,
     loaded,
     refetch: load,
   };

@@ -5,6 +5,7 @@ import { FlowMapPage } from "../../src/pages/FlowMapPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
+import { FLOW_VIEW, type FlowViewStep } from "../../src/utils/flow";
 
 function Where() {
   return <span data-testid="where">{useLocation().pathname}</span>;
@@ -44,7 +45,8 @@ describe("FlowMapPage", () => {
     expect(screen.getByTestId("flow-map-step-2")).toHaveTextContent("◆ bạn duyệt");
     expect(screen.getByTestId("flow-map-step-16")).not.toHaveTextContent("◆");
     expect(screen.getByTestId("flow-map-step-17")).toHaveTextContent("◆ bạn duyệt");
-    expect(screen.getByTestId("flow-map-step-21")).toHaveTextContent("sắp có");
+    expect(screen.getByTestId("flow-map-step-21")).not.toHaveTextContent("sắp có");
+    expect(screen.getByTestId("flow-map-step-21")).toHaveTextContent("◆ bạn duyệt");
     expect(screen.getByTestId("flow-map-step-20")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-17")).not.toHaveTextContent("sắp có");
     expect(screen.getByTestId("flow-map-step-16")).not.toHaveTextContent("sắp có");
@@ -64,9 +66,17 @@ describe("FlowMapPage", () => {
   });
 
   it("opens the not-developed page of a step that is not built", () => {
-    renderMap();
-    fireEvent.click(screen.getByTestId("flow-map-step-21"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/21");
+    // Every step has a screen, so the case is made by taking step 21's away.
+    const last = FLOW_VIEW[20] as FlowViewStep;
+    const screenName = last.screen;
+    delete last.screen;
+    try {
+      renderMap();
+      fireEvent.click(screen.getByTestId("flow-map-step-21"));
+      expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/21");
+    } finally {
+      last.screen = screenName;
+    }
   });
 
   it("opens the research screen of the video last worked on, and only when there is one", async () => {
@@ -102,8 +112,8 @@ describe("FlowMapPage", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/create/preview/4");
     cleanup();
     renderMap();
-    fireEvent.click(screen.getByTestId("flow-map-step-21"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/create/coming/21");
+    // With no video there is no delivery screen to open.
+    expect(screen.getByTestId("flow-map-step-21").tagName).toBe("DIV");
   });
 
   it("is in the main menu with how many steps it shows", () => {

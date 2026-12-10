@@ -91,7 +91,7 @@ describe("phases of the flow", () => {
     ]);
     expect(FLOW_VIEW.filter((v) => v.n >= 20).every((v) => v.note.length > 0)).toBe(true);
     expect(isBuilt(FLOW_VIEW[19])).toBe(true);
-    expect(isBuilt(FLOW_VIEW[20])).toBe(false);
+    expect(isBuilt(FLOW_VIEW[20])).toBe(true);
   });
 
   it("opens a running step past the storyboard on the step the project stands at, never an old screen", () => {

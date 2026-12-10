@@ -15,6 +15,8 @@ SHARED_VOLUME_ROOT = "/shared"
 EDIT_FOLDER = "edit"
 # Same folder name as domain.sound_mix.SOUND_FOLDER, for the same reason.
 SOUND_FOLDER = "sound"
+# Same folder name as domain.delivery_package.DELIVERY_FOLDER, for the same reason.
+DELIVERY_FOLDER = "delivery"
 
 
 def video_output_path(project_id: str) -> str:
@@ -102,9 +104,16 @@ def sound_output_dir(project_id: str) -> str:
     return os.path.join(SHARED_VOLUME_ROOT, project_id, SOUND_FOLDER)
 
 
+def delivery_output_dir(project_id: str) -> str:
+    """Folder of every delivery package of a project (step 21):
+    /shared/{project_id}/delivery/, one v{n}/e{e}/ subfolder per export."""
+    return os.path.join(SHARED_VOLUME_ROOT, project_id, DELIVERY_FOLDER)
+
+
 def purge_project_artifacts(project_id: str) -> None:
     """Remove what Video Assembly owns for a deleted project —
-    final.mp4, final.srt and the whole edit/ and sound/ folders. Never
+    final.mp4, final.srt and the whole edit/, sound/ and delivery/ folders
+    (unfinished export folders included). Never
     touches rendered.mp4 or timing.json (rendering's), audio (tts's) or the
     shared audio library. Idempotent."""
     pid = _safe_project_id(project_id)
@@ -113,7 +122,7 @@ def purge_project_artifacts(project_id: str) -> None:
     _remove(os.path.join(video_dir, "final.mp4"))
     _remove(os.path.join(video_dir, "final.srt"))
     _rmdir_if_empty(video_dir)
-    for folder in (edit_output_dir(pid), sound_output_dir(pid)):
+    for folder in (edit_output_dir(pid), sound_output_dir(pid), delivery_output_dir(pid)):
         try:
             shutil.rmtree(folder)
         except FileNotFoundError:

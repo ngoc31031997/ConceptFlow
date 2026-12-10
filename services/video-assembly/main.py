@@ -14,6 +14,11 @@ import signal
 
 import aio_pika
 
+from adapters.assembly.delivery_package import (
+    DEFAULT_DELIVERY_EXPORT_TIMEOUT_SECONDS,
+    DEFAULT_MIN_FREE_FACTOR,
+    FfmpegDeliveryPackager,
+)
 from adapters.assembly.ffmpeg_animatic import FfmpegAnimaticBuilder
 from adapters.assembly.ffmpeg_assembler import DEFAULT_ASSEMBLY_TIMEOUT_SECONDS, FfmpegVideoAssembler
 from adapters.assembly.ffmpeg_picture_lock import (
@@ -29,6 +34,7 @@ from adapters.messaging.consumer import (
     QCVideoCommandHandler,
     VideoAssemblyCommandDispatcher,
 )
+from adapters.messaging.delivery_export import ExportPackageCommandHandler
 from adapters.messaging.final_qc_measure import MeasureFinalVideoCommandHandler
 from adapters.messaging.picture_lock import AssemblePictureLockCommandHandler
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
@@ -93,7 +99,7 @@ async def run() -> None:
     qc_handler = QCVideoCommandHandler(pool, inbox, outbox, QCThresholds.from_env())
     command_dispatcher = VideoAssemblyCommandDispatcher(
         assemble_video_handler, normalize_handler, qc_handler,
-        # Dọn final.mp4/final.srt và các thư mục edit/, sound/ của project bị xoá.
+        # Dọn final.mp4/final.srt và các thư mục edit/, sound/, delivery/ của project bị xoá.
         purge_project_artifacts=PurgeProjectArtifactsCommandHandler(
             purge_project_artifacts, pool, inbox, outbox
         ),
@@ -129,6 +135,18 @@ async def run() -> None:
                 timeout_seconds=int(
                     os.environ.get("FINAL_QC_MEASURE_TIMEOUT_SECONDS", DEFAULT_QC_TIMEOUT_SECONDS)
                 )
+            ),
+            pool,
+            inbox,
+            outbox,
+        ),
+        # Delivery package of step 21, relayed outside any saga.
+        export_package=ExportPackageCommandHandler(
+            FfmpegDeliveryPackager(
+                timeout_seconds=int(
+                    os.environ.get("DELIVERY_EXPORT_TIMEOUT_SECONDS", DEFAULT_DELIVERY_EXPORT_TIMEOUT_SECONDS)
+                ),
+                min_free_factor=float(os.environ.get("DELIVERY_MIN_FREE_FACTOR", DEFAULT_MIN_FREE_FACTOR)),
             ),
             pool,
             inbox,

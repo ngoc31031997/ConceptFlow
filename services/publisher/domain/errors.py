@@ -16,6 +16,14 @@ class MissingCredentialError(Exception):
     (Story E1) has completed."""
 
 
+class DeliveryRefusedError(Exception):
+    """Raised when a delivery publication must not go ahead: the locked
+    delivery-manifest cannot be released (not locked, final QC not passed,
+    stale, licence expired, unknown output), it cannot be read, or a file
+    does not match the SHA-256 recorded in it. The message is shown to the
+    Creator as the reason of the failed publication."""
+
+
 class UploadError(Exception):
     """Raised when the YouTube upload fails (network/API error) or times
     out after UPLOAD_TIMEOUT_SECONDS (Business Rule 8).

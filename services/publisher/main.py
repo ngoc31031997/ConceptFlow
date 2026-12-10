@@ -17,16 +17,19 @@ from fastapi import FastAPI
 from adapters.api.router import create_health_router, create_v1_router
 from adapters.config.oauth_app_registry import FileOAuthAppRegistry
 from adapters.messaging.consumer import PublishVideoCommandHandler
+from adapters.messaging.delivery_consumer import PublishDeliveryCommandHandler, PublisherCommandRouter
 from adapters.messaging.producer import EVENTS_EXCHANGE, EVENTS_ROUTING_KEY
 from adapters.persistence.credential_store import PostgresCredentialStore
 from adapters.persistence.db import create_pool
 from adapters.persistence.inbox import InboxRepository
 from adapters.persistence.outbox import OutboxRepository
 from adapters.persistence.relay import OutboxRelay
+from adapters.visual.delivery_manifest_client import VisualDeliveryManifestClient
 from adapters.youtube.oauth_flow import GoogleOAuthFlow
 from adapters.youtube.oauth_state import NonceStore
 from adapters.youtube.youtube_publisher import DEFAULT_UPLOAD_TIMEOUT_SECONDS, YouTubeVideoPublisher
 from application.handle_oauth_callback import HandleOAuthCallbackUseCase
+from application.publish_delivery import PublishDeliveryUseCase
 from application.publish_video import PublishVideoUseCase
 
 logging.basicConfig(level=logging.WARNING)
@@ -41,6 +44,8 @@ logger.setLevel(logging.INFO)
 COMMANDS_QUEUE = "publisher.commands"
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 DATABASE_URL = os.environ["DATABASE_URL"]
+VISUAL_SERVICE_URL = os.environ.get("VISUAL_SERVICE_URL", "http://visual-service:8000")
+SHARED_DIR = os.environ.get("SHARED_DIR", "/shared")
 
 
 class ServiceState:
@@ -99,7 +104,15 @@ def create_app() -> FastAPI:
         def make_persistent_message(body: bytes) -> aio_pika.Message:
             return aio_pika.Message(body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT)
 
-        command_handler = PublishVideoCommandHandler(publish_video_use_case, pool, inbox, outbox)
+        publish_delivery_use_case = PublishDeliveryUseCase(
+            VisualDeliveryManifestClient(VISUAL_SERVICE_URL),
+            publish_video_use_case,
+            SHARED_DIR,
+        )
+        command_handler = PublisherCommandRouter(
+            PublishVideoCommandHandler(publish_video_use_case, pool, inbox, outbox),
+            PublishDeliveryCommandHandler(publish_delivery_use_case, pool, inbox, outbox),
+        )
         relay = OutboxRelay(pool, exchange, make_persistent_message, EVENTS_ROUTING_KEY)
         relay.start()
 

@@ -37,6 +37,7 @@ import { ShotReviewStepPage } from "./pages/ShotReviewStepPage";
 import { EditManifestStepPage } from "./pages/EditManifestStepPage";
 import { SoundMixStepPage } from "./pages/SoundMixStepPage";
 import { FinalQcStepPage } from "./pages/FinalQcStepPage";
+import { DeliveryStepPage } from "./pages/DeliveryStepPage";
 import { CurrentStepRedirect } from "./components/CurrentStepRedirect";
 import { VIEW_FIRST_COMING, comingRoute } from "./utils/flow";
 
@@ -122,6 +123,7 @@ export function App() {
             <Route path="/projects/:id/edit-manifest" element={<EditManifestStepPage />} />
             <Route path="/projects/:id/sound-mix" element={<SoundMixStepPage />} />
             <Route path="/projects/:id/final-qc" element={<FinalQcStepPage />} />
+            <Route path="/projects/:id/delivery" element={<DeliveryStepPage />} />
             <Route path="/projects/:id/coming/:n" element={<ComingStepPage />} />
             <Route path="/create/coming/:n" element={<ComingStepPage />} />
             <Route path="/projects/:id/resume" element={<ResumeProjectPage />} />

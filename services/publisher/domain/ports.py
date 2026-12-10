@@ -10,7 +10,22 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from domain.models import OAuthApp, OAuthCredential, PublishRequest, PublishResult
+from domain.models import DeliveryRelease, OAuthApp, OAuthCredential, PublishRequest, PublishResult
+
+
+class DeliveryManifestPort(ABC):
+    """Source of the locked delivery-manifest a publication is made from."""
+
+    @abstractmethod
+    def release(self, project_id: str, manifest_version: int, output_id: str) -> DeliveryRelease:
+        """Returns the files and texts of the locked manifest version for the
+        output, checked by the owner at the time of the call.
+
+        Raises:
+            domain.errors.DeliveryRefusedError: the owner refuses (not locked,
+                final QC not passed, stale, licence expired, unknown output) or
+                cannot be reached.
+        """
 
 
 class VideoPublisherPort(ABC):

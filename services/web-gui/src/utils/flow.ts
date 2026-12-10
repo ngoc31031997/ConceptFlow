@@ -94,7 +94,7 @@ export interface FlowViewStep {
    * The step has a screen of its own that no running step stands behind (it
    * is not one of the 13 steps the server derives a project's position from).
    */
-  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest" | "sound-mix" | "final-qc";
+  screen?: "research" | "story" | "beats" | "script" | "lock" | "visual-concept" | "visual-plan" | "visual-sequence" | "storyboard" | "asset-design" | "motion" | "animatic" | "asset-production" | "animation-production" | "shot-review" | "edit-manifest" | "sound-mix" | "final-qc" | "delivery";
   /** The JSON file the step produces; the "not developed" page names it. */
   output?: string;
   /** What the step holds, in a few words, for the flow map. */
@@ -122,7 +122,7 @@ export const FLOW_VIEW: readonly FlowViewStep[] = [
   { n: 18, phase: 2, label: "Dựng & compositing", server: [], screen: "edit-manifest", output: "edit-manifest.json", note: "Ghép các shot đã duyệt theo thứ tự, thời điểm và chuyển cảnh, render bản picture lock" },
   { n: 19, phase: 3, label: "Âm thanh & mix", server: [], screen: "sound-mix", output: "sound-mix.json", note: "Các track âm thanh, nguồn, gain, giấy phép; xuất master audio và video có âm thanh" },
   { n: 20, phase: 3, label: "QC cuối", gate: true, server: [], screen: "final-qc", output: "final-qc.json", note: "Kiểm khoa học, hình, âm thanh, kỹ thuật và giấy phép trước khi xuất" },
-  { n: 21, phase: 3, label: "Xuất & bàn giao", gate: true, server: [], output: "delivery-manifest.json", note: "Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata, giấy phép và thông tin bàn giao" },
+  { n: 21, phase: 3, label: "Xuất & bàn giao", gate: true, server: [], screen: "delivery", output: "delivery-manifest.json", note: "Bản master, bản theo nền tảng, thumbnail, phụ đề, metadata, giấy phép và thông tin bàn giao" },
 ];
 
 /**
@@ -235,6 +235,8 @@ export interface ScreenStanding {
   soundLocked: boolean;
   /** The newest locked version of the final QC passes and is current, so step 21 may open. */
   finalQcPassed: boolean;
+  /** A version of the delivery manifest is locked. */
+  deliveryLocked: boolean;
 }
 
 /**
@@ -298,6 +300,9 @@ export function screenStatus(view: FlowViewStep, flowStep: number, standing: Scr
     case "final-qc":
       if (!standing.soundLocked) return "pending";
       return standing.finalQcPassed ? "done" : "waiting";
+    case "delivery":
+      if (!standing.finalQcPassed) return "pending";
+      return standing.deliveryLocked ? "done" : "waiting";
     default:
       if (!standing.beatsApproved) return "pending";
       return standing.scriptApproved ? "done" : "waiting";
@@ -402,6 +407,14 @@ export const VIEW_FINAL_QC = 20;
 /** The screen of the final QC step. */
 export function finalQcRoute(projectId: string): string {
   return `/projects/${projectId}/final-qc`;
+}
+
+/** The number, in the 21-step flow, of the export and delivery step. */
+export const VIEW_DELIVERY = 21;
+
+/** The screen of the export and delivery step. */
+export function deliveryRoute(projectId: string): string {
+  return `/projects/${projectId}/delivery`;
 }
 
 /**

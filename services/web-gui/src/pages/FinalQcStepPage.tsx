@@ -18,7 +18,7 @@ import { WizardNav } from "../components/WizardNav";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useFinalQc } from "../hooks/useFinalQc";
-import { FLOW_VIEW, VIEW_FINAL_QC, comingRoute, readOnlyReason, screenRoute, soundMixRoute } from "../utils/flow";
+import { FLOW_VIEW, VIEW_FINAL_QC, deliveryRoute, readOnlyReason, screenRoute, soundMixRoute } from "../utils/flow";
 import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE = "Kiểm nội dung, hình, âm thanh và kỹ thuật của video cuối trước khi xuất. Chưa đạt thì không sang bước 21.";
@@ -105,7 +105,7 @@ export function FinalQcStepPage() {
     if (!section(CHECKLIST_BLOCK).expanded) toggle(CHECKLIST_BLOCK);
     revealElement(itemElementId(itemId), "center");
   };
-  const next = () => navigate(comingRoute(VIEW_FINAL_QC + 1, projectId));
+  const next = () => navigate(deliveryRoute(projectId));
   const issues = state ? issuesOf(state) : [];
   const openIssues = issues.filter((i) => i.status === "open").length;
 
