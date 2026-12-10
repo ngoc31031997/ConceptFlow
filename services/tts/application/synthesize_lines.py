@@ -2,12 +2,16 @@
 
 Unlike a scene batch, every line is answered on its own: a line that cannot be
 read carries its reason and the others are still read. A line already read in
-the same voice with the same wording is not read again (cache_hit).
+the same voice with the same wording is not read again (cache_hit). Several
+lines can be read at once, because waiting on the voice service is most of the
+time a line takes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from dataclasses import dataclass
 
 from adapters.storage.artifact_paths import (
@@ -47,8 +51,10 @@ class LineSpeechResult:
 
 
 class SynthesizeLinesUseCase:
-    def __init__(self, engine: TTSEnginePort) -> None:
+    def __init__(self, engine: TTSEnginePort, concurrency: int = 1) -> None:
+        """concurrency is how many lines are read at the same time."""
         self._engine = engine
+        self._concurrency = concurrency
 
     def execute(
         self,
@@ -57,20 +63,43 @@ class SynthesizeLinesUseCase:
         should_stop: Callable[[], bool] | None = None,
         on_result: Callable[[LineSpeechResult], None] | None = None,
     ) -> list[LineSpeechResult]:
-        """should_stop, checked before each line, lets the caller abandon the
+        """Returns one result per line, in the order the lines were given.
+
+        should_stop, checked before each line, lets the caller abandon the
         rest (the Creator cancelled): the remaining lines come back as errors
-        saying so, never as silent successes. on_result is called with each
-        line's result as soon as it is known, before the next line is read."""
-        results: list[LineSpeechResult] = []
-        for line in lines:
+        saying so, never as silent successes. on_result is called, always in
+        the calling thread, with each line's result as soon as it is known."""
+
+        def read(line: LineSpeechRequest) -> LineSpeechResult:
             if should_stop is not None and should_stop():
-                result = LineSpeechResult(line.line_id, line.ref, error="cancelled")
-            else:
-                result = self._one(project_id, line)
-            results.append(result)
+                return LineSpeechResult(line.line_id, line.ref, error="cancelled")
+            return self._one(project_id, line)
+
+        results: dict[int, LineSpeechResult] = {}
+
+        def finish(index: int, result: LineSpeechResult) -> None:
+            results[index] = result
             if on_result is not None:
                 on_result(result)
-        return results
+
+        if self._concurrency <= 1:
+            for index, line in enumerate(lines):
+                finish(index, read(line))
+        else:
+            pool = ThreadPoolExecutor(self._concurrency, thread_name_prefix="tts-line")
+            try:
+                # Each thread gets a copy of the caller's context, which is
+                # where should_stop finds the command it is asked about.
+                pending = {
+                    pool.submit(copy_context().run, read, line): index
+                    for index, line in enumerate(lines)
+                }
+                for future in as_completed(pending):
+                    finish(pending[future], future.result())
+            finally:
+                # After a failure, lines not started yet are dropped.
+                pool.shutdown(cancel_futures=True)
+        return [results[index] for index in range(len(lines))]
 
     def _one(self, project_id: str, line: LineSpeechRequest) -> LineSpeechResult:
         fail = lambda why: LineSpeechResult(line.line_id, line.ref, error=why)  # noqa: E731

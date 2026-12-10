@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import threading
 import wave
+from contextvars import ContextVar
 
 import pytest
 
@@ -123,3 +125,37 @@ def test_stopping_marks_the_unread_lines_cancelled_instead_of_silently_skipping_
 def test_a_project_id_that_could_leave_the_shared_folder_is_refused(shared_volume_root):
     with pytest.raises(ValueError):
         SynthesizeLinesUseCase(FakeEngine()).execute("../escape", [_line()])
+
+
+def test_lines_are_read_at_the_same_time_and_returned_in_the_order_given(shared_volume_root):
+    both_reading = threading.Barrier(2, timeout=5)
+
+    class SimultaneousEngine(FakeEngine):
+        def synthesize(self, text, voice_id, output_path):
+            both_reading.wait()  # breaks, failing the test, if lines are read one by one
+            return super().synthesize(text, voice_id, output_path)
+
+    reported = []
+    results = SynthesizeLinesUseCase(SimultaneousEngine(), concurrency=2).execute(
+        "proj-1",
+        [_line("b1.1"), _line("b1.2", "Câu hai.")],
+        on_result=lambda r: reported.append((r.line_id, threading.current_thread())),
+    )
+
+    assert [r.line_id for r in results] == ["b1.1", "b1.2"]
+    assert all(r.error == "" for r in results)
+    assert sorted(line_id for line_id, _ in reported) == ["b1.1", "b1.2"]
+    assert {thread for _, thread in reported} == {threading.current_thread()}
+
+
+def test_a_cancel_is_seen_by_the_threads_reading_the_lines(shared_volume_root):
+    cancelled = ContextVar("cancelled", default=False)
+    cancelled.set(True)
+    engine = FakeEngine()
+
+    results = SynthesizeLinesUseCase(engine, concurrency=2).execute(
+        "proj-1", [_line("b1.1"), _line("b1.2", "Câu hai.")], should_stop=cancelled.get
+    )
+
+    assert [r.error for r in results] == ["cancelled", "cancelled"]
+    assert engine.calls == []
