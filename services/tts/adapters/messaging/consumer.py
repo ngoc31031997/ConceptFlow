@@ -28,7 +28,11 @@ from adapters.messaging.producer import (
 from adapters.messaging.progress import ProgressPublisher
 from adapters.persistence.inbox import InboxRepository
 from adapters.persistence.outbox import OutboxRepository
-from application.synthesize_lines import LineSpeechRequest, SynthesizeLinesUseCase
+from application.synthesize_lines import (
+    LineSpeechRequest,
+    LineSpeechResult,
+    SynthesizeLinesUseCase,
+)
 from application.synthesize_speech_batch import (
     BatchSynthesisFailure,
     SceneSpeechRequest,
@@ -145,11 +149,14 @@ class SynthesizeSpeechCommandHandler:
 
 
 class SynthesizeLinesCommandHandler:
-    """Wires: inbox check -> read each line -> outbox enqueue (+ inbox mark) -> ack.
+    """Wires: inbox check -> read each line, enqueuing its answer -> inbox mark -> ack.
 
-    Reads script lines outside a render saga (ADR-0040). The answer is always a
-    lines_synthesized event with one entry per line; only an unexpected failure
-    of the whole command becomes lines_synthesis_failed.
+    Reads script lines outside a render saga (ADR-0040). Every line is answered
+    by its own lines_synthesized event as soon as it is read, so the caller can
+    show progress; only an unexpected failure of the whole command becomes
+    lines_synthesis_failed. The command is marked processed after the last line:
+    one redelivered before that is read again, from the audio cache for the
+    lines that already have a file.
     """
 
     def __init__(
@@ -200,24 +207,43 @@ class SynthesizeLinesCommandHandler:
             )
             for item in envelope["payload"]["lines"]
         ]
+        loop = asyncio.get_running_loop()
+
+        def on_result(result: LineSpeechResult) -> None:
+            # Called in the worker thread; waiting keeps the answers in reading
+            # order and surfaces a failed write as a failure of the command.
+            envelope_of_line = lines_envelope(saga_id, project_id, [result])
+            asyncio.run_coroutine_threadsafe(
+                self._enqueue(project_id, "lines_synthesized", envelope_of_line), loop
+            ).result()
+
+        failure = None
         try:
-            results = await asyncio.to_thread(
-                self._use_case.execute, project_id, lines, should_stop=REGISTRY.current_cancelled
+            await asyncio.to_thread(
+                self._use_case.execute,
+                project_id,
+                lines,
+                should_stop=REGISTRY.current_cancelled,
+                on_result=on_result,
             )
-            event_type = "lines_synthesized"
-            out_envelope = lines_envelope(saga_id, project_id, results)
         except Exception as exc:  # noqa: BLE001 — reported to the caller, not swallowed
             logger.exception("synthesize_lines failed for project_id=%s", project_id)
-            event_type = "lines_synthesis_failed"
-            out_envelope = lines_failure_envelope(saga_id, project_id, f"{type(exc).__name__}: {exc}")
+            failure = lines_failure_envelope(saga_id, project_id, f"{type(exc).__name__}: {exc}")
 
         async with self._pool.acquire() as conn, conn.transaction():
-            await self._outbox.enqueue(
-                conn, aggregate_id=project_id, event_type=event_type, envelope=out_envelope
-            )
+            if failure is not None:
+                await self._outbox.enqueue(
+                    conn, aggregate_id=project_id, event_type="lines_synthesis_failed", envelope=failure
+                )
             await self._inbox.mark_processed(conn, message_id)
 
         await message.ack()
+
+    async def _enqueue(self, project_id: str, event_type: str, envelope: dict) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await self._outbox.enqueue(
+                conn, aggregate_id=project_id, event_type=event_type, envelope=envelope
+            )
 
 
 class TtsCommandDispatcher:

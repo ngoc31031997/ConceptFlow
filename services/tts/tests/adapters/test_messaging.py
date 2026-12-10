@@ -182,20 +182,39 @@ def _build_dispatcher(engine: TTSEnginePort):
 
 
 @pytest.mark.asyncio
-async def test_synthesize_lines_command_is_answered_with_one_entry_per_line(shared_volume_root) -> None:
+async def test_synthesize_lines_command_is_answered_with_one_event_per_line(shared_volume_root) -> None:
     dispatcher, pool = _build_dispatcher(FakeTTSEngine())
     message = FakeMessage(_lines_envelope())
 
     await dispatcher.handle(message)
 
     assert message.acked is True
-    event = next(iter(pool.store.outbox_events.values()))
-    assert event["event_type"] == "lines_synthesized"
-    answers = event["payload"]["payload"]["lines"]
+    events = list(pool.store.outbox_events.values())
+    assert [e["event_type"] for e in events] == ["lines_synthesized", "lines_synthesized"]
+    assert len({e["payload"]["message_id"] for e in events}) == 2
+    assert all(len(e["payload"]["payload"]["lines"]) == 1 for e in events)
+    answers = [e["payload"]["payload"]["lines"][0] for e in events]
     assert [a["line_id"] for a in answers] == ["b1.1", "b1.2"]
     assert [a["ref"] for a in answers] == ["sha-1", "sha-2"]
     assert all(a["duration_seconds"] == 2.0 and a["error"] == "" for a in answers)
     assert "lines-1" in pool.store.processed_message_ids
+
+
+@pytest.mark.asyncio
+async def test_a_line_is_answered_before_the_next_one_is_read(shared_volume_root) -> None:
+    answered_before_each_read: list[int] = []
+
+    class CountingEngine(FakeTTSEngine):
+        def synthesize(self, text: str, voice_id: str, output_path: str) -> float:
+            answered_before_each_read.append(len(pool.store.outbox_events))
+            assert "lines-1" not in pool.store.processed_message_ids
+            return super().synthesize(text, voice_id, output_path)
+
+    dispatcher, pool = _build_dispatcher(CountingEngine())
+
+    await dispatcher.handle(FakeMessage(_lines_envelope()))
+
+    assert answered_before_each_read == [0, 1]
 
 
 @pytest.mark.asyncio

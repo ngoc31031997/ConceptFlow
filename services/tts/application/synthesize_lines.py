@@ -55,16 +55,21 @@ class SynthesizeLinesUseCase:
         project_id: str,
         lines: list[LineSpeechRequest],
         should_stop: Callable[[], bool] | None = None,
+        on_result: Callable[[LineSpeechResult], None] | None = None,
     ) -> list[LineSpeechResult]:
         """should_stop, checked before each line, lets the caller abandon the
         rest (the Creator cancelled): the remaining lines come back as errors
-        saying so, never as silent successes."""
+        saying so, never as silent successes. on_result is called with each
+        line's result as soon as it is known, before the next line is read."""
         results: list[LineSpeechResult] = []
         for line in lines:
             if should_stop is not None and should_stop():
-                results.append(LineSpeechResult(line.line_id, line.ref, error="cancelled"))
-                continue
-            results.append(self._one(project_id, line))
+                result = LineSpeechResult(line.line_id, line.ref, error="cancelled")
+            else:
+                result = self._one(project_id, line)
+            results.append(result)
+            if on_result is not None:
+                on_result(result)
         return results
 
     def _one(self, project_id: str, line: LineSpeechRequest) -> LineSpeechResult:
