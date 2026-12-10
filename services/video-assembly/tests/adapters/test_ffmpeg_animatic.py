@@ -12,11 +12,12 @@ from adapters.assembly import ffmpeg_animatic
 from adapters.assembly.ffmpeg_animatic import (
     FfmpegAnimaticBuilder,
     LineSpan,
-    clip_lengths,
+    caption_filter,
     label_text,
+    piece_filter,
     probe_duration,
     probe_size,
-    video_filter,
+    timeline_pieces,
     voice_args,
 )
 from domain.animatic import AnimaticLine, AnimaticPlan, AnimaticShot, AnimaticTransition
@@ -49,24 +50,34 @@ def _plan(root: str, transitions=("fade", None), durations=(2.0, 3.0), lines=(),
     )
 
 
-def test_a_fade_lengthens_both_shots_by_half_and_keeps_the_total():
+def test_a_fade_takes_half_its_length_from_each_shot_and_keeps_the_total():
     plan = _plan("/x", transitions=("fade", "cut", None), durations=(2.0, 3.0, 4.0))
-    assert clip_lengths(plan) == [2.5, 3.5, 4.0]
-    graph = video_filter(plan, 426, [], FONT)
-    # The fade starts half its length before the boundary at 2 s.
-    assert "xfade=transition=fade:duration=1.000:offset=1.500" in graph
-    assert "concat=n=2:v=1:a=0" in graph
-    assert graph.endswith("null[video]")
+    pieces = timeline_pieces(plan)
+    # At 10 fps: the fade runs from 1.5 s to 2.5 s, centred on the boundary at 2 s.
+    assert [(p.shot.shot_id, p.next_shot and p.next_shot.shot_id, p.frames) for p in pieces] == [
+        ("SH-001", None, 15),
+        ("SH-001", "SH-002", 10),
+        ("SH-002", None, 25),
+        ("SH-003", None, 40),
+    ]
+    assert "xfade=transition=fade:duration=1.000:offset=0" in piece_filter(plan, 426, pieces[1], FONT)
+
+
+def test_pieces_cut_on_whole_frames_do_not_drift():
+    count = 80
+    plan = _plan("/x", transitions=("fade",) * (count - 1) + (None,), durations=(1.37,) * count)
+    assert sum(p.frames for p in timeline_pieces(plan)) == round(plan.total_seconds * plan.fps)
 
 
 def test_labels_show_shot_and_line_ids_only_when_asked():
     plan = _plan("/x")
     spans = [LineSpan("b1.1", 0.5, 2.25)]
-    with_labels = video_filter(plan, 426, spans, FONT)
-    assert "drawtext=text='SH-001'" in with_labels and "drawtext=text='b1.1'" in with_labels
-    assert "enable='between(t,0.500,2.250)'" in with_labels
-    without = video_filter(_plan("/x", labels=False), 426, spans, FONT)
-    assert "drawtext" not in without
+    assert "drawtext=text='SH-001'" in piece_filter(plan, 426, timeline_pieces(plan)[0], FONT)
+    captions = caption_filter(plan, spans, FONT)
+    assert "drawtext=text='b1.1'" in captions and "enable='between(t,0.500,2.250)'" in captions
+    unlabelled = _plan("/x", labels=False)
+    assert "drawtext" not in piece_filter(unlabelled, 426, timeline_pieces(unlabelled)[0], FONT)
+    assert caption_filter(unlabelled, spans, FONT) == "[0:v]null[video]"
 
 
 def test_label_text_drops_filtergraph_syntax():
@@ -130,7 +141,7 @@ def test_builds_a_video_as_long_as_the_shots_with_the_voice(tmp_path):
     assert abs(duration - 5.0) < 0.15
     assert probe_size(plan.video_path) == (426, 240)
     assert abs(probe_duration(plan.voice_path) - 5.0) < 0.05
-    assert not [n for n in os.listdir(f"{root}/out") if ".part." in n]
+    assert sorted(os.listdir(f"{root}/out")) == ["animatic-v1.mp4", "voiceover-temp-v1.wav"]
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="needs ffmpeg")
