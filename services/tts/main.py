@@ -47,21 +47,27 @@ logger = logging.getLogger(__name__)
 COMMANDS_QUEUE = "tts.commands"
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 READY_SENTINEL_PATH = "/tmp/ready"
+# Each engine adapter runs at most this many requests at once.
+MAX_LINE_CONCURRENCY = 4
+LINE_CONCURRENCY_ENV_VAR = "TTS_LINE_CONCURRENCY"
+# How often Edge is asked before Azure takes the line over.
+EDGE_ATTEMPTS_WITH_AZURE_BACKUP = 2
 
 
 def build_engine() -> RoutingTTSEngine:
     """Edge for every voice; Azure and Google only when their credentials are
-    present. See ADR-0023 and ADR-0024.
+    present. See ADR-0023, ADR-0024 and ADR-0069.
 
     Edge is always constructed: it owns the default voices and is also where a
-    failed metered call degrades to.
+    failed metered call degrades to. With Azure configured, Azure backs Edge up.
     """
-    edge = EdgeTTSAdapter()
     metered: dict[str, TTSEnginePort] = {}
 
     if azure_adapter.is_configured():
         metered[ENGINE_AZURE] = azure_adapter.AzureTTSAdapter()
+        edge = EdgeTTSAdapter(max_attempts=EDGE_ATTEMPTS_WITH_AZURE_BACKUP)
     else:
+        edge = EdgeTTSAdapter()
         logger.warning(
             "%s/%s are not set — the Azure voices in the catalogue will fall back "
             "to the equivalent Edge voice.",
@@ -83,6 +89,17 @@ def build_engine() -> RoutingTTSEngine:
             )
 
     return RoutingTTSEngine(edge=edge, metered=metered)
+
+
+def line_concurrency() -> int:
+    """How many script lines are read at once, from TTS_LINE_CONCURRENCY.
+    Raises ValueError for a value outside 1..MAX_LINE_CONCURRENCY."""
+    value = int(os.environ.get(LINE_CONCURRENCY_ENV_VAR) or MAX_LINE_CONCURRENCY)
+    if not 1 <= value <= MAX_LINE_CONCURRENCY:
+        raise ValueError(
+            f"{LINE_CONCURRENCY_ENV_VAR} must be between 1 and {MAX_LINE_CONCURRENCY}, got {value}"
+        )
+    return value
 
 
 async def run() -> None:
@@ -111,7 +128,9 @@ async def run() -> None:
         # Dọn thư mục audio của project bị xoá.
         PurgeProjectArtifactsCommandHandler(purge_project_artifacts, pool, inbox, outbox),
         # Đọc từng câu của kịch bản ngoài saga render (ADR-0040).
-        SynthesizeLinesCommandHandler(SynthesizeLinesUseCase(engine), pool, inbox, outbox),
+        SynthesizeLinesCommandHandler(
+            SynthesizeLinesUseCase(engine, line_concurrency()), pool, inbox, outbox
+        ),
     )
     relay = OutboxRelay(pool, exchange, make_persistent_message, EVENTS_ROUTING_KEY)
     relay.start()

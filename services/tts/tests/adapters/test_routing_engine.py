@@ -239,3 +239,43 @@ def test_available_engines_reports_edge_plus_whatever_is_configured():
         ENGINE_EDGE,
         ENGINE_AZURE,
     }
+
+
+def test_a_line_edge_refuses_is_read_by_the_same_voice_on_azure(tmp_path):
+    azure = RecordingEngine(duration=4.0)
+    engine = make_engine(tmp_path, azure=azure, edge=RecordingEngine(fail=True))
+
+    duration = engine.synthesize("xin chao", "vi-VN-HoaiMyNeural", "/tmp/out.wav")
+
+    assert duration == 4.0
+    assert azure.calls[0][1] == "azure:vi-VN-HoaiMyNeural"
+    month = next(iter(json.loads((tmp_path / "usage.json").read_text()).values()))
+    assert month == {ENGINE_AZURE: len("xin chao")}
+
+
+def test_azure_is_not_called_while_edge_delivers(tmp_path):
+    azure = RecordingEngine()
+    engine = make_engine(tmp_path, azure=azure)
+
+    engine.synthesize("xin chao", "vi-VN-HoaiMyNeural", "/tmp/out.wav")
+
+    assert azure.calls == []
+
+
+def test_when_edge_and_azure_both_fail_the_error_names_both(tmp_path):
+    engine = make_engine(
+        tmp_path, azure=RecordingEngine(fail=True), edge=RecordingEngine(fail=True)
+    )
+
+    with pytest.raises(TTSEngineError, match="Edge: .*Azure: "):
+        engine.synthesize("xin chao", "vi-VN-HoaiMyNeural", "/tmp/out.wav")
+
+
+def test_a_failed_azure_voice_does_not_go_back_to_azure_after_edge_fails(tmp_path):
+    azure = RecordingEngine(fail=True)
+    engine = make_engine(tmp_path, azure=azure, edge=RecordingEngine(fail=True))
+
+    with pytest.raises(TTSEngineError):
+        engine.synthesize("hello", "azure:en-US-GuyNeural", "/tmp/out.wav")
+
+    assert len(azure.calls) == 1

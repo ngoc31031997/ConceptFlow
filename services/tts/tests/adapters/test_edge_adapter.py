@@ -112,6 +112,17 @@ def test_retries_are_bounded(tmp_path, fake_edge_tts):
     assert len(fake_edge_tts.instances) == edge_adapter.MAX_ATTEMPTS
 
 
+def test_fewer_attempts_can_be_asked_for_when_another_engine_can_take_over(tmp_path, fake_edge_tts):
+    fake_edge_tts.fail_first = 5
+
+    with pytest.raises(TTSEngineError):
+        EdgeTTSAdapter(max_attempts=2).synthesize(
+            "xin chao", "vi-VN-NamMinhNeural", str(tmp_path / "out.wav")
+        )
+
+    assert len(fake_edge_tts.instances) == 2
+
+
 def test_transcode_failure_becomes_a_domain_error(tmp_path, fake_edge_tts, monkeypatch):
     def failing_ffmpeg(*args, **kwargs):
         raise TTSEngineError("ffmpeg exited with code 1: boom")

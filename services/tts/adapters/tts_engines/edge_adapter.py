@@ -18,9 +18,9 @@ Three consequences the rest of the service depends on:
   reported upstream as 403/503s and stalls). The failures are transient —
   retrying recovered 5/5 where spacing calls 3s apart still only managed 2/5 —
   so synthesis retries with backoff, and each attempt is capped so a stall
-  cannot consume the budget the retries need. Without Piper behind it there is
-  no engine left to degrade to, which is why this is load-bearing rather than a
-  nicety.
+  cannot consume the budget the retries need. Without a configured backup
+  engine there is nothing left to degrade to, which is why this is load-bearing
+  rather than a nicety.
 """
 
 from __future__ import annotations
@@ -64,8 +64,15 @@ class EdgeTTSAdapter(TTSEnginePort):
     what decides whether that is recoverable — this adapter stays a plain
     engine implementation, mirroring GoogleTTSAdapter."""
 
-    def __init__(self, timeout_seconds: int = SYNTHESIS_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        timeout_seconds: int = SYNTHESIS_TIMEOUT_SECONDS,
+        max_attempts: int = MAX_ATTEMPTS,
+    ) -> None:
+        """max_attempts is lowered when another engine can take over a
+        refused line, so that it takes over sooner."""
         self._timeout_seconds = timeout_seconds
+        self._max_attempts = max_attempts
         self._executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="edge-tts")
 
     def synthesize(self, text: str, voice_id: str, output_path: str) -> float:
@@ -97,11 +104,10 @@ class EdgeTTSAdapter(TTSEnginePort):
             if os.path.exists(mp3_path):
                 os.remove(mp3_path)
 
-    @staticmethod
-    def _fetch_mp3(text: str, voice_id: str, mp3_path: str) -> None:
+    def _fetch_mp3(self, text: str, voice_id: str, mp3_path: str) -> None:
         import edge_tts
 
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        for attempt in range(1, self._max_attempts + 1):
             try:
                 edge_tts.Communicate(
                     text,
@@ -111,15 +117,15 @@ class EdgeTTSAdapter(TTSEnginePort):
                 ).save_sync(mp3_path)
                 return
             except Exception as exc:  # noqa: BLE001 — every refusal is retryable
-                if attempt == MAX_ATTEMPTS:
+                if attempt == self._max_attempts:
                     raise TTSEngineError(
-                        f"Edge TTS refused {MAX_ATTEMPTS} attempts for voice "
+                        f"Edge TTS refused {self._max_attempts} attempts for voice "
                         f"{voice_id}: {exc}"
                     ) from exc
                 logger.warning(
                     "Edge TTS attempt %d/%d failed for voice %s (%s); retrying.",
                     attempt,
-                    MAX_ATTEMPTS,
+                    self._max_attempts,
                     voice_id,
                     exc,
                 )

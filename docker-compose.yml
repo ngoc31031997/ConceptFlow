@@ -73,6 +73,8 @@ services:
       # catalogue fall back to the identical Edge voice.
       AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
       AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
+      # Script lines read at the same time (1-4).
+      TTS_LINE_CONCURRENCY: ${TTS_LINE_CONCURRENCY:-4}
     deploy:
       resources:
         limits:
