@@ -817,6 +817,20 @@ func (d *MotionSpecDesk) mergeBeat(rec MotionRecord, src domain.MotionSources, b
 	if len(byID) != len(idx) {
 		return rec, nil, fmt.Errorf("%w: đề xuất phải có đúng các shot của beat %s", domain.ErrInvalidEdit, beat)
 	}
+	rec, kept, err := mergeShots(rec, idx, byID)
+	if err != nil {
+		return rec, nil, err
+	}
+	rec.InputRefs.Beats = copyBeatRefs(rec.InputRefs.Beats)
+	rec.InputRefs.Beats[beat] = domain.MotionBeatRef{Hash: src.BeatHash(beat), WrittenAt: d.now().UTC()}
+	finish(&rec, src)
+	return rec, kept, nil
+}
+
+// mergeShots merges into a copy of the draft's shots the proposal of each shot
+// at idx, keeping the fields the Creator edited, and returns the kept fields by
+// shot id.
+func mergeShots(rec MotionRecord, idx []int, byID map[string]domain.MotionProposal) (MotionRecord, map[string][]string, error) {
 	creator := map[string]map[string]bool{}
 	for _, p := range rec.CreatorFields {
 		if i := strings.IndexByte(p, '.'); i > 0 {
@@ -842,9 +856,6 @@ func (d *MotionSpecDesk) mergeBeat(rec MotionRecord, src domain.MotionSources, b
 		kept[merged.ShotID] = k
 	}
 	rec.Doc.Shots, rec.NextActionSeq = shots, next
-	rec.InputRefs.Beats = copyBeatRefs(rec.InputRefs.Beats)
-	rec.InputRefs.Beats[beat] = domain.MotionBeatRef{Hash: src.BeatHash(beat), WrittenAt: d.now().UTC()}
-	finish(&rec, src)
 	return rec, kept, nil
 }
 

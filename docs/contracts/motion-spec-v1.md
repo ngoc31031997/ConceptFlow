@@ -161,6 +161,14 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 - Reply: `{"shots":[{shot_id, is_static, duration_seconds, start_state, actions:[{target_asset_id, type, description, start_time_seconds, end_time_seconds, easing, part, to_state}], end_state, narration_sync, transition_out, technical_risks}]}`. Khoá lạ ở bất kỳ cấp nào, có khoá `action_id` (kể cả rỗng), tập `shot_id` khác các shot của beat, sai hình dạng → `502`, không ghi. Vi phạm luật máy kiểm giữ lại và hiện ở máy kiểm.
 - Ghép: trường trong `creator_fields` giữ; action AI viết nhận `ACT-nnn` mới. Xem trước `{beat_id, shots, checks, creator_kept, revision}`. Áp dụng ghi các shot và hash beat; `revision` đã đổi sau xem trước → `409 shot_changed_since_preview`.
 
+## Lượt AI sửa một shot
+
+- Route `POST /shots/{shot}/fix` `{note}`, cùng vai `motion_spec_beat`, bước kênh `visual_motion`, chạy qua `/visual/ai-runs`; cờ đang chạy là beat của shot.
+- Ghi chú gửi vào prompt do server ghép: mã shot cần sửa, các lỗi máy kiểm (mức `error`) của shot, tài sản của shot trong storyboard, ghi chú của Creator nếu có.
+- Chỉ ghép shot được sửa; đề xuất của shot khác trong reply bị bỏ qua. Reply thiếu shot đó → `502`, không ghi. Trường trong `creator_fields` giữ. Hash của beat không đổi.
+- Xem trước và áp dụng như lượt theo beat, `shots[]` chỉ có shot được sửa.
+- `404` shot lạ; `409 shot_has_no_errors` khi shot không còn lỗi, và các mã `409` của lượt theo beat.
+
 ## Route nội bộ
 
 `GET /internal/v1/visual/{project_id}/motion-spec`: tài liệu chốt mới nhất; `?version={n}`. `404` khi chưa chốt. Bước sau (14 cũng ở visual-service) biết motion-spec đã đổi bằng cách so `input_refs` với bản chốt mới nhất; không có event.
@@ -172,6 +180,7 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 | `400` | — | thân hỏng; trường lạ; sai hình dạng; số phiên bản sai |
 | `404` | — | beat, shot hay phiên bản lạ; chưa chốt (route nội bộ, xuất file) |
 | `409` | `inputs_missing` | một input chưa chốt; thông báo nêu file và bước (ví dụ "asset-manifest.json chưa chốt ở bước 12") |
+| `409` | `shot_has_no_errors` | gọi AI sửa một shot không còn lỗi máy kiểm |
 | `409` | `inputs_outdated` | input có bản chốt mới hơn bản đang ghim (chặn chạy AI; chốt bị chặn qua `MS-INPUT-STALE`) |
 | `409` | `motion_locked` | sửa khi không có bản nháp mà đã có bản chốt |
 | `409` | `motion_no_draft` | chưa có bản nháp nào |

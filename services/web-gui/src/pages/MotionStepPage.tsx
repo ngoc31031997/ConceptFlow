@@ -112,6 +112,7 @@ export function MotionStepPage() {
   const [assets, setAssets] = useState<ManifestAsset[]>([]);
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<{
     shot: MotionShotView;
     next: NextShot | null;
@@ -134,6 +135,15 @@ export function MotionStepPage() {
       const next = new Set(prev);
       if (next.has(i)) next.delete(i);
       else next.add(i);
+      return next;
+    });
+  }, []);
+
+  const toggleFold = useCallback((id: string) => {
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
@@ -162,8 +172,11 @@ export function MotionStepPage() {
     };
   };
 
+  /** Scrolls to a shot, opening the block, the beat and the shot that hide it. */
   const reveal = (shotId: string) => {
     if (!section(1).expanded) toggle(1);
+    const beatId = state ? findShot(state, shotId)?.beat.beat_id : undefined;
+    setFolded((prev) => new Set([...prev].filter((id) => id !== shotId && id !== beatId)));
     window.setTimeout(() => revealElement(`ms-shot-${shotId}`), 0);
   };
 
@@ -259,6 +272,8 @@ export function MotionStepPage() {
                     projectId={projectId}
                     readOnly={readOnly}
                     onEdit={openEdit}
+                    folded={folded}
+                    onToggleFold={toggleFold}
                   />
                 </StoryboardSection>
                 <StoryboardSection

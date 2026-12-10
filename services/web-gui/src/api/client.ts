@@ -5328,6 +5328,16 @@ export function generateMotionBeat(projectId: string, beatId: string, note: stri
   return sendMotion(projectId, "POST", `/beats/${encodeURIComponent(beatId)}/generate`, { note }, call);
 }
 
+/** The path of the AI request that fixes one shot, which is also the key of its AI run. */
+export function motionShotFixPath(projectId: string, shotId: string): string {
+  return `${motionPath(projectId)}/shots/${encodeURIComponent(shotId)}/fix`;
+}
+
+/** Has the AI rewrite one shot so its failed checks pass; an AI run replays this request and previews it. */
+export function fixMotionShot(projectId: string, shotId: string, note: string, call?: AiCall): Promise<MotionState> {
+  return sendMotion(projectId, "POST", `/shots/${encodeURIComponent(shotId)}/fix`, { note }, call);
+}
+
 /** Keeps a beat written from older inputs as it is: the beat takes the current inputs' hash. */
 export function confirmMotionBeat(projectId: string, beatId: string): Promise<MotionState> {
   return sendMotion(projectId, "POST", `/beats/${encodeURIComponent(beatId)}/confirm`);
