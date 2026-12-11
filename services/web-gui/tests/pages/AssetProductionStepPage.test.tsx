@@ -224,7 +224,7 @@ describe("AssetProductionStepPage", () => {
       "chờ" + "Đúng ngôn ngữ hình",
     );
     expect(within(ready).getByTestId("ap-asset-AST-READY-001-complete")).toHaveTextContent(
-      "Hoàn tất…",
+      "Hoàn tất",
     );
 
     expect(screen.getByTestId("ap-asset-AST-DONE-001-status")).toHaveTextContent("hoàn tất");
@@ -280,7 +280,7 @@ describe("AssetProductionStepPage", () => {
     expect(screen.getByTestId("ap-asset-AST-READY-001")).toBeInTheDocument();
   });
 
-  it("marks an asset done at the version it saw, with a note", async () => {
+  it("marks an asset done in one click at the version it saw", async () => {
     const complete = vi
       .spyOn(apiClient, "completeProductionAsset")
       .mockImplementation(
@@ -298,12 +298,7 @@ describe("AssetProductionStepPage", () => {
       );
     renderPage();
     fireEvent.click(await screen.findByTestId("ap-asset-AST-READY-001-complete"));
-    const dialog = await screen.findByTestId("ap-complete-dialog");
-    expect(dialog).toHaveTextContent("Hoàn tất AST-READY-001?");
-    expect(dialog).toHaveTextContent("hình v2");
-    expect(within(dialog).queryByTestId("ap-complete-note")).toBeNull();
-    expect(complete).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByTestId("ap-complete-dialog-confirm"));
+    expect(screen.queryByTestId("ap-complete-dialog")).toBeNull();
     await waitFor(() => expect(complete).toHaveBeenCalledWith("p1", "AST-READY-001", 2, ""));
     await waitFor(() =>
       expect(screen.getByTestId("ap-asset-AST-READY-001-status")).toHaveTextContent("hoàn tất"),
@@ -311,17 +306,54 @@ describe("AssetProductionStepPage", () => {
     expect(screen.getByTestId("ap-chip-assets")).toHaveTextContent("2/2 hoàn tất");
   });
 
-  it("keeps the dialog open and shows the server's reason when an asset changed", async () => {
+  it("shows the server's reason on the tile when an asset changed", async () => {
     vi.spyOn(apiClient, "completeProductionAsset").mockRejectedValue(
       new apiClient.ApiError("Tài nguyên đã đổi phiên bản.", "asset_changed"),
     );
     renderPage();
     fireEvent.click(await screen.findByTestId("ap-asset-AST-READY-001-complete"));
-    const dialog = await screen.findByTestId("ap-complete-dialog");
-    fireEvent.click(within(dialog).getByTestId("ap-complete-dialog-confirm"));
-    expect(await within(dialog).findByTestId("ap-complete-dialog-error")).toHaveTextContent(
+    expect(await screen.findByTestId("ap-asset-AST-READY-001-complete-error")).toHaveTextContent(
       "Tài nguyên đã đổi phiên bản.",
     );
+  });
+
+  it("completes every ready asset with one button and skips done and broken ones", async () => {
+    const READY2 = asset("AST-READY-002", { version: 4 });
+    production = draftState({ assets: [READY, READY2, DONE, BROKEN] });
+    const complete = vi
+      .spyOn(apiClient, "completeProductionAsset")
+      .mockImplementation(async () => production);
+    renderPage();
+    const all = await screen.findByTestId("ap-complete-all");
+    expect(all).toHaveTextContent("Hoàn tất tất cả (2)");
+    fireEvent.click(all);
+    expect(await screen.findByTestId("ap-complete-all-result")).toHaveTextContent(
+      "Đã hoàn tất 2 tài nguyên.",
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete).toHaveBeenNthCalledWith(1, "p1", "AST-READY-001", 2, "");
+    expect(complete).toHaveBeenNthCalledWith(2, "p1", "AST-READY-002", 4, "");
+  });
+
+  it("stops completing all at the first refusal and says how far it got", async () => {
+    const READY2 = asset("AST-READY-002");
+    production = draftState({ assets: [READY, READY2, DONE] });
+    const complete = vi
+      .spyOn(apiClient, "completeProductionAsset")
+      .mockResolvedValueOnce(production)
+      .mockRejectedValueOnce(new apiClient.ApiError("Tài nguyên đã đổi phiên bản.", "asset_changed"));
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ap-complete-all"));
+    expect(await screen.findByTestId("ap-complete-all-result")).toHaveTextContent(
+      "Đã hoàn tất 1/2; dừng ở AST-READY-002: Tài nguyên đã đổi phiên bản.",
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables complete-all when no asset is ready", async () => {
+    production = draftState({ assets: [DONE, BROKEN] });
+    renderPage();
+    expect(await screen.findByTestId("ap-complete-all")).toBeDisabled();
   });
 
   it("takes a done mark back after a confirmation", async () => {
