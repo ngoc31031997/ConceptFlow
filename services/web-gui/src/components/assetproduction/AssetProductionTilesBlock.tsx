@@ -39,7 +39,7 @@ export interface AssetProductionTilesBlockProps {
 
 /** What the open dialog is about: one asset and one of the four tasks. */
 interface Task {
-  kind: "view" | "complete" | "fix" | "uncomplete";
+  kind: "view" | "fix" | "uncomplete";
   assetId: string;
 }
 
@@ -81,7 +81,7 @@ function Preview({ asset, className }: { asset: AssetProductionAsset; className?
 /**
  * Block 2 of step 15: one tile per asset of the manifest, with its current preview, status,
  * the three check boxes and the machine's errors. The Creator opens each ("Xem"), marks it done
- * ("Hoàn tất…") or sends it back to the step that fixes it. This step draws nothing.
+ * ("Hoàn tất") or sends it back to the step that fixes it. This step draws nothing.
  */
 export function AssetProductionTilesBlock({
   production,
@@ -97,6 +97,64 @@ export function AssetProductionTilesBlock({
   const open = task ? state.assets.find((a) => a.asset_id === task.assetId) : undefined;
   const draft = state.status === "draft";
   const recheckError = production.errorFor("recheck");
+  const [completing, setCompleting] = useState<ReadonlySet<string>>(() => new Set());
+  const [completeErrors, setCompleteErrors] = useState<Readonly<Record<string, string>>>({});
+
+  const ready = draft && !readOnly
+    ? state.assets.filter((a) => a.status !== "completed" && !assetHasErrors(a))
+    : [];
+  const [completingAll, setCompletingAll] = useState(false);
+  const [completeAllResult, setCompleteAllResult] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  /**
+   * "Hoàn tất tất cả": marks every asset that is not done and has no check error, one after the
+   * other through the single-asset call; it stops at the first refusal and says how far it got.
+   */
+  const completeAll = async () => {
+    const todo = ready;
+    setCompletingAll(true);
+    setCompleteAllResult(null);
+    let done = 0;
+    try {
+      for (const a of todo) {
+        await production.complete(a.asset_id, a.version, "");
+        done += 1;
+      }
+      setCompleteAllResult({ ok: true, text: `Đã hoàn tất ${done} tài nguyên.` });
+    } catch (err) {
+      const failed = todo[done];
+      setCompleteAllResult({
+        ok: false,
+        text: `Đã hoàn tất ${done}/${todo.length}; dừng ở ${failed.asset_id}: ${visualErrorText(err)}`,
+      });
+    } finally {
+      setCompletingAll(false);
+    }
+  };
+
+  /** "Hoàn tất": marks the asset done at the version on screen, with no confirm step. */
+  const completeAsset = async (asset: AssetProductionAsset) => {
+    const id = asset.asset_id;
+    setCompleting((c) => new Set(c).add(id));
+    setCompleteErrors((e) => {
+      const rest = { ...e };
+      delete rest[id];
+      return rest;
+    });
+    try {
+      await production.complete(id, asset.version, "");
+    } catch (err) {
+      setCompleteErrors((e) => ({ ...e, [id]: visualErrorText(err) }));
+    } finally {
+      setCompleting((c) => {
+        const next = new Set(c);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
 
   return (
     <>
@@ -117,6 +175,17 @@ export function AssetProductionTilesBlock({
           </Select>
         </label>
         <span className={styles.grow} />
+        {draft && (
+          <Button
+            variant="primary"
+            disabled={readOnly || ready.length === 0}
+            loading={completingAll}
+            onClick={() => void completeAll()}
+            data-testid="ap-complete-all"
+          >
+            {completingAll ? "Đang hoàn tất…" : `Hoàn tất tất cả (${ready.length})`}
+          </Button>
+        )}
         <Button
           variant="primary"
           disabled={production.isPending("recheck") || state.status === "empty"}
@@ -126,6 +195,15 @@ export function AssetProductionTilesBlock({
           {production.isPending("recheck") ? "Đang đọc code…" : "Kiểm lại code"}
         </Button>
       </div>
+      {completeAllResult && (
+        <p
+          className={completeAllResult.ok ? researchStyles.hint : researchStyles.error}
+          role={completeAllResult.ok ? "status" : "alert"}
+          data-testid="ap-complete-all-result"
+        >
+          {completeAllResult.text}
+        </p>
+      )}
       {recheckError && (
         <p className={researchStyles.error} role="alert" data-testid="ap-recheck-error">
           {recheckError}
@@ -227,14 +305,24 @@ export function AssetProductionTilesBlock({
                   {draft && a.status !== "completed" && !assetHasErrors(a) && (
                     <Button
                       variant="primary"
-                      disabled={readOnly}
-                      onClick={() => setTask({ kind: "complete", assetId: a.asset_id })}
+                      disabled={readOnly || completingAll}
+                      loading={completing.has(a.asset_id)}
+                      onClick={() => void completeAsset(a)}
                       data-testid={`ap-asset-${a.asset_id}-complete`}
                     >
-                      Hoàn tất…
+                      {completing.has(a.asset_id) ? "Đang lưu…" : "Hoàn tất"}
                     </Button>
                   )}
                 </div>
+                {completeErrors[a.asset_id] && (
+                  <p
+                    className={researchStyles.error}
+                    role="alert"
+                    data-testid={`ap-asset-${a.asset_id}-complete-error`}
+                  >
+                    {completeErrors[a.asset_id]}
+                  </p>
+                )}
               </div>
             );
           })}
@@ -251,9 +339,6 @@ export function AssetProductionTilesBlock({
           asset={open}
           onClose={() => setTask(null)}
         />
-      )}
-      {task && open && task.kind === "complete" && (
-        <CompleteDialog production={production} asset={open} onClose={() => setTask(null)} />
       )}
       {task && open && task.kind === "uncomplete" && (
         <UncompleteDialog production={production} asset={open} onClose={() => setTask(null)} />
@@ -356,34 +441,6 @@ function ViewDialog({ projectId, asset, onClose }: DialogBase & { projectId: str
         </CopyBox>
       )}
     </Dialog>
-  );
-}
-
-/** "Hoàn tất…": one-click confirm that the Creator saw this drawing at this code version and accepts it. */
-function CompleteDialog({
-  production,
-  asset,
-  onClose,
-}: DialogBase & { production: AssetProductionControls }) {
-  return (
-    <FormDialog
-      open
-      onClose={onClose}
-      title={`Hoàn tất ${asset.asset_id}?`}
-      confirmLabel="Hoàn tất"
-      onConfirm={() => production.complete(asset.asset_id, asset.version, "")}
-      hasInput={false}
-      size="sm"
-      testId="ap-complete-dialog"
-    >
-      <p>
-        Anh đã xem hình v{asset.version} và thấy đúng ngôn ngữ hình. Máy kiểm của tài nguyên:
-        không lỗi.
-      </p>
-      <p className={researchStyles.hint}>
-        Tài nguyên đổi phiên bản (vẽ lại ở bước 11) thì tự về “chưa xem”.
-      </p>
-    </FormDialog>
   );
 }
 
