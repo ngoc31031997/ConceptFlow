@@ -11,7 +11,12 @@ import type { Project } from "../../src/types";
 
 function Where() {
   const l = useLocation();
-  return <span data-testid="where">{l.pathname}</span>;
+  return (
+    <span data-testid="where">
+      {l.pathname}
+      {l.search}
+    </span>
+  );
 }
 
 const INPUTS: AnimaticInputView[] = [
@@ -391,9 +396,17 @@ describe("AnimaticStepPage", () => {
     expect(screen.getByTestId("an-strip-SH-004").style.flex).toMatch(/^8 1 0/);
     expect(screen.getByTestId("an-strip-SH-002").style.flex).toMatch(/^7 1 0/);
 
+    expect(screen.getByTestId("an-strip-SH-002")).toHaveAccessibleName(
+      "SH-002 · 5 s–12 s · có vấn đề đang mở",
+    );
+    expect(screen.getByTestId("an-strip-now")).toHaveTextContent("Đang xem SH-001 · 0 s–5 s");
+
     fireEvent.click(screen.getByTestId("an-strip-SH-002"));
     expect(video.currentTime).toBe(5);
     expect(screen.getByTestId("an-strip-SH-002")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("an-strip-now")).toHaveTextContent(
+      "Đang xem SH-002 · 5 s–12 s · có vấn đề đang mở",
+    );
 
     // Every input is fine, so the Input block starts folded.
     expect(screen.getByTestId("an-section-inputs-toggle")).toHaveTextContent("Mở");
@@ -824,6 +837,30 @@ const DURATION: apiClient.AnimaticCheck = {
   text: "Animatic 26 s, mục tiêu 25 s (lệch 4 %).",
 };
 
+const NO_DECISION: apiClient.AnimaticCheck = {
+  code: "AR-DECISION",
+  level: "error",
+  issue_id: "",
+  shot_id: "",
+  text: "Chọn “Duyệt tiền kỳ” hoặc “Cần sửa” trước khi chốt.",
+};
+
+const VOICE_OVERLAP: apiClient.AnimaticCheck = {
+  code: "AR-VOICE-OVERLAP",
+  level: "warning",
+  issue_id: "",
+  shot_id: "SH-003",
+  text: "SH-003 · b1.3 bắt đầu 12 s, b1.2 còn đọc tới 12,4 s.",
+};
+
+const STALE: apiClient.AnimaticCheck = {
+  code: "AR-STALE",
+  level: "error",
+  issue_id: "",
+  shot_id: "",
+  text: "Animatic đã cũ so với input đang dùng.",
+};
+
 function lockedState(decision: apiClient.AnimaticDecision): AnimaticState {
   return draftState({
     status: "locked",
@@ -861,6 +898,53 @@ describe("AnimaticStepPage checks and lock", () => {
     );
     expect(rows.getByTestId("an-check-1")).toHaveTextContent("Cảnh báo");
     expect(rows.getByTestId("an-check-1")).toHaveTextContent("AR-DURATION");
+  });
+
+  it("sets the decision from the missing-decision error itself", async () => {
+    animatic = draftState({ checks: [NO_DECISION], error_count: 1 });
+    const decide = vi
+      .spyOn(apiClient, "setAnimaticDecision")
+      .mockImplementation(
+        async (_id, decision) => (animatic = draftState({ document: review({ decision }) })),
+      );
+    renderPage();
+    const row = within(await screen.findByTestId("an-check-0"));
+    expect(row.getByTestId("an-check-0-action-0")).toHaveTextContent("Duyệt tiền kỳ");
+    fireEvent.click(row.getByTestId("an-check-0-action-1"));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith("p1", "revise"));
+    expect(await screen.findByTestId("an-checks-clear")).toBeInTheDocument();
+    expect(screen.getByTestId("an-decision-revise")).toBeChecked();
+  });
+
+  it("plays a voice warning's shot and opens it in step 13", async () => {
+    animatic = draftState({ checks: [VOICE_OVERLAP], warning_count: 1 });
+    renderPage();
+    const video = (await screen.findByTestId("an-video")) as HTMLVideoElement;
+    const row = within(screen.getByTestId("an-check-0"));
+    fireEvent.click(row.getByText("Xem SH-003"));
+    await waitFor(() => expect(video.currentTime).toBe(12));
+    expect(screen.getByTestId("an-strip-SH-003")).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(row.getByText("Sửa ở bước 13"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/motion?shot=SH-003");
+  });
+
+  it("builds the animatic again from a stale-animatic error", async () => {
+    animatic = draftState({ checks: [STALE], error_count: 1 });
+    const build = vi.spyOn(apiClient, "buildAnimatic").mockResolvedValue(draftState());
+    renderPage();
+    const row = within(await screen.findByTestId("an-check-0"));
+    fireEvent.click(row.getByText("Dựng animatic"));
+    await waitFor(() => expect(build).toHaveBeenCalledWith("p1"));
+  });
+
+  it("points an open-major error at its issue and offers “Cần sửa”", async () => {
+    animatic = draftState({ checks: [OPEN_MAJOR], error_count: 1 });
+    renderPage();
+    const row = within(await screen.findByTestId("an-check-0"));
+    expect(row.getByText("Xem ANI-001")).toBeEnabled();
+    expect(row.getByText("Cần sửa")).toBeEnabled();
+    expect(screen.getByTestId("an-issue-ANI-001")).toHaveAttribute("id", "an-issue-row-ANI-001");
   });
 
   it("folds the checks block when nothing is found", async () => {

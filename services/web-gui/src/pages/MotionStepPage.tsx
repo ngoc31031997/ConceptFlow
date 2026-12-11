@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getAssetManifest,
   type ManifestAsset,
@@ -24,6 +24,7 @@ import { visualErrorText } from "../hooks/useVisualConcept";
 import { useMotionSpec } from "../hooks/useMotionSpec";
 import { revealElement } from "../utils/revealElement";
 import {
+  MOTION_SHOT_PARAM,
   VIEW_MOTION,
   assetDesignRoute,
   comingRoute,
@@ -148,6 +149,48 @@ export function MotionStepPage() {
     });
   }, []);
 
+  /**
+   * Scrolls to a shot, opening the beats block, the beat and the shot that hide it. The block's
+   * open state is worked out from `s` so the call does not depend on this render's sections.
+   */
+  const revealShot = useCallback((s: MotionState, shotId: string) => {
+    const beatsOpen = sectionStates(s)[1] !== "done";
+    setToggled((prev) => {
+      if (prev.has(1) ? !beatsOpen : beatsOpen) return prev;
+      const next = new Set(prev);
+      if (next.has(1)) next.delete(1);
+      else next.add(1);
+      return next;
+    });
+    const beatId = findShot(s, shotId)?.beat.beat_id;
+    setFolded((prev) => new Set([...prev].filter((id) => id !== shotId && id !== beatId)));
+    window.setTimeout(() => revealElement(`ms-shot-${shotId}`), 0);
+  }, []);
+
+  // Step 14 links here with `?shot=<shot id>` so the Creator lands on the shot to fix. The
+  // parameter is consumed once the motion-spec has loaded.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlShot = searchParams.get(MOTION_SHOT_PARAM);
+  const [missingShot, setMissingShot] = useState<string | null>(null);
+  useEffect(() => {
+    const loaded = motion.state;
+    if (!urlShot || !loaded) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(MOTION_SHOT_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    if (findShot(loaded, urlShot)) {
+      setMissingShot(null);
+      revealShot(loaded, urlShot);
+    } else {
+      setMissingShot(urlShot);
+    }
+  }, [urlShot, motion.state, setSearchParams, revealShot]);
+
   if (!projectId) return <Navigate to="/" replace />;
 
   const state = motion.state;
@@ -172,12 +215,8 @@ export function MotionStepPage() {
     };
   };
 
-  /** Scrolls to a shot, opening the block, the beat and the shot that hide it. */
   const reveal = (shotId: string) => {
-    if (!section(1).expanded) toggle(1);
-    const beatId = state ? findShot(state, shotId)?.beat.beat_id : undefined;
-    setFolded((prev) => new Set([...prev].filter((id) => id !== shotId && id !== beatId)));
-    window.setTimeout(() => revealElement(`ms-shot-${shotId}`), 0);
+    if (state) revealShot(state, shotId);
   };
 
   return (
@@ -210,6 +249,11 @@ export function MotionStepPage() {
         {!state && !motion.loadError && (
           <p className={researchStyles.hint} role="status">
             Đang tải…
+          </p>
+        )}
+        {missingShot && (
+          <p className={researchStyles.hint} role="status" data-testid="ms-missing-shot">
+            Không thấy {missingShot} trong motion-spec đang mở.
           </p>
         )}
         {state && (

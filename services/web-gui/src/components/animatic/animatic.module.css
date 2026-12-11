@@ -2,15 +2,7 @@
 
 .player {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 760px) {
-  .player {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  gap: 12px;
 }
 
 .watch {
@@ -22,7 +14,7 @@
 .video {
   display: block;
   width: 100%;
-  max-height: 480px;
+  max-height: 72vh;
   border: var(--border-w) solid var(--border-color);
   border-radius: var(--radius);
   background: #000;
@@ -30,28 +22,42 @@
 
 .strip {
   display: flex;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  height: 22px;
 }
 
 .shot {
-  min-width: 0;
+  container-type: inline-size;
+  min-width: 3px;
   overflow: hidden;
-  padding: 4px 2px;
-  border: 1.5px solid var(--border-color);
-  border-radius: 3px;
-  background: var(--card);
+  padding: 0;
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1;
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  background: var(--card);
   cursor: pointer;
 }
 
 .shot:hover,
 .shot:focus-visible {
   box-shadow: var(--shadow-sm);
+  transform: scaleY(1.2);
+}
+
+/* The number is shown whole or not at all: a cell too narrow for it stays a bare bar. */
+.shotLabel {
+  display: block;
+  white-space: nowrap;
+}
+
+@container (max-width: 20px) {
+  .shotLabel {
+    display: none;
+  }
 }
 
 .shotIssue {
@@ -65,25 +71,46 @@
 .shotCurrent {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-  font-weight: 700;
+  transform: scaleY(1.2);
+}
+
+.stripInfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
 }
 
 .kv {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
   margin: 0;
   font-size: 13px;
+}
+
+.kv > div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
 }
 
 .kv dt {
   font-weight: 600;
   color: var(--ink-soft);
+  white-space: nowrap;
 }
 
 .kv dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* The summary may run long, so it takes a line of its own. */
+.kvWide {
+  flex-basis: 100%;
 }
 
 /* Block 3: the summary box, the issue form, and the AI review's proposals. */

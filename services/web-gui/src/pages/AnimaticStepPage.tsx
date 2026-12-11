@@ -6,13 +6,14 @@ import { AnimaticChecksBlock } from "../components/animatic/AnimaticChecksBlock"
 import { AnimaticInputsBlock } from "../components/animatic/AnimaticInputsBlock";
 import { AnimaticIssuesBlock } from "../components/animatic/AnimaticIssuesBlock";
 import { AnimaticLockBlock } from "../components/animatic/AnimaticLockBlock";
-import { AnimaticPlayerBlock } from "../components/animatic/AnimaticPlayerBlock";
+import { AnimaticPlayerBlock, type SeekRequest } from "../components/animatic/AnimaticPlayerBlock";
 import {
   buildInProgress,
   documentInputs,
   fileName,
   inputsFine,
   inputsMissing,
+  issueRowId,
   openIssueCount,
   sectionStates,
   voiceBox,
@@ -40,6 +41,7 @@ import {
   storyboardRoute,
   visualConceptRoute,
 } from "../utils/flow";
+import { revealElement } from "../utils/revealElement";
 
 const SUBTITLE =
   "Ghép khung shot với giọng đọc theo motion-spec, xem cả mạch, ghi vấn đề và quyết định duyệt tiền kỳ.";
@@ -161,6 +163,7 @@ export function AnimaticStepPage() {
   const projectId = params.id ?? draft.projectId;
   const animatic = useAnimaticReview(projectId);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  const [seekTo, setSeekTo] = useState<SeekRequest | null>(null);
 
   const toggle = useCallback((i: number) => {
     setToggled((prev) => {
@@ -188,6 +191,17 @@ export function AnimaticStepPage() {
       expanded: toggled.has(i) ? !open : open,
       onToggle: () => toggle(i),
     };
+  };
+
+  /** Opens a block when it is folded; leaves it alone when it is already open. */
+  const openSection = (i: number) => {
+    if (!section(i).expanded) toggle(i);
+  };
+
+  /** Plays the animatic from a shot, opening the Animatic block first. */
+  const seekShot = (shotId: string) => {
+    openSection(1);
+    setSeekTo((prev) => ({ shotId, n: (prev?.n ?? 0) + 1 }));
   };
 
   return (
@@ -257,6 +271,7 @@ export function AnimaticStepPage() {
                 state={state}
                 projectId={projectId}
                 readOnly={readOnly}
+                seekTo={seekTo}
               />
             </StoryboardSection>
             <AiRunsProvider projectId={projectId} step="visual_animatic" service="visual">
@@ -286,7 +301,21 @@ export function AnimaticStepPage() {
               chip={checksChip(state)}
               testId="an-section-checks"
             >
-              <AnimaticChecksBlock state={state} />
+              <AnimaticChecksBlock
+                animatic={animatic}
+                state={state}
+                readOnly={readOnly}
+                onSeek={seekShot}
+                onOpenMotion={(shotId) => navigate(motionRoute(projectId, shotId || undefined))}
+                onShowInputs={() => {
+                  openSection(0);
+                  revealElement("an-section-inputs");
+                }}
+                onShowIssue={(issueId) => {
+                  openSection(2);
+                  revealElement(issueRowId(issueId), "center");
+                }}
+              />
             </StoryboardSection>
             <StoryboardSection
               {...section(4)}

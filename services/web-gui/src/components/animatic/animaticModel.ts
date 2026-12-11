@@ -1,5 +1,7 @@
 import type {
   AnimaticCategory,
+  AnimaticCheck,
+  AnimaticDecision,
   AnimaticInputView,
   AnimaticReview,
   AnimaticReviewPreview,
@@ -75,6 +77,65 @@ export const DECISION_CHECK_CODES: ReadonlySet<string> = new Set([
   "AR-OPEN-MAJOR",
   "AR-REVISE-EMPTY",
 ]);
+
+/**
+ * What a finding of the checks offers to fix it, from its own row:
+ * - `decide`: set the pre-production decision;
+ * - `seek`: play the animatic from the shot;
+ * - `motion`: open step 13 at the shot (or at the top when `shotId` is "");
+ * - `build`: build the animatic again;
+ * - `inputs`: show the Inputs block, where a newer input is pinned behind its impact;
+ * - `issue`: show the issue in the Issues block, where it is edited.
+ */
+export type CheckAction =
+  | { kind: "decide"; decision: AnimaticDecision }
+  | { kind: "seek"; shotId: string }
+  | { kind: "motion"; shotId: string }
+  | { kind: "build" }
+  | { kind: "inputs" }
+  | { kind: "issue"; issueId: string };
+
+/** The actions a finding of the checks offers, by its code; none for a code the screen does not know. */
+export function checkActions(check: AnimaticCheck): CheckAction[] {
+  switch (check.code) {
+    case "AR-DECISION":
+      return [
+        { kind: "decide", decision: "approve" },
+        { kind: "decide", decision: "revise" },
+      ];
+    case "AR-OPEN-MAJOR":
+      return [
+        { kind: "issue", issueId: check.issue_id },
+        { kind: "decide", decision: "revise" },
+      ];
+    case "AR-REVISE-EMPTY":
+      return [{ kind: "decide", decision: "approve" }];
+    case "AR-SHOT-REF":
+      return [{ kind: "issue", issueId: check.issue_id }];
+    case "AR-VOICE-OVERLAP":
+    case "AR-VOICE-OVERRUN":
+      return check.shot_id
+        ? [
+            { kind: "seek", shotId: check.shot_id },
+            { kind: "motion", shotId: check.shot_id },
+          ]
+        : [{ kind: "motion", shotId: "" }];
+    case "AR-DURATION":
+      return [{ kind: "motion", shotId: "" }];
+    case "AR-NO-ANIMATIC":
+    case "AR-STALE":
+      return [{ kind: "build" }];
+    case "AR-INPUT-STALE":
+      return [{ kind: "inputs" }];
+    default:
+      return [];
+  }
+}
+
+/** The element id of an issue's row in the Issues block, which a check scrolls to. */
+export function issueRowId(issueId: string): string {
+  return `an-issue-row-${issueId}`;
+}
 
 /** How the screen names each kind of animatic issue. */
 export const CATEGORY_LABELS: Record<AnimaticCategory, string> = {

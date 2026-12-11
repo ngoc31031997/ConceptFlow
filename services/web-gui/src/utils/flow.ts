@@ -348,10 +348,15 @@ export const VIEW_ASSET_DESIGN = 12;
 /** The number, in the 21-step flow, of the motion design step. */
 export const VIEW_MOTION = 13;
 
-/** The screen of the motion design step. */
-export function motionRoute(projectId: string): string {
-  return `/projects/${projectId}/motion`;
+/** The screen of the motion design step; with `shotId` it opens and scrolls to that shot. */
+export function motionRoute(projectId: string, shotId?: string): string {
+  const base = `/projects/${projectId}/motion`;
+  if (!shotId) return base;
+  return `${base}?${new URLSearchParams({ [MOTION_SHOT_PARAM]: shotId }).toString()}`;
 }
+
+/** The query parameter that makes the motion screen open and scroll to one shot. */
+export const MOTION_SHOT_PARAM = "shot";
 
 /** The number, in the 21-step flow, of the animatic and pre-production review step. */
 export const VIEW_ANIMATIC = 14;

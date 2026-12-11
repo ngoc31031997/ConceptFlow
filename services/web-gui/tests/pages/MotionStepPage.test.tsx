@@ -24,7 +24,12 @@ vi.mock("../../src/hooks/useAiQueue", () => ({
 
 function Where() {
   const l = useLocation();
-  return <span data-testid="where">{l.pathname}</span>;
+  return (
+    <span data-testid="where">
+      {l.pathname}
+      {l.search}
+    </span>
+  );
 }
 
 function shot(
@@ -240,14 +245,22 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function renderPage() {
+function renderPage(entry = "/projects/p1/motion") {
   return render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={["/projects/p1/motion"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <ProjectDraftProvider>
           <ProjectFlowProvider>
             <Routes>
-              <Route path="/projects/:id/motion" element={<MotionStepPage />} />
+              <Route
+                path="/projects/:id/motion"
+                element={
+                  <>
+                    <MotionStepPage />
+                    <Where />
+                  </>
+                }
+              />
               <Route path="*" element={<Where />} />
             </Routes>
           </ProjectFlowProvider>
@@ -421,7 +434,7 @@ describe("MotionStepPage", () => {
     expect(await screen.findByTestId("ms-queue-progress")).toHaveTextContent("Đang chạy · 1/1");
   });
 
-  it("offers \"AI sửa\" only on a shot with an error and starts the shot's fix in one click", async () => {
+  it('offers "AI sửa" only on a shot with an error and starts the shot\'s fix in one click', async () => {
     const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue({
       id: "run-fix",
       project_id: "p1",
@@ -516,5 +529,30 @@ describe("MotionStepPage", () => {
     expect(screen.getByTestId("ms-unlock")).toBeEnabled();
     fireEvent.click(screen.getByTestId("ms-next"));
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/coming/14");
+  });
+
+  it("opens the folded beats block, the beat and the shot a link from step 14 points to", async () => {
+    const applied = draftState().beats.map((b) => ({ ...b, state: "applied" as const }));
+    motion = draftState({
+      status: "locked",
+      locked_version: 1,
+      locked_at: "2026-12-05T07:20:00Z",
+      beats: applied,
+      checks: [],
+      error_count: 0,
+      warning_count: 0,
+    });
+    renderPage("/projects/p1/motion?shot=SH-002");
+    expect(await screen.findByTestId("ms-shot-SH-002")).toBeInTheDocument();
+    expect(screen.getByTestId("ms-section-beats-toggle")).toHaveTextContent("Thu gọn");
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]).not.toHaveTextContent("shot="));
+    expect(screen.queryByTestId("ms-missing-shot")).not.toBeInTheDocument();
+  });
+
+  it("says so when the shot a link points to is not in the motion-spec", async () => {
+    renderPage("/projects/p1/motion?shot=SH-099");
+    expect(await screen.findByTestId("ms-missing-shot")).toHaveTextContent(
+      "Không thấy SH-099 trong motion-spec",
+    );
   });
 });

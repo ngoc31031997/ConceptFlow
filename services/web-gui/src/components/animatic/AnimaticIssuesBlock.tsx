@@ -27,6 +27,7 @@ import {
   SEVERITY_LABELS,
   defaultSelection,
   filteredReviewReply,
+  issueRowId,
   reviewBlocker,
   type ReviewSelection,
 } from "./animaticModel";
@@ -298,7 +299,7 @@ function IssueRow({ issue, canEdit, deleteError, onEdit, onDelete, onOpenStep }:
   const open = issue.status === "open";
   const testId = `an-issue-${issue.issue_id}`;
   return (
-    <tr data-testid={testId}>
+    <tr id={issueRowId(issue.issue_id)} data-testid={testId}>
       <td className={storyboardStyles.mono}>{issue.issue_id}</td>
       <td>
         <span

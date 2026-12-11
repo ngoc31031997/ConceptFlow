@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   animaticFileUrl,
   type AnimaticInfo,
@@ -20,6 +20,17 @@ export interface AnimaticPlayerBlockProps {
   state: AnimaticState;
   projectId: string;
   readOnly: boolean;
+  /**
+   * A request to play the animatic from a shot; `n` grows with each request so asking for the
+   * same shot twice seeks twice. null until something asks.
+   */
+  seekTo: SeekRequest | null;
+}
+
+/** A request, from outside the player, to play the animatic from one shot. */
+export interface SeekRequest {
+  shotId: string;
+  n: number;
 }
 
 const MARK_CLASS: Record<ShotMark, string> = {
@@ -32,14 +43,16 @@ const MARK_CLASS: Record<ShotMark, string> = {
  * Block 2 of step 14: the run bar (the temporary narration voice and how many lines it has read,
  * reading the missing lines, "Tạo lại giọng đọc" behind a confirmation, "Dựng animatic"), where
  * the voice and the newest build stand, and the animatic
- * the draft uses: the player, a strip of its shots sized by duration (a shot with an open issue
- * in red; a click seeks the player to it) and the build's details.
+ * the draft uses: the player, a timeline of its shots sized by duration (a shot with an open
+ * issue in red; a click seeks the player to it; the shot under the playhead is named below it)
+ * and the build's details.
  */
 export function AnimaticPlayerBlock({
   animatic,
   state,
   projectId,
   readOnly,
+  seekTo,
 }: AnimaticPlayerBlockProps) {
   const [confirmVoice, setConfirmVoice] = useState(false);
   const voice = voiceBox(state);
@@ -145,7 +158,12 @@ export function AnimaticPlayerBlock({
         </p>
       )}
       {built ? (
-        <AnimaticPlayer projectId={projectId} built={built} marks={shotMarks(state.document)} />
+        <AnimaticPlayer
+          projectId={projectId}
+          built={built}
+          marks={shotMarks(state.document)}
+          seekTo={seekTo}
+        />
       ) : (
         <p className={researchStyles.hint} data-testid="an-no-animatic">
           Chưa có animatic. Bấm “Dựng animatic” khi giọng đọc đã đủ câu.
@@ -213,10 +231,26 @@ interface AnimaticPlayerProps {
   projectId: string;
   built: AnimaticInfo;
   marks: Map<string, ShotMark>;
+  seekTo: SeekRequest | null;
 }
 
-/** The animatic video, its shot strip under it, and the build's details beside it. */
-function AnimaticPlayer({ projectId, built, marks }: AnimaticPlayerProps) {
+/**
+ * The short name a timeline cell shows: what follows the last "-" of the shot id ("SH-007" shows
+ * "007"), so it fits a narrow cell; the whole id stays in the cell's tooltip and accessible name.
+ */
+function shotNumber(shotId: string): string {
+  return shotId.slice(shotId.lastIndexOf("-") + 1) || shotId;
+}
+
+/** What the timeline says about a shot's mark, after its id and times. */
+const MARK_NOTE: Record<ShotMark, string> = {
+  issue: " · có vấn đề đang mở",
+  resolved: " · vấn đề đã xử lý",
+  none: "",
+};
+
+/** The build's details on one line, then the animatic video across the block and its shot strip. */
+function AnimaticPlayer({ projectId, built, marks, seekTo }: AnimaticPlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
   const shots = built.shots ?? [];
@@ -227,8 +261,44 @@ function AnimaticPlayer({ projectId, built, marks }: AnimaticPlayerProps) {
     setTime(start);
   }
 
+  // A finding of the checks asks to see a shot: seek to it and bring the video into view.
+  const seekShot = seekTo?.shotId;
+  const seekN = seekTo?.n;
+  useEffect(() => {
+    if (seekShot === undefined) return;
+    const shot = (built.shots ?? []).find((s) => s.shot_id === seekShot);
+    if (!shot) return;
+    if (video.current) {
+      video.current.currentTime = shot.start_seconds;
+      video.current.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+    setTime(shot.start_seconds);
+  }, [seekShot, seekN, built.shots]);
+
   return (
     <div className={styles.player} data-testid="an-player">
+      <dl className={styles.kv} data-testid="an-info">
+        <div>
+          <dt>Thời lượng</dt>
+          <dd data-testid="an-info-duration">
+            {sec(built.duration_seconds)} · mục tiêu {sec(built.target_duration_seconds)}
+          </dd>
+        </div>
+        <div>
+          <dt>Đường dẫn</dt>
+          <dd className={storyboardStyles.mono}>{built.animatic_path}</dd>
+        </div>
+        <div>
+          <dt>Dựng lúc</dt>
+          <dd>
+            {new Date(built.built_at).toLocaleString("vi-VN")} · bản #{built.build_no}
+          </dd>
+        </div>
+        <div className={styles.kvWide}>
+          <dt>Tóm tắt</dt>
+          <dd data-testid="an-info-summary">{built.summary || "Chưa có tóm tắt."}</dd>
+        </div>
+      </dl>
       <div className={styles.watch}>
         {/*
           No <track>: the animatic is a rough cut for pacing whose frames carry the shot id and
@@ -250,49 +320,52 @@ function AnimaticPlayer({ projectId, built, marks }: AnimaticPlayerProps) {
             <div
               className={styles.strip}
               role="group"
-              aria-label="Shot của animatic"
+              aria-label="Dòng thời gian shot của animatic"
               data-testid="an-strip"
             >
               {shots.map((s) => {
                 const mark = marks.get(s.shot_id) ?? "none";
                 const here = current?.shot_id === s.shot_id;
+                const label = `${s.shot_id} · ${sec(s.start_seconds)}–${sec(s.end_seconds)}${MARK_NOTE[mark]}`;
                 return (
                   <button
                     key={s.shot_id}
                     type="button"
                     className={`${styles.shot} ${MARK_CLASS[mark]} ${here ? styles.shotCurrent : ""}`}
                     style={{ flex: `${Math.max(s.end_seconds - s.start_seconds, 0.1)} 1 0` }}
-                    title={`${s.shot_id} · ${sec(s.start_seconds)}–${sec(s.end_seconds)}${mark === "issue" ? " · có vấn đề đang mở" : ""}`}
+                    title={label}
+                    aria-label={label}
                     aria-current={here ? "true" : undefined}
                     onClick={() => seek(s.start_seconds)}
                     data-mark={mark}
                     data-testid={`an-strip-${s.shot_id}`}
                   >
-                    {s.shot_id}
+                    <span className={styles.shotLabel} aria-hidden="true">
+                      {shotNumber(s.shot_id)}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <p className={researchStyles.hint}>
-              Đỏ: shot có vấn đề đang mở. Bấm một shot để nhảy tới.
-            </p>
+            <div className={styles.stripInfo}>
+              <span data-testid="an-strip-now">
+                {current ? (
+                  <>
+                    Đang xem <strong className={storyboardStyles.mono}>{current.shot_id}</strong> ·{" "}
+                    {sec(current.start_seconds)}–{sec(current.end_seconds)}
+                    {MARK_NOTE[marks.get(current.shot_id) ?? "none"]}
+                  </>
+                ) : (
+                  `${shots.length} shot`
+                )}
+              </span>
+              <span className={researchStyles.hint}>
+                Đỏ: có vấn đề đang mở · xanh: đã xử lý. Bấm để nhảy tới shot, rê chuột để xem tên.
+              </span>
+            </div>
           </>
         )}
       </div>
-      <dl className={styles.kv} data-testid="an-info">
-        <dt>Thời lượng</dt>
-        <dd data-testid="an-info-duration">
-          {sec(built.duration_seconds)} · mục tiêu {sec(built.target_duration_seconds)}
-        </dd>
-        <dt>Đường dẫn</dt>
-        <dd className={storyboardStyles.mono}>{built.animatic_path}</dd>
-        <dt>Dựng lúc</dt>
-        <dd>
-          {new Date(built.built_at).toLocaleString("vi-VN")} · bản #{built.build_no}
-        </dd>
-        <dt>Tóm tắt</dt>
-        <dd data-testid="an-info-summary">{built.summary || "Chưa có tóm tắt."}</dd>
-      </dl>
     </div>
   );
 }
