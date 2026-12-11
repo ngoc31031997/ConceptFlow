@@ -44,7 +44,6 @@ from adapters.persistence.outbox import OutboxRepository
 from adapters.persistence.project_asset_repository import ProjectAssetRepository
 from adapters.persistence.relay import OutboxRelay
 from adapters.persistence.storyboard_repository import StoryboardRepository
-from adapters.rendering.illustration_previewer import IllustrationPreviewer
 from adapters.rendering.layout_checker import LayoutChecker
 from adapters.rendering.library_renderer import InProcessIllustrationRenderer
 from adapters.rendering.material_table import DatabaseMaterialTable
@@ -53,13 +52,14 @@ from adapters.rendering.remotion_renderer import (
     DEFAULT_RENDER_TIMEOUT_SECONDS,
     RemotionScriptRenderer,
 )
+from adapters.rendering.scene_builders import scene_builders
 from adapters.rendering.typescript_checker import TypeScriptChecker
 from adapters.storage.artifact_paths import purge_project_artifacts
-from adapters.storage.shot_render_files import ShotRenderFiles
-from adapters.storage.shot_video_probe import DEFAULT_MEASURE_TIMEOUT_SECONDS, ShotVideoProbe
 from adapters.storage.asset_production_files import AssetProductionFiles
 from adapters.storage.illustration_files import ILLUSTRATIONS_ROOT, IllustrationFiles
 from adapters.storage.project_asset_files import ProjectAssetFiles
+from adapters.storage.shot_render_files import ShotRenderFiles
+from adapters.storage.shot_video_probe import DEFAULT_MEASURE_TIMEOUT_SECONDS, ShotVideoProbe
 from adapters.storage.storyboard_files import StoryboardFiles
 from adapters.visual.client import VisualServiceClient
 from application.check_script import CheckScriptUseCase
@@ -150,14 +150,15 @@ async def run() -> None:
     def make_persistent_message(body: bytes) -> aio_pika.Message:
         return aio_pika.Message(body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT)
 
-    # Xem trước hình của thư viện minh hoạ và bộ dựng cảnh của shot (một tiến trình Node, khởi động lúc
-    # cần). Mọi lần dựng của nó, kể cả video shot của `render_shot`, xếp hàng sau nhau qua `preview_gate`.
-    previewer = IllustrationPreviewer(
+    # Hai bộ dựng cảnh, mỗi bộ một tiến trình Node khởi động lúc cần: `previewer` cho các lần dựng ngắn
+    # (xem trước hình, khung storyboard, ảnh kiểm timeline của shot), xếp hàng qua `preview_gate`;
+    # bộ riêng cho video shot của `render_shot`, để ảnh xem trước không phải chờ một video dài. See ADR-0063.
+    builders = scene_builders(
         Path(__file__).parent / "remotion_project", material_table,
-        timeout_seconds=int(os.environ.get("ILLUSTRATION_PREVIEW_TIMEOUT_SECONDS", "180")),
+        preview_timeout_seconds=int(os.environ.get("ILLUSTRATION_PREVIEW_TIMEOUT_SECONDS", "180")),
         video_timeout_seconds=int(os.environ.get("SHOT_RENDER_TIMEOUT_SECONDS", timeout_seconds)),
     )
-    preview_gate = asyncio.Semaphore(1)
+    previewer, preview_gate = builders.preview, builders.preview_gate
     production_files = AssetProductionFiles()
 
     command_handler = RenderingCommandDispatcher(
@@ -175,8 +176,8 @@ async def run() -> None:
         ),
         # Video từng shot của bước Sản xuất animation. See ADR-0063.
         render_shot=RenderShotCommandHandler(
-            ShotRender(ProjectAssetRepository(pool), production_files, previewer, ShotRenderFiles(),
-                       preview_gate),
+            ShotRender(ProjectAssetRepository(pool), production_files, builders.video, ShotRenderFiles(),
+                       builders.video_gate),
             pool, inbox, outbox,
         ),
     )
@@ -297,7 +298,7 @@ async def run() -> None:
         if layout is not None:
             await warm_layout
             layout.close()
-        previewer.close()
+        builders.close()
         await queue.cancel(consumer_tag)
         await relay.stop()
         await connection.close()
