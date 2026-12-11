@@ -359,35 +359,27 @@ function ViewDialog({ projectId, asset, onClose }: DialogBase & { projectId: str
   );
 }
 
-/** "Hoàn tất…": the Creator saw this drawing at this code version and accepts it, with a note. */
+/** "Hoàn tất…": one-click confirm that the Creator saw this drawing at this code version and accepts it. */
 function CompleteDialog({
   production,
   asset,
   onClose,
 }: DialogBase & { production: AssetProductionControls }) {
-  const [note, setNote] = useState("");
   return (
     <FormDialog
       open
       onClose={onClose}
       title={`Hoàn tất ${asset.asset_id}?`}
       confirmLabel="Hoàn tất"
-      onConfirm={() => production.complete(asset.asset_id, asset.version, note.trim())}
-      size="md"
+      onConfirm={() => production.complete(asset.asset_id, asset.version, "")}
+      hasInput={false}
+      size="sm"
       testId="ap-complete-dialog"
     >
       <p>
         Anh đã xem hình v{asset.version} và thấy đúng ngôn ngữ hình. Máy kiểm của tài nguyên:
         không lỗi.
       </p>
-      <TextArea
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        rows={3}
-        placeholder="Ghi chú (tuỳ chọn), ví dụ: màu đĩa hơi đậm nhưng chấp nhận"
-        aria-label="Ghi chú"
-        data-testid="ap-complete-note"
-      />
       <p className={researchStyles.hint}>
         Tài nguyên đổi phiên bản (vẽ lại ở bước 11) thì tự về “chưa xem”.
       </p>

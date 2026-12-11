@@ -301,10 +301,10 @@ describe("AssetProductionStepPage", () => {
     const dialog = await screen.findByTestId("ap-complete-dialog");
     expect(dialog).toHaveTextContent("Hoàn tất AST-READY-001?");
     expect(dialog).toHaveTextContent("hình v2");
-    fireEvent.change(within(dialog).getByTestId("ap-complete-note"), { target: { value: " ok " } });
+    expect(within(dialog).queryByTestId("ap-complete-note")).toBeNull();
     expect(complete).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByTestId("ap-complete-dialog-confirm"));
-    await waitFor(() => expect(complete).toHaveBeenCalledWith("p1", "AST-READY-001", 2, "ok"));
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("p1", "AST-READY-001", 2, ""));
     await waitFor(() =>
       expect(screen.getByTestId("ap-asset-AST-READY-001-status")).toHaveTextContent("hoàn tất"),
     );
