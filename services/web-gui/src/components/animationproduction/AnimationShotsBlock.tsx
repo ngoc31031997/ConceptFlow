@@ -167,16 +167,7 @@ export function AnimationShotsBlock({
             </>
           ) : (
             <>
-              {ready.length > 0 && (
-                <Button
-                  variant="run"
-                  disabled={blocked || animation.isPending("render-all")}
-                  onClick={() => void animation.renderShots(ready)}
-                  data-testid="an-render-all"
-                >
-                  {animation.isPending("render-all") ? "Đang gửi…" : `Render ${ready.length} shot`}
-                </Button>
-              )}
+              {/* Timeline first, render second: a shot renders only once its timeline is filled. */}
               <ChannelButton
                 channel={ai.defaultChannel}
                 variant={rebuilt.length > 0 ? "impact" : "run"}
@@ -190,6 +181,16 @@ export function AnimationShotsBlock({
                 }
                 testId="an-generate"
               />
+              {ready.length > 0 && (
+                <Button
+                  variant="run"
+                  disabled={blocked || animation.isPending("render-all")}
+                  onClick={() => void animation.renderShots(ready)}
+                  data-testid="an-render-all"
+                >
+                  {animation.isPending("render-all") ? "Đang gửi…" : `Render ${ready.length} shot`}
+                </Button>
+              )}
             </>
           )}
         </div>
