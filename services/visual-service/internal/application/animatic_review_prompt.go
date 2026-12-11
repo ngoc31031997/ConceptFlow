@@ -13,16 +13,19 @@ import (
 // built from the build's plan, the pinned motion-spec and the storyboard it
 // was written from. Every second is absolute in the animatic and rounded to
 // the millisecond, in the shots, their motion marks and the lines alike, so the
-// AI compares them directly. A shot carries what a viewer meets: its purpose,
-// its storyboard frame and action, the seconds its motions run and its
-// transition out. The motion descriptions and the technical risks are left
-// out: the frame's action already says what moves, and the risks concern
-// production, not how the animatic reads.
+// AI compares them directly. The animatic plays still storyboard frames, so a
+// shot carries what its still shows and must say: its purpose, the frame's
+// layout, the seconds its planned motions run and its transition out; the
+// motion language carries only the rules a cut is judged by. The frame's
+// action write-up, the motion descriptions, the technical risks and the
+// motion language's character notes and examples are left out: they guide
+// animation and production, not how the animatic reads, and they would push
+// a full video's prompt past what one AI turn takes in.
 
 // animaticVars fills every variable of the prompt.
 func animaticVars(rc reviewContext, note string) map[string]string {
 	return map[string]string{
-		"motion_language": motionLanguageLines(rc.concept.MotionLanguage),
+		"motion_language": linesOrNone(motionLanguageRuleLines(rc.concept.MotionLanguage)),
 		"pace":            animaticPaceText(rc.concept.MotionLanguage),
 		"timing":          animaticTimingText(rc.rec.Doc.Animatic),
 		"shots":           animaticShotsText(rc),
@@ -74,7 +77,6 @@ func animaticShotsText(rc reviewContext) string {
 			if c := compositionText(sb.Composition); c != "" {
 				lines = append(lines, "khung: "+c)
 			}
-			lines = append(lines, "hành động trong khung: "+orNone(sb.ActionSummary))
 		}
 		lines = append(lines, "mốc chuyển động: "+animaticMotionMarks(s, span.StartSeconds))
 		if s.TransitionOut == nil {

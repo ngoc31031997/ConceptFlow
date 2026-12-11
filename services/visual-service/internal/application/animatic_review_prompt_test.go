@@ -7,8 +7,11 @@ import (
 	"visual/internal/domain"
 )
 
-func TestAnimaticShotsTextPutsMotionsOnTheAnimaticClockAndLeavesOutRisks(t *testing.T) {
+func TestAnimaticShotsTextPutsMotionsOnTheAnimaticClockAndKeepsOnlyWhatTheStillShows(t *testing.T) {
 	rc := reviewContext{
+		storyboard: domain.StoryboardDocument{Shots: []domain.DocumentShot{{
+			ShotID: "SH-006", ShotPurpose: "cho thấy dãy số lặp lại", ActionSummary: "bàn tay găng khối đi vào từ mép trái",
+		}}},
 		motion: domain.MotionSpec{Shots: []domain.MotionShot{{
 			ShotID: "SH-006", BeatID: "b2", UnitID: "VP-006", DurationSeconds: 2.4,
 			Actions: []domain.MotionAction{
@@ -25,15 +28,37 @@ func TestAnimaticShotsTextPutsMotionsOnTheAnimaticClockAndLeavesOutRisks(t *test
 	for _, want := range []string{
 		"SH-006 — beat b2 — VP-006 — 4.8–7.2 (2.4)",
 		"mốc chuyển động: translate AST-HAND 5–6.05; rotate AST-MACHINE.gear 6.1–7.2",
+		"mục đích: cho thấy dãy số lặp lại",
 		"chuyển cảnh ra: hết video",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the shots text should carry %q, got:\n%s", want, got)
 		}
 	}
-	for _, unwanted := range []string{"rủi ro", "chưa có mã tài sản", "bàn tay đặt bản ghi", "7.199999"} {
+	for _, unwanted := range []string{"rủi ro", "chưa có mã tài sản", "bàn tay đặt bản ghi", "hành động trong khung", "găng khối", "7.199999"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the shots text should not carry %q, got:\n%s", unwanted, got)
+		}
+	}
+}
+
+func TestAnimaticReviewMotionLanguageKeepsOnlyTheRulesACutIsJudgedBy(t *testing.T) {
+	rc := reviewContext{concept: domain.Document{MotionLanguage: domain.MotionLanguage{
+		Principles:           []string{"mỗi khung một chuyển động chính"},
+		PreferredTransitions: []string{"đổi nền giấy"},
+		Avoid:                []string{"không zoom"},
+		CharacterMotion:      "bàn tay là găng khối",
+		Examples:             []string{"b4: chìa khoá trượt vào ổ"},
+	}}}
+	got := animaticVars(rc, "")["motion_language"]
+	for _, want := range []string{"nguyên tắc: mỗi khung một chuyển động chính", "chuyển cảnh ưa dùng: đổi nền giấy", "tránh: không zoom"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the motion language should carry %q, got:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"chuyển động nhân vật", "găng khối", "ví dụ", "chìa khoá"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("the motion language should not carry %q, got:\n%s", unwanted, got)
 		}
 	}
 }

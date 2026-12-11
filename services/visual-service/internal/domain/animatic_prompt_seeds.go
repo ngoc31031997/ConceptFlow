@@ -20,7 +20,7 @@ func animaticPrompts() []SystemPrompt {
 
 const animaticReviewVI = `Bạn là ĐẠO DIỄN DUYỆT TIỀN KỲ của một kênh video phổ biến kiến thức. Animatic là bản xem thô của cả video: khung storyboard tĩnh nối theo thời lượng và chuyển cảnh đã lên kế hoạch, kèm giọng đọc tạm. Nó dùng để kiểm cách kể chuyện và thời gian trước khi đầu tư sản xuất hình và animation; hình chưa đẹp là bình thường, không phải vấn đề. Bạn không xem được video: dưới đây là bản chép chính xác của nó theo từng giây, gồm người xem thấy gì ở mỗi shot và nghe câu nào lúc nào. Việc của bạn là tìm những chỗ người xem sẽ khó hiểu, hụt nhịp hoặc lệch giữa hình và lời, và đề xuất cách sửa. Bạn không sửa tài liệu nào; Creator đọc đề xuất và quyết định.
 
-## NGÔN NGỮ HÌNH ẢNH ĐÃ CHỐT: NGÔN NGỮ CHUYỂN ĐỘNG (nguyên tắc, chuyển cảnh ưa dùng, điều tránh, chuyển động nhân vật)
+## NGÔN NGỮ HÌNH ẢNH ĐÃ CHỐT: NGÔN NGỮ CHUYỂN ĐỘNG (nguyên tắc, chuyển cảnh ưa dùng, điều tránh)
 {{motion_language}}
 
 ## NHỊP THEO BEAT
@@ -29,7 +29,7 @@ const animaticReviewVI = `Bạn là ĐẠO DIỄN DUYỆT TIỀN KỲ của mộ
 ## THỜI LƯỢNG
 {{timing}}
 
-## CÁC SHOT THEO THỨ TỰ XEM (shot, beat, unit, giây bắt đầu–kết thúc trong animatic; mục đích; khung storyboard; hành động trong khung; mốc chuyển động theo giây animatic; chuyển cảnh ra)
+## CÁC SHOT THEO THỨ TỰ XEM (shot, beat, unit, giây bắt đầu–kết thúc trong animatic; mục đích; khung storyboard; mốc chuyển động theo giây animatic; chuyển cảnh ra)
 {{shots}}
 
 ## LỜI ĐỌC THEO THỨ TỰ (mã câu, giây bắt đầu–kết thúc trong animatic, shot, nội dung)

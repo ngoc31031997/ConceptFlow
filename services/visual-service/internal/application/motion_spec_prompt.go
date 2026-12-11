@@ -56,25 +56,37 @@ func motionVars(rec MotionRecord, src domain.MotionSources, beat, note string) m
 	}
 }
 
+// motionLanguageLines writes the whole motion language: its rules, then how
+// characters move and the worked examples a motion writer follows.
 func motionLanguageLines(m domain.MotionLanguage) string {
+	out := motionLanguageRuleLines(m)
+	out = appendLabelled(out, "chuyển động nhân vật", []string{m.CharacterMotion})
+	out = appendLabelled(out, "ví dụ", m.Examples)
+	return linesOrNone(out)
+}
+
+// motionLanguageRuleLines lists the rules of the motion language a cut is
+// judged by: its principles, the transitions it prefers and what it avoids.
+func motionLanguageRuleLines(m domain.MotionLanguage) []string {
 	var out []string
-	add := func(label string, items []string) {
-		var kept []string
-		for _, s := range items {
-			if s = strings.TrimSpace(s); s != "" {
-				kept = append(kept, s)
-			}
-		}
-		if len(kept) > 0 {
-			out = append(out, label+": "+strings.Join(kept, "; "))
+	out = appendLabelled(out, "nguyên tắc", m.Principles)
+	out = appendLabelled(out, "chuyển cảnh ưa dùng", m.PreferredTransitions)
+	return appendLabelled(out, "tránh", m.Avoid)
+}
+
+// appendLabelled adds one "label: a; b" line of the non-blank items, or
+// nothing when every item is blank.
+func appendLabelled(out []string, label string, items []string) []string {
+	var kept []string
+	for _, s := range items {
+		if s = strings.TrimSpace(s); s != "" {
+			kept = append(kept, s)
 		}
 	}
-	add("nguyên tắc", m.Principles)
-	add("chuyển cảnh ưa dùng", m.PreferredTransitions)
-	add("tránh", m.Avoid)
-	add("chuyển động nhân vật", []string{m.CharacterMotion})
-	add("ví dụ", m.Examples)
-	return linesOrNone(out)
+	if len(kept) == 0 {
+		return out
+	}
+	return append(out, label+": "+strings.Join(kept, "; "))
 }
 
 func motionPaceText(m domain.MotionLanguage, beat string) string {
