@@ -19,6 +19,19 @@ export const SHOT_STATUS: Record<
   needs_fix: { text: "lỗi", tone: "bad" },
 };
 
+/** How the screen names a rendering shot whose render still waits in rendering's queue. */
+export const QUEUED_STATUS: { text: string; tone: "wait" } = { text: "chờ dựng", tone: "wait" };
+
+/** True while the shot's latest render waits in rendering's queue and nothing builds it yet. */
+export function isQueued(shot: AnimationShot): boolean {
+  return shot.status === "rendering" && shot.build?.status === "pending";
+}
+
+/** The chip a shot gets: its status, except that a queued render is shown as waiting, not rendering. */
+export function shotStatusLabel(shot: AnimationShot): (typeof SHOT_STATUS)[AnimationShotStatus] {
+  return isQueued(shot) ? QUEUED_STATUS : SHOT_STATUS[shot.status];
+}
+
 /** Why a batch render left a shot out. */
 export const SKIP_REASONS: Record<string, string> = {
   timeline_incomplete: "timeline còn action chưa có tham số",
@@ -156,10 +169,7 @@ export function renderStage(
   if (!build) return null;
   if (build.status === "pending") {
     return {
-      text:
-        build.queue_ahead > 0
-          ? `chờ dựng · còn ${build.queue_ahead} bản trước`
-          : "chờ dựng · bản kế tiếp",
+      text: build.queue_ahead > 0 ? `còn ${build.queue_ahead} bản trước` : "bản kế tiếp",
       percent: null,
     };
   }

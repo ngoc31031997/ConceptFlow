@@ -322,9 +322,11 @@ describe("AnimationProductionStepPage", () => {
     });
     renderPage();
     expect(await screen.findByTestId("an-shot-SH-001-stage")).toHaveTextContent("đang dựng");
-    expect(screen.getByTestId("an-shot-SH-002-stage")).toHaveTextContent(
-      "chờ dựng · còn 3 bản trước",
-    );
+    expect(screen.getByTestId("an-shot-SH-001-status")).toHaveTextContent("đang render");
+    // A render still in rendering's queue is waiting, not rendering.
+    expect(screen.getByTestId("an-shot-SH-002-status")).toHaveTextContent("chờ dựng");
+    expect(screen.getByTestId("an-shot-SH-002-status")).not.toHaveTextContent("đang render");
+    expect(screen.getByTestId("an-shot-SH-002-stage")).toHaveTextContent("còn 3 bản trước");
     await waitFor(() => expect(pushProgress).not.toBeNull());
     act(() => {
       pushProgress?.({

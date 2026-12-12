@@ -22,16 +22,17 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, Dropdown } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import {
-  SHOT_STATUS,
   SKIP_REASONS,
   canRender,
   fillable,
   hasTimeline,
+  isQueued,
   renderStage,
   renderable,
   runBlocker,
   seconds,
   shotErrors,
+  shotStatusLabel,
   shotsInScope,
   type ShotScope,
 } from "./animationModel";
@@ -367,9 +368,10 @@ function ShotRow({
   const queued = queue.session?.shotId === id ? queue.session : null;
   const runPath = animationShotGeneratePath(projectId, id);
   const rendering = shot.status === "rendering";
+  const queuedRender = isQueued(shot);
   const stage = rendering ? renderStage(shot.build, live) : null;
   const errors = shotErrors(shot);
-  const status = SHOT_STATUS[shot.status];
+  const status = shotStatusLabel(shot);
   const stale = (shot.checks ?? []).some((c) => c.code === "AN-TIMELINE-STALE");
   const written = hasTimeline(shot);
   const error = animation.errorFor(`render:${id}`) ?? animation.errorFor(`confirm:${id}`);
@@ -389,7 +391,11 @@ function ShotRow({
     <tr
       id={testId}
       className={
-        rendering ? styles.rowRunning : shot.status === "needs_fix" ? styles.rowBad : undefined
+        rendering && !queuedRender
+          ? styles.rowRunning
+          : shot.status === "needs_fix"
+            ? styles.rowBad
+            : undefined
       }
       data-testid={testId}
     >
@@ -412,7 +418,9 @@ function ShotRow({
             <img src={animationFileSrc(shot.preview_url)} alt={`Phát video của ${id}`} />▶ Xem
           </button>
         ) : (
-          <span className={styles.noThumb}>{rendering ? "đang render…" : "chưa có"}</span>
+          <span className={styles.noThumb}>
+            {queuedRender ? "chờ dựng…" : rendering ? "đang render…" : "chưa có"}
+          </span>
         )}
       </td>
       <td>
