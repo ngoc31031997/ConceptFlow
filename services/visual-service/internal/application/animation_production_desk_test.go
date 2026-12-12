@@ -212,6 +212,29 @@ func (s *fakeAnimationStore) FinishAnimationBuild(_ context.Context, _ string, n
 	return nil
 }
 
+func (s *fakeAnimationStore) StartAnimationBuild(_ context.Context, _ string, n int) error {
+	b, ok := s.builds[n]
+	if !ok {
+		return domain.ErrUnknownAnimationBuild
+	}
+	if !b.Unfinished() {
+		return domain.ErrAnimationBuildFinished
+	}
+	started := s.now
+	b.Status, b.StartedAt = domain.BuildRunning, &started
+	s.builds[n] = b
+	if !s.isDraft(b.Version) {
+		return nil
+	}
+	for i, r := range s.shots[b.Version] {
+		if r.ShotID == b.ShotID && r.BuildNo != nil && *r.BuildNo == n {
+			r.RenderStatus = domain.BuildRunning
+			s.shots[b.Version][i] = r
+		}
+	}
+	return nil
+}
+
 func (s *fakeAnimationStore) isDraft(version int) bool {
 	for _, r := range s.versions {
 		if r.Version == version && r.Status == AnimationRowDraft {

@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,11 @@ from domain.shot_timeline import ShotBuilderUnavailableError, ShotBuildFailedErr
 
 class IllustrationPreviewError(RuntimeError):
     """Bộ dựng xem trước không chạy được (khác với hình vẽ sai)."""
+
+
+def _span(seconds: int) -> str:
+    """Một khoảng thời gian để đọc: số phút khi chia hết cho 60, không thì số giây."""
+    return f"{seconds // 60} phút" if seconds % 60 == 0 else f"{seconds} giây"
 
 
 @dataclass(frozen=True)
@@ -91,7 +97,14 @@ class IllustrationPreviewer:
         with self._lock:
             self._stop()
 
-    def _await(self, match, timeout: int | None = None) -> dict:
+    def _await(
+        self, match, timeout: int | None = None, task: str = "xem trước",
+        on_other: Callable[[dict], None] | None = None,
+    ) -> dict:
+        """Chờ dòng trả lời đầu tiên khớp `match`; dòng JSON khác (nếu có `on_other`) được đưa cho nó.
+
+        Quá `timeout` giây hay tiến trình thoát → dừng tiến trình và ném IllustrationPreviewError, nêu `task`.
+        """
         limit = timeout or self._timeout
         deadline = time.monotonic() + limit
         while True:
@@ -99,7 +112,7 @@ class IllustrationPreviewer:
                 line = self._replies.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
                 self._stop()
-                raise IllustrationPreviewError(f"xem trước quá {limit}s") from None
+                raise IllustrationPreviewError(f"{task} quá {_span(limit)}") from None
             if line is None:
                 tail = "".join(self._stderr).strip()[-1500:]
                 self._stop()
@@ -110,6 +123,8 @@ class IllustrationPreviewer:
                 continue  # Remotion đôi khi in log ra stdout
             if match(reply):
                 return reply
+            if on_other is not None:
+                on_other(reply)
 
     def materials(self) -> list[dict]:
         """Bộ vật liệu mà lượt dựng tiếp theo dùng; không đọc được thì ném IllustrationPreviewError."""
@@ -244,12 +259,20 @@ class IllustrationPreviewer:
 
     def shot_video(
         self, scene: dict, width: int, height: int, fps: int, frames: int, video_path: str, poster_path: str,
+        on_progress: Callable[[int], None] | None = None,
     ) -> float:
         """Dựng cả shot (`ShotScene`) thành mp4 h264 `video_path` và PNG khung cuối `poster_path`.
 
+        `on_progress` nhận phần trăm đã dựng (0–100) mỗi khi nó đổi, gọi từ luồng đang chờ bộ dựng.
         Trả thời lượng của mp4 đo bằng ffprobe. Cảnh không dựng được hay file ra không đọc được →
         ShotBuildFailedError; bộ dựng không chạy được (kể cả quá giờ) → ShotBuilderUnavailableError.
         """
+
+        def progress_line(reply: dict) -> None:
+            percent = reply.get("progress")
+            if on_progress is not None and reply.get("id") == rid and isinstance(percent, int):
+                on_progress(percent)
+
         try:
             materials = self.materials()
         except IllustrationPreviewError as exc:
@@ -269,7 +292,10 @@ class IllustrationPreviewer:
                 except OSError as exc:
                     self._stop()
                     raise IllustrationPreviewError(f"bộ dựng xem trước không nhận input: {exc}") from exc
-                reply = self._await(lambda r: r.get("id") == rid, self._video_timeout)
+                # Dòng tiến độ cũng mang `id`; chỉ dòng có `ok` là trả lời.
+                reply = self._await(
+                    lambda r: r.get("id") == rid and "ok" in r, self._video_timeout, task="dựng video shot",
+                    on_other=progress_line)
             except IllustrationPreviewError as exc:
                 raise ShotBuilderUnavailableError(str(exc)) from exc
         if not reply.get("ok"):

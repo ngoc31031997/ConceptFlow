@@ -86,8 +86,27 @@ func TestAnimationRenderSendsTheContractPayloadAndRecordsTheBuild(t *testing.T) 
 	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrAnimationBuildRunning) {
 		t.Errorf("a second render while the first runs: %v", err)
 	}
-	// Past the timeout with no outcome the shot can render again, at its next version.
-	f.desk.now = func() time.Time { return time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC) }
+	// A render waiting in rendering's queue never times out: it still blocks a second one hours later.
+	f.desk.now = func() time.Time { return time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC) }
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrAnimationBuildRunning) {
+		t.Errorf("a second render while the first still waits in the queue: %v", err)
+	}
+	// Once rendering started it, the timeout counts from the start.
+	f.store.now = f.desk.now()
+	if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildRunning}); err != nil {
+		t.Fatalf("rendering starts the render: %v", err)
+	}
+	if b := f.store.builds[1]; b.Status != domain.BuildRunning || b.StartedAt == nil {
+		t.Errorf("a started render is running with its start time: %+v", b)
+	}
+	if row := f.store.shots[1][0]; row.RenderStatus != domain.BuildRunning {
+		t.Errorf("the shot row follows its started render: %+v", row)
+	}
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.Is(err, domain.ErrAnimationBuildRunning) {
+		t.Errorf("a second render while the first has just started: %v", err)
+	}
+	// Past the timeout since its start with no outcome, the shot can render again, at its next version.
+	f.desk.now = func() time.Time { return time.Date(2026, 12, 6, 15, 36, 0, 0, time.UTC) }
 	if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
 		t.Fatalf("render after the timeout: %v", err)
 	}

@@ -106,3 +106,24 @@ func TestShotRenderFailUndeliveredAndVisualErrors(t *testing.T) {
 		t.Error("a visual-service error must surface so the delivery is retried")
 	}
 }
+
+func TestShotRenderStartedMarksTheBuildRunningAndNeverFailsIt(t *testing.T) {
+	v := &fakeShotRenderVisual{}
+	uc := NewShotRenderUseCase(v, &captureCommands{})
+	if !IsShotRenderEvent(EventShotRenderStarted) {
+		t.Fatal("the start of a build should be routed to the shot render use case")
+	}
+	started := map[string]interface{}{"event_type": EventShotRenderStarted, "build_no": float64(4)}
+	if err := uc.HandleEvent(context.Background(), "p1", EventShotRenderStarted, started); err != nil {
+		t.Fatal(err)
+	}
+	if v.build != 4 || !reflect.DeepEqual(v.result, ShotRenderResult{Status: "running"}) {
+		t.Errorf("a started build should reach visual-service as running, got build %d %+v", v.build, v.result)
+	}
+	if err := uc.FailUndelivered(context.Background(), "p1", started, "kept failing"); err != nil {
+		t.Fatal(err)
+	}
+	if v.n != 1 {
+		t.Errorf("a start that could not be recorded must not fail the build, got %d calls", v.n)
+	}
+}

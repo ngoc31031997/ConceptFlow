@@ -10,6 +10,7 @@ import {
   type AnimationShot,
 } from "../../api/client";
 import type { AnimationProductionControls } from "../../hooks/useAnimationProduction";
+import { useShotRenderProgress, type ShotRenderProgress } from "../../hooks/useShotRenderProgress";
 import type { AnimationFixRequest } from "../../utils/flow";
 import { revealElement } from "../../utils/revealElement";
 import { visualErrorText } from "../../hooks/useVisualConcept";
@@ -26,6 +27,7 @@ import {
   canRender,
   fillable,
   hasTimeline,
+  renderStage,
   renderable,
   runBlocker,
   seconds,
@@ -77,6 +79,10 @@ export function AnimationShotsBlock({
 }: ShotsProps) {
   const ai = useAiRuns();
   const queue = useShotRunQueue();
+  const progress = useShotRenderProgress(
+    projectId,
+    state.status === "draft" && state.shots.some((s) => s.status === "rendering"),
+  );
   const [scope, setScope] = useState<ShotScope>("unfinished");
   const [rebuildOn, setRebuildOn] = useState<AiChannel | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -239,6 +245,7 @@ export function AnimationShotsBlock({
               <ShotRow
                 key={s.shot_id}
                 shot={s}
+                live={s.build ? progress.get(s.build.build_no) : undefined}
                 animation={animation}
                 projectId={projectId}
                 draft={draft}
@@ -316,6 +323,8 @@ export function AnimationShotsBlock({
 
 interface ShotRowProps {
   shot: AnimationShot;
+  /** The live percent of the shot's latest render, when rendering has reported one. */
+  live: ShotRenderProgress | undefined;
   animation: AnimationProductionControls;
   projectId: string;
   draft: boolean;
@@ -335,6 +344,7 @@ interface ShotRowProps {
 /** One shot: its last frame, version, status, assets, errors, actions and its AI run dialog. */
 function ShotRow({
   shot,
+  live,
   animation,
   projectId,
   draft,
@@ -357,6 +367,7 @@ function ShotRow({
   const queued = queue.session?.shotId === id ? queue.session : null;
   const runPath = animationShotGeneratePath(projectId, id);
   const rendering = shot.status === "rendering";
+  const stage = rendering ? renderStage(shot.build, live) : null;
   const errors = shotErrors(shot);
   const status = SHOT_STATUS[shot.status];
   const stale = (shot.checks ?? []).some((c) => c.code === "AN-TIMELINE-STALE");
@@ -420,6 +431,23 @@ function ShotRow({
         >
           {status.text}
         </span>
+        {stage && (
+          <div className={styles.stage} data-testid={`${testId}-stage`}>
+            <span className={researchStyles.hint}>{stage.text}</span>
+            {stage.percent !== null && (
+              <div
+                className={styles.bar}
+                role="progressbar"
+                aria-label={`Tiến độ dựng ${id}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={stage.percent}
+              >
+                <div className={styles.barFill} style={{ width: `${stage.percent}%` }} />
+              </div>
+            )}
+          </div>
+        )}
         <AiRunPill runPath={runPath} onOpen={() => setAiOpen(true)} testId={`${testId}-pill`} />
       </td>
       <td className={storyboardStyles.mono}>

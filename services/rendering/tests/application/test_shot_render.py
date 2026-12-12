@@ -31,9 +31,12 @@ class FakeVideoBuilder:
         self.calls: list[dict] = []
         self.fail = fail
 
-    def shot_video(self, scene, width, height, fps, frames, video_path, poster_path):
+    def shot_video(self, scene, width, height, fps, frames, video_path, poster_path, on_progress=None):
         self.calls.append({"scene": scene, "width": width, "height": height, "fps": fps, "frames": frames,
                            "video": video_path, "poster": poster_path})
+        if on_progress is not None:
+            for percent in (0, 50, 100):
+                on_progress(percent)
         if self.fail:
             raise ShotBuildFailedError(self.fail)
         with open(video_path, "wb") as f:

@@ -1,20 +1,25 @@
 """`render_shot`: dựng video một shot của bước Sản xuất animation và báo kết quả qua outbox.
 
-Lệnh không thuộc saga nào của dự án: lệnh huỷ bước không bỏ nó (xem `RenderingCommandDispatcher`). Mọi lần
-dựng hỏng — payload sai, timeline có lỗi, bộ dựng hỏng, file trùng tên, lỗi ghi file — thành sự kiện
+Lúc bộ dựng bắt đầu shot, sự kiện `shot_render_started` (qua outbox) cho visual-service biết bản render đã
+rời hàng chờ; trong lúc dựng, phần trăm đã dựng đi qua `progress.fanout` (chỉ để hiện, không bền). Lệnh
+không thuộc saga nào của dự án: lệnh huỷ bước không bỏ nó (xem `RenderingCommandDispatcher`). Mọi lần dựng
+hỏng — payload sai, timeline có lỗi, bộ dựng hỏng, file trùng tên, lỗi ghi file — thành sự kiện
 `shot_render_failed`, để orchestrator ghi bản render là `failed` thay vì chờ mãi. Lệnh thiếu `build_no` thì
 không có bản render nào để báo về, nên bị bỏ. Hợp đồng ở `docs/contracts/animation-production-v1.md`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 
 import asyncpg
 
 from adapters.logging.correlation import set_correlation_id
 from adapters.messaging.producer import build_envelope
+from adapters.messaging.progress import ProgressPublisher
 from adapters.persistence.inbox import InboxRepository
 from adapters.persistence.outbox import OutboxRepository
 from application.shot_render import ShotRender
@@ -23,16 +28,33 @@ from domain.illustration import IllustrationError
 logger = logging.getLogger(__name__)
 
 COMMAND = "render_shot"
+STARTED_EVENT = "shot_render_started"
 
 
 class RenderShotCommandHandler:
+    """Dựng một shot cho lệnh `render_shot`, báo lúc bắt đầu, tiến độ và kết quả."""
+
     def __init__(
         self, use_case: ShotRender, pool: asyncpg.Pool, inbox: InboxRepository, outbox: OutboxRepository,
+        progress: ProgressPublisher | None = None,
     ) -> None:
         self._use_case = use_case
         self._pool = pool
         self._inbox = inbox
         self._outbox = outbox
+        self._progress = progress
+        # Giữ tham chiếu tới các lần gửi tiến độ đang chạy để chúng không bị dọn giữa chừng.
+        self._sends: set[asyncio.Task] = set()
+
+    def _send_progress(
+        self, project_id: str, shot_id: str, build_no: int, percent: int, began: float,
+    ) -> None:
+        if self._progress is None:
+            return
+        task = asyncio.ensure_future(self._progress.publish_shot_render(
+            project_id, shot_id, build_no, percent, time.monotonic() - began))
+        self._sends.add(task)
+        task.add_done_callback(self._sends.discard)
 
     async def handle(self, message) -> None:
         envelope = json.loads(message.body)
@@ -56,8 +78,26 @@ class RenderShotCommandHandler:
             await message.ack()
             return
 
+        shot_id = str(payload.get("shot_id", ""))
+        loop = asyncio.get_running_loop()
+        began = time.monotonic()
+
+        async def started() -> None:
+            nonlocal began
+            began = time.monotonic()
+            async with self._pool.acquire() as conn, conn.transaction():
+                await self._outbox.enqueue(
+                    conn, aggregate_id=project_id, event_type=STARTED_EVENT,
+                    envelope=build_envelope(
+                        saga_id, project_id, {"event_type": STARTED_EVENT, "build_no": build_no}))
+            self._send_progress(project_id, shot_id, build_no, 0, began)
+
+        def progressed(percent: int) -> None:
+            loop.call_soon_threadsafe(self._send_progress, project_id, shot_id, build_no, percent, began)
+
         try:
-            result = await self._use_case.render(project_id, payload)
+            result = await self._use_case.render(
+                project_id, payload, on_started=started, on_progress=progressed)
         except (IllustrationError, OSError, ValueError) as exc:
             logger.warning("render_shot build_no=%s failed for project_id=%s: %s", build_no, project_id, exc)
             event_type = "shot_render_failed"

@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 PROGRESS_EXCHANGE = "progress.fanout"
 RENDER_STEP = "render_scenes"
+#: Step of a shot video render of the animation production step; its messages carry `shot_id` and `build_no`.
+SHOT_RENDER_STEP = "render_shot"
 
 
 class ProgressPublisher:
@@ -61,3 +63,23 @@ class ProgressPublisher:
             )
         except Exception:  # noqa: BLE001 — progress is UX-only, never fail a render
             logger.exception("Could not publish render heartbeat for %s", project_id)
+
+    async def publish_shot_render(
+        self, project_id: str, shot_id: str, build_no: int, percent: int, elapsed_seconds: float,
+    ) -> None:
+        """Reports how far the video of one shot render has got: `render_percent` is renderMedia's own."""
+        message = {
+            "project_id": project_id,
+            "step": SHOT_RENDER_STEP,
+            "status": "in_progress",
+            "shot_id": shot_id,
+            "build_no": build_no,
+            "render_percent": percent,
+            "elapsed_seconds": round(elapsed_seconds, 1),
+        }
+        try:
+            await self._exchange.publish(
+                aio_pika.Message(json.dumps(message).encode()), routing_key=""
+            )
+        except Exception:  # noqa: BLE001 — progress is UX-only, never fail a render
+            logger.exception("Could not publish shot render progress for %s build %s", project_id, build_no)

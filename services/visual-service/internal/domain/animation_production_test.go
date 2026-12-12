@@ -261,12 +261,30 @@ func TestAnimationRenderFailed(t *testing.T) {
 	// A ready render after a failed one clears it.
 	wantNone(t, checksOf(rendered(withParams(animFixture()), 5), ANRenderFailed))
 
+	// A render waiting in rendering's queue for hours has not failed.
+	queued := rendered(withParams(animFixture()), 5)
+	row = queued.Rows["SH-001"]
+	row.BuildNo, row.RenderStatus = &n, BuildPending
+	queued.Rows["SH-001"] = row
+	queued.Builds[n] = AnimationBuild{BuildNo: n, ShotVersion: 3, Status: BuildPending, RequestedAt: animNow.Add(-5 * time.Hour)}
+	wantNone(t, checksOf(queued, ANRenderFailed))
+
+	// A running render times out counted from its start, not from its request.
+	started := animNow.Add(-36 * time.Minute)
 	timedOut := rendered(withParams(animFixture()), 5)
 	row = timedOut.Rows["SH-001"]
-	row.BuildNo, row.RenderStatus = &n, BuildPending
+	row.BuildNo, row.RenderStatus = &n, BuildRunning
 	timedOut.Rows["SH-001"] = row
-	timedOut.Builds[n] = AnimationBuild{BuildNo: n, ShotVersion: 3, Status: BuildPending, RequestedAt: animNow.Add(-31 * time.Minute)}
-	wantOne(t, checksOf(timedOut, ANRenderFailed), AnimationLevelError, "không nhận được kết quả sau 30 phút")
+	timedOut.Builds[n] = AnimationBuild{BuildNo: n, ShotVersion: 3, Status: BuildRunning, RequestedAt: animNow.Add(-5 * time.Hour), StartedAt: &started}
+	wantOne(t, checksOf(timedOut, ANRenderFailed), AnimationLevelError, "đang dựng quá 35 phút mà rendering không báo kết quả")
+
+	recent := animNow.Add(-10 * time.Minute)
+	running := rendered(withParams(animFixture()), 5)
+	row = running.Rows["SH-001"]
+	row.BuildNo, row.RenderStatus = &n, BuildRunning
+	running.Rows["SH-001"] = row
+	running.Builds[n] = AnimationBuild{BuildNo: n, ShotVersion: 3, Status: BuildRunning, RequestedAt: animNow.Add(-5 * time.Hour), StartedAt: &recent}
+	wantNone(t, checksOf(running, ANRenderFailed))
 }
 
 func TestAnimationRenderDuration(t *testing.T) {

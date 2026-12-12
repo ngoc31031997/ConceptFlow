@@ -141,6 +141,9 @@ export interface ProgressMessage {
   render_percent?: number;
   /** 0-100, assemble_video: ffmpeg's own -progress position over the target length. */
   merge_percent?: number;
+  /** render_shot: the shot and the render of step 16 the percent belongs to. */
+  shot_id?: string;
+  build_no?: number;
   error_message?: string;
 }
 

@@ -124,11 +124,21 @@ async function handleShot(req) {
   return {id: req.id, ok: true, path: req.output};
 }
 
-/** The whole shot as an h264 mp4 at `req.output` (no audio), and its last frame as a png at `req.poster`. */
+/**
+ * The whole shot as an h264 mp4 at `req.output` (no audio), and its last frame as a png at `req.poster`.
+ * While it renders, a `{id, progress}` line (whole percent, 0-100) goes out each time the percent changes.
+ */
 async function handleShotVideo(req) {
   const {composition, inputProps} = await shotProps(req);
+  let percent = -1;
+  const onProgress = ({progress}) => {
+    const now = Math.floor(progress * 100);
+    if (now === percent) return;
+    percent = now;
+    out({id: req.id, progress: now});
+  };
   await renderMedia({composition, serveUrl, inputProps, codec: 'h264', muted: true, outputLocation: req.output,
-    puppeteerInstance: browser});
+    puppeteerInstance: browser, onProgress});
   await renderStill({composition, serveUrl, inputProps, frame: composition.durationInFrames - 1, output: req.poster,
     puppeteerInstance: browser});
   return {id: req.id, ok: true, path: req.output};

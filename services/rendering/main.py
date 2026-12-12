@@ -178,7 +178,7 @@ async def run() -> None:
         render_shot=RenderShotCommandHandler(
             ShotRender(ProjectAssetRepository(pool), production_files, builders.video, ShotRenderFiles(),
                        builders.video_gate),
-            pool, inbox, outbox,
+            pool, inbox, outbox, ProgressPublisher(progress_exchange),
         ),
     )
     relay = OutboxRelay(pool, exchange, make_persistent_message, EVENTS_ROUTING_KEY)

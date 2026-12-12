@@ -5994,6 +5994,19 @@ export interface AnimationTrack extends AnimationTrackParams {
 }
 
 /** One shot of the screen of step 16. */
+/** The latest render of a shot of step 16. */
+export interface AnimationBuildView {
+  build_no: number;
+  /** pending = waiting in rendering's queue; running = rendering is building it. */
+  status: "pending" | "running" | "ready" | "failed";
+  requested_at: string;
+  /** When rendering began building it; null while it waits. */
+  started_at: string | null;
+  finished_at: string | null;
+  /** Shot renders (of any video) waiting or running ahead of a pending one; 0 otherwise. */
+  queue_ahead: number;
+}
+
 export interface AnimationShot {
   shot_id: string;
   asset_ids: string[];
@@ -6010,7 +6023,7 @@ export interface AnimationShot {
   error: string;
   creator_fields: string[];
   checks: AnimationCheck[] | null;
-  build: { build_no: number; status: string; requested_at: string; finished_at: string | null } | null;
+  build: AnimationBuildView | null;
   video_url: string;
   preview_url: string;
   /** The step that fixes the shot's errors, null when they are fixed here. */

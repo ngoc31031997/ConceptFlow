@@ -1,8 +1,10 @@
 import type {
+  AnimationBuildView,
   AnimationProductionState,
   AnimationShot,
   AnimationShotStatus,
 } from "../../api/client";
+import type { ShotRenderProgress } from "../../hooks/useShotRenderProgress";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
 /** How the screen names each status of a shot, and the chip colour it gets. */
@@ -133,4 +135,36 @@ export function when(iso: string | null): string {
 /** Seconds written the Vietnamese way ("7,6 s"). */
 export function seconds(value: number): string {
   return `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} s`;
+}
+
+/** Where an unfinished render stands, for the line under a rendering shot's status. */
+export interface RenderStage {
+  text: string;
+  /** 0-100 while rendering reports how far it has got; null while it waits or before the first report. */
+  percent: number | null;
+}
+
+/**
+ * Where the shot's latest render stands: waiting in rendering's queue (with how many renders are
+ * ahead of it) or being built (with the live percent when one has arrived). null for a render that
+ * has its outcome.
+ */
+export function renderStage(
+  build: AnimationBuildView | null,
+  live: ShotRenderProgress | undefined,
+): RenderStage | null {
+  if (!build) return null;
+  if (build.status === "pending") {
+    return {
+      text:
+        build.queue_ahead > 0
+          ? `chờ dựng · còn ${build.queue_ahead} bản trước`
+          : "chờ dựng · bản kế tiếp",
+      percent: null,
+    };
+  }
+  if (build.status !== "running") return null;
+  return live
+    ? { text: `đang dựng ${live.percent}%`, percent: live.percent }
+    : { text: "đang dựng", percent: null };
 }

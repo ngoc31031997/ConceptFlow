@@ -21,10 +21,13 @@ const (
 	// AnimationDir is the folder under /shared/{project_id}/ that holds every
 	// rendered shot.
 	AnimationDir = "animation"
-	// AnimationBuildTimeout is how long a shot render may wait for its outcome
-	// before the screen shows it failed, unless the service is configured
-	// otherwise.
-	AnimationBuildTimeout = 30 * time.Minute
+	// AnimationBuildTimeout is how long a shot render may run at rendering,
+	// counted from when rendering started it, before the screen shows it
+	// failed, unless the service is configured otherwise. It outlasts
+	// rendering's own 30-minute limit on one shot, so the reason rendering
+	// reports arrives first. A render still waiting in rendering's queue never
+	// times out.
+	AnimationBuildTimeout = 35 * time.Minute
 	// AnimationStageWidth and AnimationStageHeight are the stage every
 	// coordinate of a timeline is written on: the storyboard frame.
 	AnimationStageWidth  = FrameWidth
@@ -236,7 +239,13 @@ type AnimationBuild struct {
 	UsedAssets      []UsedAsset
 	Error           string
 	RequestedAt     time.Time
-	FinishedAt      *time.Time
+	// StartedAt is when rendering began building it; nil while it waits in
+	// rendering's queue.
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	// QueueAhead counts the unfinished shot renders of every project that
+	// were requested before this one, while it is pending; 0 otherwise.
+	QueueAhead int
 }
 
 // Unfinished reports whether the build has no outcome yet.
@@ -244,9 +253,18 @@ func (b AnimationBuild) Unfinished() bool {
 	return b.Status == BuildPending || b.Status == BuildRunning
 }
 
-// TimedOut reports whether an unfinished build waited longer than timeout.
+// TimedOut reports whether a running build has run longer than timeout since
+// rendering started it. A pending build only waits its turn in rendering's
+// queue and never times out.
 func (b AnimationBuild) TimedOut(now time.Time, timeout time.Duration) bool {
-	return b.Unfinished() && now.Sub(b.RequestedAt) > timeout
+	if b.Status != BuildRunning {
+		return false
+	}
+	started := b.RequestedAt
+	if b.StartedAt != nil {
+		started = *b.StartedAt
+	}
+	return now.Sub(started) > timeout
 }
 
 // AnimationBuildResult is the outcome rendering reported for a shot render,
@@ -262,7 +280,8 @@ type AnimationBuildResult struct {
 }
 
 // Validate checks a result is ready with its three files under the project's
-// animation folder and a length, or failed. It is ErrInvalidEdit otherwise.
+// animation folder and a length, failed, or running (rendering started the
+// build). It is ErrInvalidEdit otherwise.
 func (r AnimationBuildResult) Validate(projectID string) error {
 	switch r.Status {
 	case BuildReady:
@@ -275,9 +294,9 @@ func (r AnimationBuildResult) Validate(projectID string) error {
 				return shapeError("%s %q phải là đường dẫn dưới %s", name, p, root)
 			}
 		}
-	case BuildFailed:
+	case BuildFailed, BuildRunning:
 	default:
-		return shapeError("status %q phải là ready hoặc failed", r.Status)
+		return shapeError("status %q phải là ready, failed hoặc running", r.Status)
 	}
 	return nil
 }
@@ -1066,7 +1085,7 @@ func renderChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 // past the timeout, and why.
 func latestBuildFailed(in AnimationBuildInput, sc shotScene) (bool, string) {
 	if sc.build != nil && sc.build.TimedOut(in.Now, in.BuildTimeout) {
-		return true, fmt.Sprintf("không nhận được kết quả sau %d phút", int(in.BuildTimeout.Minutes()))
+		return true, fmt.Sprintf("đang dựng quá %d phút mà rendering không báo kết quả", int(in.BuildTimeout.Minutes()))
 	}
 	if sc.row.RenderStatus == BuildFailed {
 		return true, sc.row.RenderError

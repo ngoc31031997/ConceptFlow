@@ -377,14 +377,18 @@ func (r *AnimationProductionRepository) LockAnimationDraft(ctx context.Context, 
 	return tx.Commit(ctx)
 }
 
-const animationBuildColumns = `build_no, version, shot_id, shot_version, render_hash, request, status, render_path, preview_path,
-	source_project, duration_seconds, used_assets, error, requested_at, finished_at`
+// animationBuildColumns are read from animation_builds aliased b; the last one
+// counts the unfinished renders of every project requested before a pending one.
+const animationBuildColumns = `b.build_no, b.version, b.shot_id, b.shot_version, b.render_hash, b.request, b.status, b.render_path,
+	b.preview_path, b.source_project, b.duration_seconds, b.used_assets, b.error, b.requested_at, b.started_at, b.finished_at,
+	CASE WHEN b.status = 'pending' THEN (SELECT count(*) FROM animation_builds o
+		WHERE o.status IN ('pending', 'running') AND o.requested_at < b.requested_at) ELSE 0 END`
 
 func scanAnimationBuild(row pgx.Row) (domain.AnimationBuild, error) {
 	var b domain.AnimationBuild
 	var used []byte
 	if err := row.Scan(&b.BuildNo, &b.Version, &b.ShotID, &b.ShotVersion, &b.RenderHash, &b.Request, &b.Status, &b.RenderPath,
-		&b.PreviewPath, &b.SourceProject, &b.DurationSeconds, &used, &b.Error, &b.RequestedAt, &b.FinishedAt); err != nil {
+		&b.PreviewPath, &b.SourceProject, &b.DurationSeconds, &used, &b.Error, &b.RequestedAt, &b.StartedAt, &b.FinishedAt, &b.QueueAhead); err != nil {
 		return b, err
 	}
 	if err := json.Unmarshal(used, &b.UsedAssets); err != nil {
@@ -395,8 +399,8 @@ func scanAnimationBuild(row pgx.Row) (domain.AnimationBuild, error) {
 
 // AnimationBuilds returns the shot renders with the given numbers.
 func (r *AnimationProductionRepository) AnimationBuilds(ctx context.Context, projectID string, buildNos []int) (map[int]domain.AnimationBuild, error) {
-	rows, err := r.pool.Query(ctx, `SELECT `+animationBuildColumns+` FROM animation_builds
-		WHERE project_id = $1 AND build_no = ANY($2)`, projectID, buildNos)
+	rows, err := r.pool.Query(ctx, `SELECT `+animationBuildColumns+` FROM animation_builds b
+		WHERE b.project_id = $1 AND b.build_no = ANY($2)`, projectID, buildNos)
 	if err != nil {
 		return nil, fmt.Errorf("list shot renders: %w", err)
 	}
@@ -455,7 +459,7 @@ func (r *AnimationProductionRepository) InsertAnimationBuild(ctx context.Context
 	if tag.RowsAffected() == 0 {
 		return domain.AnimationBuild{}, domain.ErrAnimationDraftChanged
 	}
-	b, err := scanAnimationBuild(tx.QueryRow(ctx, `INSERT INTO animation_builds (project_id, build_no, version, shot_id, shot_version, render_hash, request, status)
+	b, err := scanAnimationBuild(tx.QueryRow(ctx, `INSERT INTO animation_builds AS b (project_id, build_no, version, shot_id, shot_version, render_hash, request, status)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending') RETURNING `+animationBuildColumns,
 		projectID, buildNo, version, row.ShotID, shotVersion, renderHash, request))
 	if err != nil {
@@ -521,6 +525,46 @@ func (r *AnimationProductionRepository) FinishAnimationBuild(ctx context.Context
 	if draft {
 		if err := copyBuildToShot(ctx, tx, projectID, version, shotID, buildNo, shotVersion, renderHash, used, result); err != nil {
 			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// StartAnimationBuild marks render buildNo running from now and the shot row
+// of a draft that points at it too. Its revision is left alone: starting a
+// render changes nothing the Creator edits.
+func (r *AnimationProductionRepository) StartAnimationBuild(ctx context.Context, projectID string, buildNo int) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin shot render start: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var version int
+	var shotID, status string
+	err = tx.QueryRow(ctx, `SELECT version, shot_id, status FROM animation_builds
+		WHERE project_id = $1 AND build_no = $2 FOR UPDATE`, projectID, buildNo).Scan(&version, &shotID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrUnknownAnimationBuild
+	}
+	if err != nil {
+		return fmt.Errorf("read shot render %d: %w", buildNo, err)
+	}
+	if status != domain.BuildPending && status != domain.BuildRunning {
+		return domain.ErrAnimationBuildFinished
+	}
+	if _, err := tx.Exec(ctx, `UPDATE animation_builds SET status = 'running', started_at = now()
+		WHERE project_id = $1 AND build_no = $2`, projectID, buildNo); err != nil {
+		return fmt.Errorf("start shot render %d: %w", buildNo, err)
+	}
+	draft, err := shareDraftRow(ctx, tx, projectID, version)
+	if err != nil {
+		return err
+	}
+	if draft {
+		if _, err := tx.Exec(ctx, `UPDATE shot_production SET render_status = 'running', updated_at = now()
+			WHERE project_id = $1 AND version = $2 AND shot_id = $3 AND build_no = $4`,
+			projectID, version, shotID, buildNo); err != nil {
+			return fmt.Errorf("mark %s rendering: %w", shotID, err)
 		}
 	}
 	return tx.Commit(ctx)

@@ -136,6 +136,30 @@ func TestAnimationProductionRepositoryInsertBuildNumbersAndConcept(t *testing.T)
 	if err != nil || len(builds) != 3 {
 		t.Fatalf("exactly three builds were recorded: %+v %v", builds, err)
 	}
+	if builds[1].QueueAhead != 0 || builds[2].QueueAhead != 1 || builds[3].QueueAhead != 2 {
+		t.Errorf("a pending render counts the unfinished renders requested before it: %d %d %d",
+			builds[1].QueueAhead, builds[2].QueueAhead, builds[3].QueueAhead)
+	}
+	if err := repo.StartAnimationBuild(ctx, p, 2); err != nil {
+		t.Fatal(err)
+	}
+	builds, _ = repo.AnimationBuilds(ctx, p, []int{2, 3})
+	if b := builds[2]; b.Status != domain.BuildRunning || b.StartedAt == nil || b.QueueAhead != 0 {
+		t.Errorf("a started render runs from its start time: %+v", b)
+	}
+	if builds[3].QueueAhead != 2 {
+		t.Errorf("a running render still counts ahead of a pending one: %d", builds[3].QueueAhead)
+	}
+	rows, _ = repo.ShotRows(ctx, p, 1)
+	if rows[1].RenderStatus != domain.BuildRunning || rows[1].Revision != 1 {
+		t.Errorf("the row of a started render follows it without a new revision: %+v", rows[1])
+	}
+	if err := repo.StartAnimationBuild(ctx, p, 2); err != nil {
+		t.Errorf("a running render starts again after a rendering restart: %v", err)
+	}
+	if err := repo.StartAnimationBuild(ctx, p, 99); !errors.Is(err, domain.ErrUnknownAnimationBuild) {
+		t.Errorf("starting an unknown render: %v", err)
+	}
 	if err := repo.FinishAnimationBuild(ctx, p, 1, domain.AnimationBuildResult{Status: domain.BuildReady, VideoPath: "animation/v1/shots/SH-001_v1.mp4",
 		PosterPath: "animation/v1/shots/SH-001_v1.png", SourcePath: "animation/v1/shots/SH-001_v1.json", DurationSeconds: 5, UsedAssets: []domain.UsedAsset{}}); err != nil {
 		t.Fatal(err)

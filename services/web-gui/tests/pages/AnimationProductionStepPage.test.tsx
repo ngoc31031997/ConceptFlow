@@ -12,7 +12,7 @@ import type {
   AnimationProductionState,
   AnimationShot,
 } from "../../src/api/client";
-import type { Project } from "../../src/types";
+import type { ProgressMessage, Project } from "../../src/types";
 
 function Where() {
   const l = useLocation();
@@ -172,9 +172,18 @@ function renderPage(url = "/projects/p1/animation-production") {
 }
 
 let current: AnimationProductionState;
+/** The progress listener the page subscribed, to push messages as rendering would. */
+let pushProgress: ((msg: ProgressMessage) => void) | null;
 
 beforeEach(() => {
   current = screenState();
+  pushProgress = null;
+  vi.spyOn(apiClient, "subscribeProgress").mockImplementation((_id, onMessage) => {
+    pushProgress = onMessage;
+    return () => {
+      pushProgress = null;
+    };
+  });
   vi.spyOn(apiClient, "getProject").mockResolvedValue(PROJECT);
   vi.spyOn(apiClient, "getResearch").mockRejectedValue(new Error("not read"));
   vi.spyOn(apiClient, "getAnimationProduction").mockImplementation(async () => current);
@@ -284,6 +293,67 @@ describe("AnimationProductionStepPage", () => {
       await vi.advanceTimersByTimeAsync(3500);
     });
     expect(screen.getByTestId("an-shot-SH-001-status")).toHaveTextContent("đã render");
+  });
+
+  it("shows a queued render's place and a running render's live percent", async () => {
+    const build = (n: number, over: Partial<NonNullable<AnimationShot["build"]>>) => ({
+      build_no: n,
+      status: "pending" as const,
+      requested_at: "2026-12-12T01:00:00Z",
+      started_at: null,
+      finished_at: null,
+      queue_ahead: 0,
+      ...over,
+    });
+    current = screenState({
+      shots: [
+        shot("SH-001", {
+          status: "rendering",
+          timeline: FILLED,
+          build: build(7, { status: "running", started_at: "2026-12-12T01:05:00Z" }),
+        }),
+        shot("SH-002", {
+          status: "rendering",
+          timeline: FILLED,
+          build: build(8, { queue_ahead: 3 }),
+        }),
+      ],
+      total: 2,
+    });
+    renderPage();
+    expect(await screen.findByTestId("an-shot-SH-001-stage")).toHaveTextContent("đang dựng");
+    expect(screen.getByTestId("an-shot-SH-002-stage")).toHaveTextContent(
+      "chờ dựng · còn 3 bản trước",
+    );
+    await waitFor(() => expect(pushProgress).not.toBeNull());
+    act(() => {
+      pushProgress?.({
+        project_id: "p1",
+        step: "render_shot",
+        status: "in_progress",
+        shot_id: "SH-001",
+        build_no: 7,
+        render_percent: 42,
+      });
+      // Another step's progress and an older render of the shot change nothing.
+      pushProgress?.({
+        project_id: "p1",
+        step: "render_scenes",
+        status: "in_progress",
+        render_percent: 9,
+      });
+      pushProgress?.({
+        project_id: "p1",
+        step: "render_shot",
+        status: "in_progress",
+        build_no: 3,
+        render_percent: 99,
+      });
+    });
+    const stage = screen.getByTestId("an-shot-SH-001-stage");
+    expect(stage).toHaveTextContent("đang dựng 42%");
+    expect(within(stage).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+    expect(screen.getByTestId("an-shot-SH-002-stage")).not.toHaveTextContent("%");
   });
 
   it("runs the AI on one shot and previews the builder's errors before applying", async () => {

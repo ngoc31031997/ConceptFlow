@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -39,10 +40,12 @@ class ShotRenderRejectedError(IllustrationError):
 class ShotVideoPort(Protocol):
     def shot_video(
         self, scene: dict, width: int, height: int, fps: int, frames: int, video_path: str, poster_path: str,
+        on_progress: Callable[[int], None] | None = None,
     ) -> float:
         """Dựng cả shot thành mp4 (`video_path`) và PNG khung cuối (`poster_path`); trả thời lượng đo từ file.
 
-        Ném ShotBuildFailedError khi cảnh không dựng được, ShotBuilderUnavailableError khi bộ dựng không chạy.
+        `on_progress` nhận phần trăm đã dựng mỗi khi nó đổi, gọi từ luồng của bộ dựng. Ném
+        ShotBuildFailedError khi cảnh không dựng được, ShotBuilderUnavailableError khi bộ dựng không chạy.
         """
 
 
@@ -123,8 +126,14 @@ class ShotRender:
         self._output = output
         self._gate = gate
 
-    async def render(self, project_id: str, payload: dict) -> ShotRenderResult:
+    async def render(
+        self, project_id: str, payload: dict, on_started: Callable[[], Awaitable[None]] | None = None,
+        on_progress: Callable[[int], None] | None = None,
+    ) -> ShotRenderResult:
         """Kiểm rồi dựng một shot và chuyển bộ file vào `output.dir`.
+
+        `on_started` được chờ đúng lúc bộ dựng bắt đầu shot này (đã qua kiểm, đã tới lượt); `on_progress`
+        nhận phần trăm đã dựng, gọi từ luồng của bộ dựng.
 
         Payload hay timeline sai, file đích đã có → ShotRenderRejectedError; thân sai hình dạng →
         InvalidShotRequestError; cảnh không dựng được → ShotBuildFailedError; bộ dựng không chạy được →
@@ -152,9 +161,11 @@ class ShotRender:
             video = staging / f"{out.name}.mp4"
             poster = staging / f"{out.name}.png"
             async with self._gate:
+                if on_started is not None:
+                    await on_started()
                 duration = await asyncio.to_thread(
                     self._builder.shot_video, scene, out.width, out.height, out.fps, frames, str(video),
-                    str(poster))
+                    str(poster), on_progress)
             for path in (video, poster):
                 if not path.is_file() or path.stat().st_size == 0:
                     raise ShotRenderRejectedError(f"bộ dựng không ghi ra {path.name}")

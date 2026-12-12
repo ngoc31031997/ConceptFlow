@@ -353,6 +353,8 @@ CREATE TABLE IF NOT EXISTS animation_builds (
     finished_at      TIMESTAMPTZ      NULL,
     PRIMARY KEY (project_id, build_no)
 );
+-- When rendering began building the render; NULL while it waits in rendering's queue.
+ALTER TABLE animation_builds ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NULL;
 -- '' = the default model of step 17 (visual_shot_review).
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS shot_review_model TEXT NOT NULL DEFAULT '';
 -- The draft and the locked versions of a video's shot-review (step 17), one

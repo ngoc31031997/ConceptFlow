@@ -90,6 +90,12 @@ type AnimationProductionStorePort interface {
 	// belongs to a draft and still points at this render. An unknown render is
 	// domain.ErrUnknownAnimationBuild, one with an outcome domain.ErrAnimationBuildFinished.
 	FinishAnimationBuild(ctx context.Context, projectID string, buildNo int, result domain.AnimationBuildResult) error
+	// StartAnimationBuild marks a render running from now, when rendering
+	// began building it, and the shot row that points at it too. A render
+	// already running starts again (rendering builds it again after a
+	// restart). An unknown render is domain.ErrUnknownAnimationBuild, one with
+	// an outcome domain.ErrAnimationBuildFinished.
+	StartAnimationBuild(ctx context.Context, projectID string, buildNo int) error
 }
 
 // AnimationRenderingPort reads the locked storyboard at rendering and has its
@@ -393,7 +399,10 @@ type AnimationBuildView struct {
 	BuildNo     int        `json:"build_no"`
 	Status      string     `json:"status"`
 	RequestedAt time.Time  `json:"requested_at"`
+	StartedAt   *time.Time `json:"started_at"`
 	FinishedAt  *time.Time `json:"finished_at"`
+	// QueueAhead is how many shot renders wait or run ahead of a pending one.
+	QueueAhead int `json:"queue_ahead"`
 }
 
 // AnimationShotView is one row of the shot table: the document's shot, which
@@ -542,7 +551,8 @@ func (st *AnimationProductionState) setShots(projectID string, doc domain.Animat
 					if timedOut(b) {
 						status = domain.BuildFailed
 					}
-					v.Build = &AnimationBuildView{BuildNo: b.BuildNo, Status: status, RequestedAt: b.RequestedAt, FinishedAt: b.FinishedAt}
+					v.Build = &AnimationBuildView{BuildNo: b.BuildNo, Status: status, RequestedAt: b.RequestedAt, StartedAt: b.StartedAt,
+						FinishedAt: b.FinishedAt, QueueAhead: b.QueueAhead}
 				}
 			}
 		}
@@ -975,9 +985,10 @@ func (d *AnimationProductionDesk) Document(ctx context.Context, projectID string
 // renderNoReason is the error kept for a failed render rendering gave no reason for.
 const renderNoReason = "rendering không báo lý do"
 
-// BuildResult records the outcome of shot render n the orchestrator relays.
-// The paths are stored relative to the project's shared folder. A result that
-// is not ready with its files under animation/ and a length, nor failed, is
+// BuildResult records what the orchestrator relays about shot render n: that
+// rendering started it (running), or its outcome, whose paths are stored
+// relative to the project's shared folder. A result that is not ready with its
+// files under animation/ and a length, failed or running is
 // domain.ErrInvalidEdit.
 func (d *AnimationProductionDesk) BuildResult(ctx context.Context, projectID string, buildNo int, result domain.AnimationBuildResult) error {
 	if strings.TrimSpace(projectID) == "" {
@@ -985,6 +996,9 @@ func (d *AnimationProductionDesk) BuildResult(ctx context.Context, projectID str
 	}
 	if err := result.Validate(projectID); err != nil {
 		return err
+	}
+	if result.Status == domain.BuildRunning {
+		return d.store.StartAnimationBuild(ctx, projectID, buildNo)
 	}
 	if result.Status == domain.BuildFailed && strings.TrimSpace(result.Error) == "" {
 		result.Error = renderNoReason

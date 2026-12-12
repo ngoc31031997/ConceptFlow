@@ -11,21 +11,24 @@ import (
 
 // Command and events of a shot render, which belongs to no saga.
 const (
-	CommandRenderShot      = "render_shot"
-	EventShotRendered      = "shot_rendered"
-	EventShotRenderFailed  = "shot_render_failed"
-	shotRenderRoutingKey   = "rendering"
-	shotRenderUndelivered  = "rendering không dựng được shot"
-	shotRenderStatusReady  = "ready"
-	shotRenderStatusFailed = "failed"
+	CommandRenderShot       = "render_shot"
+	EventShotRenderStarted  = "shot_render_started"
+	EventShotRendered       = "shot_rendered"
+	EventShotRenderFailed   = "shot_render_failed"
+	shotRenderRoutingKey    = "rendering"
+	shotRenderUndelivered   = "rendering không dựng được shot"
+	shotRenderStatusRunning = "running"
+	shotRenderStatusReady   = "ready"
+	shotRenderStatusFailed  = "failed"
 )
 
 // ErrInvalidShotRenderRequest is a dispatch with no build number or no plan.
 var ErrInvalidShotRenderRequest = errors.New("yêu cầu dựng shot không hợp lệ")
 
-// IsShotRenderEvent reports whether eventType answers a render_shot command.
+// IsShotRenderEvent reports whether eventType answers a render_shot command:
+// rendering started the build, or its outcome.
 func IsShotRenderEvent(eventType string) bool {
-	return eventType == EventShotRendered || eventType == EventShotRenderFailed
+	return eventType == EventShotRenderStarted || eventType == EventShotRendered || eventType == EventShotRenderFailed
 }
 
 // ShotRenderResult is what rendering made of one shot build, as visual-service
@@ -84,11 +87,15 @@ func (uc *ShotRenderUseCase) Dispatch(ctx context.Context, projectID string, bui
 	return nil
 }
 
-// HandleEvent hands rendering's answer for one build to visual-service.
+// HandleEvent hands rendering's answer for one build to visual-service: that
+// it started building it, or its outcome.
 func (uc *ShotRenderUseCase) HandleEvent(ctx context.Context, projectID, eventType string, payload map[string]interface{}) error {
 	buildNo, err := shotBuildNoOf(payload)
 	if err != nil {
 		return fmt.Errorf("event %s: %w", eventType, err)
+	}
+	if eventType == EventShotRenderStarted {
+		return uc.visual.SaveShotRenderResult(ctx, projectID, buildNo, ShotRenderResult{Status: shotRenderStatusRunning})
 	}
 	if eventType == EventShotRenderFailed {
 		reason, _ := payload["error_message"].(string)
@@ -109,9 +116,13 @@ func (uc *ShotRenderUseCase) HandleEvent(ctx context.Context, projectID, eventTy
 	return uc.visual.SaveShotRenderResult(ctx, projectID, buildNo, r)
 }
 
-// FailUndelivered marks the build failed when its command or answer could not
-// be handled: dead-lettered, or the answer kept failing.
+// FailUndelivered marks the build failed when its command or outcome could not
+// be handled: dead-lettered, or the outcome kept failing. A start that could
+// not be recorded fails nothing: the build's outcome still follows it.
 func (uc *ShotRenderUseCase) FailUndelivered(ctx context.Context, projectID string, payload map[string]interface{}, reason string) error {
+	if eventType, _ := payload["event_type"].(string); eventType == EventShotRenderStarted {
+		return nil
+	}
 	buildNo, err := shotBuildNoOf(payload)
 	if err != nil {
 		return err
