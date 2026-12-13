@@ -6137,8 +6137,8 @@ export interface AnimationTrack extends AnimationTrackParams {
 /** The latest render of a shot of step 16. */
 export interface AnimationBuildView {
   build_no: number;
-  /** pending = waiting in rendering's queue; running = rendering is building it. */
-  status: "pending" | "running" | "ready" | "failed";
+  /** pending = waiting in rendering's queue; running = rendering is building it; cancelled = the Creator dropped it. */
+  status: "pending" | "running" | "ready" | "failed" | "cancelled";
   requested_at: string;
   /** When rendering began building it; null while it waits. */
   started_at: string | null;
@@ -6289,6 +6289,11 @@ export function confirmAnimationShot(projectId: string, shotId: string): Promise
 /** Sends one shot to render. */
 export function renderAnimationShot(projectId: string, shotId: string): Promise<AnimationProductionState> {
   return sendAnimation(`${animationShotPath(projectId, shotId)}/render`, "POST");
+}
+
+/** Drops a shot render that waits or is being built; rendering may still finish it, its outcome is ignored. */
+export function cancelAnimationRender(projectId: string, buildNo: number): Promise<AnimationProductionState> {
+  return sendAnimation(`${animationPath(projectId)}/builds/${buildNo}/cancel`, "POST");
 }
 
 /** Sends several shots to render; the answer lists those it left out. */

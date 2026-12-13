@@ -301,7 +301,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS animation_production_one_draft ON animation_pr
 -- or the Creator wrote ({extra_placements, tracks[{action_id, params}]});
 -- creator_fields names the fields the Creator wrote; input_hash is the shot's
 -- input when the timeline was written or confirmed. build_no and
--- render_status are the shot's latest render; render_hash, shot_version, the
+-- render_status are the shot's latest render (cancelled when the Creator
+-- dropped it); render_hash, shot_version, the
 -- paths (relative to /shared/{project_id}/), rendered_duration_seconds and
 -- used_assets its last ready render; render_error its latest failure. Rows of
 -- a locked version are never written again.
@@ -316,7 +317,7 @@ CREATE TABLE IF NOT EXISTS shot_production (
     written_at                TIMESTAMPTZ      NULL,
     review_note               TEXT             NOT NULL DEFAULT '',
     build_no                  INTEGER          NULL,
-    render_status             TEXT             NOT NULL DEFAULT 'none' CHECK (render_status IN ('none', 'pending', 'running', 'ready', 'failed')),
+    render_status             TEXT             NOT NULL DEFAULT 'none' CHECK (render_status IN ('none', 'pending', 'running', 'ready', 'failed', 'cancelled')),
     render_hash               TEXT             NOT NULL DEFAULT '',
     shot_version              INTEGER          NOT NULL DEFAULT 0,
     render_path               TEXT             NOT NULL DEFAULT '',
@@ -342,7 +343,7 @@ CREATE TABLE IF NOT EXISTS animation_builds (
     shot_version     INTEGER          NOT NULL,
     render_hash      TEXT             NOT NULL,
     request          JSONB            NOT NULL,
-    status           TEXT             NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed')),
+    status           TEXT             NOT NULL CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled')),
     render_path      TEXT             NOT NULL DEFAULT '',
     preview_path     TEXT             NOT NULL DEFAULT '',
     source_project   TEXT             NOT NULL DEFAULT '',
@@ -355,6 +356,24 @@ CREATE TABLE IF NOT EXISTS animation_builds (
 );
 -- When rendering began building the render; NULL while it waits in rendering's queue.
 ALTER TABLE animation_builds ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NULL;
+-- A shot render the Creator cancelled is 'cancelled', in animation_builds and
+-- in the shot row that points at it. Tables made before that status existed
+-- get their check widened once; a check that already allows it is left alone.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'animation_builds_status_check'
+                   AND pg_get_constraintdef(oid) LIKE '%cancelled%') THEN
+        ALTER TABLE animation_builds DROP CONSTRAINT IF EXISTS animation_builds_status_check;
+        ALTER TABLE animation_builds ADD CONSTRAINT animation_builds_status_check
+            CHECK (status IN ('pending', 'running', 'ready', 'failed', 'cancelled'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shot_production_render_status_check'
+                   AND pg_get_constraintdef(oid) LIKE '%cancelled%') THEN
+        ALTER TABLE shot_production DROP CONSTRAINT IF EXISTS shot_production_render_status_check;
+        ALTER TABLE shot_production ADD CONSTRAINT shot_production_render_status_check
+            CHECK (render_status IN ('none', 'pending', 'running', 'ready', 'failed', 'cancelled'));
+    END IF;
+END $$;
 -- '' = the default model of step 17 (visual_shot_review).
 ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS shot_review_model TEXT NOT NULL DEFAULT '';
 -- The draft and the locked versions of a video's shot-review (step 17), one

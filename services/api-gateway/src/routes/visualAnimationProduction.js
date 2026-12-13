@@ -38,6 +38,7 @@ function visualAnimationProductionRouter(visualClient, visualAiClient, sharedDir
   router.post(`${base}/shots/:shot/confirm`, plain);
   router.post(`${base}/shots/:shot/render`, plain);
   router.post(`${base}/render`, plain);
+  router.post(`${base}/builds/:build/cancel`, plain);
   router.post(`${base}/lock`, plain);
   router.post(`${base}/unlock`, plain);
   router.get(`${base}/versions/:version`, plain);

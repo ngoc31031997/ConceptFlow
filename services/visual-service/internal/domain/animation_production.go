@@ -46,7 +46,7 @@ const (
 
 // RenderNone is the render status of a shot that was never sent to render; the
 // other values are those of a build (BuildPending, BuildRunning, BuildReady,
-// BuildFailed).
+// BuildFailed, BuildCancelled).
 const RenderNone = "none"
 
 // VideoOutputLong is the project output mode step 16 can build: the 16:9

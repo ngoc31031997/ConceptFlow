@@ -358,6 +358,42 @@ describe("AnimationProductionStepPage", () => {
     expect(screen.getByTestId("an-shot-SH-002-stage")).not.toHaveTextContent("%");
   });
 
+  it("asks before cancelling a shot's render and shows the shot freed", async () => {
+    current = screenState({
+      shots: [
+        shot("SH-001", {
+          status: "rendering",
+          timeline: FILLED,
+          build: {
+            build_no: 9,
+            status: "pending",
+            requested_at: "2026-12-12T01:00:00Z",
+            started_at: null,
+            finished_at: null,
+            queue_ahead: 2,
+          },
+        }),
+        shot("SH-002", { timeline: FILLED }),
+      ],
+      total: 2,
+    });
+    const freed = screenState({
+      shots: [shot("SH-001", { timeline: FILLED }), shot("SH-002", { timeline: FILLED })],
+      total: 2,
+    });
+    const cancel = vi
+      .spyOn(apiClient, "cancelAnimationRender")
+      .mockImplementation(async () => freed);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("an-shot-SH-001-cancel"));
+    expect(screen.queryByTestId("an-shot-SH-002-cancel")).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId("an-shot-SH-001-cancel-dialog")).toHaveTextContent("đang chờ dựng");
+    fireEvent.click(screen.getByTestId("an-shot-SH-001-cancel-dialog-confirm"));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("p1", 9));
+    await waitFor(() => expect(screen.queryByTestId("an-shot-SH-001-cancel")).toBeNull());
+  });
+
   it("runs the AI on one shot and previews the builder's errors before applying", async () => {
     const run: AiRun = {
       id: "r1",

@@ -116,6 +116,51 @@ func TestAnimationRenderSendsTheContractPayloadAndRecordsTheBuild(t *testing.T) 
 	}
 }
 
+func TestAnimationCancelRenderFreesTheShotAndRefusesTheLateOutcome(t *testing.T) {
+	ctx := context.Background()
+	for _, started := range []bool{false, true} {
+		f := draftWithTimeline(t)
+		if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+			t.Fatal(err)
+		}
+		if started {
+			if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildRunning}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st, err := f.desk.CancelRender(ctx, "p1", 1)
+		if err != nil {
+			t.Fatalf("started=%v: cancel: %v", started, err)
+		}
+		if b := f.store.builds[1]; b.Status != domain.BuildCancelled {
+			t.Errorf("started=%v: the render is cancelled: %+v", started, b)
+		}
+		if st.Shots[0].Status != domain.ShotTimelineReady || st.Shots[0].Error != "" || st.Shots[0].Build.Status != domain.BuildCancelled {
+			t.Errorf("started=%v: the shot leaves rendering without an error: %+v", started, st.Shots[0])
+		}
+		late := domain.AnimationBuildResult{Status: domain.BuildReady, VideoPath: "/shared/p1/animation/v1/shots/SH-001_v1.mp4",
+			PosterPath: "/shared/p1/animation/v1/shots/SH-001_v1.png", SourcePath: "/shared/p1/animation/v1/shots/SH-001_v1.json", DurationSeconds: 5}
+		if err := f.desk.BuildResult(ctx, "p1", 1, late); !errors.Is(err, domain.ErrAnimationBuildFinished) {
+			t.Errorf("started=%v: the outcome after a cancel is refused: %v", started, err)
+		}
+		if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildRunning}); !errors.Is(err, domain.ErrAnimationBuildFinished) {
+			t.Errorf("started=%v: a start after a cancel is refused: %v", started, err)
+		}
+		if _, err := f.desk.CancelRender(ctx, "p1", 1); !errors.Is(err, domain.ErrAnimationBuildFinished) {
+			t.Errorf("started=%v: a second cancel: %v", started, err)
+		}
+		if _, err := f.desk.CancelRender(ctx, "p1", 99); !errors.Is(err, domain.ErrUnknownAnimationBuild) {
+			t.Errorf("started=%v: an unknown render: %v", started, err)
+		}
+		if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+			t.Fatalf("started=%v: render again after the cancel: %v", started, err)
+		}
+		if got := jsonObject(t, f.renders.sent[2]); got["shot_version"] != float64(2) {
+			t.Errorf("started=%v: the next render takes the next shot version: %v", started, got["shot_version"])
+		}
+	}
+}
+
 func TestAnimationRenderOfAStaticShotHasNoTracks(t *testing.T) {
 	f := draftWithTimeline(t)
 	if _, err := f.desk.Render(context.Background(), "p1", "SH-002"); err != nil {

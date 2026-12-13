@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  cancelAnimationRender,
   confirmAnimationShot,
   getAnimationProduction,
   lockAnimationProduction,
@@ -25,7 +26,7 @@ export interface AnimationProductionControls {
   loadError: string | null;
   /** Why the latest read of a screen that is already shown failed; null when it did not. */
   pollError: string | null;
-  /** Whether the action under `key` (`render:<shot>`, `confirm:<shot>`, `render-all`, `model`) is in flight. */
+  /** Whether the action under `key` (`render:<shot>`, `cancel:<shot>`, `confirm:<shot>`, `render-all`, `model`) is in flight. */
   isPending: (key: string) => boolean;
   /** Why the last action under `key` failed; null when it did not. */
   errorFor: (key: string) => string | null;
@@ -34,6 +35,8 @@ export interface AnimationProductionControls {
   reload: () => Promise<void>;
   renderShot: (shotId: string) => Promise<void>;
   renderShots: (shotIds: string[]) => Promise<void>;
+  /** Drops the shot's render `buildNo` that has no outcome yet. */
+  cancelRender: (shotId: string, buildNo: number) => Promise<void>;
   confirmShot: (shotId: string) => Promise<void>;
   setModel: (model: string) => Promise<void>;
   /** Pins the inputs, saves, locks or unlocks; a refusal is thrown so the dialog can show it. */
@@ -137,6 +140,8 @@ export function useAnimationProduction(projectId: string): AnimationProductionCo
         return next;
       });
     },
+    cancelRender: (shotId, buildNo) =>
+      item(`cancel:${shotId}`, () => cancelAnimationRender(projectId, buildNo)),
     confirmShot: (shotId) =>
       item(`confirm:${shotId}`, () => confirmAnimationShot(projectId, shotId)),
     setModel: (model) => item("model", () => setAnimationModel(projectId, model)),

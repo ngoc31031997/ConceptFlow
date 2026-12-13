@@ -570,6 +570,47 @@ func (r *AnimationProductionRepository) StartAnimationBuild(ctx context.Context,
 	return tx.Commit(ctx)
 }
 
+// CancelAnimationBuild marks render buildNo cancelled when it has no outcome
+// yet, and the shot row of a draft that still points at it too; the row keeps
+// its last ready render.
+func (r *AnimationProductionRepository) CancelAnimationBuild(ctx context.Context, projectID string, buildNo int) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin shot render cancel: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var version int
+	var shotID, status string
+	err = tx.QueryRow(ctx, `SELECT version, shot_id, status FROM animation_builds
+		WHERE project_id = $1 AND build_no = $2 FOR UPDATE`, projectID, buildNo).Scan(&version, &shotID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrUnknownAnimationBuild
+	}
+	if err != nil {
+		return fmt.Errorf("read shot render %d: %w", buildNo, err)
+	}
+	if status != domain.BuildPending && status != domain.BuildRunning {
+		return domain.ErrAnimationBuildFinished
+	}
+	if _, err := tx.Exec(ctx, `UPDATE animation_builds SET status = 'cancelled', finished_at = now()
+		WHERE project_id = $1 AND build_no = $2`, projectID, buildNo); err != nil {
+		return fmt.Errorf("cancel shot render %d: %w", buildNo, err)
+	}
+	draft, err := shareDraftRow(ctx, tx, projectID, version)
+	if err != nil {
+		return err
+	}
+	if draft {
+		if _, err := tx.Exec(ctx, `UPDATE shot_production
+			SET render_status = 'cancelled', render_error = '', revision = revision + 1, updated_at = now()
+			WHERE project_id = $1 AND version = $2 AND shot_id = $3 AND build_no = $4`,
+			projectID, version, shotID, buildNo); err != nil {
+			return fmt.Errorf("mark %s render cancelled: %w", shotID, err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func copyBuildToShot(ctx context.Context, tx pgx.Tx, projectID string, version int, shotID string, buildNo, shotVersion int,
 	renderHash string, used []byte, result domain.AnimationBuildResult) error {
 	var err error

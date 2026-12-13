@@ -88,6 +88,11 @@ func (f *fakeAnimation) RenderShots(_ context.Context, _ string, shots []string)
 	return &application.AnimationRenderState{AnimationProductionState: st, Skipped: []application.RenderSkip{{ShotID: "SH-002", Code: "build_running"}}}, nil
 }
 
+func (f *fakeAnimation) CancelRender(_ context.Context, _ string, n int) (*application.AnimationProductionState, error) {
+	f.build = n
+	return f.st()
+}
+
 func animationRouter(f *fakeAnimation) *Router {
 	return NewRouter(nil).WithAnimationProduction(f)
 }
@@ -267,6 +272,32 @@ func TestAnimationRenderRoutes(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &refused)
 	if w.Code != 409 || refused.Code != "checks_failed" || len(refused.Checks) != 1 || refused.Checks[0].Code != domain.ANOverlap {
 		t.Errorf("render refused by checks: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAnimationCancelRenderRoute(t *testing.T) {
+	f := &fakeAnimation{}
+	h := animationRouter(f).Handler()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/projects/p1/animation-production/builds/7/cancel", nil))
+	if w.Code != 200 || f.build != 7 {
+		t.Fatalf("cancel render 7: %d %d", w.Code, f.build)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/projects/p1/animation-production/builds/x/cancel", nil))
+	if w.Code != 400 {
+		t.Errorf("a build number that is not a number: want 400, got %d", w.Code)
+	}
+	for _, c := range []struct {
+		err  error
+		code int
+	}{{domain.ErrAnimationBuildFinished, 409}, {domain.ErrUnknownAnimationBuild, 404}} {
+		f.err = c.err
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/projects/p1/animation-production/builds/7/cancel", nil))
+		if w.Code != c.code {
+			t.Errorf("%v: want %d, got %d", c.err, c.code, w.Code)
+		}
 	}
 }
 

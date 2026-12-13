@@ -96,6 +96,11 @@ type AnimationProductionStorePort interface {
 	// restart). An unknown render is domain.ErrUnknownAnimationBuild, one with
 	// an outcome domain.ErrAnimationBuildFinished.
 	StartAnimationBuild(ctx context.Context, projectID string, buildNo int) error
+	// CancelAnimationBuild marks a pending or running render cancelled, and
+	// the draft shot row that points at it too, so the outcome rendering
+	// reports later is refused. An unknown render is
+	// domain.ErrUnknownAnimationBuild, one with an outcome domain.ErrAnimationBuildFinished.
+	CancelAnimationBuild(ctx context.Context, projectID string, buildNo int) error
 }
 
 // AnimationRenderingPort reads the locked storyboard at rendering and has its

@@ -30,6 +30,7 @@ type animationProductionDesk interface {
 	SetModel(ctx context.Context, projectID, model string) (*application.AnimationProductionState, error)
 	Render(ctx context.Context, projectID, shotID string) (*application.AnimationProductionState, error)
 	RenderShots(ctx context.Context, projectID string, shotIDs []string) (*application.AnimationRenderState, error)
+	CancelRender(ctx context.Context, projectID string, buildNo int) (*application.AnimationProductionState, error)
 }
 
 // WithAnimationProduction adds the routes of step 16 to the router.
@@ -52,6 +53,7 @@ func (rt *Router) mountAnimationProduction(r chi.Router) {
 		r.Post("/shots/{shot_id}/confirm", rt.animationConfirm)
 		r.Post("/shots/{shot_id}/render", rt.animationRender)
 		r.Post("/render", rt.animationRenderShots)
+		r.Post("/builds/{build}/cancel", rt.animationCancelRender)
 		r.Post("/lock", rt.animationLock)
 		r.Post("/unlock", rt.animationUnlock)
 		r.Get("/versions/{version}", rt.animationVersion)
@@ -177,6 +179,16 @@ func (rt *Router) animationConfirm(w http.ResponseWriter, r *http.Request) {
 // animationRender sends one shot to render again, without the AI.
 func (rt *Router) animationRender(w http.ResponseWriter, r *http.Request) {
 	st, err := rt.animation.Render(r.Context(), pid(r), shotParam(r))
+	writeAnimation(w, st, err)
+}
+
+// animationCancelRender drops a shot render that has no outcome yet.
+func (rt *Router) animationCancelRender(w http.ResponseWriter, r *http.Request) {
+	n, ok := buildParam(w, r)
+	if !ok {
+		return
+	}
+	st, err := rt.animation.CancelRender(r.Context(), pid(r), n)
 	writeAnimation(w, st, err)
 }
 

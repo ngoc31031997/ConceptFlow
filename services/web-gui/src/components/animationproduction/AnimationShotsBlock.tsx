@@ -362,6 +362,7 @@ function ShotRow({
   const queue = useShotRunQueue();
   const [aiOpen, setAiOpen] = useState(false);
   const [rerender, setRerender] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [fixing, setFixing] = useState(false);
   const id = shot.shot_id;
   const testId = `an-shot-${id}`;
@@ -374,7 +375,11 @@ function ShotRow({
   const status = shotStatusLabel(shot);
   const stale = (shot.checks ?? []).some((c) => c.code === "AN-TIMELINE-STALE");
   const written = hasTimeline(shot);
-  const error = animation.errorFor(`render:${id}`) ?? animation.errorFor(`confirm:${id}`);
+  const error =
+    animation.errorFor(`render:${id}`) ??
+    animation.errorFor(`cancel:${id}`) ??
+    animation.errorFor(`confirm:${id}`);
+  const build = shot.build;
   const arriving = fixNote !== null && !fixOpened;
   const canOpenFix = draft && !blocked && fillable(shot);
 
@@ -494,6 +499,16 @@ function ShotRow({
               Sửa
             </Button>
           )}
+          {draft && rendering && build && (
+            <Button
+              variant="danger"
+              onClick={() => setCancelling(true)}
+              disabled={readOnly || animation.isPending(`cancel:${id}`)}
+              data-testid={`${testId}-cancel`}
+            >
+              {animation.isPending(`cancel:${id}`) ? "Đang huỷ…" : "Huỷ render"}
+            </Button>
+          )}
           {draft && stale && (
             <Button
               variant="primary"
@@ -582,6 +597,32 @@ function ShotRow({
           <p>
             Bản render v{shot.version} của {id} được thay bằng bản mới; các shot khác giữ nguyên.
           </p>
+        </FormDialog>
+        <FormDialog
+          open={cancelling}
+          onClose={() => setCancelling(false)}
+          title={`Huỷ render ${id}?`}
+          confirmLabel="Huỷ render"
+          confirmVariant="danger"
+          onConfirm={async () => {
+            if (build) void animation.cancelRender(id, build.build_no);
+          }}
+          hasInput={false}
+          size="sm"
+          testId={`${testId}-cancel-dialog`}
+        >
+          <ul className={storyboardStyles.noticeList}>
+            <li>
+              Bản render {queuedRender ? "đang chờ dựng" : "đang dựng"} của {id} bị bỏ; shot render
+              lại được ngay.
+            </li>
+            <li>
+              {shot.version > 0
+                ? `Bản v${shot.version} đã có giữ nguyên.`
+                : "Shot chưa có bản render nào; vẫn giữ timeline."}
+            </li>
+            <li>rendering có thể vẫn dựng nốt ở nền; kết quả đó bị bỏ.</li>
+          </ul>
         </FormDialog>
         <FormDialog
           open={fixing}

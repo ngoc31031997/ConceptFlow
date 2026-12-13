@@ -115,6 +115,21 @@ func (d *AnimationProductionDesk) Render(ctx context.Context, projectID, shotID 
 	return d.State(ctx, projectID)
 }
 
+// CancelRender drops shot render buildNo while it waits in rendering's queue
+// or is being built: the shot leaves "rendering" at once and can be sent to
+// render again, keeping its last ready render. rendering is not stopped; the
+// outcome it reports later is refused (domain.ErrAnimationBuildFinished), so
+// nothing it writes reaches the shot.
+func (d *AnimationProductionDesk) CancelRender(ctx context.Context, projectID string, buildNo int) (*AnimationProductionState, error) {
+	if strings.TrimSpace(projectID) == "" {
+		return nil, ErrNoProjectID
+	}
+	if err := d.store.CancelAnimationBuild(ctx, projectID, buildNo); err != nil {
+		return nil, err
+	}
+	return d.State(ctx, projectID)
+}
+
 // Codes of a shot the batch render left out.
 const (
 	renderSkipIncomplete = "timeline_incomplete"

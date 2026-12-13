@@ -34,6 +34,7 @@ describe('animation production routing', () => {
     ['post', `${base}/shots/SH-001/confirm`],
     ['post', `${base}/shots/SH-001/render`],
     ['post', `${base}/render`],
+    ['post', `${base}/builds/7/cancel`],
     ['post', `${base}/lock`],
     ['post', `${base}/unlock`],
     ['get', `${base}/versions/1`],
