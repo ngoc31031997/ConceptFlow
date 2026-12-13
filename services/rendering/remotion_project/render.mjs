@@ -77,10 +77,11 @@ async function main() {
       lastPercent = percent;
       process.stdout.write(`CF_PROGRESS ${percent}\n`);
     },
-    // Recommended by Remotion's own Docker guide
-    // (https://www.remotion.dev/docs/docker) for containers without a full
-    // desktop compositor.
-    chromiumOptions: {enableMultiProcessOnLinux: true, gl: 'swangle'},
+    // `gl: null` leaves Chrome to raster the page on the CPU, with WebGL (the
+    // kit's shader backdrops) on its software fallback. Forcing SwiftShader as
+    // the GPU (`swangle`) is about 4x slower per frame, and a page dense with
+    // masked, blurred forms then loses whole raster tiles on some frames.
+    chromiumOptions: {enableMultiProcessOnLinux: true, gl: null},
   });
 }
 

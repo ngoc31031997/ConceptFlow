@@ -42,6 +42,7 @@ mkdirSync(out, {recursive: true});
 for (const id of IDS[mode]) {
   const composition = await selectComposition({serveUrl, id, inputProps, browserExecutable});
   await renderStill({composition, serveUrl, frame: 10, inputProps, output: `${out}/${id}.png`, browserExecutable,
-    chromiumOptions: {enableMultiProcessOnLinux: true, gl: 'swangle'}});
+    // CPU raster, as the scene builder and render.mjs: see the note on `gl` there.
+    chromiumOptions: {enableMultiProcessOnLinux: true, gl: null}});
   console.log(`${out}/${id}.png`);
 }
