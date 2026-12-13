@@ -6,9 +6,10 @@
  * answers one JSON request per stdin line with one JSON reply per stdout line:
  *
  *   -> {"id", "kit": {drawing tokens}, "materials": [material profiles], "code"?: TSX source, "name": component, "props"?: {...}, "gif"?: bool, "kind"?: "figure" or "backdrop",
- *       "views"?: [angle...], "states"?: [state_id...]}
+ *       "views"?: [angle...], "states"?: [state_id...], "cells"?: [{view, state}...]}
  *       (several views: a turnaround sheet, one labelled cell per angle; several states: a grid, one labelled
- *       cell per state drawn at the first view; one state: a single drawing given that `state`)
+ *       cell per state; several states and several views: a matrix with a row per state and a column per
+ *       angle, where only the declared `cells` are drawn; one state: a single drawing given that `state`)
  *   <- {"id", "ok": true, "png": base64, "gif"?: base64}
  *   -> {"id", "op": "still", "kit": {drawing tokens}, "materials", "composition": id of a sample composition, "frame"?: n, "output": path}
  *   <- {"id", "ok": true, "path": output}
@@ -160,7 +161,7 @@ async function handle(req) {
     }
   }
   const inputProps = {kit: req.kit, materials: req.materials, js, name: req.name, props: req.props ?? {}, background: req.background, kind: req.kind ?? 'figure',
-    views: req.views ?? [], states: req.states ?? []};
+    views: req.views ?? [], states: req.states ?? [], cells: req.cells ?? []};
   const composition = await selectComposition({serveUrl, id: 'asset', inputProps, puppeteerInstance: browser});
   const dir = mkdtempSync(join(tmpdir(), 'asset-'));
   try {

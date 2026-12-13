@@ -101,7 +101,7 @@ func (d *StoryboardDesk) GenerateAssets(ctx context.Context, projectID, note str
 		return nil, err
 	}
 	pc := domain.AssetsReplyContext{Catalog: data.catalog, ConceptIDs: domain.ConceptIDs(data.in.Seq.Concept.RepresentationRules.RepresentationRules),
-		PlanUnits: map[string]bool{}, Library: map[string]string{}, Current: map[string]bool{}, InUse: map[string]bool{}}
+		PlanUnits: map[string]bool{}, Library: map[string]string{}, Current: map[string]bool{}, InUse: map[string]bool{}, CreatorScaleRefs: map[string]string{}}
 	for _, id := range data.in.UnitIDs() {
 		pc.PlanUnits[id] = true
 	}
@@ -110,6 +110,9 @@ func (d *StoryboardDesk) GenerateAssets(ctx context.Context, projectID, note str
 	}
 	for _, a := range data.assets {
 		pc.Current[a.AssetID] = true
+		if a.Scale.Ref != "" && creatorHas(data.listRow, a.AssetID, "scale") {
+			pc.CreatorScaleRefs[a.AssetID] = a.Scale.Ref
+		}
 	}
 	for id, users := range data.assetUsers() {
 		if len(users) > 0 {
@@ -132,9 +135,11 @@ func (d *StoryboardDesk) GenerateAssets(ctx context.Context, projectID, note str
 // applyAssetDrafts makes rendering's assets what the AI listed. An asset the AI
 // revised keeps the fields the Creator wrote and its library settings; one whose
 // fields would not change is not sent, so an approved drawing is not reopened.
-// An interaction names its target and the asset its parent by name; the name
-// becomes an asset id once the asset it names has one, so an asset that names a
-// new asset is written after the new assets are created.
+// An interaction names its target, the asset its parent and its scale the asset
+// it compares with by name; the name becomes an asset id once the asset it
+// names has one, so an asset that names a new asset is written after the new
+// assets are created. Assets the AI left out are deleted last, each after the
+// assets whose scale compares with it.
 func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardData, projectID string, drafts []domain.AssetDraft) error {
 	idByName := map[string]string{}
 	for _, dr := range drafts {
@@ -150,8 +155,9 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		// cur is what rendering holds now; nil for a new asset.
 		cur *AssetInput
 	}
-	// resolved writes the interactions and the parent of dr into in as asset ids,
-	// except those the Creator wrote; assetID is "" for a new asset.
+	// resolved writes the interactions, the parent and the scale of dr into in
+	// as asset ids, except those the Creator wrote; assetID is "" for a new
+	// asset.
 	resolved := func(in AssetInput, dr domain.AssetDraft, assetID string) (AssetInput, error) {
 		interactions, err := domain.ResolveInteractionTargets(dr.Interactions, idByName)
 		if err != nil {
@@ -161,11 +167,18 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		if err != nil {
 			return in, err
 		}
+		scale, err := domain.ResolveScale(dr.Scale, idByName)
+		if err != nil {
+			return in, err
+		}
 		if assetID == "" || !creatorHas(data.listRow, assetID, "interactions") {
 			in.Interactions = interactions
 		}
 		if assetID == "" || !creatorHas(data.listRow, assetID, "parent_asset_id") {
 			in.ParentAssetID = parent
+		}
+		if assetID == "" || !creatorHas(data.listRow, assetID, "scale") {
+			in.Scale = scale
 		}
 		return in, nil
 	}
@@ -197,6 +210,7 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		}
 		in := AssetInput{ConceptID: dr.ConceptID, Name: dr.Name, Kind: dr.Kind, Group: dr.Group, Type: dr.Type, Tier: dr.Tier,
 			ClosestView: dr.ClosestView, Interactions: []domain.AssetInteraction{}, Views: dr.Views, Articulation: []domain.AssetArticulation{},
+			Anchor: dr.Anchor, Facing: dr.Facing, Content: []domain.AssetContent{},
 			VisualRuleRefs: []string{}, States: []domain.AssetState{}, MustNotImply: []string{}, PaletteTokens: []string{}, Expressions: []string{},
 			BaseIllustrationID: dr.BaseIllustrationID, Units: dr.Units, ToLibrary: true}
 		in, rerr := resolved(in, dr, "")
@@ -229,14 +243,16 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 		}
 	}
 	creator := []string{}
+	var dropped []ProjectAsset
 	for _, a := range data.assets {
 		if kept[a.AssetID] {
 			creator = append(creator, fieldPaths(data.listRow, a.AssetID)...)
 			continue
 		}
-		if err := d.rendering.DeleteAsset(ctx, projectID, a.AssetID); err != nil {
-			return fmt.Errorf("%s: %w", a.AssetID, err)
-		}
+		dropped = append(dropped, a)
+	}
+	if err := d.deleteDropped(ctx, projectID, dropped); err != nil {
+		return err
 	}
 	// Whatever the AI changed goes back to review, and the list is read anew from
 	// rendering on the next screen.
@@ -244,9 +260,40 @@ func (d *StoryboardDesk) applyAssetDrafts(ctx context.Context, data *storyboardD
 	return d.saveAssetList(ctx, data, []domain.AssetEntry{}, creator)
 }
 
+// deleteDropped deletes the assets the AI left out. Rendering refuses to delete
+// an asset another asset's scale compares with, so an asset goes only once no
+// asset still to delete compares with it; when the scales of the dropped assets
+// close a loop, the scale of one of them is cleared first.
+func (d *StoryboardDesk) deleteDropped(ctx context.Context, projectID string, dropped []ProjectAsset) error {
+	for len(dropped) > 0 {
+		refd := map[string]bool{}
+		for _, a := range dropped {
+			refd[a.Scale.Ref] = true
+		}
+		at := slices.IndexFunc(dropped, func(a ProjectAsset) bool { return !refd[a.AssetID] })
+		if at < 0 {
+			loose := dropped[0]
+			in := AssetInputOf(loose)
+			in.Scale = domain.AssetScale{}
+			if _, err := d.rendering.UpdateAsset(ctx, projectID, loose.AssetID, in); err != nil {
+				return fmt.Errorf("%s: %w", loose.AssetID, err)
+			}
+			dropped[0].Scale = domain.AssetScale{}
+			continue
+		}
+		if err := d.rendering.DeleteAsset(ctx, projectID, dropped[at].AssetID); err != nil {
+			return fmt.Errorf("%s: %w", dropped[at].AssetID, err)
+		}
+		dropped = slices.Delete(dropped, at, at+1)
+	}
+	return nil
+}
+
 // reviseAsset is in with the frame fields of the AI's draft written over every
-// one the Creator did not write. The interactions and the parent are left to the
-// caller, which resolves the names they carry.
+// one the Creator did not write. The interactions, the parent and the scale are
+// left to the caller, which resolves the names they carry. The views of the
+// states follow the asset's views (domain.ExplicitStates), so a view the AI
+// took away leaves no state drawn from it.
 func reviseAsset(data *storyboardData, in AssetInput, dr domain.AssetDraft, assetID string) AssetInput {
 	put := func(field string, set func()) {
 		if !creatorHas(data.listRow, assetID, field) {
@@ -265,6 +312,9 @@ func reviseAsset(data *storyboardData, in AssetInput, dr domain.AssetDraft, asse
 	put("tier", func() { in.Tier = dr.Tier })
 	put("closest_view", func() { in.ClosestView = dr.ClosestView })
 	put("views", func() { in.Views = dr.Views })
+	put("anchor", func() { in.Anchor = dr.Anchor })
+	put("facing", func() { in.Facing = dr.Facing })
+	in.States = nonNilStates(domain.ExplicitStates(in.States, in.Views))
 	put("base_illustration_id", func() { in.BaseIllustrationID = dr.BaseIllustrationID })
 	put("units", func() { in.Units = dr.Units })
 	return in
@@ -278,7 +328,7 @@ func creatorHas(row domain.ReviewUnit, assetID, field string) bool {
 // --- the detail of an asset -------------------------------------------------------
 
 // detailFields are the fields of an asset the detail writer writes.
-var detailFields = []string{"portrayal", "must_not_imply", "palette_tokens", "visual_rule_refs", "states", "articulation"}
+var detailFields = []string{"portrayal", "appearance", "must_not_imply", "palette_tokens", "visual_rule_refs", "states", "articulation", "content", "backdrop_layout"}
 
 // writeAssetDetail has the AI write the detail of one asset from its concept
 // entry, the palette, the units it appears in and a summary of the other assets,
@@ -303,7 +353,8 @@ func (d *StoryboardDesk) writeAssetDetail(ctx context.Context, projectID string,
 	if err != nil {
 		return err
 	}
-	dctx := domain.AssetDetailContext{Palette: domain.PaletteTokenSet(data.in.Seq.Concept.ColorSystem), VisualRules: data.in.VisualRuleRefs()}
+	dctx := domain.AssetDetailContext{Palette: domain.PaletteTokenSet(data.in.Seq.Concept.ColorSystem), VisualRules: data.in.VisualRuleRefs(),
+		Group: cur.Group, Kind: cur.Kind, Views: cur.Views}
 	if t, ok := data.catalog.Type(cur.Type); ok {
 		dctx.Type = &t
 	}
@@ -339,10 +390,19 @@ func (d *StoryboardDesk) writeAssetDetail(ctx context.Context, projectID string,
 		in.VisualRuleRefs = detail.VisualRuleRefs
 	}
 	if !kept["states"] {
-		in.States = detail.States
+		in.States = nonNilStates(domain.ExplicitStates(detail.States, in.Views))
 	}
 	if !kept["articulation"] {
 		in.Articulation = nonNilArticulation(detail.Articulation)
+	}
+	if !kept["appearance"] {
+		in.Appearance = detail.Appearance
+	}
+	if !kept["content"] {
+		in.Content = domain.NonNilContent(detail.Content)
+	}
+	if !kept["backdrop_layout"] {
+		in.BackdropLayout = detail.BackdropLayout
 	}
 	updated := cur
 	if !reflect.DeepEqual(in, AssetInputOf(cur)) {

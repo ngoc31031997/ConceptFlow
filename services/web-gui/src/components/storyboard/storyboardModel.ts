@@ -1,11 +1,21 @@
 import {
+  ANCHOR_LABELS,
+  FACING_LABELS,
+  HORIZON_LABELS,
   INTERACTION_VERB_LABELS,
+  LAYER_LABELS,
+  SPEC_MISSING_LABELS,
+  STORYBOARD_ASSET_VIEWS,
+  ZONE_LABELS,
+  type BackdropLayout,
   type DetailLevel,
   type AssetTypeCatalog,
   type ShotAssetRef,
   type StoryboardAsset,
   type StoryboardAssetKind,
+  type StoryboardAssetState,
   type StoryboardAssetTier,
+  type StoryboardAssetView,
   type StoryboardInteraction,
   type StoryboardShot,
   type StoryboardState,
@@ -327,4 +337,74 @@ export function typeRequirementText(asset: StoryboardAsset, catalog: AssetTypeCa
   if (type.needs_articulation && asset.articulation.length === 0) missing.push("bộ phận cử động");
   if (type.needs_states && asset.states.length === 0) missing.push("trạng thái");
   return missing.length > 0 ? `Loại ${type.type_id} cần khai ${missing.join(" và ")}` : "";
+}
+
+/** The groups whose assets carry fixed text on the drawing. */
+export const CONTENT_GROUPS = ["infographic", "interface"];
+
+/** The angles one state of an asset is drawn from: the first state has every angle, another state its own picks, or the first angle when it has none. */
+export function stateViewsOf(
+  views: StoryboardAssetView[],
+  states: StoryboardAssetState[],
+  index: number,
+): StoryboardAssetView[] {
+  if (index === 0) return views;
+  const picked = (states[index]?.views ?? []).filter((v) => views.includes(v));
+  return picked.length > 0 ? picked : views.slice(0, 1);
+}
+
+/** The angle × state cells an asset will draw and the cells it could draw. */
+export function gridCount(
+  views: StoryboardAssetView[],
+  states: StoryboardAssetState[],
+): { drawn: number; possible: number } {
+  const drawn = states.reduce((n, _, i) => n + stateViewsOf(views, states, i).length, 0);
+  return { drawn, possible: views.length * states.length };
+}
+
+/** "N ô sẽ vẽ / M ô có thể" for the state grid of an asset; "" for an asset with no states. */
+export function gridCountText(asset: Pick<StoryboardAsset, "views" | "states">): string {
+  if (asset.states.length === 0) return "";
+  const { drawn, possible } = gridCount(asset.views, asset.states);
+  return `${drawn} ô sẽ vẽ / ${possible} ô có thể`;
+}
+
+/** The names of the description fields the server found missing, in Vietnamese; "" when none. */
+export function specMissingText(missing: string[]): string {
+  return missing.map((m) => SPEC_MISSING_LABELS[m] ?? m).join(", ");
+}
+
+/** "cao bằng 3.5 lần HandBlue", or "không so với tài sản nào" for an asset that is compared with none. */
+export function scaleText(asset: Pick<StoryboardAsset, "scale">, assets: StoryboardAsset[]): string {
+  if (asset.scale.ref === "") return "không so với tài sản nào";
+  const name = assets.find((a) => a.asset_id === asset.scale.ref)?.name ?? asset.scale.ref;
+  return `cao bằng ${asset.scale.ratio} lần ${name}`;
+}
+
+/** The anchor of an asset as "bottom_center (Đáy giữa)"; "" when none is set. */
+export function anchorText(anchor: string): string {
+  if (anchor === "") return "";
+  const label = (ANCHOR_LABELS as Record<string, string>)[anchor];
+  return label ? `${anchor} (${label.split(" · ")[1] ?? label})` : anchor;
+}
+
+/** The facing of an asset as its name; "" when none is set. */
+export function facingText(facing: string): string {
+  return (FACING_LABELS as Record<string, string>)[facing] ?? facing;
+}
+
+/** The layers of a backdrop layout, one per line, far to near. */
+export function layerLines(layout: BackdropLayout): string[] {
+  return layout.layers.map((l) => `${l.layer} · ${LAYER_LABELS[l.layer] ?? l.layer}: ${l.description}`);
+}
+
+/** The horizon and the free cells of a backdrop layout in one line. */
+export function layoutFootText(layout: BackdropLayout): string {
+  const zones = layout.free_zones.length > 0 ? layout.free_zones.map((z) => ZONE_LABELS[z] ?? z).join(", ") : "không có";
+  return `Chân trời: ${(HORIZON_LABELS as Record<string, string>)[layout.horizon] ?? layout.horizon} · Vùng trống: ${zones}`;
+}
+
+/** An angle of an asset in the order a turnaround sheet shows them. */
+export function orderedViews(views: StoryboardAssetView[]): StoryboardAssetView[] {
+  return STORYBOARD_ASSET_VIEWS.filter((v) => views.includes(v));
 }

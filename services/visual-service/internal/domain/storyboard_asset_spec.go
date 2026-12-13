@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -91,16 +92,22 @@ func (c AssetCatalog) TypeProblem(typeID, kind string) string {
 // stateIDPattern is a state id: ASCII snake_case.
 var stateIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// AssetState is one visible state of an asset: a short id and a sentence saying
-// how the asset looks in it. The first state of an asset is its default.
+// AssetState is one visible state of an asset: a short id, a sentence saying
+// how the asset looks in it, and the views it is drawn from (one row of the
+// view × state matrix). The first state of an asset is its default and is drawn
+// from every view of the asset whatever Views says; another state with no views
+// is drawn from the asset's first view only. Rendering returns Views explicit
+// and never empty; an empty list only comes from a storyboard locked before
+// states had views, where it means every view.
 type AssetState struct {
-	StateID     string `json:"state_id"`
-	Description string `json:"description"`
+	StateID     string   `json:"state_id"`
+	Description string   `json:"description"`
+	Views       []string `json:"views"`
 }
 
 // StatesProblem describes what is wrong with a list of states, or returns "":
-// an id that is not ASCII snake_case, an id listed twice, or an empty
-// description.
+// an id that is not ASCII snake_case, an id listed twice, an empty description,
+// or a view of a state that is outside the angles or listed twice.
 func StatesProblem(states []AssetState) string {
 	seen := map[string]bool{}
 	for _, s := range states {
@@ -113,8 +120,286 @@ func StatesProblem(states []AssetState) string {
 			return fmt.Sprintf("trạng thái «%s» thiếu description", s.StateID)
 		}
 		seen[s.StateID] = true
+		seenView := map[string]bool{}
+		for _, v := range s.Views {
+			if !contains(AssetAngles, v) {
+				return fmt.Sprintf("trạng thái «%s» có góc lạ «%s», phải là một trong: %s", s.StateID, v, strings.Join(AssetAngles, ", "))
+			}
+			if seenView[v] {
+				return fmt.Sprintf("trạng thái «%s» ghi góc «%s» hai lần", s.StateID, v)
+			}
+			seenView[v] = true
+		}
 	}
 	return ""
+}
+
+// StateViewsProblem describes a view of a state that is not one of the
+// asset's views, or returns "". The first state is skipped: it is always drawn
+// from every view of the asset and the views it carries are not read.
+func StateViewsProblem(states []AssetState, views []string) string {
+	for i, s := range states {
+		if i == 0 {
+			continue
+		}
+		for _, v := range s.Views {
+			if !contains(views, v) {
+				return fmt.Sprintf("trạng thái «%s» có góc «%s» không nằm trong views của tài sản (%s)", s.StateID, v, strings.Join(views, ", "))
+			}
+		}
+	}
+	return ""
+}
+
+// ExplicitStates returns states with the views each is drawn from written out
+// in full: the first state takes every view of the asset, another state with
+// no views takes the first view, and the views of every other state keep only
+// those still among views, in their order (none left: the first view). It is
+// what visual-service sends rendering, so a change of the asset's views never
+// leaves a state on a view the asset no longer has.
+func ExplicitStates(states []AssetState, views []string) []AssetState {
+	if states == nil {
+		return nil
+	}
+	out := make([]AssetState, 0, len(states))
+	for i, s := range states {
+		s.Views = explicitStateViews(i, s.Views, views)
+		out = append(out, s)
+	}
+	return out
+}
+
+func explicitStateViews(index int, sent, views []string) []string {
+	if len(views) == 0 {
+		return []string{}
+	}
+	if index == 0 {
+		return append([]string{}, views...)
+	}
+	kept := []string{}
+	for _, v := range sent {
+		if contains(views, v) {
+			kept = append(kept, v)
+		}
+	}
+	if len(kept) == 0 {
+		return []string{views[0]}
+	}
+	return kept
+}
+
+// StateViews lists the views state stateID of the asset is drawn from. A
+// state list where no state has views (a storyboard locked before states had
+// views) has every state at every view; otherwise the rules of ExplicitStates
+// apply.
+func (a StoryboardAsset) StateViews(stateID string) []string {
+	legacy := true
+	for _, s := range a.States {
+		legacy = legacy && len(s.Views) == 0
+	}
+	for i, s := range a.States {
+		if s.StateID != stateID {
+			continue
+		}
+		if legacy {
+			return append([]string{}, a.Views...)
+		}
+		return explicitStateViews(i, s.Views, a.Views)
+	}
+	return nil
+}
+
+// --- what the asset needs to be drawn and laid out --------------------------------
+
+// The anchors an asset is placed by: standing on a surface, floating, hanging,
+// or fixed to the left or right edge.
+var AssetAnchors = []string{"bottom_center", "center", "top_center", "left_center", "right_center"}
+
+// AssetFacings are the directions an asset faces in its first view.
+var AssetFacings = []string{"left", "right", "viewer", "none"}
+
+// ContentGroups are the asset groups whose drawing carries fixed text (content).
+var ContentGroups = []string{"infographic", "interface"}
+
+// BackdropLayers are the depth layers the backdrop drawer separates, far to near.
+var BackdropLayers = []string{"sky", "far", "mid", "near"}
+
+// Horizons are where the horizon or floor edge of a backdrop sits in the frame.
+var Horizons = []string{"high", "middle", "low", "none"}
+
+// FreeZones are the cells of the 3×3 frame grid a backdrop can keep clear.
+var FreeZones = []string{"upper_left", "upper_center", "upper_right", "center_left", "center", "center_right", "lower_left", "lower_center", "lower_right"}
+
+// AssetScale is the size of an asset against another one: its height is Ratio
+// times the height of asset Ref. Ref "" with Ratio 0 compares with nothing.
+type AssetScale struct {
+	Ref   string  `json:"ref"`
+	Ratio float64 `json:"ratio"`
+}
+
+// AssetContent is one piece of fixed text drawn on the asset: the slot (a part
+// of its own) and the text.
+type AssetContent struct {
+	Slot string `json:"slot"`
+	Text string `json:"text"`
+}
+
+// BackdropLayer is one depth layer of a backdrop and what it holds.
+type BackdropLayer struct {
+	Layer       string `json:"layer"`
+	Description string `json:"description"`
+}
+
+// BackdropLayout is the layout of a backdrop: its layers far to near, where the
+// horizon sits and the cells it keeps clear for other assets.
+type BackdropLayout struct {
+	Layers    []BackdropLayer `json:"layers"`
+	Horizon   string          `json:"horizon"`
+	FreeZones []string        `json:"free_zones"`
+}
+
+// IsEmpty reports whether the layout says nothing: no layer, no horizon, no
+// free zone. An AI reply that writes {} for an asset means it has no layout.
+func (l BackdropLayout) IsEmpty() bool {
+	return len(l.Layers) == 0 && l.Horizon == "" && len(l.FreeZones) == 0
+}
+
+// ChoiceProblem describes a value of field that is neither "" (not set yet)
+// nor one of allowed, or returns "".
+func ChoiceProblem(field, value string, allowed []string) string {
+	if value == "" || contains(allowed, value) {
+		return ""
+	}
+	return fmt.Sprintf("%s «%s» phải là một trong: %s", field, value, strings.Join(allowed, ", "))
+}
+
+// ScaleShapeProblem describes a scale whose ratio does not fit its ref, or
+// returns "": a ref needs a finite ratio above 0, no ref needs ratio 0. Whether
+// the ref names another asset is the caller's check.
+func ScaleShapeProblem(s AssetScale) string {
+	switch {
+	case s.Ref == "" && s.Ratio != 0:
+		return fmt.Sprintf("scale.ratio phải là 0 khi scale.ref trống, nhận %v", s.Ratio)
+	case s.Ref != "" && (math.IsNaN(s.Ratio) || math.IsInf(s.Ratio, 0) || s.Ratio <= 0):
+		return fmt.Sprintf("scale.ratio phải là số dương khi có scale.ref «%s», nhận %v", s.Ref, s.Ratio)
+	}
+	return ""
+}
+
+// ContentProblem describes what is wrong with the fixed text of an asset of
+// group group, or returns "": text on an asset outside ContentGroups (or with
+// no group), a slot that is not ASCII snake_case or is listed twice, or empty
+// text.
+func ContentProblem(items []AssetContent, group string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	if !contains(ContentGroups, group) {
+		owner := "chưa có loại"
+		if group != "" {
+			owner = "nhóm " + group
+		}
+		return fmt.Sprintf("content chỉ dùng cho tài sản nhóm %s; tài sản này (%s) phải để content rỗng", strings.Join(ContentGroups, " hoặc "), owner)
+	}
+	seen := map[string]bool{}
+	for _, c := range items {
+		switch {
+		case !stateIDPattern.MatchString(c.Slot):
+			return fmt.Sprintf("slot «%s» của content phải là chữ thường tiếng Anh không dấu nối bằng gạch dưới", c.Slot)
+		case seen[c.Slot]:
+			return fmt.Sprintf("slot «%s» của content bị ghi hai lần", c.Slot)
+		case strings.TrimSpace(c.Text) == "":
+			return fmt.Sprintf("ô «%s» của content thiếu text", c.Slot)
+		}
+		seen[c.Slot] = true
+	}
+	return ""
+}
+
+// BackdropLayoutProblem describes what is wrong with the layout of an asset of
+// kind kind, or returns "": a layout on an asset that is not a backdrop, no
+// layer, a layer outside BackdropLayers, listed twice or with no description, a
+// horizon outside Horizons, or a free zone outside FreeZones or listed twice. A
+// nil layout is none and always fits.
+func BackdropLayoutProblem(l *BackdropLayout, kind string) string {
+	if l == nil {
+		return ""
+	}
+	if kind != AssetKindBackdrop {
+		return "backdrop_layout chỉ dùng cho phông nền (kind backdrop); tài sản khác ghi null"
+	}
+	if len(l.Layers) == 0 {
+		return "backdrop_layout cần ít nhất một lớp trong layers"
+	}
+	seen := map[string]bool{}
+	for _, layer := range l.Layers {
+		switch {
+		case !contains(BackdropLayers, layer.Layer):
+			return fmt.Sprintf("lớp phông «%s» phải là một trong: %s", layer.Layer, strings.Join(BackdropLayers, ", "))
+		case seen[layer.Layer]:
+			return fmt.Sprintf("lớp phông «%s» bị ghi hai lần", layer.Layer)
+		case strings.TrimSpace(layer.Description) == "":
+			return fmt.Sprintf("lớp phông «%s» thiếu description", layer.Layer)
+		}
+		seen[layer.Layer] = true
+	}
+	if !contains(Horizons, l.Horizon) {
+		return fmt.Sprintf("horizon «%s» phải là một trong: %s", l.Horizon, strings.Join(Horizons, ", "))
+	}
+	seenZone := map[string]bool{}
+	for _, z := range l.FreeZones {
+		if !contains(FreeZones, z) {
+			return fmt.Sprintf("vùng trống «%s» phải là một trong: %s", z, strings.Join(FreeZones, ", "))
+		}
+		if seenZone[z] {
+			return fmt.Sprintf("free_zones ghi vùng «%s» hai lần", z)
+		}
+		seenZone[z] = true
+	}
+	return ""
+}
+
+// The names AssetSpecMissing gives the fields it finds missing.
+const (
+	SpecAppearance     = "appearance"
+	SpecAnchor         = "anchor"
+	SpecFacing         = "facing"
+	SpecContent        = "content"
+	SpecBackdropLayout = "backdrop_layout"
+)
+
+// AssetSpecMissing lists the fields that drawing and laying out the asset need
+// and it does not have yet, in this order: appearance (only once the asset has
+// its detail), anchor, facing, content (an asset of a ContentGroups group with
+// none) and backdrop_layout (a backdrop with none). A missing field is a
+// warning, never a reason to refuse. Scale is not listed: comparing with
+// nothing is a valid scale.
+func AssetSpecMissing(a StoryboardAsset) []string {
+	out := []string{}
+	if a.HasDetail() && strings.TrimSpace(a.Appearance) == "" {
+		out = append(out, SpecAppearance)
+	}
+	if a.Anchor == "" {
+		out = append(out, SpecAnchor)
+	}
+	if a.Facing == "" {
+		out = append(out, SpecFacing)
+	}
+	if contains(ContentGroups, a.Group) && len(a.Content) == 0 {
+		out = append(out, SpecContent)
+	}
+	if a.Kind == AssetKindBackdrop && a.BackdropLayout == nil {
+		out = append(out, SpecBackdropLayout)
+	}
+	return out
+}
+
+// NonNilContent is l, or an empty list when l is nil.
+func NonNilContent(l []AssetContent) []AssetContent {
+	if l == nil {
+		return []AssetContent{}
+	}
+	return l
 }
 
 // StateIDs lists the state ids of the asset in order.

@@ -18,7 +18,8 @@ var _ application.AssetProductionRenderingPort = (*Client)(nil)
 const codeAssetChanged = "asset_changed"
 
 // ProductionCheck has rendering check each asset's stored code against the
-// Parts and states it must have; rendering writes nothing.
+// Parts, states and view × state cells it must have; rendering writes nothing.
+// The list of missing cells comes back non-nil.
 func (c *Client) ProductionCheck(ctx context.Context, projectID string, assets []domain.ProductionCheckRequest) ([]domain.ProductionCheckResult, error) {
 	var out struct {
 		Assets []domain.ProductionCheckResult `json:"assets"`
@@ -29,6 +30,11 @@ func (c *Client) ProductionCheck(ctx context.Context, projectID string, assets [
 	}
 	if out.Assets == nil {
 		out.Assets = []domain.ProductionCheckResult{}
+	}
+	for i := range out.Assets {
+		if out.Assets[i].PairsMissing == nil {
+			out.Assets[i].PairsMissing = []domain.ViewStatePair{}
+		}
 	}
 	return out.Assets, nil
 }

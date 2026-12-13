@@ -324,6 +324,9 @@ type AssetView struct {
 	UsedBy        []string `json:"used_by"`
 	// HasDetail says the asset has its detail (a portrayal) and can be drawn.
 	HasDetail bool `json:"has_detail"`
+	// SpecMissing names the fields drawing and laying out the asset still lack
+	// (domain.AssetSpecMissing); a warning, never a reason to refuse.
+	SpecMissing []string `json:"spec_missing"`
 }
 
 // AssetsView is the asset tab.
@@ -555,7 +558,8 @@ func (data *storyboardData) assetsView() AssetsView {
 		}
 		a.Units = nonNilList(a.Units)
 		av.Items = append(av.Items, AssetView{ProjectAsset: a, ListStatus: status,
-			CreatorFields: unitCreatorFields(data.listRow, a.AssetID), UsedBy: used, HasDetail: a.HasDetail()})
+			CreatorFields: unitCreatorFields(data.listRow, a.AssetID), UsedBy: used, HasDetail: a.HasDetail(),
+			SpecMissing: domain.AssetSpecMissing(a.StoryboardAsset)})
 	}
 	av.Approved = approvedList
 	return av

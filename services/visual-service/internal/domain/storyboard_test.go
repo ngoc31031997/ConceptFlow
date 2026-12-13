@@ -1101,8 +1101,9 @@ func TestStoryboardLockBlockersAndDocument(t *testing.T) {
 		t.Errorf("review notes and comments: %+v", doc)
 	}
 	raw, err := json.Marshal(doc)
-	if err != nil || strings.Contains(string(raw), "null") {
-		t.Errorf("no null in the document: %s %v", raw, err)
+	// A backdrop_layout of null is how an asset with no layout is written.
+	if err != nil || strings.Contains(strings.ReplaceAll(string(raw), `"backdrop_layout":null`, ""), "null") {
+		t.Errorf("no null in the document but an empty backdrop_layout: %s %v", raw, err)
 	}
 
 	// Locking twice without a change is nothing to lock; any change is one.

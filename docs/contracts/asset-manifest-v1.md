@@ -1,16 +1,16 @@
 # asset-manifest v1 (visual-service)
 
-Hợp đồng của bước 12 "Thiết kế tài nguyên" (asset manifest) ở visual-service. Gồm tài liệu khoá `asset-manifest.json` (schema `"1.0"`), các route công khai (api-gateway → visual-service, tiền tố `/v1/projects/{id}/asset-manifest`), và route nội bộ đọc bản khoá. Mã: `services/visual-service/` (`internal/domain/asset_manifest.go`, `internal/domain/asset_proposal.go`, `internal/application/asset_manifest_desk.go`, `internal/application/asset_proposal_desk.go`, `internal/adapters/http/asset_manifest.go`, `internal/adapters/http/asset_proposals.go`). Gateway: `services/api-gateway/src/routes/visualAssetManifest.js`. Mã kiểm code tài sản của rendering: [`storyboard-v1.md`](storyboard-v1.md), mục Tài sản.
+Hợp đồng của bước 12 "Thiết kế tài nguyên" (asset manifest) ở visual-service. Gồm tài liệu khoá `asset-manifest.json` (schema `"1.1"`), các route công khai (api-gateway → visual-service, tiền tố `/v1/projects/{id}/asset-manifest`), và route nội bộ đọc bản khoá. Mã: `services/visual-service/` (`internal/domain/asset_manifest.go`, `internal/domain/asset_proposal.go`, `internal/application/asset_manifest_desk.go`, `internal/application/asset_proposal_desk.go`, `internal/adapters/http/asset_manifest.go`, `internal/adapters/http/asset_proposals.go`). Gateway: `services/api-gateway/src/routes/visualAssetManifest.js`. Mã kiểm code tài sản của rendering: [`storyboard-v1.md`](storyboard-v1.md), mục Tài sản.
 
 Thân JSON; lỗi `{"error":"<thông báo>","code":"<mã>"}`, `code` có thể vắng. Các route đọc bản chốt của bước 8, 9 và 11 qua visual-service.
 
-## Tài liệu khoá (`asset-manifest.json`, schema `"1.0"`)
+## Tài liệu khoá (`asset-manifest.json`, schema `"1.1"`)
 
 Đầu tài liệu:
 
 | Trường | Kiểu | Ý nghĩa |
 |---|---|---|
-| `schema_version` | chuỗi | luôn `"1.0"` (hằng `ManifestSchemaVersion`) |
+| `schema_version` | chuỗi | `"1.1"` cho bản chốt mới (hằng `ManifestSchemaVersion`); bản chốt cũ là `"1.0"` |
 | `project_id` | chuỗi | id dự án |
 | `document_id` | chuỗi | `asset-manifest-v{version}` |
 | `status` | chuỗi | `"locked"` cho bản đã chốt |
@@ -35,16 +35,25 @@ Mỗi phần tử của `assets[]`:
 | `visual_rule_refs` | mảng chuỗi | id luật vẽ của bước 8 mà tài sản dùng |
 | `palette_tokens` | mảng chuỗi | token màu của kit |
 | `must_not_imply` | mảng chuỗi | điều tài sản không được gợi ý |
+| `views` | mảng chuỗi | các góc nhìn của tài sản; góc đầu là góc chính |
+| `appearance` | chuỗi | hình dáng để vẽ; `""` khi chưa có |
+| `scale` | object `{ref, ratio}` | cỡ tương đối: `ref` là `asset_id` của tài sản so sánh, `ratio` là chiều cao tài sản này chia chiều cao của `ref`; `{"ref":"","ratio":0}` = không so |
+| `anchor` | chuỗi | điểm đặt của cả hình: `bottom_center`, `center`, `top_center`, `left_center`, `right_center`; `""` khi chưa có |
+| `facing` | chuỗi | hướng mặt ở góc đầu của `views`: `left`, `right`, `viewer`, `none`; `""` khi chưa có |
+| `content` | mảng `{slot, text}` | chữ cố định trên hình (nhóm `infographic`, `interface`); mỗi `slot` là một Part cùng tên; `[]` ở tài sản khác |
+| `backdrop_layout` | object hoặc `null` | chỉ phông nền: `{layers:[{layer, description}], horizon, free_zones}`; `layers` theo thứ tự xa → gần, `horizon` ∈ `high`, `middle`, `low`, `none`, `free_zones` là vị trí lưới 3×3 để trống cho tài sản khác |
 | `parts` | mảng `{name, pivot}` | bộ phận cử động và điểm xoay (`pivot`) |
-| `states` | mảng `{state_id, description, used_by_shots}` | trạng thái; `used_by_shots` là các shot dùng trạng thái này |
+| `states` | mảng `{state_id, description, views, used_by_shots}` | trạng thái; `views` là các góc mà trạng thái được vẽ (tường minh; trạng thái đầu có mọi góc); `used_by_shots` là các shot dùng trạng thái này |
 | `used_by` | mảng `{shot_id, unit_id, state}` | shot nào dùng tài sản, ở trạng thái nào (`state` trống = trạng thái đầu) |
 | `render` | object `{format, code_version, status}` | `format` là `"tsx-kit"`; `code_version` là số phiên bản code vẽ; `status` là `ok`, `has_errors`, `not_drawn` hoặc `missing` (chưa có tài sản rendering) |
+
+Đọc bản `"1.0"`: các trường `views`, `appearance`, `scale`, `anchor`, `facing`, `content`, `backdrop_layout` thiếu đọc thành rỗng (`[]`, `""`, `{"ref":"","ratio":0}`, `null`); trạng thái không có `views` có ở mọi góc của tài sản.
 
 Ví dụ rút gọn:
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "project_id": "PRJ-…",
   "document_id": "asset-manifest-v2",
   "status": "locked",
@@ -55,8 +64,11 @@ Ví dụ rút gọn:
     "asset_id": "AST-HERO-001", "concept_id": "C-1", "name": "Planet",
     "group": "…", "type": "…", "kind": "…", "tier": "hero", "parent_asset_id": "",
     "visual_rule_refs": ["R-1"], "palette_tokens": ["accent"], "must_not_imply": ["…"],
+    "views": ["front", "side"], "appearance": "…",
+    "scale": {"ref": "AST-HAND-001", "ratio": 3.5}, "anchor": "center", "facing": "none",
+    "content": [], "backdrop_layout": null,
     "parts": [{"name": "ring", "pivot": "center"}],
-    "states": [{"state_id": "dim", "description": "…", "used_by_shots": ["SH-001"]}],
+    "states": [{"state_id": "dim", "description": "…", "views": ["front", "side"], "used_by_shots": ["SH-001"]}],
     "used_by": [{"shot_id": "SH-001", "unit_id": "VP-001", "state": "dim"}],
     "render": {"format": "tsx-kit", "code_version": 3, "status": "ok"}
   }],
@@ -73,13 +85,33 @@ Ví dụ rút gọn:
 | `sources` | bản chốt đang đọc `{visual_concept, visual_plan, storyboard}` |
 | `built`, `built_from` | đã dựng hay chưa, và dựng từ nguồn nào |
 | `stale`, `stale_sources` | có nguồn được chốt lại sau khi dựng; `stale_sources` nêu từng nguồn với bản cũ và mới |
-| `assets[]` | tài sản của bản nháp: trường của `assets[]` ở trên, cộng `code` (kết quả kiểm code của rendering: `{asset_id, status, parts:{found,required}, states:{found,required}, errors[]}`, hoặc `null`) và `findings[]` |
-| `findings[]` | cảnh báo và lỗi chặn, mỗi mục `{id, check, level, asset_id, text, label, accepted, why}`; `level` là `blocking` hoặc `warning`; `check` là `code_incomplete`, `drawing_not_approved`, `shot_state_missing`, `state_unused`, `asset_unused`, `ref_missing` hoặc `no_type_or_states` |
+| `assets[]` | tài sản của bản nháp: trường của `assets[]` ở trên, cộng `code` (kết quả kiểm code của rendering: `{asset_id, status, parts:{found,required}, states:{found,required}, pairs:{found,required}, pairs_missing[{view,state}], layers_missing[], errors[]}`, hoặc `null`) và `findings[]` |
+| `findings[]` | cảnh báo và lỗi chặn, mỗi mục `{id, check, level, asset_id, text, label, accepted, why}`; `level` là `blocking` hoặc `warning`; `check` là `code_incomplete`, `drawing_not_approved`, `shot_state_missing`, `state_unused`, `asset_unused`, `ref_missing`, `no_type_or_states`, `spec_missing`, `scale_not_comparable`, `outside_free_zone`, `parts_mismatch` hoặc `view_state_missing` (xem "Máy kiểm" dưới) |
 | `blocking_count`, `warning_count`, `accepted_count` | số đếm |
 | `blockers[]` | lý do chưa thể chốt |
 | `can_lock` | có chốt được không |
 | `versions[]` | các bản đã chốt (xem `GET …/versions/{n}`) |
 | `locked_version` | bản đã chốt mới nhất (`0` nếu chưa có) |
+
+## Máy kiểm
+
+Mức `blocking` chặn chốt và phải sửa ở bước 11. Mức `warning` được chấp nhận kèm lý do.
+
+| `check` | Mức | Khi nào |
+|---|---|---|
+| `drawing_not_approved` | blocking | hình chưa vẽ hay chưa duyệt |
+| `code_incomplete` | blocking | code thiếu bộ phận (gồm `slot` của `content`) hay nhánh trạng thái, hoặc có lỗi luật vẽ |
+| `no_type_or_states` | warning | tài sản chưa có loại (và trạng thái) |
+| `asset_unused`, `state_unused` | warning | không shot nào dùng tài sản / trạng thái |
+| `ref_missing` | warning | tài sản cha hay mục quy tắc không có thật |
+| `shot_state_missing` | warning | shot cần trạng thái chưa có, hoặc ghi chú về trạng thái |
+| `spec_missing` | warning | thiếu `appearance` (khi đã có chi tiết), `anchor`, `facing`, `content` (nhóm `infographic`/`interface` mà rỗng) hay `backdrop_layout` (phông nền mà `null`); một mục cho mỗi tài sản, nêu các trường thiếu |
+| `scale_not_comparable` | warning | tài sản có thao tác với `target` T mà `scale.ref` không phải T, cũng không trùng `scale.ref` (khác `""`) của T |
+| `outside_free_zone` | warning | shot có phông nền với `free_zones` khác rỗng mà vị trí `subject` hay `main_object` ngoài `free_zones`; khung chia đôi (`split_left`, `split_right`) được miễn; một mục cho mỗi shot |
+| `parts_mismatch` | warning | `slot` của `content` hay `layer` của `backdrop_layout` không có mục `parts` cùng tên; `layer` ngoài `sky`, `far`, `mid`, `near` (bộ vẽ nền chỉ tách bốn lớp này); lớp có trong `layers_missing` của kiểm code |
+| `view_state_missing` | warning | shot dùng `state` ở một góc mà trạng thái đó không có trong `views` của nó (góc: `subject_angle` với subject, `main_object_angle` với main_object, góc đầu của tài sản với tài sản khác; trống = góc đầu), hoặc code thiếu một ô được khai (`pairs_missing`) |
+
+Thiếu các trường mô tả (`spec_missing`) không bao giờ chặn chốt, ở mọi dự án ([ADR-0070](../../aidlc-docs/decisions/ADR-0070-asset-spec-appearance-scale-anchor-content-view-states.md)).
 
 ## Route công khai
 

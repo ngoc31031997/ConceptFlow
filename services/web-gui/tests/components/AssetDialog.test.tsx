@@ -34,6 +34,13 @@ function asset(id: string, over: Partial<StoryboardAsset> = {}): StoryboardAsset
     articulation: [],
     detail_level: "rich",
     portrayal: "Máy cũ kỹ",
+    appearance: "",
+    scale: { ref: "", ratio: 0 },
+    anchor: "",
+    facing: "",
+    content: [],
+    backdrop_layout: null,
+    spec_missing: [],
     must_not_imply: [],
     palette_tokens: [],
     expressions: [],
@@ -137,7 +144,7 @@ describe("AssetDialog type and states", () => {
       expect(onSave).toHaveBeenCalledWith({
         type: "device",
         visual_rule_refs: ["color_system", "visual_language.shape_rules"],
-        states: [{ state_id: "idle_empty", description: "đứng yên, ổ khoá trống" }],
+        states: [{ state_id: "idle_empty", description: "đứng yên, ổ khoá trống", views: ["front"] }],
       }),
     );
   });
@@ -184,7 +191,7 @@ describe("AssetDialog type and states", () => {
         expressions: ["trôi"],
         group: "prop",
         type: "device",
-        states: [{ state_id: "idle", description: "đứng yên" }],
+        states: [{ state_id: "idle", description: "đứng yên", views: ["front"] }],
         visual_rule_refs: ["color_system"],
       }),
     );

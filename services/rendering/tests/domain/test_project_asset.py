@@ -17,12 +17,15 @@ from domain.project_asset import (
     VERB_LABELS,
     VERBS,
     AssetArticulation,
+    AssetContent,
     AssetInteraction,
     AssetNoArticulationError,
     AssetNoDetailError,
     AssetState,
     AssetStateError,
     AssetStatus,
+    BackdropLayer,
+    BackdropLayout,
     ProjectAsset,
     apply_edit,
     describe_for_drawing,
@@ -30,6 +33,7 @@ from domain.project_asset import (
     draw_kind,
     ensure_can_approve,
     ensure_can_draw,
+    explicit_state_views,
     format_asset_id,
     normalize_asset,
     validate_asset_id,
@@ -291,8 +295,9 @@ def test_states_rule_refs_and_parent_are_cleaned_and_kept():
         visual_rule_refs=(" color_system ", "color_system", ""),
         states=(AssetState(" idle ", " đứng yên "), AssetState("run_fast", "chạy nhanh"))))
     assert out.parent_asset_id == "AST-MACHINE-001" and out.visual_rule_refs == ("color_system",)
-    assert out.states == (AssetState("idle", "đứng yên"), AssetState("run_fast", "chạy nhanh"))
-    assert out.to_json()["states"][0] == {"state_id": "idle", "description": "đứng yên"}
+    assert out.states == (
+        AssetState("idle", "đứng yên", ("front",)), AssetState("run_fast", "chạy nhanh", ("front",)))
+    assert out.to_json()["states"][0] == {"state_id": "idle", "description": "đứng yên", "views": ["front"]}
 
 
 def test_editing_the_states_of_a_drawn_asset_sets_it_back_to_planned_but_type_or_parent_do_not():
@@ -310,3 +315,222 @@ def test_a_type_that_needs_moving_parts_cannot_be_drawn_without_articulation():
     ensure_can_draw(device.with_(articulation=(AssetArticulation("gear", "center"),)))
     ensure_can_draw(asset(type="tool", kind="prop", portrayal="Kính lúp"))
     ensure_can_draw(asset(kind="prop", portrayal="Máy cũ"))
+
+
+# --- appearance / scale / anchor / facing / content / backdrop_layout / states[].views -------------------
+
+LAYOUT = BackdropLayout(
+    layers=(BackdropLayer(" sky ", " trời đêm "), BackdropLayer("near", "đồi")), horizon="low",
+    free_zones=(" center ", "lower_left"))
+
+
+def chart(**kw) -> ProjectAsset:
+    return asset(type="chart", kind="graphic", name="Chart", tier="support", **kw)
+
+
+def test_the_new_fields_are_cleaned_and_returned():
+    out = normalize_asset(chart(
+        appearance=" cột xanh ", scale_ref="AST-HAND-001", scale_ratio=0.5, anchor=" center ",
+        facing="viewer", content=(AssetContent(" axis_x ", " Thời gian "),)))
+    assert (out.appearance, out.scale_ref, out.scale_ratio) == ("cột xanh", "AST-HAND-001", 0.5)
+    assert (out.anchor, out.facing) == ("center", "viewer")
+    assert out.content == (AssetContent("axis_x", "Thời gian"),)
+    body = out.to_json()
+    assert body["scale"] == {"ref": "AST-HAND-001", "ratio": 0.5}
+    assert body["content"] == [{"slot": "axis_x", "text": "Thời gian"}] and body["backdrop_layout"] is None
+
+
+def test_a_backdrop_layout_is_cleaned_and_a_missing_anchor_or_facing_of_a_backdrop_is_center_and_none():
+    out = normalize_asset(asset(backdrop_layout=LAYOUT))
+    assert out.backdrop_layout == BackdropLayout(
+        layers=(BackdropLayer("sky", "trời đêm"), BackdropLayer("near", "đồi")), horizon="low",
+        free_zones=("center", "lower_left"))
+    assert (out.anchor, out.facing) == ("center", "none")
+    assert out.to_json()["backdrop_layout"] == {
+        "layers": [{"layer": "sky", "description": "trời đêm"}, {"layer": "near", "description": "đồi"}],
+        "horizon": "low", "free_zones": ["center", "lower_left"]}
+    assert normalize_asset(asset(anchor="bottom_center", facing="left")).anchor == "bottom_center"
+
+
+def test_missing_new_fields_are_empty_and_not_an_error():
+    out = normalize_asset(chart())
+    assert (out.appearance, out.scale_ref, out.scale_ratio, out.anchor, out.facing) == ("", "", 0.0, "", "")
+    assert out.content == () and out.backdrop_layout is None
+
+
+@pytest.mark.parametrize(("change", "words"), [
+    ({"anchor": "middle"}, 'anchor "middle" không hợp lệ'),
+    ({"facing": "up"}, 'facing "up" không hợp lệ'),
+    ({"scale_ref": "AST-HAND-001"}, "scale.ratio phải là số dương"),
+    ({"scale_ref": "AST-HAND-001", "scale_ratio": -1.0}, "scale.ratio phải là số dương"),
+    ({"scale_ref": "AST-HAND-001", "scale_ratio": float("inf")}, "scale.ratio phải là số dương"),
+    ({"scale_ref": "AST-HAND-001", "scale_ratio": float("nan")}, "scale.ratio phải là số dương"),
+    ({"scale_ratio": 2.0}, "scale.ratio phải là 0 khi scale.ref trống"),
+    ({"scale_ref": "bàn tay", "scale_ratio": 1.0}, 'scale.ref "bàn tay" không phải mã tài sản'),
+    ({"content": (AssetContent("Axis X", "t"),)}, 'slot "Axis X" của content không hợp lệ'),
+    ({"content": (AssetContent("axis", "a"), AssetContent("axis", "b"))}, 'slot "axis" của content bị lặp'),
+    ({"content": (AssetContent("axis", " "),)}, 'ô "axis" của content thiếu text'),
+    ({"backdrop_layout": LAYOUT}, "backdrop_layout chỉ dùng cho phông nền"),
+])
+def test_wrong_new_values_are_refused_with_a_message_naming_them(change, words):
+    with pytest.raises(IllustrationError) as err:
+        normalize_asset(chart(**change))
+    assert words in str(err.value)
+
+
+@pytest.mark.parametrize(("layout", "words"), [
+    (BackdropLayout(layers=(), horizon="low"), "cần ít nhất một lớp"),
+    (BackdropLayout(layers=(BackdropLayer("ground", "đất"),), horizon="low"),
+     'lớp phông "ground" không hợp lệ'),
+    (BackdropLayout(layers=(BackdropLayer("far", "a"), BackdropLayer("far", "b")), horizon="low"),
+     'lớp phông "far" bị lặp'),
+    (BackdropLayout(layers=(BackdropLayer("far", " "),), horizon="low"), 'lớp phông "far" thiếu description'),
+    (BackdropLayout(layers=(BackdropLayer("far", "a"),), horizon="top"), 'horizon "top"'),
+    (BackdropLayout(layers=(BackdropLayer("far", "a"),), horizon=""), 'horizon ""'),
+    (BackdropLayout(layers=(BackdropLayer("far", "a"),), horizon="low", free_zones=("middle",)),
+     'vùng trống "middle" không hợp lệ'),
+    (BackdropLayout(layers=(BackdropLayer("far", "a"),), horizon="low", free_zones=("center", "center")),
+     "free_zones có vùng bị lặp"),
+])
+def test_a_wrong_backdrop_layout_is_refused(layout, words):
+    with pytest.raises(IllustrationError) as err:
+        normalize_asset(asset(backdrop_layout=layout))
+    assert words in str(err.value)
+
+
+def test_content_belongs_only_to_infographic_and_interface_assets():
+    text = (AssetContent("label", "OK"),)
+    assert normalize_asset(asset(type="control", kind="prop", content=text)).content == text
+    for other in (asset(type="device", kind="prop", content=text), asset(kind="prop", content=text)):
+        with pytest.raises(IllustrationError, match="content chỉ dùng cho tài sản nhóm"):
+            normalize_asset(other)
+
+
+def test_the_first_state_is_at_every_view_and_an_empty_later_state_only_at_the_first_view():
+    out = normalize_asset(chart(views=("front", "side", "back"), states=(
+        AssetState("idle", "yên", ("side",)), AssetState("on", "bật"),
+        AssetState("off", "tắt", (" back ", "side")))))
+    assert [s.views for s in out.states] == [("front", "side", "back"), ("front",), ("back", "side")]
+    assert out.to_json()["states"][2]["views"] == ["back", "side"]
+
+
+@pytest.mark.parametrize(("views", "words"), [
+    (("back",), 'góc "back" không nằm trong views của tài sản'),
+    (("left",), 'góc "left" không hợp lệ'),
+    (("side", "side"), "có góc bị lặp"),
+])
+def test_a_state_view_outside_the_asset_views_is_refused(views, words):
+    with pytest.raises(IllustrationError) as err:
+        normalize_asset(chart(views=("front", "side"), states=(
+            AssetState("idle", "yên"), AssetState("on", "bật", views))))
+    assert words in str(err.value) and '"on"' in str(err.value)
+
+
+def test_stored_states_without_any_views_key_read_as_every_state_at_every_view():
+    stored = (AssetState("idle", "yên"), AssetState("on", "bật"))
+    legacy = explicit_state_views(stored, ("front", "side"), legacy=True)
+    assert [s.views for s in legacy] == [("front", "side"), ("front", "side")]
+    current = explicit_state_views(
+        (AssetState("idle", "yên", ("front",)), AssetState("on", "bật"), AssetState("off", "tắt", ("side",))),
+        ("front", "side"), legacy=False)
+    assert [s.views for s in current] == [("front", "side"), ("front",), ("side",)]
+
+
+@pytest.mark.parametrize("change", [
+    {"appearance": "cột đỏ"}, {"scale_ref": "AST-HAND-001", "scale_ratio": 0.3}, {"anchor": "bottom_center"},
+    {"facing": "left"}, {"content": (AssetContent("axis_x", "t"),)},
+    {"states": (AssetState("idle", "yên"), AssetState("on", "bật", ("side",)))},
+])
+def test_editing_a_new_drawing_field_of_a_drawn_asset_sets_it_back_to_planned(change):
+    existing = normalize_asset(chart(
+        views=("front", "side"), states=(AssetState("idle", "yên"), AssetState("on", "bật")))).with_(
+        asset_id="AST-CHART-001", status=AssetStatus.DRAWN, code="x", version=1)
+    assert apply_edit(existing, existing.with_(appearance="")).status == AssetStatus.DRAWN
+    assert apply_edit(existing, existing.with_(**change)).status == AssetStatus.PLANNED
+
+
+def test_a_backdrop_layout_edit_sets_a_drawn_backdrop_back_to_planned():
+    existing = asset(status=AssetStatus.DRAWN, code="x", version=1)
+    assert apply_edit(existing, existing.with_(backdrop_layout=LAYOUT)).status == AssetStatus.PLANNED
+
+
+def test_the_scale_ref_cannot_be_the_asset_itself():
+    with pytest.raises(IllustrationError, match="chính tài sản này"):
+        normalize_asset(chart(asset_id="AST-CHART-001", scale_ref="AST-CHART-001", scale_ratio=1.0))
+
+
+
+# --- mô tả gửi bộ vẽ: hình dáng, cỡ, điểm đặt, hướng mặt, chữ cố định, bố cục phông ---------------------
+
+
+def test_the_description_adds_appearance_scale_anchor_facing_and_fixed_text_in_the_approved_words():
+    made = normalize_asset(chart(
+        portrayal="Cột cao nhất là điểm nhấn, gợi ra sự chênh lệch rõ.",
+        appearance="khung chữ nhật dẹt, bốn cột đứng cách đều.", scale_ref="AST-PRESENTER-001",
+        scale_ratio=0.6, anchor="center", facing="none",
+        articulation=(AssetArticulation("bar_1", "đáy cột"),),
+        content=(AssetContent("axis_x", "2019 2020 2021 2022"), AssetContent("bar_1", "12%"))))
+    lines = describe_for_drawing(made, {"AST-PRESENTER-001": "Presenter"}).split("\n")
+    assert lines[1] == "Hình dáng: khung chữ nhật dẹt, bốn cột đứng cách đều."
+    start = lines.index("Mức chi tiết khi vẽ: vừa (medium).") + 1
+    assert lines[start:] == [
+        "Cỡ tương đối: cao bằng 0.6 lần Presenter. Khâu dựng dùng số này để đặt cỡ hình trong khung; khi vẽ, "
+        "giữ cho phần nào chạm hay khớp với Presenter có tỉ lệ hợp với cỡ đó.",
+        "Điểm đặt của cả hình: giữa — hình lơ lửng, hoặc là hình đồ hoạ; điểm đặt là tâm của hình (center).",
+        "Hướng mặt ở góc front (chính diện): không có hướng (none).",
+        "Bộ phận cử động: bar_1 (điểm xoay: đáy cột).",
+        "Chữ cố định trên hình, chép đúng từng ký tự; mỗi ô là một phần tách riêng, ghi ở đoạn Ô CHỮ của yêu "
+        "cầu dựng. Ngoài các ô này, hình không có chữ nào khác:",
+        "- axis_x: «2019 2020 2021 2022»",
+        "- bar_1: «12%»",
+        "Góc cần có: front (chính diện).",
+    ]
+
+
+def test_the_description_of_a_backdrop_lays_out_its_layers_horizon_and_free_zones():
+    made = normalize_asset(asset(
+        portrayal="Một xưởng nhỏ yên tĩnh, ánh sáng chiều ấm.",
+        backdrop_layout=BackdropLayout(
+            layers=(BackdropLayer("sky", "trời chiều nhạt qua ô cửa sổ lớn."),
+                    BackdropLayer("mid", "tường gạch và giá dụng cụ.")),
+            horizon="low", free_zones=("center", "center_right"))))
+    lines = describe_for_drawing(made, {}).split("\n")
+    anchor = (
+        "Điểm đặt của cả hình: giữa — hình lơ lửng, hoặc là hình đồ hoạ; điểm đặt là tâm của hình (center).")
+    assert lines[lines.index(anchor):] == [
+        anchor,
+        "Hướng mặt ở góc front (chính diện): không có hướng (none).",
+        "Bố cục phông, các lớp từ xa đến gần; mỗi lớp vẽ trong nhánh layer cùng tên, lớp không có trong danh "
+        "sách thì nhánh đó trả null:",
+        "- sky (trời): trời chiều nhạt qua ô cửa sổ lớn.",
+        "- mid (giữa): tường gạch và giá dụng cụ.",
+        "Đường chân trời hay mép mặt sàn: thấp, ở phần dưới khung (low).",
+        "Vùng để trống cho tài sản khác đứng vào, không vẽ chi tiết rối mắt ở đó: giữa (center), "
+        "giữa-phải (center_right).",
+        "Góc cần có: front (chính diện).",
+    ]
+
+
+def test_a_backdrop_layout_without_free_zones_has_no_free_zone_line():
+    made = normalize_asset(asset(backdrop_layout=BackdropLayout(
+        layers=(BackdropLayer("far", "núi"),), horizon="none")))
+    text = describe_for_drawing(made, {})
+    assert "Đường chân trời hay mép mặt sàn: không có (none)." in text and "Vùng để trống" not in text
+
+
+def test_a_scale_reference_no_longer_in_the_project_is_said_not_to_compare_and_missing_fields_are_left_out():
+    made = normalize_asset(chart(scale_ref="AST-GONE-001", scale_ratio=2.0))
+    text = describe_for_drawing(made, {})
+    assert "Cỡ tương đối: không so với tài sản nào." in text.split("\n")
+    for head in ("Hình dáng", "Điểm đặt", "Hướng mặt", "Chữ cố định", "Bố cục phông"):
+        assert head not in text
+    assert "Cỡ tương đối" not in describe_for_drawing(normalize_asset(chart()), {})
+
+
+def test_the_facing_at_other_views_is_asked_only_when_the_asset_has_other_views():
+    one = describe_for_drawing(normalize_asset(chart(facing="right")), {}).split("\n")
+    assert "Hướng mặt ở góc front (chính diện): quay sang phải màn hình (right)." in one
+    assert "Ở các góc khác, giữ cùng phía quay khi góc đó còn thấy được hướng." not in one
+    two = describe_for_drawing(normalize_asset(chart(facing="left", views=("side", "front"))), {}).split("\n")
+    at = two.index("Hướng mặt ở góc side (ngang): quay sang trái màn hình (left).")
+    assert two[at + 1] == "Ở các góc khác, giữ cùng phía quay khi góc đó còn thấy được hướng."

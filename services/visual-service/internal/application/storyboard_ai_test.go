@@ -697,7 +697,7 @@ func TestStoryboardAI_RewritingADetailKeepsTheFieldsTheCreatorWroteAndReopensADr
 func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesBefore(t *testing.T) {
 	f := newSbFixture(t)
 	f.listedAssets()
-	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("nhân vật", "ink"), detailReply("phông", "navy"))
+	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("phi hành gia tò mò", "ink"), detailReply("phông", "navy"))
 	st := f.must(f.desk.GenerateAllAssetDetails(f.ctx, project, ""))
 	if st.Assets.WithDetail != 2 || st.Assets.WithoutDetail != 0 {
 		t.Fatalf("counts %d/%d", st.Assets.WithDetail, st.Assets.WithoutDetail)
@@ -709,7 +709,7 @@ func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesB
 	if !strings.Contains(second, "Astro · character · hero · màu: ink") {
 		t.Error("the second asset reads the colours of the first")
 	}
-	if strings.Contains(second, "nhân vật") {
+	if strings.Contains(second, "phi hành gia tò mò") {
 		t.Error("another asset's description stays out of the detail prompt")
 	}
 	// Nothing is left to write: no further turn runs.

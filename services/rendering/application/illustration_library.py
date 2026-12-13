@@ -127,20 +127,22 @@ class IllustrationLibrary:
     async def render(
         self, ref_id: str, name: str, code: str, kind: IllustrationKind, detail: DetailLevel | str,
         kit: dict | None = None, views: tuple[str, ...] = (), parts: tuple[str, ...] = (),
-        states: tuple[str, ...] = (), type_id: str = "",
+        states: tuple[str, ...] = (), type_id: str = "", slots: tuple[str, ...] = (),
+        cells: tuple[tuple[str, str], ...] = (),
     ) -> RenderedIllustration:
         """Kiểm tra và dựng `code` thành hình hay nền (`kind`); bị từ chối là InvalidIllustrationError.
 
         `detail` là mức chi tiết khi vẽ (mức lạ tính như `medium`). `views` là các góc nhìn và `parts`
         tên các bộ phận cử động của tài sản dự án (rỗng với hình thư viện); `states` là mã các trạng thái và
-        `type_id` loại chi tiết. Nhiều trạng thái thì ảnh là lưới mỗi trạng thái một ô ở góc chính; ngược
-        lại nhiều góc thì ảnh là bảng turnaround.
+        `type_id` loại chi tiết; `slots` là tên các ô chữ, `cells` các ô `(view, state)` được khai. Nhiều
+        trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc; ngược lại nhiều trạng thái thì
+        lưới mỗi trạng thái một ô, nhiều góc thì bảng turnaround.
         """
         if kit is None:
             kit = await self.kit_for(ref_id)
         out = await self._renderer.render(
             kit, name, code, kind_or_figure(kind).value, detail_or_medium(detail).value, views, parts,
-            states, type_id)
+            states, type_id, slots, cells)
         if not out.ok:
             raise InvalidIllustrationError(out.diagnostics)
         return out

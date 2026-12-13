@@ -12,7 +12,8 @@ tự viết. Số hình con và số gradient tự viết giới hạn theo MỨ
 (`rich`), vừa (`medium`), giản lược (`silhouette`). Hình của tài sản dự án còn phải có
 một `<Part>` cho mỗi bộ phận cử động [P1] và, khi cần nhiều góc nhìn, prop `angle` xử lý
 đủ các góc [G1] (See ADR-0057), khi có nhiều trạng thái thì prop `state` xử lý đủ các trạng thái [G2]
-và khi loại chi tiết đòi bộ phận cử động thì có ít nhất một `<Part>` [P2].
+và khi loại chi tiết đòi bộ phận cử động thì có ít nhất một `<Part>` [P2]. Ô chữ cố định của tài sản là
+`<Part>` bắt buộc như bộ phận cử động; `<text>` nằm trong `<Part>` của một ô chữ không bị cảnh báo S1.
 
 Giá trị của prop kit nằm ngoài danh sách (vật liệu, mood, dáng, bộ xương...) là lỗi [V1] của
 domain.vocabulary_rules, chạy cùng các luật này.
@@ -72,14 +73,15 @@ BACKDROP = "backdrop"
 def check_style(
     code: str, kind: str = "figure", detail: str = MEDIUM, values: KitValues | None = None,
     parts: tuple[str, ...] = (), views: tuple[str, ...] = (), states: tuple[str, ...] = (),
-    type_id: str = "",
+    type_id: str = "", slots: tuple[str, ...] = (),
 ) -> tuple[list[StyleFinding], list[StyleFinding]]:
     """(lỗi, cảnh báo) của một hình (`kind` "figure") hay một nền ("backdrop").
 
     `detail` là mức chi tiết khi vẽ (rich, medium, silhouette). `values` là các giá trị hợp lệ của kit
     (vật liệu, danh sách đóng, bộ xương); có thì kiểm giá trị của prop (V1) và rig thiếu xương (R1).
     `parts` là tên các bộ phận cử động, `views` các góc nhìn, `states` mã các trạng thái và `type_id` loại
-    chi tiết của tài sản dự án; hình thư viện vẽ độc lập để rỗng cả bốn.
+    chi tiết của tài sản dự án; hình thư viện vẽ độc lập để rỗng cả bốn. `slots` là tên các ô chữ cố định
+    (đã nằm trong `parts`): `<text>` bên trong `<Part name>` của một ô là chữ được phép, không cảnh báo S1.
 
     Nền theo luật B..: vẽ kín khung theo `useLayerBox()`/`useVideoConfig()`
     thay vì bọc trong Figure, nhận prop `layer`, không có mặt người."""
@@ -90,9 +92,12 @@ def check_style(
 
     raw_shapes = 0
     gradients = 0
+    slot_spans = _part_spans(code, slots) if slots else []
     for m in TAG_RE.finditer(code):
         tag, attrs = m.group(1), m.group(2)
         line = _line(code, m.start())
+        if tag == "text" and any(start < m.start() < end for start, end in slot_spans):
+            continue
         if tag in WARN_TAGS:
             msg = f"không nên dùng <{tag}> — hình không có hoạ tiết, chữ hay ảnh"
             warnings.append(StyleFinding(WARN_TAGS[tag], msg, line))
@@ -172,6 +177,27 @@ def check_style(
 
 PART_RE = re.compile(r"<Part\b([^<>]*?)/?>", re.S)
 PART_NAME_RE = re.compile(r"\bname\s*=\s*(?:\"([^\"]+)\"|'([^']+)'|\{\s*['\"`]([^'\"`]+)['\"`]\s*\})")
+
+
+PART_OPEN_CLOSE_RE = re.compile(r"<Part\b([^<>]*?)(/?)>|</Part\s*>", re.S)
+
+
+def _part_spans(code: str, names: tuple[str, ...]) -> list[tuple[int, int]]:
+    """Khoảng (đầu, cuối) trong code của mỗi `<Part>…</Part>` có `name` thuộc `names`, kể cả Part lồng."""
+    spans: list[tuple[int, int]] = []
+    stack: list[tuple[str, int]] = []
+    for m in PART_OPEN_CLOSE_RE.finditer(code):
+        if m.group(0).startswith("</"):
+            if stack:
+                name, start = stack.pop()
+                if name in names:
+                    spans.append((start, m.end()))
+            continue
+        if m.group(2):
+            continue  # <Part … /> không có con
+        found = PART_NAME_RE.search(m.group(1))
+        stack.append((next(g for g in found.groups() if g) if found else "", m.start()))
+    return spans
 
 
 def _part_errors(code: str, parts: tuple[str, ...]) -> list[StyleFinding]:

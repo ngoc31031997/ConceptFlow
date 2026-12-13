@@ -122,6 +122,19 @@ ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS parent_asset_id TEXT NOT NUL
 ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS visual_rule_refs TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS states JSONB NOT NULL DEFAULT '[]';
 
+-- Hình dáng, cỡ, điểm đặt, nội dung và bố cục phông (ADR-0070): appearance là hình dáng để vẽ; scale_ref là
+-- mã tài sản làm mốc cỡ ('' = không so) và scale_ratio là tỉ lệ chiều cao (0 khi không so); anchor, facing
+-- là điểm đặt và hướng mặt ('' = chưa có); content là mảng {slot, text}; backdrop_layout là
+-- {layers, horizon, free_zones} của phông nền, NULL = chưa có. Hàng có từ trước đọc ra giá trị trống.
+-- Góc của từng trạng thái nằm trong states ({state_id, description, views}).
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS appearance TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS scale_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS scale_ratio DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS anchor TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS facing TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS content JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS backdrop_layout JSONB;
+
 -- Bộ đếm mã tài sản theo (dự án, tên viết hoa): chỉ tăng, nên mã đã cấp không bao giờ được dùng lại.
 CREATE TABLE IF NOT EXISTS project_asset_counters (
     project_id TEXT NOT NULL,

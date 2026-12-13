@@ -98,8 +98,8 @@ class CodeCheckRequest:
     name: str
     kit: dict
     kind: IllustrationKind = IllustrationKind.FIGURE
-    #: Yêu cầu dựng của tài sản: bộ kiểm hình kiểm theo mức chi tiết, bộ phận cử động và góc nhìn của
-    #: nó; nhiều góc thì ảnh dựng thử là bảng turnaround.
+    #: Yêu cầu dựng của tài sản: bộ kiểm hình kiểm theo mức chi tiết, bộ phận cử động, ô chữ và góc nhìn
+    #: của nó; ảnh dựng thử là lưới hàng trạng thái × cột góc của các ô được khai, hay bảng turnaround.
     build: DrawingBuild = DrawingBuild()
 
 
@@ -373,7 +373,7 @@ class IllustrationDrawer:
             out = await self._library.render(
                 "", req.name, code, kind_or_figure(req.kind), req.build.detail, kit=req.kit,
                 views=req.build.views, parts=req.build.parts, states=req.build.state_ids,
-                type_id=req.build.type_id)
+                type_id=req.build.type_id, slots=req.build.slots, cells=req.build.cells)
         except InvalidIllustrationError as exc:
             raise draw_check_error(code, exc.diagnostics) from exc
         return CheckedDrawing(code=code, rendered=out)

@@ -11,12 +11,18 @@ import (
 // StoryboardSchemaVersion is the version of the locked storyboard format. A
 // storyboard locked before 2.0 has asset_refs as plain asset ids and assets with
 // no group, type, parent, visual_rule_refs or states; it still reads as the same
-// document with those left empty.
-const StoryboardSchemaVersion = "2.0"
+// document with those left empty. A storyboard locked before 2.1 has no
+// appearance, scale, anchor, facing, content, backdrop_layout or views of a
+// state: they read as empty, and a state with no views is drawn from every view
+// of its asset (StoryboardAsset.StateViews).
+const StoryboardSchemaVersion = "2.1"
 
 // DocumentAsset is one asset of a locked storyboard with its breakdown: type,
-// parent, visual rule refs, states, closest shot size, interactions, views,
-// moving parts and the detail level rendering drew it at.
+// parent, visual rule refs, states with the views each is drawn from, closest
+// shot size, interactions, views, moving parts, the detail level rendering drew
+// it at, and what drawing and laying it out need: appearance, scale (ref is an
+// asset id), anchor, facing, fixed text and the layout of a backdrop (nil when
+// none).
 type DocumentAsset struct {
 	AssetID        string              `json:"asset_id"`
 	ConceptID      string              `json:"concept_id"`
@@ -34,6 +40,12 @@ type DocumentAsset struct {
 	Articulation   []AssetArticulation `json:"articulation"`
 	DetailLevel    string              `json:"detail_level"`
 	Portrayal      string              `json:"portrayal"`
+	Appearance     string              `json:"appearance"`
+	Scale          AssetScale          `json:"scale"`
+	Anchor         string              `json:"anchor"`
+	Facing         string              `json:"facing"`
+	Content        []AssetContent      `json:"content"`
+	BackdropLayout *BackdropLayout     `json:"backdrop_layout"`
 	PreviewPath    string              `json:"preview_path"`
 }
 
@@ -142,7 +154,9 @@ func BuildStoryboardDocument(projectID string, version int, lockedAt time.Time, 
 		assets = append(assets, DocumentAsset{AssetID: a.AssetID, ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind,
 			Group: a.Group, Type: a.Type, ParentAssetID: a.ParentAssetID, VisualRuleRefs: nonNil(a.VisualRuleRefs), States: nonNilStates(a.States),
 			Tier: a.Tier, ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNil(a.Views),
-			Articulation: nonNilArticulation(a.Articulation), DetailLevel: a.DetailLevel, Portrayal: a.Portrayal, PreviewPath: a.PreviewPath})
+			Articulation: nonNilArticulation(a.Articulation), DetailLevel: a.DetailLevel, Portrayal: a.Portrayal,
+			Appearance: a.Appearance, Scale: a.Scale, Anchor: a.Anchor, Facing: a.Facing, Content: NonNilContent(a.Content),
+			BackdropLayout: a.BackdropLayout, PreviewPath: a.PreviewPath})
 	}
 	shots := []DocumentShot{}
 	for _, unitID := range in.UnitIDs() {

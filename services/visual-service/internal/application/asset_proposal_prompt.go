@@ -2,6 +2,7 @@ package application
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"visual/internal/domain"
@@ -36,9 +37,10 @@ func proposalVars(sb *storyboardData, m *manifestData, findings []domain.Manifes
 	}
 }
 
-// manifestBlocksText writes one block per manifest asset: its frame line, its
-// portrayal, its parts and one line per state with the shots that use it. The
-// closest view, views and portrayal come from the locked storyboard.
+// manifestBlocksText writes one block per manifest asset: its frame line (with
+// its scale against an asset id, anchor and facing), its portrayal, its parts
+// and one line per state with the shots that use it. The closest view, views
+// and portrayal come from the locked storyboard.
 func manifestBlocksText(assets []domain.ManifestAsset, locked []domain.DocumentAsset) string {
 	byID := map[string]domain.DocumentAsset{}
 	for _, a := range locked {
@@ -62,8 +64,9 @@ func manifestBlocksText(assets []domain.ManifestAsset, locked []domain.DocumentA
 			}
 		}
 		lines := []string{
-			fmt.Sprintf("%s — %s — %s — cha: %s — %s — %s — góc: %s — unit: %s", a.AssetID, a.Name, typ, parent, orNone(a.Tier),
-				orNone(doc.ClosestView), orNone(strings.Join(doc.Views, ", ")), orNone(strings.Join(units, ", "))),
+			fmt.Sprintf("%s — %s — %s — cha: %s — %s — %s — góc: %s — unit: %s — %s — neo: %s — hướng: %s", a.AssetID, a.Name, typ, parent, orNone(a.Tier),
+				orNone(doc.ClosestView), orNone(strings.Join(doc.Views, ", ")), orNone(strings.Join(units, ", ")),
+				manifestScaleText(a.Scale), orNone(a.Anchor), orNone(a.Facing)),
 			"mô tả: " + orNone(doc.Portrayal),
 		}
 		var parts []string
@@ -84,6 +87,15 @@ func manifestBlocksText(assets []domain.ManifestAsset, locked []domain.DocumentA
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
 	return orNone(strings.Join(blocks, "\n\n"))
+}
+
+// manifestScaleText is "cỡ: <ratio> × <asset id of the ref>", or
+// "cỡ: không so" when the asset is sized against nothing.
+func manifestScaleText(s domain.AssetScale) string {
+	if s.Ref == "" {
+		return "cỡ: không so"
+	}
+	return fmt.Sprintf("cỡ: %s × %s", strconv.FormatFloat(s.Ratio, 'g', -1, 64), s.Ref)
 }
 
 // lockedShotsText writes one block per locked shot, in viewing order: the

@@ -280,7 +280,8 @@ func (c *Client) PurgeStoryboard(ctx context.Context, projectID string) error {
 var _ application.ManifestRenderingPort = (*Client)(nil)
 
 // AssetCodeCheck reads rendering's check of every asset's stored code against
-// its parts and states.
+// its parts, states and declared view × state cells; the lists of missing cells
+// and layers come back non-nil.
 func (c *Client) AssetCodeCheck(ctx context.Context, projectID string) ([]domain.AssetCodeCheck, error) {
 	var out struct {
 		Assets []domain.AssetCodeCheck `json:"assets"`
@@ -290,6 +291,15 @@ func (c *Client) AssetCodeCheck(ctx context.Context, projectID string) ([]domain
 	}
 	if out.Assets == nil {
 		out.Assets = []domain.AssetCodeCheck{}
+	}
+	for i := range out.Assets {
+		a := &out.Assets[i]
+		if a.PairsMissing == nil {
+			a.PairsMissing = []domain.ViewStatePair{}
+		}
+		if a.LayersMissing == nil {
+			a.LayersMissing = []string{}
+		}
 	}
 	return out.Assets, nil
 }

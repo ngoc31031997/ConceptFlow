@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   describeAiRequest,
   generateAssetProposals,
@@ -31,6 +31,8 @@ import {
   groupOf,
   pendingProposals,
   proposalTitle,
+  specLines,
+  stateViewLines,
   type Step11Target,
 } from "./assetDesignModel";
 
@@ -93,16 +95,20 @@ function Step11Buttons({
 
 function AssetCard({
   asset,
+  assets,
   onInfo,
   onOpenStep11,
 }: {
   asset: ManifestAsset;
+  assets: ManifestAsset[];
   onInfo: () => void;
   onOpenStep11: (focus: StoryboardFocus) => void;
 }) {
   const notes = cardNotes(asset);
   const targets = cardTargets(notes);
   const counts = codeCounts(asset);
+  const spec = specLines(asset, assets);
+  const stateViews = stateViewLines(asset);
   return (
     <article className={storyboardStyles.card} data-testid={`ad-card-${asset.asset_id}`}>
       <div className={storyboardStyles.cardHead}>
@@ -160,6 +166,20 @@ function AssetCard({
             ))}
           </div>
         </dd>
+        {stateViews.length > 0 && (
+          <>
+            <dt>Góc theo trạng thái</dt>
+            <dd data-testid={`ad-state-views-${asset.asset_id}`}>{stateViews.join(" · ")}</dd>
+          </>
+        )}
+        {spec.map((l) => (
+          <Fragment key={l.label}>
+            <dt>{l.label}</dt>
+            <dd data-testid={`ad-spec-${asset.asset_id}-${l.label}`}>
+              {l.value !== "" ? l.value : <span className={researchStyles.hint}>chưa có</span>}
+            </dd>
+          </Fragment>
+        ))}
         <dt>Code</dt>
         <dd>{counts ?? "—"}</dd>
       </dl>
@@ -217,7 +237,7 @@ export function SummaryBlock({ manifest, state, readOnly, onOpenStep11 }: BlockP
       )}
       <div className={storyboardStyles.grid} data-testid="ad-cards">
         {shown.map((a) => (
-          <AssetCard key={a.asset_id} asset={a} onInfo={() => setInfo(a)} onOpenStep11={onOpenStep11} />
+          <AssetCard key={a.asset_id} asset={a} assets={state.assets} onInfo={() => setInfo(a)} onOpenStep11={onOpenStep11} />
         ))}
       </div>
       <div className={researchStyles.actions}>
@@ -241,7 +261,7 @@ export function SummaryBlock({ manifest, state, readOnly, onOpenStep11 }: BlockP
           {manifest.errorFor("rebuild:summary")}
         </p>
       )}
-      <AssetInfoDialog asset={infoAsset} onClose={() => setInfo(null)} onOpenStep11={onOpenStep11} />
+      <AssetInfoDialog asset={infoAsset} assets={state.assets} onClose={() => setInfo(null)} onOpenStep11={onOpenStep11} />
     </>
   );
 }

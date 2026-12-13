@@ -4290,7 +4290,119 @@ export async function listAssetTypes(): Promise<AssetTypeCatalog> {
 export interface StoryboardAssetState {
   state_id: string;
   description: string;
+  /**
+   * The angles the state is drawn from, always explicit as the server answers. The first state
+   * has every angle of the asset; another state with none sent is drawn from the first angle only.
+   */
+  views: StoryboardAssetView[];
 }
+
+/** Where a whole drawing is placed from: on a surface, floating, hanging or attached to an edge. */
+export type StoryboardAnchor = "bottom_center" | "center" | "top_center" | "left_center" | "right_center";
+
+/** The closed list of anchors. */
+export const STORYBOARD_ANCHORS: StoryboardAnchor[] = ["bottom_center", "center", "top_center", "left_center", "right_center"];
+
+/** The Vietnamese name of each anchor. */
+export const ANCHOR_LABELS: Record<StoryboardAnchor, string> = {
+  bottom_center: "Đáy giữa · đứng trên mặt",
+  center: "Giữa · lơ lửng, đồ hoạ",
+  top_center: "Đỉnh giữa · treo",
+  left_center: "Cạnh trái · gắn mép",
+  right_center: "Cạnh phải · gắn mép",
+};
+
+/** Where an asset looks in its first angle. */
+export type StoryboardFacing = "left" | "right" | "viewer" | "none";
+
+/** The closed list of facings. */
+export const STORYBOARD_FACINGS: StoryboardFacing[] = ["left", "right", "viewer", "none"];
+
+/** The Vietnamese name of each facing. */
+export const FACING_LABELS: Record<StoryboardFacing, string> = {
+  left: "Quay trái",
+  right: "Quay phải",
+  viewer: "Nhìn thẳng",
+  none: "Không có hướng",
+};
+
+/** How high the horizon of a backdrop sits. */
+export type BackdropHorizon = "high" | "middle" | "low" | "none";
+
+/** The closed list of horizons. */
+export const BACKDROP_HORIZONS: BackdropHorizon[] = ["high", "middle", "low", "none"];
+
+/** The Vietnamese name of each horizon. */
+export const HORIZON_LABELS: Record<BackdropHorizon, string> = {
+  high: "Cao",
+  middle: "Giữa",
+  low: "Thấp",
+  none: "Không có",
+};
+
+/** The cells of the 3x3 grid of the frame a backdrop keeps clear for other assets. */
+export const BACKDROP_ZONES = [
+  "upper_left", "upper_center", "upper_right",
+  "center_left", "center", "center_right",
+  "lower_left", "lower_center", "lower_right",
+] as const;
+
+/** One cell of the 3x3 grid. */
+export type BackdropZone = (typeof BACKDROP_ZONES)[number];
+
+/** The Vietnamese name of each grid cell. */
+export const ZONE_LABELS: Record<BackdropZone, string> = {
+  upper_left: "Trên-trái",
+  upper_center: "Trên-giữa",
+  upper_right: "Trên-phải",
+  center_left: "Giữa-trái",
+  center: "Giữa",
+  center_right: "Giữa-phải",
+  lower_left: "Dưới-trái",
+  lower_center: "Dưới-giữa",
+  lower_right: "Dưới-phải",
+};
+
+/** The depth layers the backdrop drawer separates, far to near. */
+export const BACKDROP_LAYERS = ["sky", "far", "mid", "near"] as const;
+
+/** The Vietnamese name of each backdrop layer. */
+export const LAYER_LABELS: Record<string, string> = { sky: "Trời", far: "Xa", mid: "Giữa", near: "Gần" };
+
+/** How tall an asset is next to another one: `ratio` times the height of the asset `ref` ("" and 0 for no comparison). */
+export interface StoryboardAssetScale {
+  /** The asset id of another asset of the project, or "". */
+  ref: string;
+  ratio: number;
+}
+
+/** A piece of fixed text drawn on an asset; the `slot` is also a part of the drawing. */
+export interface StoryboardAssetContent {
+  slot: string;
+  text: string;
+}
+
+/** One depth layer of a backdrop and what it holds. */
+export interface BackdropLayer {
+  layer: string;
+  description: string;
+}
+
+/** The layout of a backdrop: its layers far to near, the horizon and the cells kept clear. */
+export interface BackdropLayout {
+  layers: BackdropLayer[];
+  horizon: BackdropHorizon;
+  free_zones: BackdropZone[];
+}
+
+/** The names of the new description fields the server found missing on an asset (`spec_missing`). */
+export const SPEC_MISSING_LABELS: Record<string, string> = {
+  appearance: "hình dáng",
+  anchor: "điểm đặt",
+  facing: "hướng mặt",
+  content: "nội dung trên hình",
+  backdrop_layout: "bố cục phông",
+};
 
 /** An asset a shot uses and the state it is in; an empty `state` means the asset's first state, or that it has none. */
 export interface ShotAssetRef {
@@ -4326,6 +4438,20 @@ export interface StoryboardAsset {
   /** Computed by rendering from the tier and the closest view; never sent. */
   detail_level: DetailLevel;
   portrayal: string;
+  /** What the asset looks like to draw it (shape, parts, material, marks); "" until written. */
+  appearance: string;
+  /** How tall the asset is next to another asset; `{ref: "", ratio: 0}` for none. */
+  scale: StoryboardAssetScale;
+  /** Where the whole drawing is placed from; "" until set. */
+  anchor: StoryboardAnchor | "";
+  /** Where the asset looks in its first angle; "" until set. */
+  facing: StoryboardFacing | "";
+  /** Fixed text drawn on the asset (groups infographic and interface only); [] otherwise. */
+  content: StoryboardAssetContent[];
+  /** The layout of a backdrop; null for an asset that is not a backdrop or has none yet. */
+  backdrop_layout: BackdropLayout | null;
+  /** The new description fields still missing, as the server names them (a warning, never a block). */
+  spec_missing: string[];
   must_not_imply: string[];
   palette_tokens: string[];
   /** Free-text expressions of an asset written before states existed; shown only when the asset has no states. */
@@ -4758,6 +4884,10 @@ export interface ManifestAssetCode {
   status: string;
   parts: { found: number; required: number };
   states: { found: number; required: number };
+  /** The angle × state cells the code has of those the manifest declares. */
+  pairs?: { found: number; required: number };
+  pairs_missing?: { view: string; state: string }[];
+  layers_missing?: string[];
   errors: string[];
 }
 
@@ -4765,6 +4895,8 @@ export interface ManifestAssetCode {
 export interface ManifestAssetState {
   state_id: string;
   description: string;
+  /** The angles the state is drawn from; empty in a manifest locked before angles were declared per state. */
+  views?: string[];
   used_by_shots: string[];
 }
 
@@ -4795,6 +4927,14 @@ export interface ManifestAsset {
   must_not_imply: string[];
   parts: { name: string; pivot: string }[];
   states: ManifestAssetState[];
+  /** The angles of the asset, the first being the main one; absent in a draft read from an older server. */
+  views?: string[];
+  appearance?: string;
+  scale?: StoryboardAssetScale;
+  anchor?: string;
+  facing?: string;
+  content?: StoryboardAssetContent[];
+  backdrop_layout?: BackdropLayout | null;
   used_by: { shot_id: string; unit_id: string; state: string }[];
   render: { format: string; code_version: number; status: string };
   /** null when the rendering service has not checked the asset's code. */

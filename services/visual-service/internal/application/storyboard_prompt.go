@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"visual/internal/domain"
@@ -165,12 +166,40 @@ func parentName(a domain.StoryboardAsset, names map[string]string) string {
 }
 
 // assetFrameText is the frame of an asset as the list writer revises it: id,
-// concept, name, type, kind, parent, tier, closest view, views, interactions and
-// the units it appears in.
+// concept, name, type, kind, parent, tier, closest view, views, interactions,
+// the units it appears in, and its scale, anchor and facing (placementText).
 func assetFrameText(a domain.StoryboardAsset, names map[string]string) string {
-	return fmt.Sprintf("%s · khái niệm %s · %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · góc: %s · thao tác: %s · unit: %s", a.AssetID, orNone(a.ConceptID),
+	return fmt.Sprintf("%s · khái niệm %s · %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · góc: %s · thao tác: %s · unit: %s · %s", a.AssetID, orNone(a.ConceptID),
 		a.Name, orNone(a.Type), a.Kind, orNone(parentName(a, names)), a.Tier, orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), interactionsText(a.Interactions, names),
-		orNone(strings.Join(a.Units, ", ")))
+		orNone(strings.Join(a.Units, ", ")), placementText(a, names))
+}
+
+// unset marks a field of an asset that has no value yet.
+const unset = "(chưa có)"
+
+// orUnset is s, or unset when s is empty.
+func orUnset(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return unset
+	}
+	return s
+}
+
+// placementText is the scale, anchor and facing of an asset for a prompt:
+// "cỡ: <ratio> × <name of the ref>" (or "cỡ: không so"), "neo: <anchor>" and
+// "hướng: <facing>", an empty value written as unset. The ref is written as
+// the name of the asset it points to, the way the AI writes it; names maps
+// asset ids to names and an id it does not know stays as it is.
+func placementText(a domain.StoryboardAsset, names map[string]string) string {
+	size := "cỡ: không so"
+	if a.Scale.Ref != "" {
+		ref := a.Scale.Ref
+		if n, ok := names[ref]; ok {
+			ref = n
+		}
+		size = fmt.Sprintf("cỡ: %s × %s", strconv.FormatFloat(a.Scale.Ratio, 'g', -1, 64), ref)
+	}
+	return fmt.Sprintf("%s · neo: %s · hướng: %s", size, orUnset(a.Anchor), orUnset(a.Facing))
 }
 
 // assetTypesText lists the catalog for the asset list writer: one heading line
@@ -260,23 +289,44 @@ func typeOrKind(a domain.StoryboardAsset) string {
 }
 
 // statesLineText is the states an asset can be drawn in, each as
-// "state_id — description". An asset with no states but old expressions lists
-// those as poses; one with neither has none.
+// "state_id — description (góc: front, side)" with the views the state is drawn
+// from written out (domain.StoryboardAsset.StateViews), separated by " | ". An
+// asset with no states but old expressions lists those as poses; one with
+// neither has none.
 func statesLineText(a domain.StoryboardAsset) string {
 	if len(a.States) == 0 && len(a.Expressions) > 0 {
 		return "biểu cảm: " + strings.Join(a.Expressions, "; ")
 	}
-	return orNone(domain.JoinStates(a.States))
+	parts := make([]string, 0, len(a.States))
+	for _, s := range a.States {
+		parts = append(parts, fmt.Sprintf("%s — %s (góc: %s)", s.StateID, s.Description, orNone(strings.Join(a.StateViews(s.StateID), ", "))))
+	}
+	return orNone(strings.Join(parts, " | "))
+}
+
+// freeZonesText is where a backdrop keeps the frame clear for other assets:
+// "vùng trống: <zones>", or none when it keeps no zone or has no layout.
+func freeZonesText(a domain.StoryboardAsset) string {
+	var zones []string
+	if a.BackdropLayout != nil {
+		zones = a.BackdropLayout.FreeZones
+	}
+	return "vùng trống: " + orNone(strings.Join(zones, ", "))
 }
 
 // assetsLinesText lists assets one a line: id, name, type (kind when it has
 // none), tier, closest view, views, portrayal, what they must not imply, colours
-// and the states they are drawn in.
+// and the states they are drawn in with their views; a backdrop also gives the
+// zones it keeps clear.
 func assetsLinesText(assets []domain.StoryboardAsset) string {
 	var lines []string
 	for _, a := range assets {
-		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · %s · không được gợi ý: %s · màu: %s · trạng thái có sẵn: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
-			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), statesLineText(a)))
+		line := fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · %s · không được gợi ý: %s · màu: %s · trạng thái có sẵn: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
+			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), statesLineText(a))
+		if a.Kind == domain.AssetKindBackdrop {
+			line += " · " + freeZonesText(a)
+		}
+		lines = append(lines, line)
 	}
 	return orNone(strings.Join(lines, "\n"))
 }
@@ -335,26 +385,47 @@ func assetsVars(data *storyboardData, library []LibraryDrawing, note string) map
 	}
 }
 
-// assetDetailJSON is the detail an asset has now, as the detail writer revises it.
+// assetDetailJSON is the detail an asset has now, as the detail writer revises
+// it, in the shape of the detail it writes.
 type assetDetailJSON struct {
 	Portrayal      string                     `json:"portrayal"`
+	Appearance     string                     `json:"appearance"`
 	MustNotImply   []string                   `json:"must_not_imply"`
 	PaletteTokens  []string                   `json:"palette_tokens"`
 	VisualRuleRefs []string                   `json:"visual_rule_refs"`
 	States         []domain.AssetState        `json:"states"`
 	Expressions    []string                   `json:"expressions,omitempty"`
 	Articulation   []domain.AssetArticulation `json:"articulation"`
+	Content        []domain.AssetContent      `json:"content"`
+	BackdropLayout *domain.BackdropLayout     `json:"backdrop_layout"`
 }
 
 // currentDetailText is the detail the asset has, or that it has none.
 func currentDetailText(a domain.StoryboardAsset) string {
 	if !a.HasDetail() {
-		return "(chưa có)"
+		return unset
 	}
-	raw, _ := json.Marshal(assetDetailJSON{Portrayal: a.Portrayal, MustNotImply: nonNilList(a.MustNotImply),
-		PaletteTokens: nonNilList(a.PaletteTokens), VisualRuleRefs: nonNilList(a.VisualRuleRefs), States: nonNilStates(a.States),
-		Expressions: a.Expressions, Articulation: nonNilArticulation(a.Articulation)})
+	raw, _ := json.Marshal(assetDetailJSON{Portrayal: a.Portrayal, Appearance: a.Appearance, MustNotImply: nonNilList(a.MustNotImply),
+		PaletteTokens: nonNilList(a.PaletteTokens), VisualRuleRefs: nonNilList(a.VisualRuleRefs), States: promptStates(a),
+		Expressions: a.Expressions, Articulation: nonNilArticulation(a.Articulation), Content: domain.NonNilContent(a.Content),
+		BackdropLayout: a.BackdropLayout})
 	return string(raw)
+}
+
+// promptStates is the states of an asset with their views written the way the
+// detail prompt reads them: [] for the first state (drawn from every view) and
+// for a state drawn from the first view only, the views in full otherwise.
+func promptStates(a domain.StoryboardAsset) []domain.AssetState {
+	out := make([]domain.AssetState, 0, len(a.States))
+	for i, s := range a.States {
+		views := a.StateViews(s.StateID)
+		if i == 0 || (len(views) == 1 && views[0] == a.DefaultAngle()) {
+			views = []string{}
+		}
+		s.Views = views
+		out = append(out, s)
+	}
+	return out
 }
 
 // otherAssetsText lists the video's other assets: name, kind, tier and, when
@@ -377,8 +448,9 @@ func otherAssetsText(assets []ProjectAsset, exceptID string) string {
 }
 
 // assetUnitsText lists the plan units an asset appears in. A figure's unit
-// carries its plan line and its script lines, which its expressions are drawn
-// from. A backdrop stands behind most units and has no expressions, so its unit
+// carries its plan line, the labels the plan puts on screen (which the shots
+// draw, so the asset's fixed text leaves them out) and its script lines, which
+// its expressions are drawn from. A backdrop stands behind most units and has no expressions, so its unit
 // carries only its id, beat and visual approach: the scenes the backdrop has to
 // hold up. A unit the plan does not have is left out.
 func assetUnitsText(in domain.StoryboardInput, kind string, unitIDs []string) string {
@@ -393,13 +465,19 @@ func assetUnitsText(in domain.StoryboardInput, kind string, unitIDs []string) st
 			continue
 		}
 		var sb strings.Builder
-		sb.WriteString(planUnitBriefLine(ui.Unit))
+		sb.WriteString(detailUnitLine(ui.Unit))
 		for _, l := range ui.Lines {
 			fmt.Fprintf(&sb, "\n  %s %s", l.ID, l.Text)
 		}
 		blocks = append(blocks, sb.String())
 	}
 	return orNone(strings.Join(blocks, "\n"))
+}
+
+// detailUnitLine is one unit as a figure's detail reads it: the plan line,
+// then the on-screen labels of the plan joined by "; ".
+func detailUnitLine(u domain.DocumentUnit) string {
+	return fmt.Sprintf("%s · nhãn của kế hoạch hình: %s", planUnitBriefLine(u), orNone(strings.Join(u.OnScreenText, "; ")))
 }
 
 // backdropUnitLine is one unit as a backdrop's detail reads it: id, beat and
@@ -412,10 +490,12 @@ func backdropUnitLine(u domain.DocumentUnit) string {
 func assetDetailVars(data *storyboardData, a ProjectAsset, creatorFields []string, note string) map[string]string {
 	in := data.in
 	base := a.BaseIllustrationID
+	names := assetNames(data.assets)
 	return map[string]string{
 		"brief": briefText(in.Seq.Script.Brief),
-		"asset": fmt.Sprintf("%s · khái niệm %s · %s · nhóm: %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · thao tác: %s · góc: %s · hình gốc: %s", a.AssetID, orNone(a.ConceptID),
-			a.Name, orNone(a.Group), orNone(a.Type), a.Kind, orNone(parentName(a.StoryboardAsset, assetNames(data.assets))), a.Tier, orNone(a.ClosestView), interactionsText(a.Interactions, assetNames(data.assets)), orNone(strings.Join(a.Views, ", ")), orNone(base)),
+		"asset": fmt.Sprintf("%s · khái niệm %s · %s · nhóm: %s · type: %s · kind: %s · cha: %s · %s · cỡ gần nhất: %s · thao tác: %s · góc: %s · hình gốc: %s · %s", a.AssetID, orNone(a.ConceptID),
+			a.Name, orNone(a.Group), orNone(a.Type), a.Kind, orNone(parentName(a.StoryboardAsset, names)), a.Tier, orNone(a.ClosestView), interactionsText(a.Interactions, names), orNone(strings.Join(a.Views, ", ")), orNone(base),
+			placementText(a.StoryboardAsset, names)),
 		"type_requirements": typeRequirementsText(a.StoryboardAsset, data.catalog),
 		"concept":           conceptEntryText(in.Seq.Concept.RepresentationRules.RepresentationRules, a.ConceptID),
 		"palette":           paletteText(in.Seq.Concept.ColorSystem),

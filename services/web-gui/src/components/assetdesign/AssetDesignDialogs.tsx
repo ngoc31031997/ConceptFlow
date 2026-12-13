@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { getProposalImpact, type AssetProposal, type ManifestAsset, type ProposalImpact } from "../../api/client";
+import { Fragment, useEffect, useState } from "react";
+import { ASSET_VIEW_LABELS, getProposalImpact, type AssetProposal, type ManifestAsset, type ProposalImpact } from "../../api/client";
 import { visualErrorText } from "../../hooks/useVisualConcept";
 import type { StoryboardFocus } from "../../utils/flow";
 import researchStyles from "../research/research.module.css";
@@ -7,7 +7,10 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./assetdesign.module.css";
-import { cardNotes, cardTargets, groupLabel, groupOf, proposalTitle } from "./assetDesignModel";
+import { cardNotes, cardTargets, groupLabel, groupOf, proposalTitle, specLines } from "./assetDesignModel";
+
+/** The Vietnamese name of an angle; the angle itself when it is outside the list. */
+const viewName = (v: string) => (ASSET_VIEW_LABELS as Record<string, string>)[v] ?? v;
 
 /** Step 11's asset list for `asset`, with the notes of the problems fixed there. */
 function listFocus(asset: ManifestAsset): StoryboardFocus {
@@ -31,13 +34,15 @@ function Tags({ items, fresh = false }: { items: string[]; fresh?: boolean }) {
 
 interface AssetInfoDialogProps {
   asset: ManifestAsset | null;
+  /** Every asset of the manifest: the asset a size is compared with is named from it. */
+  assets: ManifestAsset[];
   onClose: () => void;
   /** Opens step 11 at the asset's row of the asset list, where its type, parts and states are edited. */
   onOpenStep11: (focus: StoryboardFocus) => void;
 }
 
 /** "Chi tiết" of an asset: read-only; the type, parts and states are edited in step 11. */
-export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialogProps) {
+export function AssetInfoDialog({ asset, assets, onClose, onOpenStep11 }: AssetInfoDialogProps) {
   return (
     <Dialog
       open={asset !== null}
@@ -78,6 +83,14 @@ export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialo
             <dd>
               <Tags items={asset.parts.map((p) => `${p.name} · xoay ở ${p.pivot}`)} />
             </dd>
+            {specLines(asset, assets).map((l) => (
+              <Fragment key={l.label}>
+                <dt>{l.label}</dt>
+                <dd data-testid={`ad-info-spec-${l.label}`}>
+                  {l.value !== "" ? l.value : <span className={researchStyles.hint}>chưa có</span>}
+                </dd>
+              </Fragment>
+            ))}
           </dl>
           <div className={storyboardStyles.tableScroll}>
             <table className={storyboardStyles.assetTable}>
@@ -85,19 +98,23 @@ export function AssetInfoDialog({ asset, onClose, onOpenStep11 }: AssetInfoDialo
                 <tr>
                   <th>Trạng thái</th>
                   <th>Mô tả</th>
+                  <th>Góc</th>
                   <th>Shot dùng</th>
                 </tr>
               </thead>
               <tbody>
                 {asset.states.length === 0 && (
                   <tr>
-                    <td colSpan={3}>—</td>
+                    <td colSpan={4}>—</td>
                   </tr>
                 )}
                 {asset.states.map((s) => (
                   <tr key={s.state_id}>
                     <td className={storyboardStyles.mono}>{s.state_id}</td>
                     <td>{s.description}</td>
+                    <td data-testid={`ad-info-state-${s.state_id}-views`}>
+                      {(s.views ?? []).length > 0 ? (s.views ?? []).map(viewName).join(", ") : "—"}
+                    </td>
                     <td>{s.used_by_shots.length > 0 ? s.used_by_shots.join(", ") : <i>không dùng</i>}</td>
                   </tr>
                 ))}

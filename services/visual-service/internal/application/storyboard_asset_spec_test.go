@@ -172,7 +172,7 @@ func TestAssetSpec_AShotWritesTheStateOfEachAssetAndTheFrameCarriesIt(t *testing
 		t.Errorf("the placement of the astronaut carries its state: %+v", p)
 	}
 	prompt := f.llm.calls[0].System
-	if !strings.Contains(prompt, "trạng thái có sẵn: idle — đứng yên | waving — giơ tay") {
+	if !strings.Contains(prompt, "trạng thái có sẵn: idle — đứng yên (góc: front) | waving — giơ tay (góc: front)") {
 		t.Errorf("the unit prompt lists the states of the asset:\n%s", prompt)
 	}
 }

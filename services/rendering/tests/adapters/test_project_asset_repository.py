@@ -3,6 +3,7 @@ và kho ảnh trên đĩa."""
 
 from __future__ import annotations
 
+import json
 import os
 
 import asyncpg
@@ -13,10 +14,13 @@ from adapters.storage.project_asset_files import ProjectAssetFiles
 from domain.illustration import CodeFinding, IllustrationError
 from domain.project_asset import (
     AssetArticulation,
+    AssetContent,
     AssetInteraction,
     AssetNotFoundError,
     AssetState,
     AssetStatus,
+    BackdropLayer,
+    BackdropLayout,
     ProjectAsset,
 )
 
@@ -203,4 +207,53 @@ async def test_enriched_fields_round_trip_and_old_rows_read_with_empty_values(re
         visual_rule_refs=("color_system",), states=(AssetState("idle", "đứng yên"),)))
     assert await repo.get_asset("p1", rich.asset_id) == rich
     saved = await repo.update_asset(rich.with_(states=(AssetState("run", "chạy"),), type="tool"))
-    assert saved.states == (AssetState("run", "chạy"),) and saved.type == "tool"
+    assert saved.states == (AssetState("run", "chạy", ("front",)),) and saved.type == "tool"
+
+
+@needs_db
+async def test_the_new_fields_round_trip_and_missing_ones_read_as_empty(repo):
+    plain = await repo.create_asset(asset(kind="prop"))
+    assert (plain.appearance, plain.scale_ref, plain.scale_ratio, plain.anchor, plain.facing) == (
+        "", "", 0.0, "", "")
+    assert plain.content == () and plain.backdrop_layout is None
+    chart = await repo.create_asset(asset(
+        kind="graphic", group="infographic", type="chart", views=("front", "side"), appearance="cột xanh",
+        scale_ref=plain.asset_id, scale_ratio=0.25, anchor="center", facing="viewer",
+        content=(AssetContent("axis_x", "Thời gian"),),
+        states=(AssetState("idle", "yên", ("front", "side")), AssetState("up", "tăng", ("side",)))))
+    assert await repo.get_asset("p1", chart.asset_id) == chart
+    assert (chart.scale_ref, chart.scale_ratio, chart.anchor, chart.facing) == (
+        plain.asset_id, 0.25, "center", "viewer")
+    assert chart.content == (AssetContent("axis_x", "Thời gian"),)
+    assert [s.views for s in chart.states] == [("front", "side"), ("side",)]
+    layout = BackdropLayout(layers=(BackdropLayer("far", "núi"),), horizon="low", free_zones=("center",))
+    backdrop = await repo.create_asset(asset(kind="backdrop", backdrop_layout=layout))
+    assert backdrop.backdrop_layout == layout and (backdrop.anchor, backdrop.facing) == ("center", "none")
+    cleared = await repo.update_asset(backdrop.with_(backdrop_layout=None))
+    assert cleared.backdrop_layout is None
+    async with repo._pool.acquire() as conn:
+        assert await conn.fetchval(
+            "SELECT backdrop_layout IS NULL FROM project_assets WHERE asset_id = $1", cleared.asset_id)
+
+
+@needs_db
+async def test_a_row_whose_states_have_no_views_key_reads_as_every_state_at_every_view(repo):
+    async with repo._pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO project_assets (project_id, asset_id, concept_id, name, kind, views, states)
+            VALUES ('old', 'AST-LAMP-001', 'C1', 'Lamp', 'prop', '{front,side,back}',
+                    '[{"state_id": "off", "description": "tắt"}, {"state_id": "on", "description": "bật"}]'),
+                   ('old', 'AST-SPACE-001', '', 'Space', 'backdrop', '{front}', '[]')""")
+    lamp = await repo.get_asset("old", "AST-LAMP-001")
+    every = ("front", "side", "back")
+    assert [s.views for s in lamp.states] == [every, every]
+    assert lamp.to_json()["states"][1] == {"state_id": "on", "description": "bật", "views": list(every)}
+    assert (lamp.appearance, lamp.anchor, lamp.facing, lamp.content, lamp.backdrop_layout) == (
+        "", "", "", (), None)
+    space = await repo.get_asset("old", "AST-SPACE-001")
+    assert (space.anchor, space.facing) == ("center", "none")
+    saved = await repo.update_asset(lamp.with_(portrayal="Đèn bàn"))
+    async with repo._pool.acquire() as conn:
+        stored = await conn.fetchval("SELECT states FROM project_assets WHERE asset_id = 'AST-LAMP-001'")
+    assert all("views" in st for st in json.loads(stored))
+    assert [s.views for s in saved.states] == [every, every]

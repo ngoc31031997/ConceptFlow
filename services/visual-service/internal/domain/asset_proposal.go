@@ -63,13 +63,21 @@ type AssetProposal struct {
 	Kind       string `json:"kind"`
 	Status     string `json:"status"`
 	// Asset kind: the step-11 frame of the new asset and its states.
-	Name           string       `json:"name"`
-	ConceptID      string       `json:"concept_id"`
-	Type           string       `json:"type"`
-	Parent         string       `json:"parent"`
-	Tier           string       `json:"tier"`
-	ClosestView    string       `json:"closest_view"`
-	Views          []string     `json:"views"`
+	Name        string `json:"name"`
+	ConceptID   string `json:"concept_id"`
+	Type        string `json:"type"`
+	Parent      string `json:"parent"`
+	Tier        string `json:"tier"`
+	ClosestView string `json:"closest_view"`
+	// Views are, for an asset proposal, the views of the new asset and, for a
+	// state proposal, the views the new state is drawn from (empty: the
+	// asset's first view only).
+	Views []string `json:"views"`
+	// Scale, Anchor and Facing place the new asset; a proposal made before they
+	// existed, or a reply without them, has them empty.
+	Scale          AssetScale   `json:"scale"`
+	Anchor         string       `json:"anchor"`
+	Facing         string       `json:"facing"`
 	RelatedAssetID string       `json:"related_asset_id"`
 	HeldIn         []string     `json:"held_in"`
 	States         []AssetState `json:"states"`
@@ -129,11 +137,15 @@ type ProposalReplyContext struct {
 	Previous   []AssetProposal
 }
 
-// The keys of each kind of proposal in the reply, exactly.
+// The keys each kind of proposal in the reply must have, and the keys it may
+// leave out: a reply written before the placement of the new asset and the
+// views of states existed still reads, with those fields empty.
 var (
 	assetProposalKeys = []string{"kind", "name", "concept_id", "type", "parent", "tier", "closest_view", "views",
 		"related_asset_id", "held_in", "states", "shots", "reason"}
-	stateProposalKeys = []string{"kind", "asset_id", "state_id", "description", "shots", "reason"}
+	assetProposalOptionalKeys = []string{"scale", "anchor", "facing"}
+	stateProposalKeys         = []string{"kind", "asset_id", "state_id", "description", "shots", "reason"}
+	stateProposalOptionalKeys = []string{"views"}
 )
 
 type assetProposalReply struct {
@@ -145,6 +157,9 @@ type assetProposalReply struct {
 	Tier           string         `json:"tier"`
 	ClosestView    string         `json:"closest_view"`
 	Views          []string       `json:"views"`
+	Scale          AssetScale     `json:"scale"`
+	Anchor         string         `json:"anchor"`
+	Facing         string         `json:"facing"`
 	RelatedAssetID string         `json:"related_asset_id"`
 	HeldIn         []string       `json:"held_in"`
 	States         []AssetState   `json:"states"`
@@ -157,6 +172,7 @@ type stateProposalReply struct {
 	AssetID     string   `json:"asset_id"`
 	StateID     string   `json:"state_id"`
 	Description string   `json:"description"`
+	Views       []string `json:"views"`
 	Shots       []string `json:"shots"`
 	Reason      string   `json:"reason"`
 }
@@ -224,7 +240,7 @@ func (p *proposalParser) parse(n int, item json.RawMessage) (AssetProposal, erro
 	}
 	switch kind {
 	case ProposalKindAsset:
-		if err := exactKeys(n, keys, assetProposalKeys); err != nil {
+		if err := exactKeys(n, keys, assetProposalKeys, assetProposalOptionalKeys); err != nil {
 			return AssetProposal{}, err
 		}
 		var r assetProposalReply
@@ -233,7 +249,7 @@ func (p *proposalParser) parse(n int, item json.RawMessage) (AssetProposal, erro
 		}
 		return p.asset(n, r)
 	case ProposalKindState:
-		if err := exactKeys(n, keys, stateProposalKeys); err != nil {
+		if err := exactKeys(n, keys, stateProposalKeys, stateProposalOptionalKeys); err != nil {
 			return AssetProposal{}, err
 		}
 		var r stateProposalReply
@@ -245,7 +261,9 @@ func (p *proposalParser) parse(n int, item json.RawMessage) (AssetProposal, erro
 	return AssetProposal{}, unreadable("đề xuất %d có kind lạ «%s», phải là asset hoặc state", n, kind)
 }
 
-func exactKeys(n int, keys map[string]json.RawMessage, want []string) error {
+// exactKeys refuses a proposal that lacks a key of want or has a key that is
+// neither in want nor in optional.
+func exactKeys(n int, keys map[string]json.RawMessage, want, optional []string) error {
 	var missing, extra []string
 	for _, k := range want {
 		if _, ok := keys[k]; !ok {
@@ -253,7 +271,7 @@ func exactKeys(n int, keys map[string]json.RawMessage, want []string) error {
 		}
 	}
 	for k := range keys {
-		if !contains(want, k) {
+		if !contains(want, k) && !contains(optional, k) {
 			extra = append(extra, k)
 		}
 	}
@@ -309,6 +327,9 @@ func (p *proposalParser) asset(n int, r assetProposalReply) (AssetProposal, erro
 	if pr := viewsProblem(r.Views); pr != "" {
 		return AssetProposal{}, bad("%s", pr)
 	}
+	if pr := p.placementProblem(r); pr != "" {
+		return AssetProposal{}, bad("%s", pr)
+	}
 	if err := p.heldIn(r, bad); err != nil {
 		return AssetProposal{}, err
 	}
@@ -316,6 +337,9 @@ func (p *proposalParser) asset(n int, r assetProposalReply) (AssetProposal, erro
 		return AssetProposal{}, bad("states rỗng, cần ít nhất một trạng thái")
 	}
 	if pr := StatesProblem(r.States); pr != "" {
+		return AssetProposal{}, bad("%s", pr)
+	}
+	if pr := StateViewsProblem(r.States, r.Views); pr != "" {
 		return AssetProposal{}, bad("%s", pr)
 	}
 	stateIDs := map[string]bool{}
@@ -342,8 +366,31 @@ func (p *proposalParser) asset(n int, r assetProposalReply) (AssetProposal, erro
 	}
 	p.names[strings.ToLower(r.Name)] = true
 	return AssetProposal{Kind: ProposalKindAsset, Status: ProposalPending, Name: r.Name, ConceptID: r.ConceptID, Type: r.Type,
-		Parent: r.Parent, Tier: r.Tier, ClosestView: r.ClosestView, Views: r.Views, RelatedAssetID: r.RelatedAssetID,
-		HeldIn: r.HeldIn, States: r.States, Shots: r.Shots, Reason: strings.TrimSpace(r.Reason)}, nil
+		Parent: r.Parent, Tier: r.Tier, ClosestView: r.ClosestView, Views: r.Views, Scale: r.Scale, Anchor: r.Anchor, Facing: r.Facing,
+		RelatedAssetID: r.RelatedAssetID, HeldIn: r.HeldIn, States: r.States, Shots: r.Shots, Reason: strings.TrimSpace(r.Reason)}, nil
+}
+
+// placementProblem describes what is wrong with the scale, anchor and facing
+// of an asset proposal, or returns "": an anchor or facing outside its list, a
+// ratio that does not fit its ref, or a ref that is not an asset of the
+// manifest (a proposal is approved or dropped on its own, so it never sizes
+// itself against another proposal).
+func (p *proposalParser) placementProblem(r assetProposalReply) string {
+	if pr := ChoiceProblem("anchor", r.Anchor, AssetAnchors); pr != "" {
+		return pr
+	}
+	if pr := ChoiceProblem("facing", r.Facing, AssetFacings); pr != "" {
+		return pr
+	}
+	if pr := ScaleShapeProblem(r.Scale); pr != "" {
+		return pr
+	}
+	if r.Scale.Ref != "" {
+		if _, ok := p.assets[r.Scale.Ref]; !ok {
+			return fmt.Sprintf("scale.ref «%s» không có trong manifest", r.Scale.Ref)
+		}
+	}
+	return ""
 }
 
 func (p *proposalParser) heldIn(r assetProposalReply, bad func(string, ...any) error) error {
@@ -393,6 +440,9 @@ func (p *proposalParser) state(n int, r stateProposalReply) (AssetProposal, erro
 	if strings.TrimSpace(r.Description) == "" {
 		return AssetProposal{}, bad("description rỗng")
 	}
+	if pr := newStateViewsProblem(r, a); pr != "" {
+		return AssetProposal{}, bad("%s", pr)
+	}
 	if len(r.Shots) == 0 {
 		return AssetProposal{}, bad("shots rỗng, cần ít nhất một shot")
 	}
@@ -416,7 +466,23 @@ func (p *proposalParser) state(n int, r stateProposalReply) (AssetProposal, erro
 	}
 	p.pairs[r.AssetID+":"+r.StateID] = true
 	return AssetProposal{Kind: ProposalKindState, Status: ProposalPending, AssetID: r.AssetID, StateID: r.StateID,
-		Description: strings.TrimSpace(r.Description), Shots: shots, Reason: strings.TrimSpace(r.Reason)}, nil
+		Description: strings.TrimSpace(r.Description), Views: r.Views, Shots: shots, Reason: strings.TrimSpace(r.Reason)}, nil
+}
+
+// newStateViewsProblem describes what is wrong with the views of a state
+// proposal's new state, or returns "": a view outside the angles or listed
+// twice, or one the asset does not have. The asset's views are those of the
+// manifest; a manifest built before it carried views is not checked against
+// them here, and the asset write at approval refuses such a view.
+func newStateViewsProblem(r stateProposalReply, a ManifestAsset) string {
+	state := []AssetState{{StateID: r.StateID, Description: r.Description, Views: r.Views}}
+	if pr := StatesProblem(state); pr != "" {
+		return pr
+	}
+	if len(a.Views) == 0 {
+		return ""
+	}
+	return StateViewsProblem(append([]AssetState{{}}, state...), a.Views)
 }
 
 // ProposalShotAssets is, for each shot of a locked storyboard, the set of asset

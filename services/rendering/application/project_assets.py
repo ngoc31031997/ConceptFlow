@@ -4,10 +4,11 @@ Vẽ tài sản là ba bước rời: dựng prompt, kiểm và dựng thử câ
 Rendering không gọi model cho tài sản; visual-service giữ việc gọi AI qua lượt chạy.
 
 Rendering không biết shot nào dùng tài sản: việc từ chối xoá tài sản đang được shot dùng thuộc về
-visual-service, nơi giữ các shot.
+visual-service, nơi giữ các shot. Rendering chỉ từ chối xoá tài sản đang là mốc cỡ (`scale_ref`) của tài sản
+khác, vì cả hai đều nằm ở đây.
 
-Ở bước Sản xuất hình, rendering chỉ kiểm code đang lưu theo danh sách bộ phận và trạng thái visual-service
-gửi tới, và chép code cùng ảnh hiện tại ra bộ file cố định của một bản chốt. Xem ADR-0062.
+Ở bước Sản xuất hình, rendering chỉ kiểm code đang lưu theo danh sách bộ phận, trạng thái và ô góc × trạng
+thái visual-service gửi tới, và chép code cùng ảnh hiện tại ra bộ file cố định của một bản chốt. Xem ADR-0062.
 """
 
 from __future__ import annotations
@@ -44,9 +45,11 @@ from domain.illustration import (
 from domain.illustration_style import PART_NAME_RE, PART_RE, check_style
 from domain.kit import validate_kit
 from domain.project_asset import (
+    ANGLES,
     PROJECT_FOLDER_ID,
     PROJECT_FOLDER_NAME,
     PROJECT_SHORT_ID_LEN,
+    AssetInUseError,
     AssetNotFoundError,
     AssetStateError,
     AssetStatus,
@@ -115,13 +118,42 @@ class CodeReading:
     named_parts: frozenset[str]
     code: str
 
+    def has_string(self, value: str) -> bool:
+        """`value` có xuất hiện dạng chuỗi (nháy đơn, nháy kép hay backtick) trong code không."""
+        return re.search(rf"['\"`]{re.escape(value)}['\"`]", self.code) is not None
+
     def has_state(self, state: str) -> bool:
-        """`state` có xuất hiện dạng chuỗi (nháy đơn, nháy kép hay backtick) trong code không."""
-        return re.search(rf"['\"`]{re.escape(state)}['\"`]", self.code) is not None
+        """Mã trạng thái `state` có xuất hiện dạng chuỗi trong code không."""
+        return self.has_string(state)
+
+    def has_pair(self, view: str, state: str, view_count: int, state_count: int) -> bool:
+        """Ô `(view, state)` có trong code theo kiểm tĩnh: tài sản chỉ có một góc hoặc code có chuỗi góc,
+        và tài sản chỉ có một trạng thái hoặc code có chuỗi trạng thái. Cùng cách nhận nhánh của luật G1,
+        G2; không chứng minh được có nhánh riêng cho từng cặp. Chưa có code thì không ô nào có."""
+        if self.status == CODE_NOT_DRAWN:
+            return False
+        return ((view_count < 2 or self.has_string(view))
+                and (state_count < 2 or self.has_string(state)))
+
+    def missing_pairs(
+        self, pairs: Sequence[tuple[str, str]], asset: ProjectAsset,
+    ) -> list[dict]:
+        """Các ô `{view, state}` của `pairs` mà code của `asset` không có (`has_pair`)."""
+        return [
+            {"view": view, "state": state} for view, state in pairs
+            if not self.has_pair(view, state, len(asset.views), len(asset.states))]
+
+    def missing_layers(self, asset: ProjectAsset) -> list[str]:
+        """Lớp khai trong bố cục phông mà code không có chuỗi tên lớp; tài sản không có bố cục thì rỗng."""
+        if asset.backdrop_layout is None:
+            return []
+        return [
+            layer.layer for layer in asset.backdrop_layout.layers
+            if self.status == CODE_NOT_DRAWN or not self.has_string(layer.layer)]
 
 
 def _asset_parts_and_states(asset: ProjectAsset) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Bộ phận và trạng thái mà luật style đòi ở tài sản; nền không có cả hai."""
+    """Bộ phận (gồm ô chữ) và trạng thái mà luật style đòi ở tài sản; nền không có cả hai."""
     build = build_for_asset(asset)
     if asset.draw_kind != IllustrationKind.FIGURE:
         return (), ()
@@ -138,38 +170,51 @@ def read_code(asset: ProjectAsset) -> CodeReading:
     parts, states = _asset_parts_and_states(asset)
     errors, _ = check_style(
         asset.code, kind_or_figure(asset.draw_kind), build.detail, None, parts, build.views, states,
-        build.type_id)
+        build.type_id, build.slots)
     tags = (PART_NAME_RE.search(t.group(1)) for t in PART_RE.finditer(asset.code))
     named = frozenset(next(g for g in m.groups() if g) for m in tags if m)
     texts = tuple(e.text() for e in errors)
     return CodeReading(CODE_HAS_ERRORS if texts else CODE_OK, texts, named, asset.code)
 
 
+def _asset_cells(asset: ProjectAsset) -> tuple[tuple[str, str], ...]:
+    """Các ô góc × trạng thái được khai của tài sản; nền không có ô nào."""
+    if asset.draw_kind != IllustrationKind.FIGURE:
+        return ()
+    return build_for_asset(asset).cells
+
+
 def _code_check_row(asset: ProjectAsset) -> dict:
     parts, states = _asset_parts_and_states(asset)
+    cells = _asset_cells(asset)
     reading = read_code(asset)
+    pairs_missing = reading.missing_pairs(cells, asset)
     return {
         "asset_id": asset.asset_id, "status": reading.status,
         "parts": {"found": sum(1 for p in parts if p in reading.named_parts), "required": len(parts)},
         "states": {"found": sum(1 for s in states if reading.has_state(s)), "required": len(states)},
+        "pairs": {"found": len(cells) - len(pairs_missing), "required": len(cells)},
+        "pairs_missing": pairs_missing, "layers_missing": reading.missing_layers(asset),
         "errors": list(reading.errors),
     }
 
 
 @dataclass(frozen=True)
 class ProductionCheckItem:
-    """Một tài sản cần kiểm ở bước Sản xuất hình: bộ phận và trạng thái mà các tài liệu đã chốt đòi."""
+    """Một tài sản cần kiểm ở bước Sản xuất hình: bộ phận, trạng thái và ô `(view, state)` mà các tài liệu
+    đã chốt đòi; `pairs` rỗng thì không kiểm ô."""
 
     asset_id: str
     parts: tuple[str, ...] = ()
     states: tuple[str, ...] = ()
+    pairs: tuple[tuple[str, str], ...] = ()
 
 
 def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem) -> dict:
     if asset is None:
         return {
             "asset_id": item.asset_id, "found": False, "version": 0, "asset_status": "", "code_status": "",
-            "style_errors": [], "parts_missing": [], "states_missing": [],
+            "style_errors": [], "parts_missing": [], "states_missing": [], "pairs_missing": [],
         }
     reading = read_code(asset)
     return {
@@ -178,6 +223,7 @@ def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem)
         "style_errors": list(reading.errors),
         "parts_missing": [p for p in item.parts if p not in reading.named_parts],
         "states_missing": [s for s in item.states if not reading.has_state(s)],
+        "pairs_missing": reading.missing_pairs(item.pairs, asset),
     }
 
 
@@ -242,6 +288,7 @@ class ProjectAssets:
         await self._check_base(asset)
         await self._check_parent(asset)
         await self._check_targets(asset)
+        await self._check_scale(asset)
         return await self._repo.create_asset(asset)
 
     async def update(self, project_id: str, asset_id: str, edited: ProjectAsset) -> ProjectAsset:
@@ -250,11 +297,16 @@ class ProjectAssets:
         await self._check_base(merged)
         await self._check_parent(merged)
         await self._check_targets(merged)
+        await self._check_scale(merged)
         return await self._repo.update_asset(merged)
 
     async def delete(self, project_id: str, asset_id: str) -> None:
-        """Xoá tài sản và ảnh xem trước. Hình đã đưa vào thư viện được giữ."""
+        """Xoá tài sản và ảnh xem trước. Hình đã đưa vào thư viện được giữ. Tài sản đang là mốc cỡ của tài
+        sản khác thì không xoá (AssetInUseError), không tự xoá cỡ của các tài sản đó."""
         await self.get(project_id, asset_id)
+        users = [a for a in await self._repo.list_assets(project_id) if a.scale_ref == asset_id]
+        if users:
+            raise AssetInUseError(asset_id, users)
         await self._repo.delete_asset(project_id, asset_id)
         await asyncio.to_thread(self._files.remove, project_id, asset_id)
 
@@ -262,9 +314,11 @@ class ProjectAssets:
         """Kiểm code đang lưu của mọi tài sản theo luật style (bộ phận, góc nhìn, trạng thái, loại);
         không vẽ lại, không gọi model, không ghi gì.
 
-        Mỗi dòng: `asset_id`, `status` (`not_drawn` khi chưa có code, `ok`, `has_errors`), `parts` và
-        `states` dạng `{found, required}`, `errors` là thông báo của luật. Nền không có bộ phận và
-        trạng thái nên `required` là 0.
+        Mỗi dòng: `asset_id`, `status` (`not_drawn` khi chưa có code, `ok`, `has_errors`), `parts`,
+        `states` và `pairs` (ô góc × trạng thái được khai) dạng `{found, required}`, `pairs_missing` là các
+        ô `{view, state}` code không có, `layers_missing` là lớp của bố cục phông code không có chuỗi tên,
+        `errors` là thông báo của luật. Nền không có bộ phận, trạng thái và ô nên `required` là 0. Ô và lớp
+        thiếu chỉ là dữ liệu cho cảnh báo, không vào `errors`.
         """
         validate_project_id(project_id)
         return [_code_check_row(a) for a in await self._repo.list_assets(project_id)]
@@ -276,13 +330,19 @@ class ProjectAssets:
 
         Mỗi dòng: `asset_id`, `found`, `version`, `asset_status`, `code_status` và `style_errors` (cùng
         luật với `code_check`), `parts_missing` (bộ phận được hỏi mà code không có `<Part name>`),
-        `states_missing` (trạng thái được hỏi không xuất hiện dạng chuỗi trong code). Tài sản không có
-        trong dự án thì `found` là false, các trường khác rỗng hoặc 0. Mã tài sản sai dạng là
-        IllustrationError.
+        `states_missing` (trạng thái được hỏi không xuất hiện dạng chuỗi trong code), `pairs_missing` (ô
+        `{view, state}` được hỏi mà code không có, theo `CodeReading.has_pair`). Tài sản không có
+        trong dự án thì `found` là false, các trường khác rỗng hoặc 0. Mã tài sản sai dạng hay góc của ô
+        ngoài từ vựng góc là IllustrationError.
         """
         validate_project_id(project_id)
         for item in items:
             validate_asset_id(item.asset_id)
+            for view, _state in item.pairs:
+                if view not in ANGLES:
+                    raise IllustrationError(
+                        f'ô "{view}" của {item.asset_id} không hợp lệ: góc phải là một trong '
+                        f'{", ".join(ANGLES)}')
         assets = {a.asset_id: a for a in await self._repo.list_assets(project_id)}
         return [_production_check_row(assets.get(i.asset_id), i) for i in items]
 
@@ -425,6 +485,16 @@ class ProjectAssets:
                 raise IllustrationError(
                     f'target "{interaction.target}" của thao tác "{interaction.verb}" không phải tài sản '
                     "khác của dự án này")
+
+    async def _check_scale(self, asset: ProjectAsset) -> None:
+        """`scale_ref` không trống phải là mã của một tài sản khác trong cùng dự án."""
+        if not asset.scale_ref:
+            return
+        if asset.scale_ref == asset.asset_id:
+            raise IllustrationError("scale.ref không được là chính tài sản này")
+        known = {a.asset_id for a in await self._repo.list_assets(asset.project_id)} - {asset.asset_id}
+        if asset.scale_ref not in known:
+            raise IllustrationError(f'scale.ref "{asset.scale_ref}" không phải tài sản khác của dự án này')
 
     async def _base_reference(self, asset: ProjectAsset) -> tuple[str, str]:
         """Code và nhãn của hình gốc làm Hình mẫu; hình có sẵn của kit không có code thì không dùng được."""

@@ -21,6 +21,9 @@ type assetReply struct {
 	ClosestView        string             `json:"closest_view"`
 	Interactions       []AssetInteraction `json:"interactions"`
 	Views              []string           `json:"views"`
+	Scale              AssetScale         `json:"scale"`
+	Anchor             string             `json:"anchor"`
+	Facing             string             `json:"facing"`
 	BaseIllustrationID string             `json:"base_illustration_id"`
 	Units              []string           `json:"units"`
 }
@@ -34,8 +37,9 @@ type assetsReply struct {
 // Type is the AI's; Group and Kind come from the catalog entry of that type. The
 // target of an interaction and the Parent are as the AI wrote them: the name of
 // another asset of the list, the id of an asset the list keeps, or "";
-// ResolveInteractionTargets and ResolveParent turn names into asset ids once
-// every asset has one.
+// Scale.Ref is written the same way. ResolveInteractionTargets, ResolveParent
+// and ResolveScale turn names into asset ids once every asset has one. A reply
+// without scale, anchor or facing reads them as empty.
 type AssetDraft struct {
 	SameAs             string             `json:"same_as"`
 	ConceptID          string             `json:"concept_id"`
@@ -48,6 +52,9 @@ type AssetDraft struct {
 	ClosestView        string             `json:"closest_view"`
 	Interactions       []AssetInteraction `json:"interactions"`
 	Views              []string           `json:"views"`
+	Scale              AssetScale         `json:"scale"`
+	Anchor             string             `json:"anchor"`
+	Facing             string             `json:"facing"`
 	BaseIllustrationID string             `json:"base_illustration_id"`
 	Units              []string           `json:"units"`
 }
@@ -83,6 +90,21 @@ func ResolveParent(parent string, idByName map[string]string) (string, error) {
 	return id, nil
 }
 
+// ResolveScale returns s with a ref that is an asset name turned into the
+// asset id idByName gives it; an id or "" stays. It is an error when a name has
+// no id.
+func ResolveScale(s AssetScale, idByName map[string]string) (AssetScale, error) {
+	if s.Ref == "" || IsAssetID(s.Ref) {
+		return s, nil
+	}
+	id, ok := idByName[s.Ref]
+	if !ok {
+		return s, fmt.Errorf("scale.ref «%s» không có trong danh sách", s.Ref)
+	}
+	s.Ref = id
+	return s, nil
+}
+
 // AssetsReplyContext is what the asset list reply is checked against.
 type AssetsReplyContext struct {
 	// Catalog is the asset types rendering offers.
@@ -98,6 +120,10 @@ type AssetsReplyContext struct {
 	// that shots use.
 	Current map[string]bool
 	InUse   map[string]bool
+	// CreatorScaleRefs maps a current asset whose scale the Creator wrote to the
+	// asset its scale compares with; the reply may not drop that asset while it
+	// keeps the first.
+	CreatorScaleRefs map[string]string
 }
 
 // ConceptIDs returns the concept ids of the representation rules: characters,
@@ -147,8 +173,11 @@ func nonNil(l []string) []string {
 // with an unknown verb, an empty part or a target that is neither "", the name
 // of another asset of the list (named by one asset only) nor the id of an asset
 // the list keeps through same_as, a name that is not a PascalCase component
-// name, a same_as naming no current asset or one twice, or when it drops an
-// asset that shots use.
+// name, a same_as naming no current asset or one twice, an anchor or facing
+// outside its list, a scale whose ratio does not fit its ref or whose ref is
+// not "", the name of another asset of the list (named by one asset only) nor
+// the id of another asset the list keeps, or when it drops an asset that shots
+// use or that the scale the Creator wrote on a kept asset compares with.
 func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) {
 	var r assetsReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -187,6 +216,15 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 			if strings.TrimSpace(it.Part) == "" {
 				return nil, unreadable("tài sản %d có thao tác %s không ghi bộ phận (part)", n, it.Verb)
 			}
+		}
+		if p := ChoiceProblem("anchor", ra.Anchor, AssetAnchors); p != "" {
+			return nil, unreadable("tài sản %d (%s): %s", n, ra.Name, p)
+		}
+		if p := ChoiceProblem("facing", ra.Facing, AssetFacings); p != "" {
+			return nil, unreadable("tài sản %d (%s): %s", n, ra.Name, p)
+		}
+		if p := ScaleShapeProblem(ra.Scale); p != "" {
+			return nil, unreadable("tài sản %d (%s): %s", n, ra.Name, p)
 		}
 		if !assetNamePattern.MatchString(ra.Name) {
 			return nil, unreadable("tài sản %d có tên «%s» không phải tên thành phần PascalCase", n, ra.Name)
@@ -227,7 +265,7 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 		out = append(out, AssetDraft{
 			SameAs: ra.SameAs, ConceptID: ra.ConceptID, Name: ra.Name, Type: at.TypeID, Group: at.GroupID, Kind: at.Kind,
 			Parent: ra.Parent, Tier: ra.Tier, ClosestView: ra.ClosestView, Interactions: nonNilInteractions(ra.Interactions), Views: ra.Views,
-			BaseIllustrationID: ra.BaseIllustrationID, Units: nonNil(ra.Units),
+			Scale: ra.Scale, Anchor: ra.Anchor, Facing: ra.Facing, BaseIllustrationID: ra.BaseIllustrationID, Units: nonNil(ra.Units),
 		})
 	}
 	if err := checkInteractionTargets(out, kept); err != nil {
@@ -236,12 +274,43 @@ func ParseAssetsReply(raw []byte, ctx AssetsReplyContext) ([]AssetDraft, error) 
 	if err := checkParents(out, kept); err != nil {
 		return nil, err
 	}
+	if err := checkScaleRefs(out, kept); err != nil {
+		return nil, err
+	}
 	for id := range ctx.InUse {
 		if ctx.Current[id] && !kept[id] {
 			return nil, unreadable("bỏ mất %s, tài sản đang được shot dùng; giữ lại với same_as «%s»", id, id)
 		}
 	}
+	for id, ref := range ctx.CreatorScaleRefs {
+		if kept[id] && ctx.Current[ref] && !kept[ref] {
+			return nil, unreadable("bỏ mất %s, tài sản mà cỡ Creator ghi cho %s so với; giữ lại với same_as «%s»", ref, id, ref)
+		}
+	}
 	return out, nil
+}
+
+// checkScaleRefs checks the scale ref of every draft: "", the name of another
+// draft that no other draft shares, or the id of another asset the list keeps.
+func checkScaleRefs(drafts []AssetDraft, kept map[string]bool) error {
+	names := map[string]int{}
+	for _, d := range drafts {
+		names[d.Name]++
+	}
+	for i, d := range drafts {
+		r := d.Scale.Ref
+		switch {
+		case r == "":
+		case r == d.Name || (d.SameAs != "" && r == d.SameAs):
+			return unreadable("tài sản %d (%s) có scale.ref là chính nó", i+1, d.Name)
+		case kept[r], names[r] == 1:
+		case names[r] > 1:
+			return unreadable("tài sản %d (%s) có scale.ref «%s», tên này trùng ở nhiều tài sản", i+1, d.Name, r)
+		default:
+			return unreadable("tài sản %d (%s) có scale.ref «%s», không phải tên một tài sản khác trong danh sách hay mã một tài sản được giữ", i+1, d.Name, r)
+		}
+	}
+	return nil
 }
 
 // checkInteractionTargets checks the target of every interaction of the drafts:
@@ -300,16 +369,22 @@ func checkParents(drafts []AssetDraft, kept map[string]bool) error {
 
 // --- the detail of one asset -----------------------------------------------------
 
-// AssetDetail is what the second phase writes for one asset: how it looks and
-// feels, what it must not imply, its colours, the entries of the visual concept
-// it follows, its states, and its moving parts and layers.
+// AssetDetail is what the second phase writes for one asset: how it feels and
+// how it looks, what it must not imply, its colours, the entries of the visual
+// concept it follows, its states with the views each is drawn from, its moving
+// parts and layers, the fixed text drawn on it and, for a backdrop, its layout
+// (nil when none). A reply without appearance, content, backdrop_layout or the
+// views of a state reads them as empty.
 type AssetDetail struct {
 	Portrayal      string              `json:"portrayal"`
+	Appearance     string              `json:"appearance"`
 	MustNotImply   []string            `json:"must_not_imply"`
 	PaletteTokens  []string            `json:"palette_tokens"`
 	VisualRuleRefs []string            `json:"visual_rule_refs"`
 	States         []AssetState        `json:"states"`
 	Articulation   []AssetArticulation `json:"articulation"`
+	Content        []AssetContent      `json:"content"`
+	BackdropLayout *BackdropLayout     `json:"backdrop_layout"`
 }
 
 // AssetDetailContext is what the detail reply of one asset is checked against.
@@ -324,6 +399,12 @@ type AssetDetailContext struct {
 	// InteractionParts are the parts the asset's interactions act with; each
 	// needs an articulation entry of its own.
 	InteractionParts []string
+	// Group and Kind are the asset's; content is only for a ContentGroups group
+	// and a layout only for a backdrop. Views are the asset's views, which the
+	// views of its states are taken from.
+	Group string
+	Kind  string
+	Views []string
 }
 
 type assetDetailReply struct {
@@ -335,10 +416,15 @@ type assetDetailReply struct {
 // no detail object, an empty portrayal, a palette token outside the palette, a
 // visual rule ref the locked concept does not have or lists twice, no state, a
 // state whose id is not snake_case, repeats or has no description, a moving part
-// with an empty part or pivot; and, for an asset that has a type, no moving part
-// where the type needs them, or an interaction part that has no moving part of
-// its name. Every asset is drawn in its first state, so it needs one whatever
-// its type.
+// with an empty part or pivot, a view of a state outside the angles, repeated
+// or not among the asset's views (the first state's views are not read), fixed
+// text on an asset outside the content groups or with a malformed or repeated
+// slot or empty text, a layout on an asset that is not a backdrop or that is
+// malformed (BackdropLayoutProblem), a slot or layer with no moving part of its
+// name; and, for an asset that has a type, no moving part where the type needs
+// them, or an interaction part that has no moving part of its name. Every asset
+// is drawn in its first state, so it needs one whatever its type. A layout
+// written as {} is none.
 func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, error) {
 	var r assetDetailReply
 	if err := decodeReply(raw, &r); err != nil {
@@ -365,12 +451,37 @@ func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, err
 	if p := StatesProblem(d.States); p != "" {
 		return AssetDetail{}, unreadable("detail: %s", p)
 	}
+	if p := StateViewsProblem(d.States, ctx.Views); p != "" {
+		return AssetDetail{}, unreadable("detail: %s", p)
+	}
+	if p := ContentProblem(d.Content, ctx.Group); p != "" {
+		return AssetDetail{}, unreadable("detail: %s", p)
+	}
+	if d.BackdropLayout != nil && d.BackdropLayout.IsEmpty() {
+		d.BackdropLayout = nil
+	}
+	if p := BackdropLayoutProblem(d.BackdropLayout, ctx.Kind); p != "" {
+		return AssetDetail{}, unreadable("detail: %s", p)
+	}
 	parts := map[string]bool{}
 	for _, a := range d.Articulation {
 		if strings.TrimSpace(a.Part) == "" || strings.TrimSpace(a.Pivot) == "" {
 			return AssetDetail{}, unreadable("detail có bộ phận cử động thiếu part hoặc pivot («%s» @ «%s»)", a.Part, a.Pivot)
 		}
 		parts[a.Part] = true
+	}
+	for _, c := range d.Content {
+		if !parts[c.Slot] {
+			return AssetDetail{}, unreadable("detail thiếu bộ phận «%s» trong articulation: content dùng slot này", c.Slot)
+		}
+	}
+	if d.BackdropLayout != nil {
+		for _, l := range d.BackdropLayout.Layers {
+			if !parts[l.Layer] {
+				return AssetDetail{}, unreadable("detail thiếu bộ phận «%s» trong articulation: backdrop_layout có lớp này", l.Layer)
+			}
+		}
+		d.BackdropLayout.FreeZones = nonNil(d.BackdropLayout.FreeZones)
 	}
 	if t := ctx.Type; t != nil {
 		if t.NeedsArticulation && len(d.Articulation) == 0 {
@@ -383,8 +494,13 @@ func ParseAssetDetailReply(raw []byte, ctx AssetDetailContext) (AssetDetail, err
 		}
 	}
 	d.MustNotImply, d.PaletteTokens, d.VisualRuleRefs = nonNil(d.MustNotImply), nonNil(d.PaletteTokens), nonNil(d.VisualRuleRefs)
+	d.Appearance = strings.TrimSpace(d.Appearance)
 	d.States = nonNilStates(d.States)
+	for i := range d.States {
+		d.States[i].Views = nonNil(d.States[i].Views)
+	}
 	d.Articulation = nonNilArticulation(d.Articulation)
+	d.Content = NonNilContent(d.Content)
 	return d, nil
 }
 

@@ -251,7 +251,7 @@ func TestLockedStoryboardDocumentCarriesTheAssetSpecAndReadsOldOnes(t *testing.T
 	if err != nil {
 		t.Fatalf("a ready storyboard locks: %v", err)
 	}
-	if doc.SchemaVersion != "2.0" || doc.Assets[0].Type != "human" || doc.Assets[0].States[1].StateID != "waving" ||
+	if doc.SchemaVersion != StoryboardSchemaVersion || doc.Assets[0].Type != "human" || doc.Assets[0].States[1].StateID != "waving" ||
 		doc.Assets[1].ParentAssetID != astAstronaut || doc.Assets[0].VisualRuleRefs[0] != "color_system.palette" || doc.Shots[0].AssetRefs[0].AssetID != astAstronaut {
 		t.Errorf("the document carries type, parent, rule refs, states and asset_refs objects: %+v", doc)
 	}

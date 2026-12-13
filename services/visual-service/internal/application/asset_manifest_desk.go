@@ -313,7 +313,7 @@ func (d *AssetManifestDesk) findings(ctx context.Context, projectID string, data
 	for _, c := range list {
 		codes[c.AssetID] = c
 	}
-	return domain.ManifestChecks(data.assets, data.src.Storyboard.Shots, codes, domain.ConceptVisualRuleRefs(data.src.Concept)), codes, nil
+	return domain.ManifestChecks(data.assets, data.src.Storyboard, codes, domain.ConceptVisualRuleRefs(data.src.Concept)), codes, nil
 }
 
 func (d *AssetManifestDesk) state(ctx context.Context, projectID string, data *manifestData) (*ManifestState, error) {

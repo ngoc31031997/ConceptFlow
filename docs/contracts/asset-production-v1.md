@@ -20,10 +20,10 @@ Bước 15 chỉ chạy khi:
 
 | Input | Bước | Nguồn | Phần dùng |
 |---|---|---|---|
-| `asset-manifest.json` | 12 | `asset_manifest_versions` ([`asset-manifest-v1.md`](asset-manifest-v1.md)) | `assets[]`: `asset_id`, `name`, `type`, `parts[].name`, `states[].state_id`, `palette_tokens`, `render.code_version`; `source_versions.visual_concept` |
+| `asset-manifest.json` | 12 | `asset_manifest_versions` ([`asset-manifest-v1.md`](asset-manifest-v1.md)) | `assets[]`: `asset_id`, `name`, `type`, `group`, `kind`, `views`, `parts[].name`, `states[].state_id`, `states[].views`, `palette_tokens`, `appearance`, `anchor`, `facing`, `content`, `backdrop_layout`, `render.code_version`; `source_versions.visual_concept` |
 | `motion-spec.json` | 13 | `motion_spec_versions` ([`motion-spec-v1.md`](motion-spec-v1.md)) | `shots[].actions[]`: `target_asset_id`, `part`, `to_state`; `source_versions.storyboard` |
 | `visual-concept.json` | 8 | `visual_concept_versions`, bản manifest ghim | `color_system.palette[].token` |
-| `storyboard.json` | 11 | rendering `GET /internal/v1/visual/{id}/storyboard?version=`, bản motion-spec ghim | `shots[].asset_refs[{asset_id, state}]` |
+| `storyboard.json` | 11 | rendering `GET /internal/v1/visual/{id}/storyboard?version=`, bản motion-spec ghim | `shots[].asset_refs[{asset_id, state}]`, `shots[].composition` (`subject`, `main_object`, `subject_angle`, `main_object_angle`) |
 | `animatic-review.json` | 14 | `animatic_review_versions` ([`animatic-review-v1.md`](animatic-review-v1.md)) | `decision`, `source_versions.motion_spec` |
 
 Bản nháp ghim `input_refs = {asset_manifest, motion_spec, visual_concept, storyboard, animatic_review}`.
@@ -91,7 +91,7 @@ Ví dụ (dữ liệu minh hoạ):
 
 ## Máy kiểm
 
-Máy kiểm chạy mỗi lần đọc toàn màn. Mỗi mục có dạng `{code, level, asset_id, text}`, với `level` ∈ `error`, `warning`. Lỗi chặn chốt; cảnh báo không chặn. Số viết kiểu Việt.
+Máy kiểm chạy mỗi lần đọc toàn màn. Mỗi mục có dạng `{code, level, asset_id, text}`, với `level` ∈ `error`, `warning`. Lỗi chặn chốt; cảnh báo không chặn, không làm hỏng ô `checks` và không chặn `completed`. Số viết kiểu Việt.
 
 | Mã | Mức | Luật | Thông điệp |
 |---|---|---|---|
@@ -104,6 +104,8 @@ Máy kiểm chạy mỗi lần đọc toàn màn. Mỗi mục có dạng `{code,
 | `AP-STATE` | lỗi | code có mọi state mà manifest, motion-spec, storyboard dùng | "{asset} · code thiếu state “{state}” ({shot} dùng)." |
 | `AP-NOT-DONE` | lỗi | mọi tài nguyên `completed` | "{k} tài nguyên chưa hoàn tất: {3 mã đầu}{ và k−3 tài nguyên khác}." |
 | `AP-UNUSED` | cảnh báo | `used_in` không rỗng | "{asset} có trong manifest nhưng không shot nào của motion-spec dùng." |
+| `AP-SPEC` | cảnh báo | manifest có đủ `appearance` (khi có chi tiết), `anchor`, `facing`, `content` (nhóm `infographic`/`interface`), `backdrop_layout` (phông nền); cùng luật `spec_missing` của bước 12 | "{asset} · thiếu {trường, …}; chạy lại AI chi tiết ở bước 11 hoặc sửa tay." |
+| `AP-VIEW-STATE` | cảnh báo | code có mọi ô góc × trạng thái mà `states[].views` của manifest khai (`pairs_missing` của rendering), và mỗi shot của storyboard dùng `state` ở góc mà trạng thái đó có (góc: `subject_angle` với subject, `main_object_angle` với main_object, góc đầu với tài sản khác) | "{asset} · code thiếu trạng thái “{state}” ở góc {view}." / "{asset} · {shot} dùng trạng thái “{state}” ở góc {view}, trạng thái này không khai ở góc đó." |
 
 Điều kiện chốt (`blockers[]`):
 
@@ -172,11 +174,12 @@ Toàn màn (`GET /`) gồm:
 
 Kiểm code đang lưu, không gọi model, không ghi gì.
 
-- Thân: `{"assets":[{"asset_id":"AST-OBS-001","parts":["body","arm_left"],"states":["idle"]}]}`. Thân hỏng hoặc `asset_id` sai dạng → `400`.
-- `200 {"assets":[{asset_id, found, version, asset_status, code_status, style_errors[], parts_missing[], states_missing[]}]}`:
+- Thân: `{"assets":[{"asset_id":"AST-OBS-001","parts":["body","arm_left"],"states":["idle"],"pairs":[{"view":"front","state":"idle"}]}]}`. `pairs` tuỳ chọn: thiếu thì không kiểm ô. Thân hỏng, `asset_id` sai dạng, hay `view` ngoài từ vựng góc → `400`.
+- `200 {"assets":[{asset_id, found, version, asset_status, code_status, style_errors[], parts_missing[], states_missing[], pairs_missing[]}]}`:
   - `found = false` khi tài sản không có trong dự án; các trường khác lúc đó rỗng hoặc 0.
   - `code_status` ∈ `not_drawn`, `ok`, `has_errors`; `style_errors` lấy từ `check_style`, cùng luật với `GET …/assets/code-check`.
   - `parts_missing` là Part không có `<Part name>` trong code; `states_missing` là state không xuất hiện dạng chuỗi trong code.
+  - `pairs_missing` là các `{view, state}` của `pairs` mà code không có: thiếu chuỗi góc (khi tài sản có từ hai góc) hoặc chuỗi trạng thái (khi có từ hai trạng thái). Đây là kiểm tĩnh, cùng cách nhận nhánh với `check_style`.
 
 ### rendering: `POST /internal/v1/projects/{project_id}/assets/snapshot`
 

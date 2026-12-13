@@ -406,3 +406,32 @@ func TestAssetProductionLockUnlockAndNothingChanged(t *testing.T) {
 		t.Fatalf("unknown version: got %v", err)
 	}
 }
+
+func TestAssetProductionOldManifestOnlyWarnsAboutMissingSpecAndLocks(t *testing.T) {
+	ctx := context.Background()
+	d, _, _ := productionDesk(domain.AnimaticApprove)
+	st, err := d.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := 0
+	for _, c := range st.Checks {
+		if c.Code == domain.APSpec {
+			spec++
+			if c.Level != domain.AssetProductionLevelWarn {
+				t.Errorf("a missing spec field is a warning: %+v", c)
+			}
+		}
+	}
+	if spec != 2 || st.ErrorCount != 1 {
+		t.Fatalf("a manifest locked before the new fields warns once per asset and only AP-NOT-DONE is an error: %+v", st.Checks)
+	}
+	for id, v := range map[string]int{"AST-A-001": 2, "AST-B-001": 1} {
+		if _, err := d.Complete(ctx, "p1", id, v, ""); err != nil {
+			t.Fatalf("a spec warning does not stop %s from being done: %v", id, err)
+		}
+	}
+	if _, err := d.Lock(ctx, "p1", ""); err != nil {
+		t.Fatalf("spec warnings do not stop the lock: %v", err)
+	}
+}

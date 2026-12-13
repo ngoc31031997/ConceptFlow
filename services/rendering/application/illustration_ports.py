@@ -70,14 +70,16 @@ class IllustrationRendererPort(Protocol):
     async def render(
         self, kit: dict, name: str, code: str, kind: str, detail: str, views: tuple[str, ...] = (),
         parts: tuple[str, ...] = (), states: tuple[str, ...] = (), type_id: str = "",
+        slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (),
     ) -> RenderedIllustration:
         """Kiểm tra rồi dựng `code` (rỗng = hình dựng sẵn của kit theo tên). Code sai là kết quả
         `ok=False`; bộ dựng không chạy được ném RendererUnavailableError.
 
         `detail` là mức chi tiết khi vẽ. `views` là các góc nhìn và `parts` tên các bộ phận cử động của
-        tài sản (rỗng với hình thư viện); `states` là mã các trạng thái và `type_id` loại chi tiết. Nhiều
-        trạng thái thì ảnh là lưới mỗi trạng thái một ô ở góc chính; ngược lại nhiều góc thì ảnh là bảng
-        turnaround."""
+        tài sản (rỗng với hình thư viện); `states` là mã các trạng thái, `type_id` loại chi tiết, `slots`
+        tên các ô chữ và `cells` các ô `(view, state)` được khai. Nhiều trạng thái và nhiều góc thì ảnh là
+        lưới hàng trạng thái × cột góc; chỉ nhiều trạng thái thì lưới mỗi trạng thái một ô; chỉ nhiều góc
+        thì bảng turnaround."""
 
 
 class ReferenceSourcePort(Protocol):

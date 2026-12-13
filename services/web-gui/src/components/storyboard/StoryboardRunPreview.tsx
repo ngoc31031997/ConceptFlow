@@ -1,7 +1,12 @@
 import {
+  ANCHOR_LABELS,
   ASSET_VIEW_LABELS,
   CLOSEST_VIEW_LABELS,
+  FACING_LABELS,
+  HORIZON_LABELS,
   INTERACTION_VERB_LABELS,
+  LAYER_LABELS,
+  ZONE_LABELS,
   type AssetDrawError,
   type AssetDrawErrorKind,
   type StoryboardAssetKind,
@@ -277,11 +282,38 @@ function refsText(v: unknown): string {
     .join(", ");
 }
 
-/** The states of an asset as "id: description" separated by semicolons. */
+/** The states of an asset as "id: description" separated by semicolons, each with its angles when the reply names them. */
 function statesText(v: unknown): string {
   return list(v)
-    .map((st) => `${text(st.state_id)}: ${text(st.description)}`)
+    .map((st) => {
+      const views = text(st.views) === "" ? "" : ` (góc: ${viewNames(st.views)})`;
+      return `${text(st.state_id)}: ${text(st.description)}${views}`;
+    })
     .join("; ");
+}
+
+/** The size of an asset next to another as "cao bằng 3.5 lần HandBlue"; "" when the reply compares it with nothing. */
+function scaleName(v: unknown): string {
+  const sc = (v ?? {}) as Row;
+  const ref = text(sc.ref);
+  return ref === "" ? "" : `cao bằng ${String(sc.ratio)} lần ${ref}`;
+}
+
+/** The fixed text on a drawing as "slot: text" lines; "" when the reply has none. */
+function contentText(v: unknown): string {
+  return list(v)
+    .map((c) => `${text(c.slot)}: ${text(c.text)}`)
+    .join("; ");
+}
+
+/** The layout of a backdrop as its layers, horizon and free cells; "" when the reply has none. */
+function layoutText(v: unknown): string {
+  const l = (v ?? {}) as Row;
+  const layers = list(l.layers);
+  if (layers.length === 0) return "";
+  const parts = layers.map((x) => `${text(x.layer)} · ${LAYER_LABELS[text(x.layer)] ?? text(x.layer)}: ${text(x.description)}`);
+  const zones = Array.isArray(l.free_zones) ? l.free_zones.map((z) => named(ZONE_LABELS, z)).join(", ") : "";
+  return `${parts.join("; ")}. Chân trời: ${named(HORIZON_LABELS, l.horizon)}. Vùng trống: ${zones || "không có"}`;
 }
 
 /** The Vietnamese name of a closed-list value of an AI reply; the value itself when it is outside the list. */
@@ -364,6 +396,17 @@ export function StoryboardRunPreview({
                 </div>
               )}
               {text(a.views) && <div className={styles.previewSub}>Góc: {viewNames(a.views)}</div>}
+              {scaleName(a.scale) && (
+                <div className={styles.previewSub} data-testid="ai-run-preview-scale">
+                  Cỡ: {scaleName(a.scale)}
+                </div>
+              )}
+              {(text(a.anchor) !== "" || text(a.facing) !== "") && (
+                <div className={styles.previewSub} data-testid="ai-run-preview-place">
+                  Điểm đặt: {named(ANCHOR_LABELS, a.anchor) || "chưa có"} · Hướng mặt:{" "}
+                  {named(FACING_LABELS, a.facing) || "chưa có"}
+                </div>
+              )}
               {list(a.interactions).map((i, n) => (
                 <div key={n} className={styles.previewSub}>
                   Thao tác: {verbName(i.verb)}
@@ -383,6 +426,8 @@ export function StoryboardRunPreview({
       <dl className={styles.preview} data-testid="ai-run-preview">
         <dt>Mô tả</dt>
         <dd>{text(d.portrayal)}</dd>
+        <dt>Hình dáng</dt>
+        <dd data-testid="ai-run-preview-appearance">{text(d.appearance) || "(không có)"}</dd>
         <dt>Màu</dt>
         <dd>{text(d.palette_tokens) || "(không có)"}</dd>
         <dt>Không được gợi</dt>
@@ -391,6 +436,10 @@ export function StoryboardRunPreview({
         <dd data-testid="ai-run-preview-rules">{text(d.visual_rule_refs) || "(không có)"}</dd>
         <dt>Trạng thái</dt>
         <dd data-testid="ai-run-preview-states">{statesText(d.states) || "(không có)"}</dd>
+        <dt>Nội dung trên hình</dt>
+        <dd data-testid="ai-run-preview-content">{contentText(d.content) || "(không có)"}</dd>
+        <dt>Bố cục phông</dt>
+        <dd data-testid="ai-run-preview-layout">{layoutText(d.backdrop_layout) || "(không có)"}</dd>
         <dt>Bộ phận cử động</dt>
         <dd data-testid="ai-run-preview-articulation">
           {list(d.articulation).length > 0

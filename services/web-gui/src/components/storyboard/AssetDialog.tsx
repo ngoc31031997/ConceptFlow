@@ -1,17 +1,32 @@
 import { useEffect, useState } from "react";
 import {
+  ANCHOR_LABELS,
   ASSET_VIEW_LABELS,
+  BACKDROP_HORIZONS,
+  BACKDROP_LAYERS,
+  BACKDROP_ZONES,
   CLOSEST_VIEW_LABELS,
+  FACING_LABELS,
+  HORIZON_LABELS,
   INTERACTION_VERB_LABELS,
+  LAYER_LABELS,
+  STORYBOARD_ANCHORS,
   STORYBOARD_ASSET_VIEWS,
+  STORYBOARD_FACINGS,
   STORYBOARD_CLOSEST_VIEWS,
   STORYBOARD_INTERACTION_VERBS,
+  ZONE_LABELS,
   detailEnough,
   listIllustrations,
   type Illustration,
   type AssetTypeCatalog,
+  type BackdropHorizon,
+  type BackdropLayer,
+  type BackdropLayout,
+  type BackdropZone,
   type StoryboardArticulation,
   type StoryboardAsset,
+  type StoryboardAssetContent,
   type StoryboardAssetKind,
   type StoryboardAssetState,
   type StoryboardAssetTier,
@@ -22,7 +37,13 @@ import {
 import researchStyles from "../research/research.module.css";
 import { Button, FormField, Select, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { ASSET_KIND_LABELS, ASSET_TIER_LABELS, textLines } from "./storyboardModel";
+import {
+  ASSET_KIND_LABELS,
+  ASSET_TIER_LABELS,
+  CONTENT_GROUPS,
+  gridCount,
+  textLines,
+} from "./storyboardModel";
 import styles from "./storyboard.module.css";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -49,6 +70,43 @@ function statesProblem(states: StoryboardAssetState[]): string {
   return "";
 }
 
+/** Why the fixed text rows cannot be saved, or "": a slot outside snake_case, a slot written twice or an empty text. */
+function contentProblem(rows: StoryboardAssetContent[]): string {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const slot = row.slot.trim();
+    if (!STATE_ID_PATTERN.test(slot)) return `Slot «${slot}» phải là chữ thường tiếng Anh không dấu nối bằng gạch dưới.`;
+    if (seen.has(slot)) return `Slot «${slot}» bị ghi hai lần.`;
+    if (row.text.trim() === "") return `Slot «${slot}» thiếu chữ.`;
+    seen.add(slot);
+  }
+  return "";
+}
+
+/** Whether a backdrop layer name is one of the four layers the backdrop drawer separates. */
+const isDrawerLayer = (name: string) => (BACKDROP_LAYERS as readonly string[]).includes(name);
+
+/**
+ * A backdrop layout in the form the server answers and the form builds: the four drawer layers far to
+ * near, then any other layer in the order it came, and the free cells in grid order; null for no layout.
+ */
+function normalizeLayout(layout: BackdropLayout | null): BackdropLayout | null {
+  if (layout === null || layout.layers.length === 0) return null;
+  const known = BACKDROP_LAYERS.flatMap((name) => layout.layers.filter((l) => l.layer === name));
+  const others = layout.layers.filter((l) => !isDrawerLayer(l.layer));
+  return {
+    layers: [...known, ...others],
+    horizon: layout.horizon,
+    free_zones: BACKDROP_ZONES.filter((z) => layout.free_zones.includes(z)),
+  };
+}
+
+/** Parses the height ratio the Creator typed ("3,5" and "3.5" both read); NaN when it is not a number. */
+function parseRatio(text: string): number {
+  const t = text.trim().replace(",", ".");
+  return t === "" ? Number.NaN : Number(t);
+}
+
 /** A new interaction row: the first verb, aimed at nothing, with no part named yet. */
 const BLANK_INTERACTION: StoryboardInteraction = { verb: "grip", target: "", part: "" };
 
@@ -68,6 +126,12 @@ const REDRAW_FIELDS = [
   "base_illustration_id",
   "units",
   "states",
+  "appearance",
+  "scale",
+  "anchor",
+  "facing",
+  "content",
+  "backdrop_layout",
 ];
 
 interface AssetDialogProps {
@@ -109,6 +173,15 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
   const [interactions, setInteractions] = useState<StoryboardInteraction[]>([]);
   const [articulation, setArticulation] = useState<StoryboardArticulation[]>([]);
   const [portrayal, setPortrayal] = useState("");
+  const [appearance, setAppearance] = useState("");
+  const [scaleRef, setScaleRef] = useState("");
+  const [scaleRatio, setScaleRatio] = useState("");
+  const [anchor, setAnchor] = useState("");
+  const [facing, setFacing] = useState("");
+  const [content, setContent] = useState<StoryboardAssetContent[]>([]);
+  const [layers, setLayers] = useState<BackdropLayer[]>([]);
+  const [horizon, setHorizon] = useState<BackdropHorizon>("none");
+  const [zones, setZones] = useState<BackdropZone[]>([]);
   const [mustNot, setMustNot] = useState("");
   const [tokens, setTokens] = useState("");
   const [expressions, setExpressions] = useState("");
@@ -126,13 +199,23 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
     setType(asset?.type ?? "");
     setParent(asset?.parent_asset_id ?? "");
     setRuleRefs((asset?.visual_rule_refs ?? []).join("\n"));
-    setStates((asset?.states ?? []).map((st) => ({ ...st })));
+    setStates((asset?.states ?? []).map((st) => ({ ...st, views: [...(st.views ?? [])] })));
     setTier(asset?.tier ?? "support");
     setClosestView(asset?.closest_view ?? "medium");
     setViews(asset?.views ?? ["front"]);
     setInteractions(asset?.interactions ?? []);
     setArticulation(asset?.articulation ?? []);
     setPortrayal(asset?.portrayal ?? "");
+    setAppearance(asset?.appearance ?? "");
+    setScaleRef(asset?.scale?.ref ?? "");
+    setScaleRatio(asset?.scale && asset.scale.ref !== "" ? String(asset.scale.ratio) : "");
+    setAnchor(asset?.anchor ?? "");
+    setFacing(asset?.facing ?? "");
+    setContent((asset?.content ?? []).map((c) => ({ ...c })));
+    const layout = normalizeLayout(asset?.backdrop_layout ?? null);
+    setLayers((layout?.layers ?? []).map((l) => ({ ...l })));
+    setHorizon(layout?.horizon ?? "none");
+    setZones(layout?.free_zones ?? []);
     setMustNot((asset?.must_not_imply ?? []).join("\n"));
     setTokens((asset?.palette_tokens ?? []).join("\n"));
     setExpressions((asset?.expressions ?? []).join("\n"));
@@ -158,6 +241,13 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
     };
   }, [open]);
 
+  const orderedViews = STORYBOARD_ASSET_VIEWS.filter((v) => views.includes(v));
+  const typeInfo = catalog?.types.find((t) => t.type_id === type);
+  // An asset without a type has no group on the server, whatever the group box shows.
+  const effectiveGroup = type === "" ? "" : (typeInfo?.group_id ?? group);
+  const hasContent = CONTENT_GROUPS.includes(effectiveGroup);
+  const isBackdrop = kind === "backdrop";
+  const ratio = parseRatio(scaleRatio);
   const next: Record<string, unknown> = {
     name: name.trim(),
     concept_id: conceptId.trim(),
@@ -165,13 +255,34 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
     type,
     parent_asset_id: parent,
     visual_rule_refs: textLines(ruleRefs),
-    states: states.map((st) => ({ state_id: st.state_id.trim(), description: st.description.trim() })),
+    states: states.map((st, i) => ({
+      state_id: st.state_id.trim(),
+      description: st.description.trim(),
+      // The first state is drawn from every angle; another state from the angles ticked, or the first one when none is.
+      views: i === 0 ? orderedViews : st.views.filter((v) => views.includes(v)),
+    })),
     tier,
     closest_view: closestView,
     interactions: interactions.map((i) => ({ ...i, part: i.part.trim() })),
     views: STORYBOARD_ASSET_VIEWS.filter((v) => views.includes(v)),
     articulation: articulation.map((a) => ({ part: a.part.trim(), pivot: a.pivot.trim() })),
     portrayal: portrayal.trim(),
+    appearance: appearance.trim(),
+    scale: { ref: scaleRef, ratio: scaleRef === "" || !Number.isFinite(ratio) ? 0 : ratio },
+    anchor,
+    facing,
+    // Fixed text is only for the groups that carry it; any other asset sends none, or the server refuses.
+    content: hasContent ? content.map((c) => ({ slot: c.slot.trim(), text: c.text.trim() })) : [],
+    // A backdrop with no layer written has no layout; any other asset has none.
+    backdrop_layout: isBackdrop
+      ? normalizeLayout({
+          layers: layers
+            .filter((l) => l.description.trim() !== "")
+            .map((l) => ({ layer: l.layer, description: l.description.trim() })),
+          horizon,
+          free_zones: zones,
+        })
+      : null,
     must_not_imply: textLines(mustNot),
     palette_tokens: textLines(tokens),
     base_illustration_id: base,
@@ -181,9 +292,13 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
   // Expressions written before states existed stay editable only while the asset has no states.
   const legacyExpressions = asset !== null && asset.expressions.length > 0 && states.length === 0;
   if (legacyExpressions) next.expressions = textLines(expressions);
-  const changed = Object.keys(next).filter(
-    (k) => asset === null || !same(next[k], asset[k as keyof StoryboardAsset]),
-  );
+  const baseline = (k: string): unknown =>
+    asset === null
+      ? undefined
+      : k === "backdrop_layout"
+        ? normalizeLayout(asset.backdrop_layout ?? null)
+        : asset[k as keyof StoryboardAsset];
+  const changed = Object.keys(next).filter((k) => asset === null || !same(next[k], baseline(k)));
   const resets =
     asset !== null &&
     asset.status !== "planned" &&
@@ -195,10 +310,21 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
     interactions.every((i) => i.part.trim() !== "") &&
     articulation.every((a) => a.part.trim() !== "" && a.pivot.trim() !== "");
   const targets = assets.filter((a) => a.asset_id !== asset?.asset_id);
-  const typeInfo = catalog?.types.find((t) => t.type_id === type);
   const groupTypes = catalog?.types.filter((t) => t.group_id === group) ?? [];
   const typeKnown = type === "" || typeInfo !== undefined;
   const stateProblem = statesProblem(states);
+  const scaleProblem =
+    scaleRef !== "" && !(Number.isFinite(ratio) && ratio > 0) ? "Tỉ lệ cao phải là một số lớn hơn 0." : "";
+  const contentIssue = hasContent ? contentProblem(content) : "";
+  const strayLayers = isBackdrop
+    ? layers.filter((l) => l.description.trim() !== "" && !isDrawerLayer(l.layer)).map((l) => l.layer)
+    : [];
+  const layerIssue =
+    strayLayers.length > 0
+      ? `Lớp ${strayLayers.map((l) => `«${l}»`).join(", ")} nằm ngoài sky, far, mid, near; xoá mô tả của lớp đó hoặc chuyển sang một lớp có sẵn.`
+      : "";
+  const gridCells = gridCount(orderedViews, next.states as StoryboardAssetState[]);
+  const noLayerWritten = isBackdrop && layers.every((l) => l.description.trim() === "");
   const parentMissing = type === COMPONENT_TYPE && parent === "";
   const parentKnown = parent === "" || targets.some((a) => a.asset_id === parent);
 
@@ -221,19 +347,41 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
     setStates((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
+  /** Sets the angles of the asset and drops the angles that are gone from every state. */
+  function applyViews(nextViews: StoryboardAssetView[]) {
+    setViews(nextViews);
+    setStates((prev) => prev.map((st) => ({ ...st, views: st.views.filter((v) => nextViews.includes(v)) })));
+  }
+
   /** Changing the kind keeps a backdrop to a single angle. */
   function pickKind(next: StoryboardAssetKind) {
     setKind(next);
-    if (next === "backdrop") setViews((prev) => prev.slice(0, 1));
+    if (next === "backdrop") applyViews(views.slice(0, 1));
   }
 
   /** Ticks or unticks an angle; a backdrop swaps its one angle for the one picked. */
   function toggleView(v: StoryboardAssetView, on: boolean) {
     if (kind === "backdrop") {
-      if (on) setViews([v]);
+      if (on) applyViews([v]);
       return;
     }
-    setViews((prev) => (on ? [...prev, v] : prev.filter((x) => x !== v)));
+    applyViews(on ? [...views, v] : views.filter((x) => x !== v));
+  }
+
+  /** Ticks or unticks one angle of one state (never the first state, which has every angle). */
+  function toggleStateView(index: number, v: StoryboardAssetView, on: boolean) {
+    patchState(index, {
+      views: on ? [...states[index].views, v] : states[index].views.filter((x) => x !== v),
+    });
+  }
+
+  /** Writes the description of one backdrop layer, adding the layer when it is new. */
+  function setLayer(name: string, description: string) {
+    setLayers((prev) =>
+      prev.some((l) => l.layer === name)
+        ? prev.map((l) => (l.layer === name ? { ...l, description } : l))
+        : [...prev, { layer: name, description }],
+    );
   }
 
   function patchInteraction(index: number, patch: Partial<StoryboardInteraction>) {
@@ -266,6 +414,9 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
         views.length === 0 ||
         !rowsComplete ||
         stateProblem !== "" ||
+        scaleProblem !== "" ||
+        contentIssue !== "" ||
+        layerIssue !== "" ||
         parentMissing ||
         (conceptId.trim() === "" && kind !== "backdrop") ||
         (asset !== null && changed.length === 0)
@@ -388,6 +539,205 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
           </Select>
         </FormField>
       </div>
+      <fieldset className={styles.fieldGroup} data-testid="sb-asset-look">
+        <legend>Hình dáng</legend>
+        <FormField label="Hình dáng để vẽ (hình khối và tỉ lệ, bộ phận chính và vị trí, chất liệu và bề mặt, chi tiết nhận dạng)">
+          <TextArea
+            value={appearance}
+            onChange={(e) => setAppearance(e.target.value)}
+            rows={4}
+            data-testid="sb-asset-appearance"
+          />
+        </FormField>
+      </fieldset>
+      <fieldset className={styles.fieldGroup} data-testid="sb-asset-place">
+        <legend>Cỡ và đặt</legend>
+        <div className={researchStyles.grid2}>
+          <FormField label="So với tài sản">
+            <Select
+              value={scaleRef}
+              onChange={(e) => setScaleRef(e.target.value)}
+              data-testid="sb-asset-scale-ref"
+            >
+              <option value="">Không so với tài sản nào</option>
+              {scaleRef !== "" && !targets.some((a) => a.asset_id === scaleRef) && (
+                <option value={scaleRef}>{scaleRef}</option>
+              )}
+              {targets.map((a) => (
+                <option key={a.asset_id} value={a.asset_id}>
+                  {a.name} ({a.asset_id})
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="Tỉ lệ cao (số lần chiều cao của tài sản so)">
+            <TextInput
+              value={scaleRatio}
+              onChange={(e) => setScaleRatio(e.target.value)}
+              inputMode="decimal"
+              placeholder="0.15"
+              disabled={scaleRef === ""}
+              data-testid="sb-asset-scale-ratio"
+            />
+          </FormField>
+        </div>
+        {scaleProblem !== "" && (
+          <p className={researchStyles.error} role="status" data-testid="sb-asset-scale-error">
+            {scaleProblem}
+          </p>
+        )}
+        <div className={researchStyles.grid2}>
+          <FormField label="Điểm đặt (anchor)">
+            <Select value={anchor} onChange={(e) => setAnchor(e.target.value)} data-testid="sb-asset-anchor">
+              <option value="">Chưa chọn</option>
+              {STORYBOARD_ANCHORS.map((v) => (
+                <option key={v} value={v}>
+                  {v} · {ANCHOR_LABELS[v]}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="Hướng mặt ở góc chính (facing)">
+            <Select value={facing} onChange={(e) => setFacing(e.target.value)} data-testid="sb-asset-facing">
+              <option value="">Chưa chọn</option>
+              {STORYBOARD_FACINGS.map((v) => (
+                <option key={v} value={v}>
+                  {v} · {FACING_LABELS[v]}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+      </fieldset>
+      {hasContent && (
+        <fieldset className={styles.fieldGroup} data-testid="sb-asset-content">
+          <legend>Nội dung trên hình</legend>
+          <div className={styles.rowList}>
+            {content.map((row, i) => (
+              <div key={i} className={styles.rowEditor} data-testid={`sb-asset-content-${i}`}>
+                <TextInput
+                  value={row.slot}
+                  onChange={(e) =>
+                    setContent((prev) => prev.map((c, j) => (j === i ? { ...c, slot: e.target.value } : c)))
+                  }
+                  placeholder="Slot (ví dụ bar_1)"
+                  aria-label="Slot"
+                  data-testid={`sb-asset-content-${i}-slot`}
+                />
+                <TextInput
+                  value={row.text}
+                  onChange={(e) =>
+                    setContent((prev) => prev.map((c, j) => (j === i ? { ...c, text: e.target.value } : c)))
+                  }
+                  placeholder="Nhãn, số hay công thức"
+                  aria-label="Chữ trên hình"
+                  data-testid={`sb-asset-content-${i}-text`}
+                />
+                <Button
+                  variant="ghost"
+                  onClick={() => setContent((prev) => prev.filter((_, j) => j !== i))}
+                  data-testid={`sb-asset-content-${i}-remove`}
+                >
+                  Xoá
+                </Button>
+              </div>
+            ))}
+            <div>
+              <Button
+                variant="ghost"
+                onClick={() => setContent((prev) => [...prev, { slot: "", text: "" }])}
+                data-testid="sb-asset-content-add"
+              >
+                + Thêm dòng
+              </Button>
+            </div>
+          </div>
+          <p className={researchStyles.hint}>
+            Chỉ chữ là một phần của chính hình (số trên trục, ô trong bảng, nhãn cột). Chú thích và tiêu đề vẫn là chữ
+            trên màn hình (on_screen_text) của shot. Mỗi slot cũng là một bộ phận trong “Bộ phận cử động”.
+          </p>
+          {contentIssue !== "" && (
+            <p className={researchStyles.error} role="status" data-testid="sb-asset-content-error">
+              {contentIssue}
+            </p>
+          )}
+        </fieldset>
+      )}
+      {isBackdrop && (
+        <fieldset className={styles.fieldGroup} data-testid="sb-asset-layout">
+          <legend>Bố cục phông</legend>
+          <p className={researchStyles.hint}>
+            Các lớp từ xa đến gần, mỗi lớp là một bộ phận để làm parallax. Để trống mô tả thì không có lớp đó.
+          </p>
+          <div className={styles.rowList}>
+            {BACKDROP_LAYERS.map((name) => (
+              <div key={name} className={styles.rowEditor}>
+                <b>
+                  {name} · {LAYER_LABELS[name]}
+                </b>
+                <TextInput
+                  value={layers.find((l) => l.layer === name)?.description ?? ""}
+                  onChange={(e) => setLayer(name, e.target.value)}
+                  placeholder="Mô tả lớp (để trống = không có lớp này)"
+                  aria-label={`Mô tả lớp ${name}`}
+                  data-testid={`sb-asset-layer-${name}`}
+                />
+              </div>
+            ))}
+            {layers
+              .filter((l) => !isDrawerLayer(l.layer))
+              .map((l) => (
+                <div key={l.layer} className={styles.rowEditor}>
+                  <b>{l.layer}</b>
+                  <TextInput
+                    value={l.description}
+                    onChange={(e) => setLayer(l.layer, e.target.value)}
+                    aria-label={`Mô tả lớp ${l.layer}`}
+                    data-testid={`sb-asset-layer-${l.layer}`}
+                  />
+                </div>
+              ))}
+          </div>
+          {layerIssue !== "" && (
+            <p className={researchStyles.error} role="status" data-testid="sb-asset-layer-error">
+              {layerIssue}
+            </p>
+          )}
+          <FormField label="Đường chân trời">
+            <Select
+              value={horizon}
+              onChange={(e) => setHorizon(e.target.value as BackdropHorizon)}
+              data-testid="sb-asset-horizon"
+            >
+              {BACKDROP_HORIZONS.map((v) => (
+                <option key={v} value={v}>
+                  {v} · {HORIZON_LABELS[v]}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="Vùng để trống cho tài sản khác đứng vào (lưới 3×3 của khung)">
+            <div className={styles.tags} role="group" aria-label="Vùng trống 3×3" data-testid="sb-asset-zones">
+              {BACKDROP_ZONES.map((z) => (
+                <label key={z} className={styles.tag}>
+                  <input
+                    type="checkbox"
+                    checked={zones.includes(z)}
+                    onChange={(e) => setZones((prev) => (e.target.checked ? [...prev, z] : prev.filter((x) => x !== z)))}
+                    data-testid={`sb-asset-zone-${z}`}
+                  />{" "}
+                  {ZONE_LABELS[z]}
+                </label>
+              ))}
+            </div>
+          </FormField>
+          {noLayerWritten && (
+            <p className={researchStyles.hint} data-testid="sb-asset-layout-none">
+              Chưa viết lớp nào thì phông chưa có bố cục: đường chân trời và vùng trống không được lưu.
+            </p>
+          )}
+        </fieldset>
+      )}
       <FormField label="Cỡ cảnh gần nhất (camera được tới gần tài sản đến đâu)">
         <Select
           value={closestView}
@@ -554,12 +904,35 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
               >
                 Xoá
               </Button>
+              {orderedViews.length > 1 && (
+                <div className={styles.rowFull} data-testid={`sb-asset-state-${i}-views`}>
+                  <span className={researchStyles.hint}>
+                    {i === 0
+                      ? "Góc cần vẽ: trạng thái đầu luôn có ở mọi góc"
+                      : "Góc cần vẽ (để trống = chỉ góc chính)"}
+                  </span>
+                  <div className={styles.tags}>
+                    {orderedViews.map((v) => (
+                      <label key={v} className={styles.tag}>
+                        <input
+                          type="checkbox"
+                          checked={i === 0 || row.views.includes(v)}
+                          disabled={i === 0}
+                          onChange={(e) => toggleStateView(i, v, e.target.checked)}
+                          data-testid={`sb-asset-state-${i}-view-${v}`}
+                        />{" "}
+                        {ASSET_VIEW_LABELS[v]}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ))}
           <div>
             <Button
               variant="ghost"
-              onClick={() => setStates((prev) => [...prev, { state_id: "", description: "" }])}
+              onClick={() => setStates((prev) => [...prev, { state_id: "", description: "", views: [] }])}
               data-testid="sb-asset-state-add"
             >
               + Thêm trạng thái
@@ -569,6 +942,11 @@ export function AssetDialog({ open, onClose, asset, unitIds, assets, catalog, ca
         {stateProblem !== "" && (
           <p className={researchStyles.error} role="status" data-testid="sb-asset-states-error">
             {stateProblem}
+          </p>
+        )}
+        {states.length > 0 && (
+          <p className={researchStyles.hint} data-testid="sb-asset-grid-count">
+            Lưới xem trước: {gridCells.drawn} ô sẽ vẽ / {gridCells.possible} ô có thể.
           </p>
         )}
       </FormField>

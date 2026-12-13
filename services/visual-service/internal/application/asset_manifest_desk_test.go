@@ -355,3 +355,58 @@ func TestALockGateStopsTheLock(t *testing.T) {
 		t.Errorf("the gate's reason blocks the lock: %+v", st.Blockers)
 	}
 }
+
+func TestOldStoryboardOnlyWarnsAboutMissingSpecAndStillLocks(t *testing.T) {
+	desk, _, _ := newManifestFixture(storyboardV2)
+	st, err := desk.Rebuild(context.Background(), manifestProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := findingIDs(st)
+	for _, id := range []string{"spec_missing:AST-MACHINE-001", "spec_missing:AST-KEY-002"} {
+		if g, ok := f[id]; !ok || g.Level != domain.FindingWarning || g.Label != domain.ManifestCheckLabels[domain.ManifestCheckSpecMissing] {
+			t.Errorf("%s: an asset locked before the new fields gets a labelled warning: %+v", id, g)
+		}
+	}
+	if st.BlockingCount != 0 || !st.CanLock {
+		t.Errorf("missing spec fields never stop the lock: %v", st.Blockers)
+	}
+}
+
+// storyboardV21 is a storyboard locked with the fields drawing and layout
+// read: a lamp with a two-view state matrix over a backdrop.
+const storyboardV21 = `{"schema_version":"2.1","assets":[
+ {"asset_id":"AST-MACHINE-001","name":"Machine","kind":"prop","group":"prop","type":"device","tier":"hero","views":["front","side"],
+  "appearance":"hộp kim loại","scale":{"ref":"AST-KEY-002","ratio":4},"anchor":"bottom_center","facing":"left","content":[],"backdrop_layout":null,
+  "states":[{"state_id":"idle","description":"đứng yên","views":["front","side"]},{"state_id":"panel_open","description":"mở nắp","views":["side"]}],
+  "articulation":[{"part":"gear","pivot":"center"}],"portrayal":"một cỗ máy"},
+ {"asset_id":"AST-KEY-002","name":"Key","kind":"backdrop","group":"place","type":"tool","views":["front"],"anchor":"center","facing":"none","content":[],
+  "backdrop_layout":{"layers":[{"layer":"far","description":"tường"}],"horizon":"low","free_zones":["center"]},
+  "states":[{"state_id":"inserted","description":"cắm trong khe","views":["front"]}]}],
+ "shots":[
+ {"shot_id":"SH-001","unit_id":"VP-001","asset_refs":[{"asset_id":"AST-MACHINE-001","state":"panel_open"},{"asset_id":"AST-KEY-002","state":""}],
+  "composition":{"subject":"AST-MACHINE-001","subject_position":"center","subject_angle":"side"},"notes":[]}]}`
+
+func TestLockedManifestExportsPlacementAndStateViews(t *testing.T) {
+	desk, store, _ := newManifestFixture(storyboardV21)
+	ctx := context.Background()
+	st, err := desk.Rebuild(ctx, manifestProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CanLock {
+		t.Fatalf("the manifest can lock: %v", st.Blockers)
+	}
+	if _, err := desk.Lock(ctx, manifestProject, ""); err != nil {
+		t.Fatal(err)
+	}
+	raw := string(store.versions[0].Document)
+	for _, want := range []string{`"schema_version":"1.1"`, `"views":["front","side"]`, `"appearance":"hộp kim loại"`, `"scale":{"ref":"AST-KEY-002","ratio":4}`,
+		`"anchor":"bottom_center"`, `"facing":"left"`, `"content":[]`, `"backdrop_layout":null`,
+		`"backdrop_layout":{"layers":[{"layer":"far","description":"tường"}],"horizon":"low","free_zones":["center"]}`,
+		`{"state_id":"panel_open","description":"mở nắp","views":["side"],"used_by_shots":["SH-001"]}`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the exported asset-manifest.json lacks %s: %s", want, raw)
+		}
+	}
+}

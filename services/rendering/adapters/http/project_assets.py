@@ -25,18 +25,23 @@ from application.project_assets import (
     ProjectAssets,
     SnapshotItem,
 )
+from domain.asset_types import asset_type
 from domain.illustration import DrawCheckError, DrawErrorKind, IllustrationError
 from domain.kit import InvalidKitError
 from domain.project_asset import (
     DEFAULT_VIEWS,
     KIND_PROP,
     AssetArticulation,
+    AssetContent,
     AssetInteraction,
+    AssetInUseError,
     AssetNoArticulationError,
     AssetNoDetailError,
     AssetNotFoundError,
     AssetState,
     AssetStateError,
+    BackdropLayer,
+    BackdropLayout,
     ProjectAsset,
 )
 
@@ -61,12 +66,36 @@ class ArticulationBody(_Body):
 class StateBody(_Body):
     state_id: str = ""
     description: str = ""
+    #: Góc mà trạng thái được vẽ; thiếu hay rỗng = chỉ góc đầu (trạng thái đầu luôn ở mọi góc).
+    views: list[str] | None = None
+
+
+class ScaleBody(_Body):
+    ref: str = ""
+    ratio: float = 0.0
+
+
+class ContentBody(_Body):
+    slot: str = ""
+    text: str = ""
+
+
+class BackdropLayerBody(_Body):
+    layer: str = ""
+    description: str = ""
+
+
+class BackdropLayoutBody(_Body):
+    layers: list[BackdropLayerBody] | None = None
+    horizon: str = ""
+    free_zones: list[str] | None = None
 
 
 class AssetBody(_Body):
     """Thân lập/sửa tài sản. `closest_view` trống lấy mặc định theo hạng; `views` thiếu là `["front"]` còn
     `views` rỗng bị từ chối. `detail_level` do máy tính, gửi lên thì bị bỏ qua.
-    Có `type` thì `kind` và `group` do máy suy ra từ loại."""
+    Có `type` thì `kind` và `group` do máy suy ra từ loại. `scale` thiếu là không so (`""`, 0);
+    `backdrop_layout` thiếu hay `null` là chưa có bố cục."""
 
     concept_id: str = ""
     name: str = ""
@@ -81,6 +110,12 @@ class AssetBody(_Body):
     interactions: list[InteractionBody] | None = None
     views: list[str] | None = None
     portrayal: str = ""
+    appearance: str = ""
+    scale: ScaleBody | None = None
+    anchor: str = ""
+    facing: str = ""
+    content: list[ContentBody] | None = None
+    backdrop_layout: BackdropLayoutBody | None = None
     must_not_imply: list[str] | None = None
     palette_tokens: list[str] | None = None
     expressions: list[str] | None = None
@@ -131,10 +166,18 @@ class ApproveBody(_Body):
     ref_id: str = ""
 
 
+class PairBody(_Body):
+    """Một ô góc × trạng thái được hỏi ở `production-check`."""
+
+    view: StrictStr
+    state: StrictStr
+
+
 class ProductionCheckAssetBody(_Body):
     asset_id: StrictStr
     parts: list[StrictStr] = []
     states: list[StrictStr] = []
+    pairs: list[PairBody] = []
 
 
 class ProductionCheckBody(_Body):
@@ -168,7 +211,7 @@ def _failure(exc: Exception) -> JSONResponse:
         return JSONResponse({"error": exc.message, "detail": exc.to_json()}, status_code=422)
     if isinstance(exc, AssetNotFoundError):
         return _error(404, str(exc))
-    if isinstance(exc, AssetNoDetailError | AssetNoArticulationError):
+    if isinstance(exc, AssetNoDetailError | AssetNoArticulationError | AssetInUseError):
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=409)
     if isinstance(exc, AssetStateError):
         return _error(409, str(exc))
@@ -185,18 +228,38 @@ async def _decode(request: Request, model: type[_Body]) -> Any:
         return None
 
 
+def _backdrop_layout(body: BackdropLayoutBody | None) -> BackdropLayout | None:
+    if body is None:
+        return None
+    return BackdropLayout(
+        layers=tuple(
+            BackdropLayer(layer=item.layer, description=item.description) for item in body.layers or ()),
+        horizon=body.horizon, free_zones=tuple(body.free_zones or ()))
+
+
 def _asset_from(project_id: str, body: AssetBody) -> ProjectAsset:
+    """Tài sản từ thân yêu cầu. Loại có trong danh mục quyết định `kind` ngay từ đây, để mặc định điểm đặt
+    và hướng mặt của phông nền chỉ áp cho tài sản thật sự là phông nền."""
+    scale = body.scale or ScaleBody()
+    found = asset_type(body.type.strip())
+    kind = found.kind if found is not None else body.kind
     return ProjectAsset(
-        project_id=project_id, concept_id=body.concept_id, name=body.name, kind=body.kind, group=body.group,
+        project_id=project_id, concept_id=body.concept_id, name=body.name, kind=kind, group=body.group,
         type=body.type, parent_asset_id=body.parent_asset_id,
         visual_rule_refs=tuple(body.visual_rule_refs or ()),
-        states=tuple(AssetState(state_id=s.state_id, description=s.description) for s in body.states or ()),
+        states=tuple(
+            AssetState(state_id=s.state_id, description=s.description, views=tuple(s.views or ()))
+            for s in body.states or ()),
         tier=body.tier,
         closest_view=body.closest_view,
         interactions=tuple(
             AssetInteraction(verb=i.verb, target=i.target, part=i.part) for i in body.interactions or ()),
         views=DEFAULT_VIEWS if body.views is None else tuple(body.views),
-        portrayal=body.portrayal, must_not_imply=tuple(body.must_not_imply or ()),
+        portrayal=body.portrayal, appearance=body.appearance, scale_ref=scale.ref, scale_ratio=scale.ratio,
+        anchor=body.anchor, facing=body.facing,
+        content=tuple(AssetContent(slot=c.slot, text=c.text) for c in body.content or ()),
+        backdrop_layout=_backdrop_layout(body.backdrop_layout),
+        must_not_imply=tuple(body.must_not_imply or ()),
         palette_tokens=tuple(body.palette_tokens or ()), expressions=tuple(body.expressions or ()),
         articulation=tuple(
             AssetArticulation(part=a.part, pivot=a.pivot) for a in body.articulation or ()),
@@ -240,7 +303,10 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
         body = await _decode(request, ProductionCheckBody)
         if body is None:
             return bad_json
-        items = [ProductionCheckItem(a.asset_id, tuple(a.parts), tuple(a.states)) for a in body.assets]
+        items = [
+            ProductionCheckItem(
+                a.asset_id, tuple(a.parts), tuple(a.states), tuple((p.view, p.state) for p in a.pairs))
+            for a in body.assets]
         try:
             return {"assets": await assets.production_check(project_id, items)}
         except Exception as exc:

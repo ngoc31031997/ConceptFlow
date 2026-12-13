@@ -29,6 +29,26 @@ func TestProductionCheckSendsAssetsAndReadsResults(t *testing.T) {
 	if err != nil || len(got) != 1 || !got[0].Found || got[0].Version != 2 || got[0].PartsMissing[0] != "body" {
 		t.Fatalf("results: %+v, %v", got, err)
 	}
+	if got[0].PairsMissing == nil {
+		t.Errorf("an answer without pairs_missing reads as an empty list")
+	}
+}
+
+func TestProductionCheckSendsDeclaredCellsAndReadsMissingOnes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if string(raw) != `{"assets":[{"asset_id":"AST-A-001","parts":[],"states":["idle","on"],"pairs":[{"view":"front","state":"idle"},{"view":"side","state":"on"}]}]}` {
+			t.Errorf("request: %s", raw)
+		}
+		_, _ = w.Write([]byte(`{"assets":[{"asset_id":"AST-A-001","found":true,"version":1,"asset_status":"approved","code_status":"ok","style_errors":[],"parts_missing":[],"states_missing":[],"pairs_missing":[{"view":"side","state":"on"}]}]}`))
+	}))
+	defer srv.Close()
+	got, err := NewClient(srv.URL, time.Second).ProductionCheck(context.Background(), "p1",
+		[]domain.ProductionCheckRequest{{AssetID: "AST-A-001", Parts: []string{}, States: []string{"idle", "on"},
+			Pairs: []domain.ViewStatePair{{View: "front", State: "idle"}, {View: "side", State: "on"}}}})
+	if err != nil || len(got) != 1 || len(got[0].PairsMissing) != 1 || got[0].PairsMissing[0] != (domain.ViewStatePair{View: "side", State: "on"}) {
+		t.Fatalf("results: %+v, %v", got, err)
+	}
 }
 
 func TestSnapshotAssetsReadsFilesAndAssetChanged(t *testing.T) {

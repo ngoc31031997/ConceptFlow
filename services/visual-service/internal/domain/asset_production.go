@@ -197,11 +197,15 @@ func AssetProductionPreviewPath(version int, assetID string) string {
 }
 
 // ProductionCheckRequest is one asset of the body sent to rendering's
-// production-check: every Part and state the code must have.
+// production-check: every Part and state the code must have, and the view ×
+// state cells the manifest declares. Pairs is left out for an asset that
+// declares none (a manifest locked before views existed): rendering then does
+// not check cells.
 type ProductionCheckRequest struct {
-	AssetID string   `json:"asset_id"`
-	Parts   []string `json:"parts"`
-	States  []string `json:"states"`
+	AssetID string          `json:"asset_id"`
+	Parts   []string        `json:"parts"`
+	States  []string        `json:"states"`
+	Pairs   []ViewStatePair `json:"pairs,omitempty"`
 }
 
 // ProductionCheckResult is rendering's answer about one asset's stored code.
@@ -215,6 +219,9 @@ type ProductionCheckResult struct {
 	StyleErrors   []string `json:"style_errors"`
 	PartsMissing  []string `json:"parts_missing"`
 	StatesMissing []string `json:"states_missing"`
+	// PairsMissing are the declared view × state cells the code has no branch
+	// for; a warning.
+	PairsMissing []ViewStatePair `json:"pairs_missing"`
 }
 
 // hasCode reports whether rendering holds code for the asset.
@@ -230,6 +237,17 @@ type AssetProductionSources struct {
 	Motion     MotionSpec
 	Concept    Document
 	Storyboard StoryboardDocument
+}
+
+// portrayal is the portrayal of the asset in the pinned storyboard, "" when
+// it has none or the storyboard does not hold it.
+func (s AssetProductionSources) portrayal(assetID string) string {
+	for _, a := range s.Storyboard.Assets {
+		if a.AssetID == assetID {
+			return a.Portrayal
+		}
+	}
+	return ""
 }
 
 // shotOrder is every shot id in story order: the storyboard's, then any shot
@@ -316,7 +334,11 @@ func (s AssetProductionSources) RequiredStates(a ManifestAsset) []string {
 func ProductionCheckRequests(src AssetProductionSources) []ProductionCheckRequest {
 	out := make([]ProductionCheckRequest, 0, len(src.Manifest.Assets))
 	for _, a := range src.Manifest.Assets {
-		out = append(out, ProductionCheckRequest{AssetID: a.AssetID, Parts: partNames(a), States: src.RequiredStates(a)})
+		req := ProductionCheckRequest{AssetID: a.AssetID, Parts: partNames(a), States: src.RequiredStates(a)}
+		if pairs := a.Pairs(); len(pairs) > 0 {
+			req.Pairs = pairs
+		}
+		out = append(out, req)
 	}
 	return out
 }

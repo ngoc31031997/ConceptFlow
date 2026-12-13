@@ -55,7 +55,10 @@ type ProjectAsset struct {
 	Warnings              []AssetWarning `json:"warnings"`
 }
 
-// AssetInput is the body that creates or replaces an asset at rendering.
+// AssetInput is the body that creates or replaces an asset at rendering. A
+// replace takes the whole body, so no field is left out when empty: a missing
+// field would clear what rendering holds. BackdropLayout is null for an asset
+// with no layout.
 type AssetInput struct {
 	ConceptID          string                     `json:"concept_id"`
 	Name               string                     `json:"name"`
@@ -70,6 +73,12 @@ type AssetInput struct {
 	Interactions       []domain.AssetInteraction  `json:"interactions"`
 	Views              []string                   `json:"views"`
 	Portrayal          string                     `json:"portrayal"`
+	Appearance         string                     `json:"appearance"`
+	Scale              domain.AssetScale          `json:"scale"`
+	Anchor             string                     `json:"anchor"`
+	Facing             string                     `json:"facing"`
+	Content            []domain.AssetContent      `json:"content"`
+	BackdropLayout     *domain.BackdropLayout     `json:"backdrop_layout"`
 	MustNotImply       []string                   `json:"must_not_imply"`
 	PaletteTokens      []string                   `json:"palette_tokens"`
 	Expressions        []string                   `json:"expressions"`
@@ -85,7 +94,9 @@ func AssetInputOf(a ProjectAsset) AssetInput {
 	return AssetInput{ConceptID: a.ConceptID, Name: a.Name, Kind: a.Kind, Group: a.Group, Type: a.Type, ParentAssetID: a.ParentAssetID,
 		VisualRuleRefs: nonNilList(a.VisualRuleRefs), States: nonNilStates(a.States), Tier: a.Tier,
 		ClosestView: a.ClosestView, Interactions: nonNilInteractions(a.Interactions), Views: nonNilList(a.Views), Portrayal: a.Portrayal,
-		MustNotImply: nonNilList(a.MustNotImply), PaletteTokens: nonNilList(a.PaletteTokens), Expressions: nonNilList(a.Expressions),
+		Appearance: a.Appearance, Scale: a.Scale, Anchor: a.Anchor, Facing: a.Facing, Content: domain.NonNilContent(a.Content),
+		BackdropLayout: a.BackdropLayout,
+		MustNotImply:   nonNilList(a.MustNotImply), PaletteTokens: nonNilList(a.PaletteTokens), Expressions: nonNilList(a.Expressions),
 		Articulation:       nonNilArticulation(a.Articulation),
 		BaseIllustrationID: a.BaseIllustrationID, Units: nonNilList(a.Units), ToLibrary: a.ToLibrary, LibraryFolderID: a.LibraryFolderID}
 }

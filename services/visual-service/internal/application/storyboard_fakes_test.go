@@ -109,10 +109,11 @@ func newFakeRendering() *fakeRendering {
 }
 
 // testCatalog is a small asset catalog: a character and a device that need
-// moving parts, an everyday object, a component and a backdrop.
+// moving parts, an everyday object, a component, a backdrop and a chart.
 func testCatalog() domain.AssetCatalog {
 	return domain.AssetCatalog{
-		Groups: []domain.AssetGroup{{GroupID: "character", Label: "Nhân vật"}, {GroupID: "prop", Label: "Đạo cụ"}, {GroupID: "setting", Label: "Bối cảnh"}},
+		Groups: []domain.AssetGroup{{GroupID: "character", Label: "Nhân vật"}, {GroupID: "prop", Label: "Đạo cụ"}, {GroupID: "setting", Label: "Bối cảnh"},
+			{GroupID: "infographic", Label: "Đồ hoạ thông tin"}},
 		Types: []domain.AssetType{
 			{TypeID: "human", GroupID: "character", Kind: domain.AssetKindCharacter, Label: "Người", NeedsArticulation: true, NeedsStates: true, LayerHints: "xương"},
 			{TypeID: "mascot", GroupID: "character", Kind: domain.AssetKindCharacter, Label: "Nhân vật hoá", NeedsStates: true},
@@ -120,6 +121,7 @@ func testCatalog() domain.AssetCatalog {
 			{TypeID: "everyday_object", GroupID: "prop", Kind: domain.AssetKindProp, Label: "Vật thường ngày"},
 			{TypeID: domain.AssetTypeComponent, GroupID: "prop", Kind: domain.AssetKindProp, Label: "Bộ phận", NeedsStates: true},
 			{TypeID: "backdrop", GroupID: "setting", Kind: domain.AssetKindBackdrop, Label: "Phông nền"},
+			{TypeID: "chart", GroupID: "infographic", Kind: domain.AssetKindGraphic, Label: "Biểu đồ"},
 		},
 	}
 }
@@ -155,8 +157,18 @@ func (r *fakeRendering) CreateAsset(_ context.Context, _ string, in AssetInput) 
 	if len(a.Views) == 0 {
 		a.Views = []string{"front"}
 	}
+	a.StoryboardAsset = withSpec(a.StoryboardAsset, in)
 	r.assets = append(r.assets, a)
 	return a, nil
+}
+
+// withSpec writes the fields drawing and layout need from in into a, and the
+// views of its states explicit as rendering stores them.
+func withSpec(a domain.StoryboardAsset, in AssetInput) domain.StoryboardAsset {
+	a.Appearance, a.Scale, a.Anchor, a.Facing = in.Appearance, in.Scale, in.Anchor, in.Facing
+	a.Content, a.BackdropLayout = domain.NonNilContent(in.Content), in.BackdropLayout
+	a.States = domain.ExplicitStates(a.States, a.Views)
+	return a
 }
 
 func (r *fakeRendering) UpdateAsset(_ context.Context, _ string, id string, in AssetInput) (ProjectAsset, error) {
@@ -170,6 +182,7 @@ func (r *fakeRendering) UpdateAsset(_ context.Context, _ string, id string, in A
 	a.MustNotImply, a.PaletteTokens, a.Expressions, a.BaseIllustrationID = in.MustNotImply, in.PaletteTokens, in.Expressions, in.BaseIllustrationID
 	a.Units, a.ToLibrary, a.LibraryFolderID = in.Units, in.ToLibrary, in.LibraryFolderID
 	a.ClosestView, a.Interactions, a.Views, a.Articulation = in.ClosestView, in.Interactions, in.Views, in.Articulation
+	a.StoryboardAsset = withSpec(a.StoryboardAsset, in)
 	if a.Status != domain.AssetPlanned {
 		a.Status = domain.AssetPlanned
 	}
@@ -182,6 +195,11 @@ func (r *fakeRendering) DeleteAsset(_ context.Context, _ string, id string) erro
 	i, err := r.find(id)
 	if err != nil {
 		return err
+	}
+	for _, a := range r.assets {
+		if a.Scale.Ref == id {
+			return &RenderingError{Status: 409, Message: "asset_in_use: " + a.AssetID + " compares its size with " + id}
+		}
 	}
 	r.assets = append(r.assets[:i], r.assets[i+1:]...)
 	r.deleted = append(r.deleted, id)

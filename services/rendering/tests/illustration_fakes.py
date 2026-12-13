@@ -165,11 +165,13 @@ class FakeRenderer:
         #: Cảnh báo style kèm theo một lần dựng đạt.
         self.warnings: list[CodeFinding] = []
 
-    async def render(self, kit, name, code, kind, detail, views=(), parts=(), states=(), type_id=""):
+    async def render(
+        self, kit, name, code, kind, detail, views=(), parts=(), states=(), type_id="", slots=(), cells=(),
+    ):
         self.calls.append(f"{name}|{code}")
         self.last = {
             "kit": kit, "kind": kind, "detail": detail, "views": tuple(views), "parts": tuple(parts),
-            "states": tuple(states), "type_id": type_id}
+            "states": tuple(states), "type_id": type_id, "slots": tuple(slots), "cells": tuple(cells)}
         if self.unreachable:
             raise RendererUnavailableError("dựng xem trước: rendering unreachable")
         if self.fail or "BROKEN" in code:

@@ -399,12 +399,23 @@ type StoryboardAsset struct {
 	Articulation []AssetArticulation `json:"articulation"`
 	// DetailLevel is how much detail the asset is drawn with; rendering works it
 	// out from the tier and closest_view, visual-service only reads it.
-	DetailLevel        string   `json:"detail_level"`
-	Portrayal          string   `json:"portrayal"`
-	MustNotImply       []string `json:"must_not_imply"`
-	PaletteTokens      []string `json:"palette_tokens"`
-	Expressions        []string `json:"expressions"`
-	BaseIllustrationID string   `json:"base_illustration_id"`
+	DetailLevel string `json:"detail_level"`
+	Portrayal   string `json:"portrayal"`
+	// Appearance is how the asset looks, for the drawer; Scale its size against
+	// another asset (Ref is an asset id); Anchor where it is placed by and
+	// Facing where it faces in its first view ("" for both when not set yet).
+	Appearance string     `json:"appearance"`
+	Scale      AssetScale `json:"scale"`
+	Anchor     string     `json:"anchor"`
+	Facing     string     `json:"facing"`
+	// Content is the fixed text drawn on an infographic or interface asset;
+	// BackdropLayout the layout of a backdrop, nil when it has none.
+	Content            []AssetContent  `json:"content"`
+	BackdropLayout     *BackdropLayout `json:"backdrop_layout"`
+	MustNotImply       []string        `json:"must_not_imply"`
+	PaletteTokens      []string        `json:"palette_tokens"`
+	Expressions        []string        `json:"expressions"`
+	BaseIllustrationID string          `json:"base_illustration_id"`
 	// Units are the plan units the asset appears in (VP ids), written by the
 	// first phase and editable by the Creator.
 	Units       []string `json:"units"`

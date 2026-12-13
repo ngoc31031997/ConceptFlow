@@ -17,6 +17,8 @@ const (
 	APState      = "AP-STATE"
 	APNotDone    = "AP-NOT-DONE"
 	APUnused     = "AP-UNUSED"
+	APSpec       = "AP-SPEC"
+	APViewState  = "AP-VIEW-STATE"
 )
 
 // Levels of a step 15 check: an error blocks the lock, a warning does not.
@@ -126,6 +128,18 @@ func checkAsset(in AssetProductionBuild, a ManifestAsset, palette map[string]boo
 	}
 	if len(in.Sources.UsedIn(a.AssetID)) == 0 {
 		add(APUnused, AssetProductionLevelWarn, "%s có trong manifest nhưng không shot nào của motion-spec dùng.", a.AssetID)
+	}
+	spec := a.Spec(in.Sources.portrayal(a.AssetID))
+	if missing := AssetSpecMissing(spec); len(missing) > 0 {
+		add(APSpec, AssetProductionLevelWarn, "%s · thiếu %s; chạy lại AI chi tiết ở bước 11 hoặc sửa tay.", a.AssetID, strings.Join(missing, ", "))
+	}
+	if ok && res.hasCode() {
+		for _, p := range res.PairsMissing {
+			add(APViewState, AssetProductionLevelWarn, "%s · code thiếu trạng thái “%s” ở góc %s.", a.AssetID, p.State, p.View)
+		}
+	}
+	for _, g := range ShotStateViewGaps(spec, in.Sources.Storyboard.Shots) {
+		add(APViewState, AssetProductionLevelWarn, "%s · %s dùng trạng thái “%s” ở góc %s, trạng thái này không khai ở góc đó.", a.AssetID, g.ShotID, g.State, g.View)
 	}
 	return out
 }

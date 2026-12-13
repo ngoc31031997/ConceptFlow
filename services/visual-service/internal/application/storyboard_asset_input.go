@@ -46,8 +46,12 @@ func applyAssetType(in *AssetInput, kindWritten bool, catalog domain.AssetCatalo
 // that is neither "" nor an asset of the project, views that are empty, unknown
 // or repeated, a moving part without a name or a pivot, a parent that is not
 // another asset of the project or closes a loop of parents (selfID is the asset
-// being written, "" for a new one), a visual rule ref outside validRules, and
-// states that are malformed or repeated.
+// being written, "" for a new one), a visual rule ref outside validRules,
+// states that are malformed or repeated or that take a view the asset does not
+// have, an anchor or facing outside its list, a scale whose ratio does not fit
+// its ref or whose ref is not another asset of the project, fixed text that the
+// asset's group does not take or that is malformed, and a layout on an asset
+// that is not a backdrop or that is malformed.
 func checkAssetInput(in AssetInput, assets []ProjectAsset, selfID string, validRules map[string]bool) error {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, fmt.Sprintf(format, a...))
@@ -90,6 +94,27 @@ func checkAssetInput(in AssetInput, assets []ProjectAsset, selfID string, validR
 		return bad("%s", p)
 	}
 	if p := domain.StatesProblem(in.States); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.StateViewsProblem(in.States, in.Views); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.ChoiceProblem("anchor", in.Anchor, domain.AssetAnchors); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.ChoiceProblem("facing", in.Facing, domain.AssetFacings); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.ScaleShapeProblem(in.Scale); p != "" {
+		return bad("%s", p)
+	}
+	if ref := in.Scale.Ref; ref != "" && (ref == selfID || !ids[ref]) {
+		return bad("scale.ref «%s» không phải mã một tài sản khác của dự án", ref)
+	}
+	if p := domain.ContentProblem(in.Content, in.Group); p != "" {
+		return bad("%s", p)
+	}
+	if p := domain.BackdropLayoutProblem(in.BackdropLayout, in.Kind); p != "" {
 		return bad("%s", p)
 	}
 	return nil

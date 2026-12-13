@@ -19,7 +19,14 @@ from domain.illustration import (
     tier_for_detail,
 )
 from domain.material import GROUPS, Material, MaterialProfile
-from domain.project_asset import AssetArticulation, AssetState, ProjectAsset, normalize_asset
+from domain.project_asset import (
+    AssetArticulation,
+    AssetContent,
+    AssetState,
+    ProjectAsset,
+    explicit_state_views,
+    normalize_asset,
+)
 from tests.illustration_fakes import STYLE
 
 
@@ -348,3 +355,87 @@ def test_the_drawer_template_asks_for_the_state_prop_in_its_self_check():
     path = Path(dp.__file__).parent / "system_prompts" / "illustration_drawer.txt"
     assert ("yêu cầu dựng có đoạn TRẠNG THÁI thì có prop state nhận đúng các state_id đã cho, mặc định là "
             "trạng thái đầu, và một nhánh vẽ cho từng trạng thái") in path.read_text(encoding="utf-8")
+
+
+
+# --- ô chữ và ma trận góc × trạng thái ------------------------------------------------------------------
+
+THREE_STATES = (
+    AssetState("idle", "nghỉ"), AssetState("pressing", "đang ấn", views=("front",)),
+    AssetState("lit", "sáng đèn", views=("front", "side")))
+
+
+def test_the_declared_cells_run_state_by_state_then_view_by_view():
+    build = dp.build_for_asset(_device(views=("front", "side"), states=THREE_STATES))
+    assert build.cells == (
+        ("front", "idle"), ("side", "idle"), ("front", "pressing"), ("front", "lit"), ("side", "lit"))
+    assert not build.full_matrix
+
+
+def test_two_views_by_three_states_declaring_four_pairs_give_four_cells():
+    states = (AssetState("idle", "nghỉ"), AssetState("pressing", "đang ấn"), AssetState("lit", "sáng"))
+    build = dp.build_for_asset(_device(views=("front", "side"), states=states))
+    assert build.cells == (("front", "idle"), ("side", "idle"), ("front", "pressing"), ("front", "lit"))
+
+
+def test_a_partial_matrix_lists_the_pairs_per_view_and_draws_the_first_state_elsewhere():
+    paragraphs = dp.build_instruction(
+        dp.build_for_asset(_device(views=("front", "side"), states=THREE_STATES))).split("\n\n")
+    states = next(p for p in paragraphs if p.startswith("TRẠNG THÁI"))
+    assert states.endswith(
+        "nhưng <Part> của nó vẫn có trong nhánh với cùng name. state và angle là hai prop độc lập. Chỉ cần "
+        "vẽ các cặp góc và trạng thái dưới đây, mỗi góc một dòng:\n"
+        "- front: idle, pressing, lit\n- side: idle, lit\n"
+        "Cặp góc và trạng thái không có trong danh sách thì vẽ trạng thái \"idle\" ở góc đó, không ném lỗi. "
+        "Trạng thái chỉ đổi theo prop state, không đổi theo frame.")
+
+
+def test_a_full_matrix_keeps_the_every_view_has_every_state_wording():
+    every = tuple(AssetState(s.state_id, s.description, views=("front", "side")) for s in THREE_STATES)
+    build = dp.build_for_asset(_device(views=("front", "side"), states=every))
+    assert build.full_matrix
+    text = dp.build_instruction(build)
+    assert "state và angle là hai prop độc lập: mỗi góc nhìn có đủ mọi trạng thái." in text
+
+
+def test_legacy_states_read_as_every_state_at_every_view_keep_the_full_matrix_wording():
+    legacy = explicit_state_views(
+        (AssetState("idle", "nghỉ"), AssetState("lit", "sáng")), ("front", "side"), legacy=True)
+    hand = _device(views=("front", "side"), states=THREE_STATES).with_(states=legacy)
+    build = dp.build_for_asset(hand)
+    assert build.cells == (("front", "idle"), ("side", "idle"), ("front", "lit"), ("side", "lit"))
+    assert "mỗi góc nhìn có đủ mọi trạng thái" in dp.build_instruction(build)
+
+
+def _panel():
+    return normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Panel", type="chart", tier="support", portrayal="Bảng",
+        articulation=(AssetArticulation("bar_1", "đáy cột"),),
+        content=(AssetContent("bar_1", "12%"), AssetContent("title", "Doanh thu"))))
+
+
+def test_content_slots_are_required_parts_and_get_their_own_paragraph_after_the_moving_parts():
+    build = dp.build_for_asset(_panel())
+    assert build.slots == ("bar_1", "title") and build.parts == ("bar_1", "title")
+    paragraphs = dp.build_instruction(build).split("\n\n")
+    at = next(i for i, p in enumerate(paragraphs) if p.startswith("Ô CHỮ"))
+    assert paragraphs[at - 1].startswith("BỘ PHẬN CỬ ĐỘNG")
+    assert paragraphs[at] == (
+        "Ô CHỮ — hình mang chữ cố định ở các ô dưới đây; chữ của từng ô ghi trong mô tả, chép đúng từng ký "
+        "tự. Mỗi ô là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, nằm trong một <Mechanism>, "
+        "pivot đặt ở giữa ô; ô đã có trong BỘ PHẬN CỬ ĐỘNG là chính <Part> đó, không vẽ thêm lần nữa. Chữ vẽ "
+        "bằng <text> bên trong <Part> của ô, đủ lớn để đọc được ở cỡ cảnh gần nhất, cùng màu và nét với hình. Chữ "
+        "trong ô dùng phông của video, không tự chọn phông khác. Đây là chữ duy nhất được có trên hình:\n"
+        "- bar_1\n- title")
+
+
+def test_the_two_drawer_seeds_carry_the_approved_self_check_sentences():
+    folder = Path(dp.__file__).parent / "system_prompts"
+    figure = (folder / "illustration_drawer.txt").read_text(encoding="utf-8")
+    backdrop = (folder / "illustration_backdrop_drawer.txt").read_text(encoding="utf-8")
+    assert ("không pattern/ảnh, không chữ trừ các ô của đoạn Ô CHỮ trong yêu cầu dựng (mỗi ô là một <Part> "
+            "đúng tên), không tự viết <filter> hay bộ lọc fe*;") in figure
+    assert ("một nhánh vẽ cho từng trạng thái; đoạn đó có danh sách cặp góc và trạng thái thì vẽ đúng các "
+            "cặp đó, cặp khác vẽ trạng thái đầu;") in figure
+    assert ("giữa khung để trống cho nhân vật, hoặc, khi mô tả ghi vùng để trống, để trống đúng các vùng đó; "
+            "mô tả ghi bố cục phông thì mỗi lớp vẽ đúng điều mô tả của lớp đó;") in backdrop

@@ -32,7 +32,7 @@ const assetManifestProposalsVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢN
 ## BỘ LOẠI TÀI SẢN (nhóm, rồi mỗi type: nghĩa, ví dụ, kind của bộ vẽ)
 {{asset_types}}
 
-## MANIFEST: TÀI SẢN (mã, tên, nhóm/type, tài sản cha, hạng, cỡ cảnh gần nhất, góc có sẵn, các unit, mô tả, bộ phận · điểm xoay, trạng thái: state_id — mô tả → các shot dùng)
+## MANIFEST: TÀI SẢN (mã, tên, nhóm/type, tài sản cha, hạng, cỡ cảnh gần nhất, góc có sẵn, các unit, cỡ tương đối, điểm neo, hướng mặt, mô tả, bộ phận · điểm xoay, trạng thái: state_id — mô tả → các shot dùng)
 {{manifest}}
 
 ## CÁC SHOT ĐÃ CHỐT THEO THỨ TỰ (shot, unit, mục đích, hành động, tài sản:trạng thái trong khung, notes)
@@ -67,6 +67,14 @@ Không thấy điều gì thiếu thì trả về danh sách rỗng: đó là k�
 - tier: hạng của tài sản theo vai TRONG VIDEO NÀY; ghi một trong hero (thứ video nói về), support (vai nhỏ, đi kèm thứ video nói về), background (chỉ làm cảnh hay trang trí).
 - closest_view: cỡ cảnh gần nhất mà tài sản sẽ xuất hiện trong các shot của nó, tính theo phần màn hình tài sản chiếm: extreme_close (một bộ phận lấp khung), close (cả tài sản lấp gần hết khung), medium (khoảng nửa khung), wide (nhỏ trong cảnh), extreme_wide (rất nhỏ hoặc ở xa).
 - views: các góc nhìn tài sản cần có trong các shot của nó, ít nhất một, không lặp, CHỈ lấy từ front, three_quarter, side, back, top. Góc đầu tiên là góc dùng nhiều nhất. Nằm trên tài sản cha thì lấy các góc mà tài sản cha được thấy trong chính các shot đó.
+- scale: cỡ tương đối của tài sản mới so với một tài sản đã có, {ref, ratio}.
+  - ref là mã của MỘT tài sản trong manifest (AST-...), chép đúng từng ký tự; thường là tài sản hero, hoặc tài sản mà tài sản mới thao tác cùng trong các shot của nó.
+  - ratio là chiều cao của tài sản mới chia cho chiều cao của ref khi cả hai cùng đứng trong một khung: một số dương, nhỏ hơn 1 khi tài sản mới thấp hơn ref, lớn hơn 1 khi cao hơn.
+  - action_summary của các shot tả tài sản mới thao tác với một tài sản đã có thì ref là chính tài sản đó, hoặc cùng ref với tài sản đó (cỡ tương đối của nó ghi trong manifest).
+  - Phông nền, và tài sản không so được với thứ gì, ghi ref "" và ratio 0.
+- anchor: điểm đặt của cả hình, CHỈ một trong: bottom_center (đứng hay nằm trên một mặt), center (lơ lửng, hoặc là hình đồ hoạ), top_center (treo từ trên xuống), left_center (gắn vào một mép hay vách ở bên trái hình), right_center (gắn vào một mép hay vách ở bên phải hình). Tài sản có cha vẫn ghi anchor theo cách chính nó được đặt; điểm gắn vào tài sản cha được viết ở bước tài sản sau khi đề xuất được duyệt, trong các bộ phận cử động. Phông nền: center.
+- facing: hướng mặt của tài sản ở góc đầu tiên trong views, CHỈ một trong: left (quay sang trái màn hình), right (quay sang phải màn hình), viewer (nhìn thẳng ra người xem), none (không có hướng, ví dụ hình tròn hay ký hiệu đối xứng). Phông nền: none.
+- Mỗi trạng thái trong states, và trạng thái của đề xuất kind state, có views: các góc mà trạng thái đó cần trong các shot dùng nó, ít nhất một, không lặp, CHỈ lấy trong views của tài sản.
 - related_asset_id: mã của tài sản đã có đang tả thứ này lẫn trong mô tả hay trạng thái của nó, CHỈ lấy trong manifest; không có thì "".
 - held_in: những chỗ của tài sản liên quan đang tả lẫn thứ này: state_id của nó (chép đúng từng ký tự) hoặc portrayal khi thứ này nằm trong mô tả. related_asset_id là "" thì [].
 - states: các trạng thái nhìn thấy được của tài sản mới mà các shot cần, mỗi mục {state_id, description}; ít nhất một.
@@ -91,10 +99,10 @@ Mỗi đề xuất state:
 - Mỗi thứ chỉ một đề xuất: nhiều shot cần cùng một tài sản hay cùng một trạng thái thì gộp vào một đề xuất. Không vừa đề xuất tài sản mới vừa đề xuất trạng thái cho cùng một thứ.
 - Đề xuất đã có đang chờ xét hoặc đã duyệt thì không đưa lại. Đề xuất đã bỏ thì không đưa lại, trừ khi ghi chú của Creator yêu cầu.
 - Không đề xuất đổi tên, đổi loại, đổi tài sản cha, đổi bộ phận, bỏ trạng thái hay bỏ tài sản: những việc đó Creator làm ở bước tài sản.
-- Không viết khoá proposal_id, status, group, articulation, portrayal, must_not_imply, palette_tokens, visual_rule_refs, units: máy tự cấp, tự tính từ shot, hoặc được viết ở bước tài sản sau khi đề xuất được duyệt.
+- Không viết khoá proposal_id, status, group, articulation, portrayal, appearance, must_not_imply, palette_tokens, visual_rule_refs, content, backdrop_layout, units: máy tự cấp, tự tính từ shot, hoặc được viết ở bước tài sản sau khi đề xuất được duyệt.
 - Mỗi đề xuất chỉ có đúng các khoá của mẫu cùng kind ở dưới.
-- Viết bằng tiếng Việt; kind, concept_id, name, type, parent, tier, closest_view, góc nhìn, mã tài sản, mã shot, state_id và held_in giữ nguyên dạng ASCII.
+- Viết bằng tiếng Việt; kind, concept_id, name, type, parent, tier, closest_view, ref, anchor, facing, góc nhìn, mã tài sản, mã shot, state_id và held_in giữ nguyên dạng ASCII.
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Mẫu có một đề xuất kind asset và một đề xuất kind state; danh sách của bạn có bao nhiêu đề xuất thì tuỳ dữ liệu, kể cả rỗng ({"proposals":[]}). Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"proposals":[{"kind":"asset","name":"...","concept_id":"","type":"...","parent":"","tier":"support","closest_view":"medium","views":["front"],"related_asset_id":"","held_in":[],"states":[{"state_id":"...","description":"..."}],"shots":[{"shot_id":"SH-001","state":"..."}],"reason":"..."},{"kind":"state","asset_id":"AST-...","state_id":"...","description":"...","shots":["SH-002"],"reason":"..."}]}`
+{"proposals":[{"kind":"asset","name":"...","concept_id":"","type":"...","parent":"","tier":"support","closest_view":"medium","views":["front"],"scale":{"ref":"AST-...","ratio":0.5},"anchor":"bottom_center","facing":"right","related_asset_id":"","held_in":[],"states":[{"state_id":"...","description":"...","views":["front"]}],"shots":[{"shot_id":"SH-001","state":"..."}],"reason":"..."},{"kind":"state","asset_id":"AST-...","state_id":"...","description":"...","views":["front"],"shots":["SH-002"],"reason":"..."}]}`

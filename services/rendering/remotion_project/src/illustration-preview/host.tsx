@@ -3,7 +3,9 @@
  *
  * An asset with several viewing angles is previewed as a turnaround sheet: the same component drawn once per
  * angle, given the angle as its `angle` prop (see ADR-0057). An asset with several states is previewed as a state
- * grid: the same component drawn once per state at the main angle, given the state as its `state` prop.
+ * grid: the same component drawn once per state, given the state as its `state` prop. An asset with several
+ * states and several angles is previewed as a matrix, a row per state and a column per angle: every declared
+ * (angle, state) cell is drawn, an undeclared cell is left empty and marked as such.
  *
  * Bundled ONCE by illustration_preview.mjs; each preview hands the figure in as
  * input props — already-compiled JavaScript for a library drawing, or the name
@@ -68,10 +70,16 @@ type HostProps = {
   views?: string[];
   /**
    * The asset's state ids, in order. Empty: no `state` prop. One state: one drawing given that `state`. Several
-   * (figures only): a state grid, one cell per state, drawn at the first of `views` (if any).
+   * (figures only): a state grid, one cell per state, drawn at the first of `views` (if any); with several
+   * `views` too, a state × angle matrix.
    */
   states?: string[];
+  /** The declared (angle, state) cells; the matrix draws these and leaves the others empty. */
+  cells?: MatrixCell[];
 };
+
+/** One declared cell of the state × angle matrix. */
+type MatrixCell = {view: string; state: string};
 
 /** One cell of a sheet: the name shown under it and the props that make the drawing differ from the others. */
 type SheetCell = {label: string; props: Record<string, unknown>};
@@ -83,6 +91,21 @@ const SHEET_LABEL_HEIGHT = 44;
 const SHEET_LABEL_FONT_SIZE = 22;
 /** Share of a cell the drawing's `size` takes, as in the single preview. */
 const PREVIEW_FILL = 0.8;
+
+/** Width of the column of state names on the left of a state × angle matrix. */
+const MATRIX_HEAD_WIDTH = 220;
+/** Height of the row of angle names above a state × angle matrix. */
+const MATRIX_HEAD_HEIGHT = 56;
+/** Label of a matrix cell that the asset does not declare. */
+export const UNDECLARED_LABEL = 'không khai';
+
+/** Size of a state × angle matrix: a name column and a name row, then one cell (with its label strip) per pair. */
+export function matrixSize(states: number, views: number): {width: number; height: number} {
+  return {
+    width: MATRIX_HEAD_WIDTH + views * SHEET_CELL,
+    height: MATRIX_HEAD_HEIGHT + states * (SHEET_CELL + SHEET_LABEL_HEIGHT),
+  };
+}
 
 /**
  * Grid of a turnaround sheet of `count` cells: up to three cells fill one row, four make two rows of two, five
@@ -131,8 +154,75 @@ function CellSheet({Figure, props, background, cells}: {
   );
 }
 
+/**
+ * State × angle matrix of one figure: a row per state (in `states` order), a column per angle (in `angles`
+ * order), names along the top and down the left. A declared cell draws the component given that `angle` and
+ * `state`, labelled `state · angle`; an undeclared cell stays empty, labelled "không khai".
+ */
+function StateAngleMatrix({Figure, props, background, states, angles, cells}: {
+  Figure: React.ComponentType<Record<string, unknown>>; props: Record<string, unknown>; background: string;
+  states: string[]; angles: string[]; cells: MatrixCell[];
+}) {
+  const ink = luminance(background) > 0.5 ? '#1F2430' : '#F4F6FA';
+  const declared = new Set(cells.map((cell) => `${cell.state}|${cell.view}`));
+  const name = (text: string, style: React.CSSProperties) => (
+    <div style={{
+      position: 'absolute', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: LABEL_FONT,
+      fontSize: SHEET_LABEL_FONT_SIZE, fontWeight: 700, color: ink, ...style,
+    }}>
+      {text}
+    </div>
+  );
+  return (
+    <AbsoluteFill style={{backgroundColor: background}}>
+      {angles.map((angle, col) => (
+        <React.Fragment key={`head-${angle}`}>
+          {name(angle, {left: MATRIX_HEAD_WIDTH + col * SHEET_CELL, top: 0, width: SHEET_CELL, height: MATRIX_HEAD_HEIGHT})}
+        </React.Fragment>
+      ))}
+      {states.map((state, row) => {
+        const top = MATRIX_HEAD_HEIGHT + row * (SHEET_CELL + SHEET_LABEL_HEIGHT);
+        return (
+          <React.Fragment key={`row-${state}`}>
+            {name(state, {left: 0, top, width: MATRIX_HEAD_WIDTH, height: SHEET_CELL})}
+            {angles.map((angle, col) => {
+              const left = MATRIX_HEAD_WIDTH + col * SHEET_CELL;
+              const drawn = declared.has(`${state}|${angle}`);
+              return (
+                <div key={`${state}|${angle}`} style={{position: 'absolute', left, top, width: SHEET_CELL, height: SHEET_CELL + SHEET_LABEL_HEIGHT}}>
+                  <div style={{position: 'absolute', left: 0, top: 0, width: SHEET_CELL, height: SHEET_CELL, overflow: 'hidden',
+                    ...(drawn ? {} : {opacity: 0.35, border: `2px dashed ${ink}`, boxSizing: 'border-box'})}}>
+                    {drawn ? <Figure x={SHEET_CELL / 2} y={SHEET_CELL / 2} size={SHEET_CELL * PREVIEW_FILL} {...props} angle={angle} state={state} /> : null}
+                  </div>
+                  {name(drawn ? `${state} · ${angle}` : UNDECLARED_LABEL, {left: 0, top: SHEET_CELL, width: SHEET_CELL, height: SHEET_LABEL_HEIGHT,
+                    ...(drawn ? {} : {fontWeight: 400, opacity: 0.6})})}
+                </div>
+              );
+            })}
+          </React.Fragment>
+        );
+      })}
+    </AbsoluteFill>
+  );
+}
+
+/**
+ * The declared cells of a state × angle matrix, checked against the asset's angles and states. A matrix
+ * without declared cells cannot be drawn: every state is at least drawn at the first angle.
+ */
+function checkCells(cells: MatrixCell[], angles: string[], states: string[]): MatrixCell[] {
+  if (cells.length === 0) {
+    throw new Error('a state × angle matrix needs its declared cells; none were given');
+  }
+  for (const cell of cells) {
+    if (!angles.includes(cell.view)) throw new Error(`cell angle '${cell.view}' is not one of the asset's views (${angles.join(', ')})`);
+    if (!states.includes(cell.state)) throw new Error(`cell state '${cell.state}' is not one of the asset's states (${states.join(', ')})`);
+  }
+  return cells;
+}
+
 function Preview() {
-  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure', views = [], states = []} = getInputProps() as HostProps;
+  const {js = '', name = '', props = {}, background = '#FFF4D6', kind = 'figure', views = [], states = [], cells = []} = getInputProps() as HostProps;
   const angles = views.map(checkAngle);
   const stateIds = states.map(checkState);
   if (kind === 'backdrop' && angles.length > 1) {
@@ -158,6 +248,14 @@ function Preview() {
     return (
       <LookProvider look={kit.previewLook}>
         <SceneKit.Scene duration={PREVIEW_FRAMES} backdrop={backdrop} backdropProps={colors} />
+      </LookProvider>
+    );
+  }
+  if (stateIds.length > 1 && angles.length > 1) {
+    return (
+      <LookProvider look={kit.previewLook}>
+        <StateAngleMatrix Figure={Figure} props={props} background={background} states={stateIds} angles={angles}
+          cells={checkCells(cells, angles, stateIds)} />
       </LookProvider>
     );
   }
@@ -345,6 +443,7 @@ registerRoot(() => (
     calculateMetadata={({props}) => {
       const {kind, views = [], states = []} = props as HostProps;
       if (kind === 'backdrop') return BACKDROP_PREVIEW;
+      if (states.length > 1 && views.length > 1) return matrixSize(states.length, views.length);
       const cellCount = states.length > 1 ? states.length : views.length;
       if (cellCount > 1) {
         const {width, height} = sheetGrid(cellCount);

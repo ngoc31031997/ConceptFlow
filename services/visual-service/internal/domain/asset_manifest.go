@@ -21,7 +21,7 @@ var (
 )
 
 // ManifestSchemaVersion is the version of the locked asset-manifest format.
-const ManifestSchemaVersion = "1.0"
+const ManifestSchemaVersion = "1.1"
 
 // ManifestRenderFormat is the drawing format of every asset: TSX code over the
 // video's drawing kit.
@@ -94,10 +94,14 @@ type ManifestPart struct {
 	Pivot string `json:"pivot"`
 }
 
-// ManifestState is one state of an asset and the shots that show it.
+// ManifestState is one state of an asset, the views it is drawn from (written
+// out in full; the first state has every view of the asset) and the shots that
+// show it. A manifest locked before states had views has none: every state is
+// then drawn from every view.
 type ManifestState struct {
 	StateID     string   `json:"state_id"`
 	Description string   `json:"description"`
+	Views       []string `json:"views"`
 	UsedByShots []string `json:"used_by_shots"`
 }
 
@@ -120,21 +124,128 @@ type ManifestRender struct {
 
 // ManifestAsset is one asset of the manifest.
 type ManifestAsset struct {
-	AssetID        string          `json:"asset_id"`
-	ConceptID      string          `json:"concept_id"`
-	Name           string          `json:"name"`
-	Group          string          `json:"group"`
-	Type           string          `json:"type"`
-	Kind           string          `json:"kind"`
-	Tier           string          `json:"tier"`
-	ParentAssetID  string          `json:"parent_asset_id"`
-	VisualRuleRefs []string        `json:"visual_rule_refs"`
-	PaletteTokens  []string        `json:"palette_tokens"`
-	MustNotImply   []string        `json:"must_not_imply"`
+	AssetID        string   `json:"asset_id"`
+	ConceptID      string   `json:"concept_id"`
+	Name           string   `json:"name"`
+	Group          string   `json:"group"`
+	Type           string   `json:"type"`
+	Kind           string   `json:"kind"`
+	Tier           string   `json:"tier"`
+	ParentAssetID  string   `json:"parent_asset_id"`
+	VisualRuleRefs []string `json:"visual_rule_refs"`
+	PaletteTokens  []string `json:"palette_tokens"`
+	MustNotImply   []string `json:"must_not_imply"`
+	// Views are the angles the asset is drawn from, the first being its main
+	// one. Appearance, Scale, Anchor, Facing, Content and BackdropLayout are
+	// what the drawer and the layout of the later steps read (see
+	// StoryboardAsset); a manifest locked before they existed reads them empty.
+	Views          []string        `json:"views"`
+	Appearance     string          `json:"appearance"`
+	Scale          AssetScale      `json:"scale"`
+	Anchor         string          `json:"anchor"`
+	Facing         string          `json:"facing"`
+	Content        []AssetContent  `json:"content"`
+	BackdropLayout *BackdropLayout `json:"backdrop_layout"`
 	Parts          []ManifestPart  `json:"parts"`
 	States         []ManifestState `json:"states"`
 	UsedBy         []ManifestUse   `json:"used_by"`
 	Render         ManifestRender  `json:"render"`
+}
+
+// UnmarshalJSON reads an asset with every list non-nil, so a manifest locked
+// before views, content and the views of states existed reads them as [].
+func (a *ManifestAsset) UnmarshalJSON(raw []byte) error {
+	type plain ManifestAsset
+	var p plain
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	*a = ManifestAsset(p)
+	a.Views, a.Content = nonNil(a.Views), NonNilContent(a.Content)
+	for i := range a.States {
+		a.States[i].Views = nonNil(a.States[i].Views)
+	}
+	return nil
+}
+
+// Spec is the asset as a storyboard asset, holding what the rules shared
+// with step 11 read: id, group, kind, views, states with their views and the
+// fields of AssetSpecMissing. portrayal is the asset's portrayal in the locked
+// storyboard, which the manifest does not carry; it only tells whether the
+// asset has its detail.
+func (a ManifestAsset) Spec(portrayal string) StoryboardAsset {
+	states := make([]AssetState, 0, len(a.States))
+	for _, s := range a.States {
+		states = append(states, AssetState{StateID: s.StateID, Description: s.Description, Views: s.Views})
+	}
+	return StoryboardAsset{AssetID: a.AssetID, Name: a.Name, Group: a.Group, Type: a.Type, Kind: a.Kind, Views: a.Views, States: states,
+		Portrayal: portrayal, Appearance: a.Appearance, Scale: a.Scale, Anchor: a.Anchor, Facing: a.Facing,
+		Content: a.Content, BackdropLayout: a.BackdropLayout}
+}
+
+// ViewStatePair is one cell of an asset's view × state matrix.
+type ViewStatePair struct {
+	View  string `json:"view"`
+	State string `json:"state"`
+}
+
+// Pairs lists the cells of the view × state matrix the asset declares, state
+// by state and in the order of each state's views. An asset with no views (a
+// manifest locked before views existed) or no states declares none.
+func (a ManifestAsset) Pairs() []ViewStatePair {
+	out := []ViewStatePair{}
+	if len(a.Views) == 0 {
+		return out
+	}
+	spec := a.Spec("")
+	for _, s := range a.States {
+		for _, v := range spec.StateViews(s.StateID) {
+			out = append(out, ViewStatePair{View: v, State: s.StateID})
+		}
+	}
+	return out
+}
+
+// ShotStateView is a shot that shows an asset in a state at a view the state
+// is not drawn from.
+type ShotStateView struct {
+	ShotID string
+	State  string
+	View   string
+}
+
+// ShotStateViewGaps lists, in shot order and once per shot, the shots that show
+// asset a in a state at a view that state is not drawn from. The view of the
+// asset in a shot is subject_angle when it is the shot's subject,
+// main_object_angle when it is the main object, and otherwise (or when that
+// angle is empty) its first view. A shot showing the first state (or naming
+// none) or a state the asset lacks is skipped: the first state has every view,
+// and a missing state is another check. An asset with no views is skipped.
+func ShotStateViewGaps(a StoryboardAsset, shots []DocumentShot) []ShotStateView {
+	var out []ShotStateView
+	if len(a.Views) == 0 || len(a.States) == 0 {
+		return out
+	}
+	for _, sh := range shots {
+		state, ok := RefState(sh.AssetRefs, a.AssetID)
+		if !ok || state == "" || state == a.States[0].StateID || !a.HasState(state) {
+			continue
+		}
+		view := ""
+		switch a.AssetID {
+		case sh.Composition.Subject:
+			view = sh.Composition.SubjectAngle
+		case sh.Composition.MainObject:
+			view = sh.Composition.MainObjectAngle
+		}
+		if view == "" {
+			view = a.DefaultAngle()
+		}
+		if !contains(a.StateViews(state), view) {
+			out = append(out, ShotStateView{ShotID: sh.ShotID, State: state, View: view})
+		}
+	}
+	return out
 }
 
 // AssetManifest is a locked asset manifest: the frozen document the motion steps
@@ -175,7 +286,9 @@ func BuildManifestAssets(sb StoryboardDocument, facts map[string]ProjectAssetFac
 	for _, a := range sb.Assets {
 		m := ManifestAsset{AssetID: a.AssetID, ConceptID: a.ConceptID, Name: a.Name, Group: a.Group, Type: a.Type, Kind: a.Kind,
 			Tier: a.Tier, ParentAssetID: a.ParentAssetID, VisualRuleRefs: nonNil(a.VisualRuleRefs),
-			PaletteTokens: []string{}, MustNotImply: []string{}, Parts: []ManifestPart{}, States: []ManifestState{}, UsedBy: []ManifestUse{},
+			PaletteTokens: []string{}, MustNotImply: []string{}, Views: nonNil(a.Views), Appearance: a.Appearance, Scale: a.Scale,
+			Anchor: a.Anchor, Facing: a.Facing, Content: NonNilContent(a.Content), BackdropLayout: a.BackdropLayout,
+			Parts: []ManifestPart{}, States: []ManifestState{}, UsedBy: []ManifestUse{},
 			Render: ManifestRender{Format: ManifestRenderFormat, Status: ManifestRenderMissing}}
 		if f, ok := facts[a.AssetID]; ok {
 			m.PaletteTokens, m.MustNotImply = nonNil(f.PaletteTokens), nonNil(f.MustNotImply)
@@ -184,8 +297,10 @@ func BuildManifestAssets(sb StoryboardDocument, facts map[string]ProjectAssetFac
 		for _, p := range a.Articulation {
 			m.Parts = append(m.Parts, ManifestPart{Name: p.Part, Pivot: p.Pivot})
 		}
+		views := StoryboardAsset{Views: a.Views, States: a.States}
 		for _, s := range a.States {
-			m.States = append(m.States, ManifestState{StateID: s.StateID, Description: s.Description, UsedByShots: []string{}})
+			m.States = append(m.States, ManifestState{StateID: s.StateID, Description: s.Description,
+				Views: views.StateViews(s.StateID), UsedByShots: []string{}})
 		}
 		index[a.AssetID] = len(out)
 		out = append(out, m)
@@ -226,13 +341,18 @@ type CodeCount struct {
 }
 
 // AssetCodeCheck is rendering's check of an asset's stored code against its
-// parts and states.
+// parts, states and declared view × state cells. PairsMissing are the declared
+// cells the code has no branch for and LayersMissing the backdrop layers it has
+// no layer for; both are warnings and never change Status.
 type AssetCodeCheck struct {
-	AssetID string    `json:"asset_id"`
-	Status  string    `json:"status"`
-	Parts   CodeCount `json:"parts"`
-	States  CodeCount `json:"states"`
-	Errors  []string  `json:"errors"`
+	AssetID       string          `json:"asset_id"`
+	Status        string          `json:"status"`
+	Parts         CodeCount       `json:"parts"`
+	States        CodeCount       `json:"states"`
+	Pairs         CodeCount       `json:"pairs"`
+	PairsMissing  []ViewStatePair `json:"pairs_missing"`
+	LayersMissing []string        `json:"layers_missing"`
+	Errors        []string        `json:"errors"`
 }
 
 // Levels of a manifest finding. A blocking finding stops the lock and is fixed at
@@ -251,6 +371,11 @@ const (
 	ManifestCheckAssetUnused = "asset_unused"
 	ManifestCheckRefMissing  = "ref_missing"
 	ManifestCheckNoSpec      = "no_type_or_states"
+	ManifestCheckSpecMissing = "spec_missing"
+	ManifestCheckScale       = "scale_not_comparable"
+	ManifestCheckFreeZone    = "outside_free_zone"
+	ManifestCheckParts       = "parts_mismatch"
+	ManifestCheckViewState   = "view_state_missing"
 )
 
 // ManifestCheckLabels names each check for the Creator.
@@ -262,6 +387,11 @@ var ManifestCheckLabels = map[string]string{
 	ManifestCheckAssetUnused: "Tài sản không shot nào dùng",
 	ManifestCheckRefMissing:  "Tài sản cha hoặc mục quy tắc không có thật",
 	ManifestCheckNoSpec:      "Tài sản chưa có loại hoặc trạng thái",
+	ManifestCheckSpecMissing: "Tài sản thiếu hình dáng, điểm đặt, hướng mặt, nội dung hay bố cục phông",
+	ManifestCheckScale:       "Tài sản thao tác mà không có cỡ so được",
+	ManifestCheckFreeZone:    "Chủ thể đặt ngoài vùng trống của phông",
+	ManifestCheckParts:       "Ô chữ hay lớp phông không có bộ phận cùng tên",
+	ManifestCheckViewState:   "Thiếu cặp góc × trạng thái",
 }
 
 // ManifestFinding is one problem the machine found in the manifest. ID is
@@ -281,10 +411,19 @@ type ManifestFinding struct {
 var stateNoteWords = []string{"trạng thái", "state"}
 
 // ManifestChecks runs every check on the manifest's assets: codes maps asset ids
-// to rendering's code check, shots are the locked storyboard's shots (read for
-// the states they ask and their notes) and validRules the visual rule refs of
-// the locked concept. Findings are sorted by asset order, then by id.
-func ManifestChecks(assets []ManifestAsset, shots []DocumentShot, codes map[string]AssetCodeCheck, validRules map[string]bool) []ManifestFinding {
+// to rendering's code check, sb is the locked storyboard (its shots are read for
+// the states, views and places they ask and their notes, its assets for their
+// portrayal and interactions, which the manifest does not carry) and validRules
+// the visual rule refs of the locked concept. Findings are sorted by asset
+// order, then by id. The checks on the fields that drawing and layout read
+// (spec_missing, scale_not_comparable, outside_free_zone, parts_mismatch,
+// view_state_missing) are warnings only. See ADR-0070.
+func ManifestChecks(assets []ManifestAsset, sb StoryboardDocument, codes map[string]AssetCodeCheck, validRules map[string]bool) []ManifestFinding {
+	shots := sb.Shots
+	docs := map[string]DocumentAsset{}
+	for _, a := range sb.Assets {
+		docs[a.AssetID] = a
+	}
 	byID := map[string]ManifestAsset{}
 	order := map[string]int{}
 	for i, a := range assets {
@@ -331,10 +470,32 @@ func ManifestChecks(assets []ManifestAsset, shots []DocumentShot, codes map[stri
 				add(ManifestCheckRefMissing, FindingWarning, a.AssetID, ref, fmt.Sprintf("Mục quy tắc %q của %s không có trong ngôn ngữ hình ảnh đã chốt.", ref, a.AssetID))
 			}
 		}
+		spec := a.Spec(docs[a.AssetID].Portrayal)
+		if missing := AssetSpecMissing(spec); len(missing) > 0 {
+			add(ManifestCheckSpecMissing, FindingWarning, a.AssetID, "", fmt.Sprintf("%s thiếu %s; chạy lại AI chi tiết ở bước 11 hoặc sửa tay.", a.AssetID, strings.Join(missing, ", ")))
+		}
+		for _, f := range scaleFindings(a, docs[a.AssetID].Interactions, byID) {
+			add(ManifestCheckScale, FindingWarning, a.AssetID, f.key, f.text)
+		}
+		code, drawn := drawnCode(a, codes)
+		if text := partsMismatch(a, code, drawn); text != "" {
+			add(ManifestCheckParts, FindingWarning, a.AssetID, "", text)
+		}
+		for _, g := range ShotStateViewGaps(spec, shots) {
+			add(ManifestCheckViewState, FindingWarning, a.AssetID, g.ShotID, fmt.Sprintf("%s dùng trạng thái %q của %s ở góc %s, trạng thái này không khai ở góc đó.", g.ShotID, g.State, a.AssetID, g.View))
+		}
+		if drawn {
+			for _, p := range code.PairsMissing {
+				add(ManifestCheckViewState, FindingWarning, a.AssetID, "code:"+p.View+":"+p.State, fmt.Sprintf("Code của %s thiếu trạng thái %q ở góc %s.", a.AssetID, p.State, p.View))
+			}
+		}
 	}
 	for _, sh := range shots {
 		for _, f := range shotStateFindings(sh, byID) {
 			add(ManifestCheckShotState, FindingWarning, f.assetID, sh.ShotID, f.text)
+		}
+		if f, ok := freeZoneFinding(sh, byID); ok {
+			add(ManifestCheckFreeZone, FindingWarning, f.assetID, sh.ShotID, f.text)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -384,6 +545,109 @@ func codeProblem(a ManifestAsset, codes map[string]AssetCodeCheck) string {
 
 type shotStateFinding struct {
 	assetID, text string
+}
+
+type keyedFinding struct {
+	key, text string
+}
+
+// drawnCode is rendering's code check of a when rendering holds code for it;
+// drawn is false for an asset rendering no longer has, has not drawn or did
+// not report.
+func drawnCode(a ManifestAsset, codes map[string]AssetCodeCheck) (AssetCodeCheck, bool) {
+	c, ok := codes[a.AssetID]
+	if !ok || a.Render.Status == ManifestRenderMissing || c.Status == CodeNotDrawn {
+		return AssetCodeCheck{}, false
+	}
+	return c, true
+}
+
+// scaleFindings lists, once per target, the assets that a acts on (its
+// interactions, from the locked storyboard) while its size cannot be compared
+// with theirs: its scale ref is neither the target nor the target's own ref.
+// A target the manifest does not hold is left to the other checks.
+func scaleFindings(a ManifestAsset, interactions []AssetInteraction, byID map[string]ManifestAsset) []keyedFinding {
+	var out []keyedFinding
+	seen := map[string]bool{}
+	for _, it := range interactions {
+		target, ok := byID[it.Target]
+		if it.Target == "" || !ok || seen[it.Target] {
+			continue
+		}
+		seen[it.Target] = true
+		ref := a.Scale.Ref
+		if ref == it.Target || (ref != "" && ref == target.Scale.Ref) {
+			continue
+		}
+		out = append(out, keyedFinding{key: it.Target, text: fmt.Sprintf("%s thao tác với %s mà cỡ không so được: scale.ref của %s phải là %s hoặc trùng scale.ref của %s.",
+			a.AssetID, it.Target, a.AssetID, it.Target, it.Target)})
+	}
+	return out
+}
+
+// partsMismatch describes the fixed-text slots and backdrop layers of a that
+// the code cannot hold as their own part, or returns "": a slot or layer with
+// no part of the same name, a layer outside BackdropLayers, and (when the asset
+// is drawn) a layer rendering's code check found no layer for.
+func partsMismatch(a ManifestAsset, code AssetCodeCheck, drawn bool) string {
+	parts := map[string]bool{}
+	for _, p := range a.Parts {
+		parts[p.Name] = true
+	}
+	var gaps []string
+	for _, c := range a.Content {
+		if !parts[c.Slot] {
+			gaps = append(gaps, fmt.Sprintf("ô chữ %q không có bộ phận cùng tên", c.Slot))
+		}
+	}
+	if a.BackdropLayout != nil {
+		for _, l := range a.BackdropLayout.Layers {
+			if !parts[l.Layer] {
+				gaps = append(gaps, fmt.Sprintf("lớp %q không có bộ phận cùng tên", l.Layer))
+			}
+			if !contains(BackdropLayers, l.Layer) {
+				gaps = append(gaps, fmt.Sprintf("lớp %q không thuộc %s", l.Layer, strings.Join(BackdropLayers, ", ")))
+			}
+		}
+	}
+	if drawn {
+		for _, l := range code.LayersMissing {
+			gaps = append(gaps, fmt.Sprintf("code chưa có lớp %q", l))
+		}
+	}
+	if len(gaps) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: %s.", a.AssetID, strings.Join(gaps, "; "))
+}
+
+// freeZoneFinding reports a shot whose backdrop keeps cells clear while its
+// subject or main object sits outside them. A shot with no such backdrop is not
+// checked; a split frame place (split_left, split_right), the backdrop itself
+// and an empty main object are skipped. The finding goes to the first backdrop
+// of the shot that the frame does not fit.
+func freeZoneFinding(sh DocumentShot, byID map[string]ManifestAsset) (shotStateFinding, bool) {
+	c := sh.Composition
+	for _, ref := range sh.AssetRefs {
+		b, ok := byID[ref.AssetID]
+		if !ok || b.Kind != AssetKindBackdrop || b.BackdropLayout == nil || len(b.BackdropLayout.FreeZones) == 0 {
+			continue
+		}
+		var outside []string
+		for _, place := range []struct{ who, position string }{{c.Subject, c.SubjectPosition}, {c.MainObject, c.MainObjectPosition}} {
+			if place.who == "" || place.who == b.AssetID || place.position == PositionSplitLeft || place.position == PositionSplitRight {
+				continue
+			}
+			if !contains(b.BackdropLayout.FreeZones, place.position) {
+				outside = append(outside, fmt.Sprintf("%s ở %s", place.who, place.position))
+			}
+		}
+		if len(outside) > 0 {
+			return shotStateFinding{b.AssetID, fmt.Sprintf("%s đặt %s, ngoài vùng trống của phông %s (%s).",
+				sh.ShotID, strings.Join(outside, ", "), b.AssetID, strings.Join(b.BackdropLayout.FreeZones, ", "))}, true
+		}
+	}
+	return shotStateFinding{}, false
 }
 
 // shotStateFindings lists, once per asset, the assets of a shot that lack the

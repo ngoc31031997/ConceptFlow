@@ -164,7 +164,7 @@ func TestStoryboardBreakdown_ThePromptsCarryTheBreakdown(t *testing.T) {
 	data := &storyboardData{assets: []ProjectAsset{hand, cup}}
 	data.in = domain.StoryboardInput{}
 	vars := assetDetailVars(data, hand, nil, "")
-	want := "AST-HAND-001 · khái niệm hand · Hand · nhóm: (không có) · type: (không có) · kind: character · cha: (không có) · hero · cỡ gần nhất: extreme_close · thao tác: grip Cup bằng thumb; point bằng index · góc: front, side · hình gốc: (không có)"
+	want := "AST-HAND-001 · khái niệm hand · Hand · nhóm: (không có) · type: (không có) · kind: character · cha: (không có) · hero · cỡ gần nhất: extreme_close · thao tác: grip Cup bằng thumb; point bằng index · góc: front, side · hình gốc: (không có) · cỡ: không so · neo: (chưa có) · hướng: (chưa có)"
 	if vars["asset"] != want {
 		t.Errorf("asset line:\n got %s\nwant %s", vars["asset"], want)
 	}

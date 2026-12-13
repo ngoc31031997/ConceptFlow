@@ -426,7 +426,7 @@ func (d *StoryboardDesk) ApproveAll(ctx context.Context, projectID string) (*Sto
 
 // assetInputFields are the fields of an asset the Creator can write.
 var assetInputFields = []string{"concept_id", "name", "kind", "type", "parent_asset_id", "tier", "closest_view", "interactions", "views", "portrayal", "must_not_imply", "palette_tokens", "expressions",
-	"visual_rule_refs", "states", "articulation", "base_illustration_id", "units", "to_library", "library_folder_id"}
+	"appearance", "scale", "anchor", "facing", "content", "backdrop_layout", "visual_rule_refs", "states", "articulation", "base_illustration_id", "units", "to_library", "library_folder_id"}
 
 // assetCreatorFields are those of them an AI rewrite of the list keeps.
 func assetCreatorFields(names []string) []string {
@@ -469,6 +469,7 @@ func decodeAssetInput(raw []byte) (AssetInput, error) {
 	in.MustNotImply, in.PaletteTokens, in.Expressions, in.Units = nonNilList(in.MustNotImply), nonNilList(in.PaletteTokens), nonNilList(in.Expressions), nonNilList(in.Units)
 	in.Interactions, in.Articulation = nonNilInteractions(in.Interactions), nonNilArticulation(in.Articulation)
 	in.VisualRuleRefs, in.States = nonNilList(in.VisualRuleRefs), nonNilStates(in.States)
+	in.Content = domain.NonNilContent(in.Content)
 	return in, nil
 }
 
@@ -480,7 +481,7 @@ func (d *StoryboardDesk) AddAsset(ctx context.Context, projectID string, fields 
 	}
 	in, names, err := readAssetInput(AssetInput{Kind: domain.AssetKindProp, Tier: domain.AssetTierSupport, ToLibrary: true,
 		Interactions: []domain.AssetInteraction{}, Views: []string{domain.AssetAngles[0]}, Articulation: []domain.AssetArticulation{},
-		VisualRuleRefs: []string{}, States: []domain.AssetState{},
+		VisualRuleRefs: []string{}, States: []domain.AssetState{}, Content: []domain.AssetContent{},
 		MustNotImply: []string{}, PaletteTokens: []string{}, Expressions: []string{}, Units: []string{}}, fields, data.catalog)
 	if err != nil {
 		return nil, err

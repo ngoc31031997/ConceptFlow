@@ -10,11 +10,11 @@ import (
 func apSources() AssetProductionSources {
 	return AssetProductionSources{
 		Manifest: AssetManifest{Version: 2, Assets: []ManifestAsset{
-			{AssetID: "AST-OBS-001", Name: "Observer", Type: "human_figure", PaletteTokens: []string{"ink", "skin"},
+			{AssetID: "AST-OBS-001", Name: "Observer", Type: "human_figure", PaletteTokens: []string{"ink", "skin"}, Anchor: "bottom_center", Facing: "right",
 				Parts:  []ManifestPart{{Name: "body"}, {Name: "arm_left"}},
 				States: []ManifestState{{StateID: "idle", UsedByShots: []string{"SH-001"}}, {StateID: "wave"}},
 				Render: ManifestRender{CodeVersion: 2}},
-			{AssetID: "AST-BH-001", Name: "BlackHole", Type: "object", PaletteTokens: []string{"ink"},
+			{AssetID: "AST-BH-001", Name: "BlackHole", Type: "object", PaletteTokens: []string{"ink"}, Anchor: "center", Facing: "none",
 				Parts: []ManifestPart{{Name: "disk"}}, Render: ManifestRender{CodeVersion: 1}},
 		}},
 		Motion: MotionSpec{Shots: []MotionShot{
@@ -213,7 +213,7 @@ func TestAPNotDone(t *testing.T) {
 
 func TestAPUnused(t *testing.T) {
 	in := apBuild()
-	in.Sources.Manifest.Assets = append(in.Sources.Manifest.Assets, ManifestAsset{AssetID: "AST-X-001"})
+	in.Sources.Manifest.Assets = append(in.Sources.Manifest.Assets, ManifestAsset{AssetID: "AST-X-001", Anchor: "center", Facing: "none"})
 	in.Results["AST-X-001"] = apOK("AST-X-001", 0)
 	in.Completions["AST-X-001"] = &AssetCompletion{Version: 0}
 	doc, checks := BuildAssetProduction(in)
@@ -256,7 +256,7 @@ func TestAssetStatusErrorsWinOverCompletion(t *testing.T) {
 func TestLockAssetProductionFillsPathsAndWarnings(t *testing.T) {
 	in := apBuild()
 	in.Version = 2
-	in.Sources.Manifest.Assets = append(in.Sources.Manifest.Assets, ManifestAsset{AssetID: "AST-X-001"})
+	in.Sources.Manifest.Assets = append(in.Sources.Manifest.Assets, ManifestAsset{AssetID: "AST-X-001", Anchor: "center", Facing: "none"})
 	in.Results["AST-X-001"] = apOK("AST-X-001", 0)
 	in.Completions["AST-X-001"] = &AssetCompletion{}
 	doc, checks := BuildAssetProduction(in)
@@ -350,5 +350,54 @@ func TestViCount(t *testing.T) {
 		if got := viCount(n); got != want {
 			t.Fatalf("viCount(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestAPSpecWarnsMissingFieldsWithoutBlocking(t *testing.T) {
+	in := apBuild()
+	in.Sources.Manifest.Assets[0].Anchor, in.Sources.Manifest.Assets[0].Facing = "", ""
+	in.Sources.Storyboard.Assets = []DocumentAsset{{AssetID: "AST-OBS-001", Portrayal: "một người đứng xem"}}
+	doc, checks := BuildAssetProduction(in)
+	apOnly(t, checks, APSpec, "AST-OBS-001 · thiếu appearance, anchor, facing; chạy lại AI chi tiết ở bước 11 hoặc sửa tay.")
+	if AssetProductionErrorCount(checks) != 0 || AssetHasBlockingErrors(checks, "AST-OBS-001") {
+		t.Fatalf("missing fields must be a warning only: %+v", checks)
+	}
+	if doc.Assets[0].Status != AssetCompleted || doc.Assets[0].Checks != (AssetChecks{VisualConcept: AssetCheckPassed, LayerStructure: AssetCheckPassed, AnimationReady: AssetCheckPassed}) {
+		t.Fatalf("a spec warning must not block completion or fail the checks: %+v", doc.Assets[0])
+	}
+}
+
+func TestAPViewStateWarnsCodeAndShotCells(t *testing.T) {
+	in := apBuild()
+	obs := &in.Sources.Manifest.Assets[0]
+	obs.Views = []string{"front", "side"}
+	obs.States[0].Views = []string{"front", "side"}
+	obs.States[1].Views = []string{"front"}
+	in.Sources.Storyboard.Shots = append(in.Sources.Storyboard.Shots, DocumentShot{ShotID: "SH-004",
+		AssetRefs: []AssetRef{{AssetID: "AST-OBS-001", State: "wave"}}, Composition: ShotComposition{Subject: "AST-OBS-001", SubjectAngle: "side"}})
+	res := in.Results["AST-OBS-001"]
+	res.PairsMissing = []ViewStatePair{{View: "side", State: "idle"}}
+	in.Results["AST-OBS-001"] = res
+	doc, checks := BuildAssetProduction(in)
+	apOnly(t, checks, APViewState,
+		"AST-OBS-001 · code thiếu trạng thái “idle” ở góc side.",
+		"AST-OBS-001 · SH-004 dùng trạng thái “wave” ở góc side, trạng thái này không khai ở góc đó.")
+	if AssetProductionErrorCount(checks) != 0 || doc.Assets[0].Status != AssetCompleted {
+		t.Fatalf("view × state gaps must be warnings only: %+v", checks)
+	}
+}
+
+func TestProductionCheckRequestsSendDeclaredCells(t *testing.T) {
+	src := apSources()
+	src.Manifest.Assets[0].Views = []string{"front", "side"}
+	src.Manifest.Assets[0].States[0].Views = []string{"front", "side"}
+	src.Manifest.Assets[0].States[1].Views = []string{"side"}
+	reqs := ProductionCheckRequests(src)
+	want := []ViewStatePair{{"front", "idle"}, {"side", "idle"}, {"side", "wave"}}
+	if !reflect.DeepEqual(reqs[0].Pairs, want) {
+		t.Fatalf("pairs = %+v, want %+v", reqs[0].Pairs, want)
+	}
+	if reqs[1].Pairs != nil {
+		t.Fatalf("an asset with no views (old manifest) sends no pairs: %+v", reqs[1].Pairs)
 	}
 }

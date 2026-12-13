@@ -267,3 +267,38 @@ func TestAssetProposals_DropSetsAProposalAsideAndAnOutdatedOneWritesNothing(t *t
 		t.Errorf("an outdated proposal writes nothing")
 	}
 }
+
+const leverProposal = `{"kind":"asset","name":"Lever","concept_id":"","type":"everyday_object","parent":"","tier":"support","closest_view":"medium","views":["front","side"],
+ "scale":{"ref":"AST-ASTRO-001","ratio":0.4},"anchor":"bottom_center","facing":"left","related_asset_id":"","held_in":[],
+ "states":[{"state_id":"rest","description":"cần gạt dựng","views":["front"]},{"state_id":"pulled","description":"cần gạt kéo xuống","views":["side"]}],
+ "shots":[{"shot_id":"SH-001","state":"pulled"}],"reason":"SH-001 tả phi hành gia kéo cần gạt."}`
+
+func TestAssetProposals_ApprovingCarriesPlacementAndStateViewsToStep11(t *testing.T) {
+	f := newProposalFixture(t)
+	f.generate(leverProposal, `{"kind":"state","asset_id":"AST-ASTRO-001","state_id":"wave","description":"vẫy tay","views":["front"],"shots":["SH-001"],"reason":"SH-001 cần vẫy tay."}`)
+	prompt := f.llm.calls[len(f.llm.calls)-1].System
+	if !strings.Contains(prompt, "unit: VP-001 — cỡ: không so — neo: "+none+" — hướng: "+none) {
+		t.Errorf("the manifest lines of the prompt carry scale, anchor and facing")
+	}
+	if _, err := f.proposals.Approve(f.ctx, project, "PRP-001"); err != nil {
+		t.Fatal(err)
+	}
+	lever := findProjectAsset(f.rendering.assets, "AST-LEVER-001")
+	if lever == nil || lever.Scale != (domain.AssetScale{Ref: "AST-ASTRO-001", Ratio: 0.4}) || lever.Anchor != "bottom_center" || lever.Facing != "left" {
+		t.Fatalf("the new asset is created with its placement: %+v", lever)
+	}
+	if len(lever.States) != 2 || strings.Join(lever.States[0].Views, ",") != "front,side" || strings.Join(lever.States[1].Views, ",") != "side" {
+		t.Errorf("the states keep their views, the first state at every view: %+v", lever.States)
+	}
+	if lever.Content == nil || lever.BackdropLayout != nil {
+		t.Errorf("a new asset has no fixed text and no layout: %+v", lever.StoryboardAsset)
+	}
+	if _, err := f.proposals.Approve(f.ctx, project, "PRP-002"); err != nil {
+		t.Fatal(err)
+	}
+	astro := findProjectAsset(f.rendering.assets, "AST-ASTRO-001")
+	last := astro.States[len(astro.States)-1]
+	if last.StateID != "wave" || strings.Join(last.Views, ",") != "front" {
+		t.Errorf("the new state keeps its views: %+v", astro.States)
+	}
+}

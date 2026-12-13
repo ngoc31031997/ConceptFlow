@@ -530,7 +530,7 @@ async def test_enriched_fields_round_trip_and_the_type_sets_the_kind():
         visual_rule_refs=["color_system"], states=[{"state_id": "idle", "description": "đứng yên"}])
     got = (await env.client.get(f"{BASE}/{part['asset_id']}")).json()
     assert got["parent_asset_id"] == machine["asset_id"] and got["visual_rule_refs"] == ["color_system"]
-    assert got["states"] == [{"state_id": "idle", "description": "đứng yên"}]
+    assert got["states"] == [{"state_id": "idle", "description": "đứng yên", "views": ["front"]}]
 
 
 async def test_bad_type_state_or_parent_is_a_400():
@@ -631,7 +631,7 @@ async def test_production_check_names_missing_parts_and_states_agrees_with_code_
     assert rows[full] == {
         "asset_id": full, "found": True, "version": 3, "asset_status": "planned",
         "code_status": checked[full]["status"], "style_errors": checked[full]["errors"],
-        "parts_missing": ["hinge"], "states_missing": ["night"]}
+        "parts_missing": ["hinge"], "states_missing": ["night"], "pairs_missing": []}
     assert rows[short]["code_status"] == "has_errors"
     assert rows[short]["parts_missing"] == ["leaf", "hinge"]
     assert rows[short]["states_missing"] == ["closed", "night"]
@@ -640,7 +640,7 @@ async def test_production_check_names_missing_parts_and_states_agrees_with_code_
     assert rows[blank]["states_missing"] == ["open", "closed", "night"]
     assert rows["AST-GHOST-001"] == {
         "asset_id": "AST-GHOST-001", "found": False, "version": 0, "asset_status": "", "code_status": "",
-        "style_errors": [], "parts_missing": [], "states_missing": []}
+        "style_errors": [], "parts_missing": [], "states_missing": [], "pairs_missing": []}
     assert env.repo.rows == before and env.files.files == {}, "production-check must not write anything"
     assert env.chat.calls == [] and env.rend.calls == [], "production-check must not call a model or render"
 
@@ -764,3 +764,153 @@ def test_a_failed_write_leaves_the_previous_version_folder_and_no_temporary_fold
     monkeypatch.undo()
     assert sorted(p.name for p in folder.iterdir()) == ["v1"]
     assert (folder / "v1" / "AST-SPACE-001.tsx").read_text() == "first"
+
+
+async def test_the_new_fields_round_trip_and_a_put_replaces_them():
+    env = Env()
+    hand = await env.create(
+        name="Hand", kind="prop", type="device", articulation=[{"part": "f", "pivot": "c"}])
+    body = {
+        "name": "Chart", "type": "chart", "views": ["front", "side"], "appearance": " cột xanh ",
+        "scale": {"ref": hand["asset_id"], "ratio": 0.5}, "anchor": "center", "facing": "viewer",
+        "content": [{"slot": "axis_x", "text": "Thời gian"}],
+        "states": [{"state_id": "idle", "description": "yên"},
+                   {"state_id": "up", "description": "tăng", "views": ["side"]},
+                   {"state_id": "down", "description": "giảm"}],
+    }
+    chart = await env.create(**body)
+    got = (await env.client.get(f"{BASE}/{chart['asset_id']}")).json()
+    assert got["appearance"] == "cột xanh" and got["scale"] == {"ref": hand["asset_id"], "ratio": 0.5}
+    assert (got["anchor"], got["facing"]) == ("center", "viewer") and got["backdrop_layout"] is None
+    assert got["content"] == [{"slot": "axis_x", "text": "Thời gian"}]
+    assert [s["views"] for s in got["states"]] == [["front", "side"], ["side"], ["front"]]
+    put = await env.client.put(f"{BASE}/{chart['asset_id']}", json={**NEW_ASSET, **body, "scale": None,
+                                                                   "content": None, "anchor": ""})
+    assert put.status_code == 200, put.text
+    assert put.json()["scale"] == {"ref": "", "ratio": 0} and put.json()["content"] == []
+    assert put.json()["anchor"] == ""
+
+
+async def test_a_backdrop_gets_center_and_none_and_its_layout_round_trips():
+    env = Env()
+    layout = {"layers": [{"layer": "far", "description": "núi"}, {"layer": "near", "description": "cỏ"}],
+              "horizon": "middle", "free_zones": ["center", "lower_center"]}
+    created = await env.create(backdrop_layout=layout)
+    assert (created["anchor"], created["facing"]) == ("center", "none")
+    assert created["backdrop_layout"] == layout
+    assert (await env.create(backdrop_layout=None))["backdrop_layout"] is None
+
+
+@pytest.mark.parametrize(("extra", "words"), [
+    ({"anchor": "middle"}, 'anchor "middle" không hợp lệ'),
+    ({"facing": "up"}, 'facing "up" không hợp lệ'),
+    ({"scale": {"ref": "AST-NOPE-001", "ratio": 1}}, 'scale.ref "AST-NOPE-001" không phải tài sản khác'),
+    ({"scale": {"ref": "", "ratio": 1}}, "scale.ratio phải là 0"),
+    ({"backdrop_layout": {"layers": [{"layer": "ground", "description": "đất"}], "horizon": "low"}},
+     'lớp phông "ground" không hợp lệ'),
+    ({"backdrop_layout": {}}, "cần ít nhất một lớp"),
+    ({"content": [{"slot": "label", "text": "OK"}]}, "content chỉ dùng cho tài sản nhóm"),
+    ({"views": ["front"], "states": [{"state_id": "idle", "description": "yên"},
+                                     {"state_id": "on", "description": "bật", "views": ["side"]}]},
+     'góc "side" không nằm trong views'),
+])
+async def test_wrong_new_values_are_a_400_with_a_vietnamese_message(extra, words):
+    env = Env()
+    r = await env.client.post(BASE, json={**NEW_ASSET, **extra})
+    assert r.status_code == 400 and words in r.json()["error"], r.text
+
+
+async def test_the_scale_ref_must_be_another_asset_of_the_same_project():
+    env = Env()
+    space = await env.create()
+    r = await env.client.put(
+        f"{BASE}/{space['asset_id']}", json={**NEW_ASSET, "scale": {"ref": space["asset_id"], "ratio": 1}})
+    assert r.status_code == 400 and "chính tài sản này" in r.json()["error"]
+    other = await env.client.post(
+        "/internal/v1/projects/p-other/assets", json={**NEW_ASSET, "name": "Moon"})
+    foreign = {"ref": other.json()["asset_id"], "ratio": 1}
+    r = await env.client.post(BASE, json={**NEW_ASSET, "scale": foreign})
+    assert r.status_code == 400 and "không phải tài sản khác của dự án này" in r.json()["error"]
+
+
+async def test_an_asset_that_is_the_scale_ref_of_another_cannot_be_deleted():
+    env = Env()
+    hand = await env.create(name="Hand")
+    cup = await env.create(name="Cup", scale={"ref": hand["asset_id"], "ratio": 0.2})
+    r = await env.client.delete(f"{BASE}/{hand['asset_id']}")
+    assert r.status_code == 409 and r.json()["code"] == "asset_in_use"
+    assert cup["asset_id"] in r.json()["error"]
+    assert (await env.client.get(f"{BASE}/{hand['asset_id']}")).status_code == 200
+    assert (await env.client.delete(f"{BASE}/{cup['asset_id']}")).status_code == 204
+    assert (await env.client.delete(f"{BASE}/{hand['asset_id']}")).status_code == 204
+
+
+
+# --- ô góc × trạng thái, lớp phông và ô chữ ở kiểm code và lượt vẽ -------------------------------------
+
+#: Cửa hai góc front, side và ba trạng thái; "lit" chỉ khai ở front: bốn ô trên sáu.
+DOOR_MATRIX = {
+    "concept_id": "C1", "kind": "prop", "tier": "support", "portrayal": "Cửa", "views": ["front", "side"],
+    "states": [{"state_id": "idle", "description": "nghỉ"},
+               {"state_id": "open", "description": "mở", "views": ["front"]},
+               {"state_id": "lit", "description": "sáng", "views": ["front"]}],
+}
+DOOR_MATRIX_CODE = (
+    "export function Door({state, angle, ...fig}) { return <Figure {...fig} size vw vh>"
+    "{angle === 'side' ? <g/> : angle === 'front' ? <g/> : null}"
+    "{state === 'idle' ? <g/> : state === 'open' ? <g/> : null}</Figure>; }")
+
+
+async def test_code_check_counts_the_declared_view_state_cells_and_names_the_missing_ones():
+    env = Env()
+    full = (await env.create(**DOOR_MATRIX, name="Door"))["asset_id"]
+    blank = (await env.create(**DOOR_MATRIX, name="Gate"))["asset_id"]
+    env.repo.rows[(PROJECT, full)] = env.repo.rows[(PROJECT, full)].with_(code=DOOR_MATRIX_CODE)
+    before = dict(env.repo.rows)
+
+    rows = {x["asset_id"]: x for x in (await env.client.get(f"{BASE}/code-check")).json()["assets"]}
+
+    assert rows[full]["pairs"] == {"found": 3, "required": 4}
+    assert rows[full]["pairs_missing"] == [{"view": "front", "state": "lit"}]
+    assert rows[full]["layers_missing"] == []
+    assert rows[blank]["pairs"] == {"found": 0, "required": 4} and len(rows[blank]["pairs_missing"]) == 4
+    assert env.repo.rows == before
+
+
+async def test_code_check_of_a_backdrop_names_the_layers_its_code_does_not_draw():
+    env = Env()
+    layout = {"layers": [{"layer": "sky", "description": "trời"}, {"layer": "near", "description": "đồi"}],
+              "horizon": "low", "free_zones": ["center"]}
+    aid = (await env.create(backdrop_layout=layout))["asset_id"]
+    code = "export function Space({layer}) { return layer === 'sky' ? <rect/> : null; }"
+    env.repo.rows[(PROJECT, aid)] = env.repo.rows[(PROJECT, aid)].with_(code=code)
+    row = (await env.client.get(f"{BASE}/code-check")).json()["assets"][0]
+    assert row["layers_missing"] == ["near"]
+    assert row["pairs"] == {"found": 0, "required": 0} and row["pairs_missing"] == []
+
+
+async def test_production_check_names_the_asked_cells_the_code_does_not_have():
+    env = Env()
+    aid = (await env.create(**DOOR_MATRIX, name="Door"))["asset_id"]
+    env.repo.rows[(PROJECT, aid)] = env.repo.rows[(PROJECT, aid)].with_(code=DOOR_MATRIX_CODE)
+    pairs = [{"view": "side", "state": "idle"}, {"view": "front", "state": "lit"}]
+    r = await env.client.post(
+        f"{BASE}/production-check", json={"assets": [{"asset_id": aid, "pairs": pairs}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["assets"][0]["pairs_missing"] == [{"view": "front", "state": "lit"}]
+    bad = await env.client.post(f"{BASE}/production-check", json={"assets": [
+        {"asset_id": aid, "pairs": [{"view": "diagonal", "state": "idle"}]}]})
+    assert bad.status_code == 400 and "diagonal" in bad.json()["error"]
+
+
+async def test_drawing_hands_the_declared_cells_and_content_slots_to_the_renderer():
+    env = Env()
+    aid = (await env.create(**DOOR_MATRIX, name="Door"))["asset_id"]
+    assert (await env.draw(aid, DOOR_MATRIX_CODE)).status_code == 200
+    assert env.rend.last["cells"] == (
+        ("front", "idle"), ("side", "idle"), ("front", "open"), ("front", "lit"))
+    chart = (await env.create(
+        concept_id="C2", name="Chart", type="chart", tier="support", portrayal="Biểu đồ",
+        content=[{"slot": "title", "text": "Doanh thu"}]))["asset_id"]
+    assert (await env.draw(chart, "export function Chart() { return null; }")).status_code == 200
+    assert env.rend.last["slots"] == ("title",) and "title" in env.rend.last["parts"]

@@ -24,6 +24,7 @@ import { assetDrawRunPath, AssetDrawDialog, type AssetDrawKind } from "./Storybo
 import { DRAW_ERROR_LABEL, StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { AssetDialog } from "./AssetDialog";
+import { AssetSpecList, AssetSpecWarning } from "./AssetSpecList";
 import { StoryboardAssetDetailCard } from "./StoryboardAssetDetailCard";
 import {
   ASSET_DETAIL_LEVEL_LABELS,
@@ -37,6 +38,7 @@ import {
   allUnits,
   assetsToDraw,
   drawBlocker,
+  gridCountText,
   listApproveBlocker,
 } from "./storyboardModel";
 import styles from "./storyboard.module.css";
@@ -176,6 +178,8 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
         <div className={researchStyles.hint} data-testid={`${testId}-parts`}>
           Bộ phận: {articulationText(asset)}
         </div>
+        <AssetSpecList asset={asset} assets={assets} testId={testId} />
+        <AssetSpecWarning asset={asset} testId={`${testId}-spec-missing`} />
         {requirement !== "" && (
           <p className={`${styles.notice} ${styles.noticeWarn}`} data-testid={`${testId}-requirement`}>
             {requirement}.
@@ -557,6 +561,8 @@ function AssetCard({
               <dd>
                 <StateTags asset={asset} testId={`${testId}-states`} />
               </dd>
+              <dt>Lưới xem trước</dt>
+              <dd data-testid={`${testId}-grid-count`}>{gridCountText(asset)}</dd>
             </>
           )}
           <dt>Shot dùng</dt>
@@ -567,6 +573,7 @@ function AssetCard({
             {asset.warnings.length} cảnh báo · xem ở Chi tiết
           </p>
         )}
+        <AssetSpecWarning asset={asset} testId={`${testId}-card-spec-missing`} />
         {failedKind && (
           <div className={`${styles.notice} ${styles.noticeBad}`} role="alert" data-testid={`${testId}-draw-failed`}>
             <span>
@@ -708,6 +715,8 @@ function AssetCard({
               <AssetStatusChip status={asset.status} testId={`${testId}-detail-status`} />
             </dd>
           </dl>
+          <AssetSpecList asset={asset} assets={state.assets.items} testId={`${testId}-info`} />
+          <AssetSpecWarning asset={asset} testId={`${testId}-info-spec-missing`} />
           <dl className={styles.kv}>
             <dt>Cảm giác</dt>
             <dd>{asset.has_detail ? asset.portrayal : "Chưa viết chi tiết"}</dd>

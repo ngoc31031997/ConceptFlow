@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CR-148 Bước 11 Tài sản đủ chi tiết (mockup)</title>
+<meta name="claude:search" content="Mockup giao diện bước Storyboard cho tài sản hình vẽ: thẻ chi tiết, hộp sửa tài sản với hình dáng, cỡ, điểm neo, nội dung trên hình và bố cục phông nền. Có lưới xem trước trạng thái nhân góc nhìn. Phong cách neubrutalism, có chuyển đổi giữa ba tài sản ví dụ.">
+<style>
+/* VOICE work: product screen mockup in the app's Neubrutalism system
+   IDEA step 11 blocks 1-3 of ConceptFlow, now with type, parts and states before drawing
+   PICTURE the asset table, the drawn-asset card with its state grid, the shot dialog
+   COLOUR app tokens: cream ground, mustard accent, purple run, orange impact, blue view
+   TYPE Space Grotesk + Inter + Space Mono
+   LAYOUT one column of numbered blocks; modals centred */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f7f1df,#141310);--card:light-dark(#fff,#1c1b18);--ink:light-dark(#0a0a0a,#f5f0e6);--muted:light-dark(#5b564a,#b4ad9b);
+ --accent:#e1ad01;--accent-soft:light-dark(#f5e3a3,#3d3005);--run:#8b5cf6;--run-soft:light-dark(#e6dcff,#2d2350);
+ --impact:#f08a24;--impact-soft:light-dark(#fde3c8,#47290b);--info-soft:light-dark(#dbe9ff,#1c2a40);
+ --ok:#1f9d55;--ok-soft:light-dark(#d6f1e0,#16331f);--warn-soft:light-dark(#fbe3c5,#4a3510);--lock-soft:light-dark(#ece8dc,#26241f);
+ --frame:#1b2142;--border:2px solid var(--ink);--shadow:4px 4px 0 var(--ink);--shadow-sm:2px 2px 0 var(--ink);
+ --fd:"Space Grotesk",system-ui,sans-serif;--fb:"Inter",system-ui,sans-serif;--fm:"Space Mono",ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--fb);overflow-x:clip;padding-block:24px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--fd);margin:0;line-height:1.15}h1{font-size:32px;letter-spacing:-.02em}h2{font-size:18px}h3{font-size:15px}
+p{margin:0}.muted{color:var(--muted)}.mono{font-family:var(--fm);font-size:12px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}
+button{font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:var(--border);box-shadow:var(--shadow-sm);border-radius:4px;padding:6px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+button.primary{background:var(--accent);color:#0a0a0a}button.run{background:var(--run);color:#fff}button.impact{background:var(--impact);color:#0a0a0a}button.view{background:var(--info-soft)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:var(--border);border-radius:99px;padding:1px 8px;background:var(--card);white-space:nowrap}
+.chip.ok{background:var(--ok-soft)}.chip.warn{background:var(--warn-soft)}.chip.acc{background:var(--accent-soft)}.chip.imp{background:var(--impact-soft)}.chip.new{background:var(--run-soft)}
+.sec{background:var(--card);border:var(--border);box-shadow:var(--shadow);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.sec.cur{outline:3px solid var(--accent);outline-offset:-1px}
+.sec-h{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.sec-h .txt{flex:1 1 320px}.sec-h .txt p{font-size:13px;color:var(--muted)}
+.num{flex:none;width:34px;height:34px;border:var(--border);border-radius:50%;display:grid;place-items:center;font:700 15px var(--fd);background:var(--accent);color:#0a0a0a}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;border-bottom:1px solid var(--muted);padding:8px;vertical-align:top}
+th{font:600 12px var(--fd);color:var(--muted)}
+.tags{display:flex;gap:4px;flex-wrap:wrap}.tags span{font-size:12px;border:1px solid var(--ink);border-radius:3px;padding:0 6px;background:var(--bg);font-family:var(--fm)}
+.find{font-size:12px;border-left:4px solid var(--impact);padding:4px 8px;background:var(--impact-soft)}
+.hint{font-size:12px;border-left:4px solid var(--run);padding:4px 8px;background:var(--run-soft)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;border-top:1px dashed var(--muted);padding-top:12px}
+.split{display:grid;gap:16px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:860px){.split{grid-template-columns:minmax(0,1fr)}}
+.sheet{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.cell{border:var(--border);border-radius:4px;background:var(--bg);display:flex;flex-direction:column}
+.cell svg{width:100%;aspect-ratio:4/3;display:block}
+.cell span{font:12px var(--fm);border-top:1px solid var(--ink);padding:2px 6px;background:var(--card)}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}.checks li{display:flex;gap:8px}
+.frame{width:100%;aspect-ratio:16/9;border:var(--border);border-radius:4px;background:var(--frame);display:block}
+.note{font-size:12px;color:var(--muted);border-top:1px dashed var(--muted);padding-top:8px}
+dialog{border:var(--border);box-shadow:var(--shadow);border-radius:4px;background:var(--card);color:var(--ink);padding:0;width:min(1200px,calc(100vw - 32px))}
+dialog.lg{width:min(900px,calc(100vw - 32px))}
+dialog::backdrop{background:rgb(0 0 0/.45)}dialog[open]{animation:rise .2s ease-out}@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+.dh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:var(--border)}
+.db{padding:16px;display:flex;flex-direction:column;gap:14px;max-height:72vh;overflow:auto}
+.df{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:var(--border)}
+.form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+input,select,textarea{font:16px var(--fb);border:var(--border);border-radius:4px;padding:6px 8px;background:var(--card);color:var(--ink);width:100%}
+textarea{font:13px/1.5 var(--fm);min-height:70px}
+.rows{display:flex;flex-direction:column;gap:6px}.rows .r{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;align-items:center}
+.rows .r button{padding:4px 8px}
+fieldset{border:var(--border);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}legend{font:600 13px var(--fd);padding:0 4px}
+.impact{border:2px solid var(--impact);border-radius:4px;padding:10px 12px;background:var(--impact-soft);font-size:13px}
+.pick{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+</style>
+<style>
+.new-b{font:700 10px var(--fd);background:var(--run);color:#fff;border-radius:3px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:.04em}
+.sw button[aria-pressed=true]{background:var(--accent);box-shadow:none;transform:translate(2px,2px)}
+.dl{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 12px;margin:0;font-size:13px}.dl dt{font:600 12px var(--fd);color:var(--muted)}.dl dd{margin:0;overflow-wrap:anywhere}
+.zone{display:grid;grid-template-columns:repeat(3,64px);gap:4px}.zone button{height:34px;padding:0;font-size:11px;box-shadow:none}.zone button[aria-pressed=true]{background:var(--ok-soft);border-color:var(--ok);font-weight:700}
+.grid{display:grid;gap:8px;align-items:stretch}
+.gc{border:var(--border);border-radius:4px;aspect-ratio:4/3;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--accent-soft);font:12px var(--fm);text-align:center;padding:4px}
+.gc.off{border:2px dashed var(--muted);background:var(--lock-soft);color:var(--muted)}
+.gh{font:600 12px var(--fd);color:var(--muted);display:flex;align-items:center;justify-content:center;text-align:center}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:2s}}
+.vsel{display:flex;gap:4px;flex-wrap:wrap}.vsel label{flex-direction:row;align-items:center;gap:4px;font-weight:500;font-size:12px;border:1px solid var(--ink);border-radius:3px;padding:1px 6px;background:var(--bg)}.vsel input{width:auto}
+.ref{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.srow{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;align-items:start;border:1px solid var(--muted);border-radius:4px;padding:8px}
+.srow .full{grid-column:1/-1}
+.lrow{display:grid;gap:6px;grid-template-columns:110px minmax(0,1fr);align-items:center}
+.res{font-size:12px;min-height:18px}
+</style></head><body><div class="wrap">
+<header class="row between" style="align-items:flex-start"><div style="flex:1 1 420px"><h1>Bước 11 · Tài sản đủ chi tiết</h1>
+<p class="muted">Mockup CR-148: các trường mới của tài sản (nhãn <span class="new-b" style="margin:0">MỚI</span>). Dữ liệu minh hoạ chung, không phải dự án thật. Thiếu trường mới chỉ là cảnh báo, vẫn vẽ được.</p></div><span class="chip acc">Mockup</span></header>
+
+<section class="sec"><div class="row between"><h2>Tài sản mẫu</h2>
+<div class="row sw" id="sw" role="group" aria-label="Chọn tài sản mẫu"></div></div>
+<p class="note">Bấm một tài sản để xem thẻ chi tiết, hộp sửa và lưới xem trước của nó.</p></section>
+
+<section class="sec cur"><div class="sec-h"><span class="num">1</span><div class="txt"><h2>Thẻ chi tiết tài sản</h2><p>Chỉ đọc. Trường mới hiện cùng các trường cũ; trường còn thiếu hiện trong danh sách cảnh báo, không chặn vẽ và không chặn bước 12, 15.</p></div>
+<div class="row"><button class="primary" id="edit">Sửa</button></div></div>
+<div id="card"></div></section>
+
+<section class="sec"><div class="sec-h"><span class="num">2</span><div class="txt"><h2>Lưới xem trước · trạng thái × góc</h2><p>Hàng là trạng thái, cột là góc. Chỉ các ô được khai mới vẽ; ô không khai để trống (vẽ đủ mọi ô được khai, không giới hạn).</p></div><span class="chip acc" id="cnt"></span></div>
+<div class="scroll"><div class="grid" id="grid"></div></div>
+<div class="row" style="justify-content:flex-end"><button class="run" id="draw">▶ Vẽ các ô đã khai</button></div><div class="res" id="drawres" role="status"></div></section>
+</div>
+
+<dialog id="dlg" class="lg" aria-labelledby="dt"><div class="dh"><h2 id="dt"></h2><button id="x" aria-label="Đóng">×</button></div>
+<div class="db" id="form"></div>
+<div class="df"><span class="res" id="saveres" role="status" style="margin-right:auto"></span><button id="cancel">Huỷ</button><button id="save" class="primary">Lưu</button></div></dialog>
+
+<script>
+const GROUPS={props:"Đồ vật",info:"Đồ hoạ thông tin",ui:"Giao diện",bg:"Phông nền"};
+const TYPES={props:["device","tool","hand"],info:["chart","flowchart","gauge","data_strip","formula","timeline","map","table"],ui:["screen_ui"],bg:["backdrop"]};
+const VIEWS={front:"Chính diện",three_quarter:"Ba phần tư",side:"Cạnh bên",back:"Phía sau",top:"Từ trên"};
+const ANCH={bottom_center:"Đáy giữa · đứng trên mặt",center:"Giữa · lơ lửng, đồ hoạ",top_center:"Đỉnh giữa · treo",left_center:"Cạnh trái · gắn mép",right_center:"Cạnh phải · gắn mép"};
+const FAC={left:"Quay trái",right:"Quay phải",viewer:"Nhìn thẳng",none:"Không có hướng"};
+const HOR={high:"Cao",middle:"Giữa",low:"Thấp",none:"Không có"};
+const ZONES=[["upper_left","Trên-trái"],["upper_center","Trên-giữa"],["upper_right","Trên-phải"],["center_left","Giữa-trái"],["center","Giữa"],["center_right","Giữa-phải"],["lower_left","Dưới-trái"],["lower_center","Dưới-giữa"],["lower_right","Dưới-phải"]];
+const LAY={far:"Xa",mid:"Giữa",near:"Gần"};
+const A={
+ press:{name:"HydraulicPress",group:"props",type:"device",tier:"hero",drawn:true,views:["front","three_quarter","side"],
+  portrayal:"Cỗ máy nặng, đáng tin, làm việc đều đặn.",appearance:"Khung chữ C bằng thép xám, xi lanh dọc ở đỉnh, bàn ép phẳng ở đáy, bảng điều khiển nhỏ bên phải; bề mặt kim loại nhám, có vệt dầu ở xi lanh.",
+  scaleRef:"HandBlue",ratio:"3.5",anchor:"bottom_center",facing:"viewer",content:[],layers:[],horizon:"none",zones:[],
+  states:[{id:"idle",d:"Xi lanh thu về, máy đứng yên",v:["front"]},{id:"pressing",d:"Xi lanh hạ, ép vật xuống",v:["front","side"]},{id:"done",d:"Xi lanh nhấc lên, vật đã ép dẹt",v:["front","three_quarter","side"]}],
+  parts:"piston (xoay quanh khớp trên), control_panel",inter:"Bàn tay HandBlue bấm nút (press → control_panel)"},
+ chart:{name:"RevenueChart",group:"info",type:"chart",tier:"support",drawn:false,views:["front"],
+  portrayal:"Biểu đồ cột sạch, dễ đọc, nhấn vào cột cuối.",appearance:"",scaleRef:"",ratio:"",anchor:"",facing:"none",
+  content:[{slot:"axis_x",text:"Quý 1 · Quý 2 · Quý 3 · Quý 4"},{slot:"bar_1",text:"120"},{slot:"bar_4",text:"310"}],layers:[],horizon:"none",zones:[],
+  states:[{id:"empty",d:"Chỉ có trục",v:[]},{id:"full",d:"Đủ bốn cột, cột cuối nổi bật",v:[]}],
+  parts:"axis_x, bar_1, bar_4",inter:"(không)"},
+ bd:{name:"CityBackdrop",group:"bg",type:"backdrop",tier:"background",drawn:false,views:["front"],
+  portrayal:"Thành phố lúc chạng vạng, yên và rộng.",appearance:"Đường chân trời thấp, toà nhà thấp màu tím xám, bầu trời gradient cam.",scaleRef:"",ratio:"",anchor:"center",facing:"none",content:[],
+  layers:[{layer:"far",d:"Bầu trời chạng vạng và dãy núi mờ"},{layer:"mid",d:"Các toà nhà thấp"},{layer:"near",d:"Mặt đường và vỉa hè"}],horizon:"low",zones:["upper_center","center","center_left","center_right"],
+  states:[{id:"dusk",d:"Chạng vạng",v:[]}],parts:"far, mid, near",inter:"(không)"}
+};
+const NAMES=["HandBlue","HydraulicPress","RevenueChart","CityBackdrop"];
+let cur="press",draft=null;
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const B='<span class="new-b">MỚI</span>';
+const opts=(o,v,blank)=>(blank?`<option value="">${blank}</option>`:"")+Object.entries(o).map(([k,l])=>`<option value="${k}"${k===v?" selected":""}>${k} · ${l}</option>`).join("");
+const isContent=a=>a.group==="info"||a.group==="ui";
+function missing(a){const m=[];if(!a.appearance.trim())m.push("appearance");if(!a.anchor)m.push("anchor");if(!a.facing)m.push("facing");
+ if(isContent(a)&&!a.content.length)m.push("content");if(a.type==="backdrop"&&!a.layers.length)m.push("backdrop_layout");return m}
+function renderSw(){$("sw").innerHTML=[["press","Máy ép (đồ vật)"],["chart","Biểu đồ (đồ hoạ thông tin)"],["bd","Phông nền thành phố"]].map(([k,l])=>`<button aria-pressed="${k===cur}" data-k="${k}">${l}</button>`).join("");
+ $("sw").querySelectorAll("button").forEach(b=>b.onclick=()=>{cur=b.dataset.k;renderAll()})}
+function renderCard(){const a=A[cur],m=missing(a);
+ const ct=a.content.length?a.content.map(c=>`<span class="mono">${esc(c.slot)}</span>: ${esc(c.text)}`).join("<br>"):"";
+ const bl=a.layers.length?a.layers.map(l=>`<b>${l.layer}</b> ${esc(l.d)}`).join("<br>")+`<br>Chân trời: ${HOR[a.horizon]} · Vùng trống: ${a.zones.map(z=>`<span class="mono">${z}</span>`).join(" ")||"(không)"}`:"";
+ const miss=()=>`<span class="muted">chưa có</span>`;
+ $("card").innerHTML=`<div class="row between"><h3>${a.name}</h3><div class="row"><span class="chip">${GROUPS[a.group]} · ${a.type}</span><span class="chip">${a.tier}</span><span class="chip ${a.drawn?"ok":""}">${a.drawn?"Đã vẽ":"Chưa vẽ"}</span></div></div>
+ <dl class="dl"><dt>Cảm giác</dt><dd>${esc(a.portrayal)}</dd>
+ <dt>Hình dáng${B}</dt><dd>${a.appearance?esc(a.appearance):miss()}</dd>
+ <dt>Cỡ tương đối${B}</dt><dd>${a.scaleRef?`cao bằng <b>${esc(a.ratio)}</b> lần ${a.scaleRef}`:'<span class="muted">không so với tài sản nào</span>'}</dd>
+ <dt>Điểm đặt · hướng mặt${B}</dt><dd>${a.anchor?`${a.anchor} (${ANCH[a.anchor].split(" · ")[1]})`:miss()} · ${a.facing?FAC[a.facing]:miss()}</dd>
+ ${isContent(a)?`<dt>Nội dung trên hình${B}</dt><dd>${ct||miss()}</dd>`:""}
+ ${a.type==="backdrop"?`<dt>Bố cục phông${B}</dt><dd>${bl||miss()}</dd>`:""}
+ <dt>Góc nhìn</dt><dd>${a.views.map(v=>VIEWS[v]).join(", ")}</dd>
+ <dt>Bộ phận cử động</dt><dd>${esc(a.parts)}</dd><dt>Thao tác</dt><dd>${esc(a.inter)}</dd>
+ <dt>Trạng thái${B}</dt><dd>${a.states.map(s=>`<b>${esc(s.id)}</b> · ${esc(s.d)} · góc: ${s.v.length?s.v.join(", "):"chỉ góc chính"}`).join("<br>")}</dd></dl>
+ ${m.length?`<div class="find" role="status"><b>Thiếu:</b> ${m.join(", ")}. Vẫn vẽ được và vẫn qua bước 12, 15; chạy lại AI chi tiết để điền.</div>`:'<div class="chip ok" style="align-self:flex-start">Đủ trường mới</div>'}`}
+function cells(a){const v=a.views;return a.states.map(s=>({s:s.id,cols:v.map(x=>(s.v.length?s.v:[v[0]]).includes(x))}))}
+function renderGrid(){const a=A[cur],v=a.views,rows=cells(a);let n=0;
+ let h=`<div class="gh"></div>`+v.map(x=>`<div class="gh">${VIEWS[x]}</div>`).join("");
+ rows.forEach(r=>{h+=`<div class="gh" style="justify-content:flex-start">${esc(r.s)}</div>`+r.cols.map((on,i)=>{if(on)n++;return on?`<div class="gc">${esc(r.s)} · ${v[i]}</div>`:`<div class="gc off">không khai</div>`}).join("")});
+ const g=$("grid");g.style.gridTemplateColumns=`110px repeat(${v.length},minmax(120px,1fr))`;g.innerHTML=h;
+ $("cnt").textContent=`${n} ô sẽ vẽ / ${v.length*a.states.length} ô có thể`}
+function renderAll(){renderSw();renderCard();renderGrid();$("drawres").textContent=""}
+function form(){const a=draft,types=TYPES[a.group]||[];
+ const statesH=a.states.map((s,i)=>`<div class="srow"><input aria-label="Mã trạng thái" value="${esc(s.id)}" data-s="${i}" data-f="id"><input aria-label="Mô tả trạng thái" value="${esc(s.d)}" data-s="${i}" data-f="d"><button data-rs="${i}">Xoá</button>
+  <div class="full"><div class="muted" style="font-size:12px;margin-bottom:2px">Góc cần vẽ ${B} (để trống = chỉ góc chính)</div><div class="vsel">${a.views.map(v=>`<label><input type="checkbox" data-sv="${i}" value="${v}"${s.v.includes(v)?" checked":""}>${VIEWS[v]}</label>`).join("")}</div></div></div>`).join("");
+ const contentH=isContent(a)?`<fieldset><legend>Nội dung trên hình ${B}</legend><div class="rows">${a.content.map((c,i)=>`<div class="r"><input aria-label="Slot" placeholder="slot (bar_1)" value="${esc(c.slot)}" data-c="${i}" data-f="slot"><input aria-label="Chữ" placeholder="nhãn, số hay công thức" value="${esc(c.text)}" data-c="${i}" data-f="text"><button data-rc="${i}">Xoá</button></div>`).join("")}</div><div><button id="addc">+ Thêm dòng</button></div>
+  <p class="note">Chỉ chữ là một phần của chính hình (số trên trục, ô trong bảng, nhãn cột). Chú thích và tiêu đề vẫn là chữ trên màn hình (on_screen_text) của shot. Mỗi slot cũng là một bộ phận trong «Bộ phận cử động».</p></fieldset>`:"";
+ const bdH=a.type==="backdrop"?`<fieldset><legend>Bố cục phông ${B}</legend><div class="muted" style="font-size:12px">Các lớp từ xa đến gần (mỗi lớp là một bộ phận để làm parallax)</div><div class="rows">${["far","mid","near"].map(k=>{const l=a.layers.find(x=>x.layer===k);return `<div class="lrow"><b>${k} · ${LAY[k]}</b><input aria-label="Mô tả lớp ${k}" placeholder="Mô tả lớp (để trống = không có lớp này)" value="${esc(l?l.d:"")}" data-l="${k}"></div>`}).join("")}</div>
+  <div class="form"><label>Đường chân trời<select id="hor">${opts(HOR,a.horizon)}</select></label><div><div style="font:600 13px var(--fb);margin-bottom:4px">Vùng để trống cho tài sản khác đứng vào</div><div class="zone" role="group" aria-label="Vùng trống 3×3">${ZONES.map(([z,l])=>`<button type="button" aria-pressed="${a.zones.includes(z)}" data-z="${z}" title="${z}">${l}</button>`).join("")}</div><p class="note" style="border:0;padding:4px 0 0">Vị trí subject của shot nên rơi vào vùng trống; nếu không chỉ cảnh báo.</p></div></div></fieldset>`:"";
+ const refs=NAMES.filter(n=>n!==a.name);
+ $("form").innerHTML=`<div class="form"><label>Tên<input id="f-name" value="${esc(a.name)}"></label>
+ <label>Nhóm<select id="f-group">${opts(GROUPS,a.group)}</select></label><label>Loại<select id="f-type">${types.map(t=>`<option${t===a.type?" selected":""}>${t}</option>`).join("")}</select></label></div>
+ <fieldset><legend>Hình dáng ${B}</legend><label>Cảm giác, vai trò (portrayal)<textarea id="f-por" rows="2">${esc(a.portrayal)}</textarea></label>
+ <label>Hình dáng để vẽ (appearance)<textarea id="f-app" rows="4" placeholder="Hình khối và tỉ lệ, bộ phận chính và vị trí, chất liệu và bề mặt, chi tiết nhận dạng">${esc(a.appearance)}</textarea></label></fieldset>
+ <fieldset><legend>Cỡ &amp; đặt ${B}</legend><div class="ref"><label>So với tài sản<select id="f-ref"><option value="">Không so với tài sản nào</option>${refs.map(n=>`<option${n===a.scaleRef?" selected":""}>${n}</option>`).join("")}</select></label>
+ <label>Tỉ lệ cao (số)<input id="f-ratio" inputmode="decimal" value="${esc(a.ratio)}" placeholder="0.15" ${a.scaleRef?"":"disabled"}></label></div>
+ <div class="form"><label>Điểm đặt (anchor)<select id="f-anchor">${opts(ANCH,a.anchor,"Chưa chọn")}</select></label><label>Hướng mặt ở góc chính (facing)<select id="f-facing">${opts(FAC,a.facing,"Chưa chọn")}</select></label></div></fieldset>
+ ${contentH}${bdH}
+ <fieldset><legend>Góc nhìn &amp; trạng thái</legend><div class="vsel">${Object.entries(VIEWS).map(([k,l])=>`<label><input type="checkbox" data-v="${k}"${a.views.includes(k)?" checked":""}>${l}</label>`).join("")}</div>
+ <div class="rows">${statesH}</div><div><button id="adds">+ Thêm trạng thái</button></div></fieldset>
+ ${a.drawn?`<div class="impact" id="imp"><b>Ảnh hưởng khi lưu:</b> tài sản <b>${esc(a.name)}</b> đã vẽ; đổi hình dáng, cỡ, điểm đặt, góc hay trạng thái sẽ đưa nó về «Chưa vẽ» và các shot dùng nó phải dựng lại. Tài sản khác giữ nguyên.</div>`:""}`;
+ const sv=$("save");sv.className=a.drawn?"impact":"primary";sv.textContent=a.drawn?"Lưu và vẽ lại":"Lưu";sv.disabled=false;$("saveres").textContent="";
+ bind()}
+function sync(){const a=draft,g=id=>$(id);a.name=g("f-name").value;a.portrayal=g("f-por").value;a.appearance=g("f-app").value;a.scaleRef=g("f-ref").value;a.ratio=g("f-ratio").value;a.anchor=g("f-anchor").value;a.facing=g("f-facing").value;
+ document.querySelectorAll("[data-s]").forEach(e=>a.states[e.dataset.s][e.dataset.f]=e.value);
+ document.querySelectorAll("[data-c]").forEach(e=>a.content[e.dataset.c][e.dataset.f]=e.value);
+ if(a.type==="backdrop"){a.layers=["far","mid","near"].map(k=>({layer:k,d:document.querySelector(`[data-l=${k}]`).value})).filter(l=>l.d.trim());a.horizon=g("hor").value}}
+function bind(){const a=draft;
+ $("f-group").onchange=e=>{sync();a.group=e.target.value;a.type=TYPES[a.group][0];form()};
+ $("f-type").onchange=e=>{sync();a.type=e.target.value;form()};
+ $("f-ref").onchange=()=>{sync();form()};
+ document.querySelectorAll("[data-rs]").forEach(b=>b.onclick=()=>{sync();a.states.splice(b.dataset.rs,1);form()});
+ document.querySelectorAll("[data-rc]").forEach(b=>b.onclick=()=>{sync();a.content.splice(b.dataset.rc,1);form()});
+ document.querySelectorAll("[data-sv]").forEach(c=>c.onchange=()=>{const s=a.states[c.dataset.sv];s.v=c.checked?[...s.v,c.value]:s.v.filter(x=>x!==c.value)});
+ document.querySelectorAll("[data-v]").forEach(c=>c.onchange=()=>{sync();const k=c.dataset.v;a.views=c.checked?[...a.views,k]:a.views.filter(x=>x!==k);a.states.forEach(s=>s.v=s.v.filter(x=>a.views.includes(x)));form()});
+ document.querySelectorAll("[data-z]").forEach(b=>b.onclick=()=>{const z=b.dataset.z;a.zones=a.zones.includes(z)?a.zones.filter(x=>x!==z):[...a.zones,z];b.setAttribute("aria-pressed",a.zones.includes(z))});
+ const ac=$("addc");if(ac)ac.onclick=()=>{sync();a.content.push({slot:"",text:""});form()};
+ $("adds").onclick=()=>{sync();a.states.push({id:"",d:"",v:[]});form()}}
+function openDlg(){draft=JSON.parse(JSON.stringify(A[cur]));$("dt").textContent="Sửa tài sản "+draft.name;form();$("dlg").showModal()}
+$("edit").onclick=openDlg;$("x").onclick=$("cancel").onclick=()=>$("dlg").close();
+$("save").onclick=()=>{sync();const b=$("save");b.disabled=true;b.innerHTML='<span class="spin"></span>Đang lưu…';
+ setTimeout(()=>{const was=draft.drawn;draft.drawn=false;A[cur]=draft;b.textContent="Đã lưu";$("saveres").textContent=was?"Đã lưu; tài sản về «Chưa vẽ».":"Đã lưu.";renderAll();setTimeout(()=>$("dlg").close(),700)},800)};
+$("draw").onclick=()=>{const b=$("draw"),n=$("cnt").textContent.split(" ô")[0];b.disabled=true;b.innerHTML='<span class="spin"></span>Đang vẽ…';
+ setTimeout(()=>{b.disabled=false;b.textContent="▶ Vẽ các ô đã khai";A[cur].drawn=true;renderCard();$("drawres").textContent="Đã vẽ "+n+" ô. Tài sản thiếu trường mới vẫn vẽ được."},900)};
+renderAll();
+</script></body></html>

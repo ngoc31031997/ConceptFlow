@@ -11,8 +11,9 @@ cấp từ bộ đếm theo dự án và không bao giờ dùng lại.
 
 from __future__ import annotations
 
+import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
@@ -64,6 +65,25 @@ VERBS = (
 ANGLES = ("front", "three_quarter", "side", "back", "top")
 DEFAULT_VIEWS = ("front",)
 
+#: Điểm đặt của tài sản trong khung: đứng trên một mặt, lơ lửng, treo, gắn vào mép trái hay mép phải.
+ANCHORS = ("bottom_center", "center", "top_center", "left_center", "right_center")
+#: Hướng mặt của tài sản ở góc đầu tiên của `views`.
+FACINGS = ("left", "right", "viewer", "none")
+#: Điểm đặt và hướng mặt của phông nền khi chưa có.
+BACKDROP_ANCHOR = "center"
+BACKDROP_FACING = "none"
+#: Nhóm loại tài sản mang chữ cố định trên hình (`content`).
+CONTENT_GROUPS = ("infographic", "interface")
+#: Lớp sâu mà bộ vẽ nền tách được qua prop `layer`, từ xa tới gần.
+BACKDROP_LAYERS = ("sky", "far", "mid", "near")
+#: Độ cao đường chân trời của phông nền.
+HORIZONS = ("high", "middle", "low", "none")
+#: Các ô của lưới 3×3 trên khung mà phông nền để trống cho tài sản khác.
+FREE_ZONES = (
+    "upper_left", "upper_center", "upper_right", "center_left", "center", "center_right",
+    "lower_left", "lower_center", "lower_right",
+)
+
 #: Nhãn tiếng Việt của từng giá trị, dùng trong mô tả gửi bộ vẽ và khối yêu cầu dựng.
 KIND_LABELS = {
     KIND_CHARACTER: "nhân vật", KIND_PROP: "đạo cụ", KIND_GRAPHIC: "đồ hoạ", KIND_BACKDROP: "phông nền",
@@ -92,6 +112,36 @@ VERB_LABELS = {
 ANGLE_LABELS = {
     "front": "chính diện", "three_quarter": "nghiêng ba phần tư", "side": "ngang", "back": "phía sau",
     "top": "từ trên xuống",
+}
+#: Nhãn của điểm đặt, hướng mặt, lớp phông, chân trời và vùng trống trong mô tả gửi bộ vẽ: nhãn ngắn rồi,
+#: sau dấu `—`, cách vẽ ra sao. Đây là chữ của prompt, không phải nhãn của màn hình.
+ANCHOR_LABELS = {
+    "bottom_center": (
+        "đáy giữa — hình đứng hay nằm trên một mặt; phần chạm mặt nằm sát mép dưới của hình, ở giữa theo "
+        "chiều ngang"),
+    "center": "giữa — hình lơ lửng, hoặc là hình đồ hoạ; điểm đặt là tâm của hình",
+    "top_center": (
+        "đỉnh giữa — hình treo từ trên xuống; chỗ treo nằm sát mép trên của hình, ở giữa theo chiều ngang"),
+    "left_center": (
+        "cạnh trái — hình gắn vào một mép hay vách ở bên trái; chỗ gắn nằm sát mép trái của hình, ở giữa "
+        "theo chiều dọc"),
+    "right_center": (
+        "cạnh phải — hình gắn vào một mép hay vách ở bên phải; chỗ gắn nằm sát mép phải của hình, ở giữa "
+        "theo chiều dọc"),
+}
+FACING_LABELS = {
+    "left": "quay sang trái màn hình", "right": "quay sang phải màn hình",
+    "viewer": "nhìn thẳng ra người xem", "none": "không có hướng",
+}
+LAYER_LABELS = {"sky": "trời", "far": "xa", "mid": "giữa", "near": "gần"}
+HORIZON_LABELS = {
+    "high": "cao, ở phần trên khung", "middle": "giữa, ngang giữa khung", "low": "thấp, ở phần dưới khung",
+    "none": "không có",
+}
+FREE_ZONE_LABELS = {
+    "upper_left": "trên-trái", "upper_center": "trên-giữa", "upper_right": "trên-phải",
+    "center_left": "giữa-trái", "center": "giữa", "center_right": "giữa-phải",
+    "lower_left": "dưới-trái", "lower_center": "dưới-giữa", "lower_right": "dưới-phải",
 }
 #: Thư mục thư viện nhận hình của dự án khi Creator không chọn thư mục khác.
 PROJECT_FOLDER_ID = "tu-du-an"
@@ -159,15 +209,66 @@ class AssetArticulation:
         return {"part": self.part, "pivot": self.pivot}
 
 
+class AssetInUseError(AssetStateError):
+    """Xoá tài sản mà tài sản khác đang dùng làm mốc cỡ (`scale.ref`)."""
+
+    code = "asset_in_use"
+
+    def __init__(self, asset_id: str, users: Sequence[ProjectAsset]) -> None:
+        names = ", ".join(f"{a.name} ({a.asset_id})" for a in users)
+        super().__init__(
+            f"tài sản {asset_id} đang là mốc cỡ (scale.ref) của {names} — sửa cỡ của các tài sản đó "
+            "trước khi xoá")
+
+
 @dataclass(frozen=True)
 class AssetState:
-    """Một trạng thái của tài sản: `state_id` ascii snake_case, `description` nói trạng thái trông thế nào."""
+    """Một trạng thái của tài sản: `state_id` ascii snake_case, `description` nói trạng thái trông thế nào,
+    `views` là các góc nhìn mà trạng thái này được vẽ (một hàng của ma trận góc × trạng thái)."""
 
     state_id: str
     description: str = ""
+    views: tuple[str, ...] = ()
 
     def to_json(self) -> dict:
-        return {"state_id": self.state_id, "description": self.description}
+        return {"state_id": self.state_id, "description": self.description, "views": list(self.views)}
+
+
+@dataclass(frozen=True)
+class AssetContent:
+    """Một ô chữ, số hay công thức nằm cố định trên hình: `slot` là tên phần tách riêng, `text` là chữ."""
+
+    slot: str
+    text: str = ""
+
+    def to_json(self) -> dict:
+        return {"slot": self.slot, "text": self.text}
+
+
+@dataclass(frozen=True)
+class BackdropLayer:
+    """Một lớp sâu của phông nền và những gì nằm trong lớp đó."""
+
+    layer: str
+    description: str = ""
+
+    def to_json(self) -> dict:
+        return {"layer": self.layer, "description": self.description}
+
+
+@dataclass(frozen=True)
+class BackdropLayout:
+    """Bố cục của phông nền: các lớp từ xa tới gần, độ cao chân trời, các ô để trống cho tài sản khác."""
+
+    layers: tuple[BackdropLayer, ...] = ()
+    horizon: str = ""
+    free_zones: tuple[str, ...] = ()
+
+    def to_json(self) -> dict:
+        return {
+            "layers": [layer.to_json() for layer in self.layers], "horizon": self.horizon,
+            "free_zones": list(self.free_zones),
+        }
 
 
 def draw_kind(kind: str) -> IllustrationKind:
@@ -203,7 +304,7 @@ class ProjectAsset:
     parent_asset_id: str = ""
     #: Các mục của quy tắc thể hiện mà tài sản theo.
     visual_rule_refs: tuple[str, ...] = ()
-    #: Các trạng thái cần vẽ; trống = tài sản vẽ một dạng duy nhất như trước.
+    #: Các trạng thái cần vẽ; trống = tài sản vẽ một dạng duy nhất.
     states: tuple[AssetState, ...] = ()
     tier: str = TIER_SUPPORT
     #: Cỡ cảnh gần nhất; trống thì lấy mặc định theo hạng khi dựng đối tượng.
@@ -211,6 +312,18 @@ class ProjectAsset:
     interactions: tuple[AssetInteraction, ...] = ()
     views: tuple[str, ...] = DEFAULT_VIEWS
     portrayal: str = ""
+    #: Tài sản trông ra sao để vẽ, tả ở trạng thái đầu và góc đầu tiên; trống = chưa có.
+    appearance: str = ""
+    #: Cỡ tương đối: chiều cao bằng `scale_ratio` lần chiều cao của tài sản `scale_ref`; `""`/0 = không so.
+    scale_ref: str = ""
+    scale_ratio: float = 0.0
+    #: Điểm đặt (ANCHORS) và hướng mặt ở góc đầu tiên (FACINGS); trống = chưa có.
+    anchor: str = ""
+    facing: str = ""
+    #: Chữ cố định trên hình; chỉ tài sản nhóm CONTENT_GROUPS.
+    content: tuple[AssetContent, ...] = ()
+    #: Bố cục phông; chỉ phông nền, None = chưa có.
+    backdrop_layout: BackdropLayout | None = None
     must_not_imply: tuple[str, ...] = ()
     palette_tokens: tuple[str, ...] = ()
     expressions: tuple[str, ...] = ()
@@ -230,9 +343,13 @@ class ProjectAsset:
     updated_at: str = ""
 
     def __post_init__(self) -> None:
-        """Cỡ cảnh gần nhất trống (người gọi không gửi) lấy mặc định theo hạng."""
+        """Cỡ cảnh gần nhất trống (người gọi không gửi) lấy mặc định theo hạng; phông nền chưa có điểm đặt
+        hay hướng mặt nhận `center` và `none`."""
         closest_view = self.closest_view.strip() or default_closest_view(self.tier)
         object.__setattr__(self, "closest_view", closest_view)
+        if self.kind == KIND_BACKDROP:
+            object.__setattr__(self, "anchor", self.anchor.strip() or BACKDROP_ANCHOR)
+            object.__setattr__(self, "facing", self.facing.strip() or BACKDROP_FACING)
 
     @property
     def has_detail(self) -> bool:
@@ -262,6 +379,9 @@ class ProjectAsset:
             "interactions": [i.to_json() for i in self.interactions], "views": list(self.views),
             "articulation": [a.to_json() for a in self.articulation],
             "detail_level": self.detail_level.value, "portrayal": self.portrayal,
+            "appearance": self.appearance, "scale": {"ref": self.scale_ref, "ratio": self.scale_ratio},
+            "anchor": self.anchor, "facing": self.facing, "content": [c.to_json() for c in self.content],
+            "backdrop_layout": None if self.backdrop_layout is None else self.backdrop_layout.to_json(),
             "must_not_imply": list(self.must_not_imply), "palette_tokens": list(self.palette_tokens),
             "expressions": list(self.expressions), "base_illustration_id": self.base_illustration_id,
             "units": list(self.units), "has_detail": self.has_detail, "code": self.code,
@@ -278,6 +398,7 @@ class ProjectAsset:
 DRAWING_FIELDS = (
     "name", "kind", "tier", "closest_view", "interactions", "views", "portrayal", "must_not_imply",
     "palette_tokens", "expressions", "articulation", "base_illustration_id", "units", "states",
+    "appearance", "scale_ref", "scale_ratio", "anchor", "facing", "content", "backdrop_layout",
 )
 
 
@@ -353,8 +474,12 @@ def _normalize_articulation(items: tuple[AssetArticulation, ...]) -> tuple[Asset
     return tuple(out)
 
 
-def _normalize_states(states: tuple[AssetState, ...]) -> tuple[AssetState, ...]:
-    """Cắt khoảng trắng; mỗi trạng thái cần `state_id` ascii snake_case không trùng, `description` có chữ."""
+def _normalize_states(states: tuple[AssetState, ...], views: tuple[str, ...]) -> tuple[AssetState, ...]:
+    """Cắt khoảng trắng; mỗi trạng thái cần `state_id` ascii snake_case không trùng, `description` có chữ.
+
+    `views` (góc của tài sản, đã kiểm) quyết định góc của từng trạng thái: trạng thái đầu luôn có ở mọi góc
+    (giá trị gửi lên bị bỏ qua); trạng thái khác có `views` rỗng chỉ có ở góc đầu tiên, còn lại phải là các
+    góc của tài sản, không trùng, giữ thứ tự gửi lên."""
     out: list[AssetState] = []
     for item in states:
         state_id, description = item.state_id.strip(), item.description.strip()
@@ -365,8 +490,132 @@ def _normalize_states(states: tuple[AssetState, ...]) -> tuple[AssetState, ...]:
             raise IllustrationError(f'state_id "{state_id}" bị lặp: mỗi trạng thái chỉ khai một lần')
         if not description:
             raise IllustrationError(f'trạng thái "{state_id}" thiếu description')
-        out.append(AssetState(state_id=state_id, description=description))
+        state_views = views if not out else _state_views(state_id, item.views, views)
+        out.append(AssetState(state_id=state_id, description=description, views=state_views))
     return tuple(out)
+
+
+def _state_views(state_id: str, sent: tuple[str, ...], views: tuple[str, ...]) -> tuple[str, ...]:
+    """Góc của một trạng thái không phải trạng thái đầu: rỗng → góc đầu của tài sản; mỗi góc phải thuộc
+    `views` của tài sản và không lặp."""
+    out = tuple(v.strip() for v in sent)
+    if not out:
+        return (views[0],)
+    for view in out:
+        if view not in ANGLES:
+            raise IllustrationError(
+                f'trạng thái "{state_id}" có góc "{view}" không hợp lệ: '
+                f'phải là một trong {", ".join(ANGLES)}')
+        if view not in views:
+            raise IllustrationError(
+                f'trạng thái "{state_id}" có góc "{view}" không nằm trong views của tài sản '
+                f'({", ".join(views)})')
+    if len(set(out)) != len(out):
+        raise IllustrationError(f'trạng thái "{state_id}" có góc bị lặp: mỗi góc chỉ ghi một lần')
+    return out
+
+
+def explicit_state_views(
+    states: tuple[AssetState, ...], views: tuple[str, ...], *, legacy: bool,
+) -> tuple[AssetState, ...]:
+    """Góc tường minh, không rỗng, của từng trạng thái đã lưu; không kiểm, không ném lỗi.
+
+    `legacy` là hàng lưu khi trạng thái chưa có góc riêng (không trạng thái nào có khoá `views`): mọi trạng
+    thái có ở mọi góc. Hàng khác: trạng thái đầu ở mọi góc, trạng thái có góc trống ở góc đầu, còn lại giữ
+    nguyên."""
+    out: list[AssetState] = []
+    for index, state in enumerate(states):
+        if legacy or index == 0:
+            state_views = views
+        else:
+            state_views = state.views or views[:1]
+        out.append(replace(state, views=tuple(state_views)))
+    return tuple(out)
+
+
+def _normalize_scale(ref: str, ratio: float) -> tuple[str, float]:
+    """`ref` trống đi với `ratio` đúng 0; `ref` có dạng mã tài sản đi với `ratio` hữu hạn > 0. Việc `ref` là
+    tài sản khác có thật trong dự án do tầng application kiểm."""
+    ref = ref.strip()
+    if not ref:
+        if ratio != 0:
+            raise IllustrationError("scale.ratio phải là 0 khi scale.ref trống (không so với tài sản nào)")
+        return "", 0.0
+    if not ASSET_ID_RE.match(ref):
+        raise IllustrationError(f'scale.ref "{ref}" không phải mã tài sản')
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise IllustrationError(f"scale.ratio phải là số dương hữu hạn khi có scale.ref, nhận {ratio}")
+    return ref, float(ratio)
+
+
+def _normalize_choice(field_name: str, value: str, allowed: tuple[str, ...]) -> str:
+    """Cắt khoảng trắng; trống là chưa có, còn lại phải thuộc `allowed`."""
+    value = value.strip()
+    if value and value not in allowed:
+        raise IllustrationError(
+            f'{field_name} "{value}" không hợp lệ: phải là một trong {", ".join(allowed)} hoặc để trống')
+    return value
+
+
+def _normalize_content(items: tuple[AssetContent, ...], group: str) -> tuple[AssetContent, ...]:
+    """Chỉ tài sản nhóm `infographic`/`interface` có chữ cố định; `slot` ascii snake_case không trùng,
+    `text` không trống."""
+    if not items:
+        return ()
+    if group not in CONTENT_GROUPS:
+        owner = f'nhóm "{group}"' if group else "chưa có loại"
+        raise IllustrationError(
+            f"content chỉ dùng cho tài sản nhóm {' hoặc '.join(CONTENT_GROUPS)}; tài sản này ({owner}) "
+            "phải để content rỗng")
+    out: list[AssetContent] = []
+    for item in items:
+        slot, text = item.slot.strip(), item.text.strip()
+        if not STATE_ID_RE.match(slot):
+            raise IllustrationError(
+                f'slot "{slot}" của content không hợp lệ: '
+                "phải là snake_case ascii (chữ thường, số, gạch dưới)")
+        if any(c.slot == slot for c in out):
+            raise IllustrationError(f'slot "{slot}" của content bị lặp: mỗi ô chỉ khai một lần')
+        if not text:
+            raise IllustrationError(f'ô "{slot}" của content thiếu text')
+        out.append(AssetContent(slot=slot, text=text))
+    return tuple(out)
+
+
+def _normalize_backdrop_layout(layout: BackdropLayout | None, kind: str) -> BackdropLayout | None:
+    """Bố cục chỉ có ở phông nền: ít nhất một lớp trong BACKDROP_LAYERS không trùng, mỗi lớp có mô tả;
+    `horizon` trong HORIZONS; `free_zones` là các ô không trùng của FREE_ZONES."""
+    if layout is None:
+        return None
+    if kind != KIND_BACKDROP:
+        raise IllustrationError(
+            "backdrop_layout chỉ dùng cho phông nền (kind backdrop); tài sản khác gửi null")
+    if not layout.layers:
+        raise IllustrationError(
+            "backdrop_layout cần ít nhất một lớp trong layers; không có bố cục thì gửi null")
+    layers: list[BackdropLayer] = []
+    for item in layout.layers:
+        name, description = item.layer.strip(), item.description.strip()
+        if name not in BACKDROP_LAYERS:
+            raise IllustrationError(
+                f'lớp phông "{name}" không hợp lệ: phải là một trong {", ".join(BACKDROP_LAYERS)}')
+        if any(layer.layer == name for layer in layers):
+            raise IllustrationError(f'lớp phông "{name}" bị lặp: mỗi lớp chỉ khai một lần')
+        if not description:
+            raise IllustrationError(f'lớp phông "{name}" thiếu description')
+        layers.append(BackdropLayer(layer=name, description=description))
+    horizon = layout.horizon.strip()
+    if horizon not in HORIZONS:
+        raise IllustrationError(
+            f'horizon "{horizon}" của backdrop_layout không hợp lệ: phải là một trong {", ".join(HORIZONS)}')
+    zones = tuple(z.strip() for z in layout.free_zones)
+    for zone in zones:
+        if zone not in FREE_ZONES:
+            raise IllustrationError(
+                f'vùng trống "{zone}" không hợp lệ: phải là một trong {", ".join(FREE_ZONES)}')
+    if len(set(zones)) != len(zones):
+        raise IllustrationError("free_zones có vùng bị lặp: mỗi vùng chỉ ghi một lần")
+    return BackdropLayout(layers=tuple(layers), horizon=horizon, free_zones=zones)
 
 
 def _resolve_type(asset: ProjectAsset) -> ProjectAsset:
@@ -407,11 +656,20 @@ def normalize_asset(asset: ProjectAsset) -> ProjectAsset:
     parent_id = asset.parent_asset_id.strip()
     if parent_id and not ASSET_ID_RE.match(parent_id):
         raise IllustrationError(f'parent_asset_id "{parent_id}" không phải mã tài sản')
+    views = _normalize_views(asset.views)
+    scale_ref, scale_ratio = _normalize_scale(asset.scale_ref, asset.scale_ratio)
+    if scale_ref and scale_ref == asset.asset_id:
+        raise IllustrationError("scale.ref không được là chính tài sản này")
     return asset.with_(
         name=name, concept_id=asset.concept_id.strip(), parent_asset_id=parent_id,
-        visual_rule_refs=_clean_list(asset.visual_rule_refs), states=_normalize_states(asset.states),
-        interactions=_normalize_interactions(asset.interactions), views=_normalize_views(asset.views),
+        visual_rule_refs=_clean_list(asset.visual_rule_refs), states=_normalize_states(asset.states, views),
+        interactions=_normalize_interactions(asset.interactions), views=views,
         articulation=_normalize_articulation(asset.articulation), portrayal=asset.portrayal.strip(),
+        appearance=asset.appearance.strip(), scale_ref=scale_ref, scale_ratio=scale_ratio,
+        anchor=_normalize_choice("anchor", asset.anchor, ANCHORS),
+        facing=_normalize_choice("facing", asset.facing, FACINGS),
+        content=_normalize_content(asset.content, asset.group),
+        backdrop_layout=_normalize_backdrop_layout(asset.backdrop_layout, asset.kind),
         must_not_imply=_clean_list(asset.must_not_imply), palette_tokens=_clean_list(asset.palette_tokens),
         expressions=_clean_list(asset.expressions), units=_clean_list(asset.units),
         base_illustration_id=asset.base_illustration_id.strip(),
@@ -427,7 +685,10 @@ def apply_edit(existing: ProjectAsset, edited: ProjectAsset) -> ProjectAsset:
         type=edited.type, parent_asset_id=edited.parent_asset_id,
         visual_rule_refs=edited.visual_rule_refs, states=edited.states, tier=edited.tier,
         closest_view=edited.closest_view, interactions=edited.interactions, views=edited.views,
-        articulation=edited.articulation, portrayal=edited.portrayal, must_not_imply=edited.must_not_imply,
+        articulation=edited.articulation, portrayal=edited.portrayal, appearance=edited.appearance,
+        scale_ref=edited.scale_ref, scale_ratio=edited.scale_ratio, anchor=edited.anchor,
+        facing=edited.facing,
+        content=edited.content, backdrop_layout=edited.backdrop_layout, must_not_imply=edited.must_not_imply,
         palette_tokens=edited.palette_tokens, expressions=edited.expressions,
         base_illustration_id=edited.base_illustration_id, units=edited.units, to_library=edited.to_library,
         library_folder_id=edited.library_folder_id)
@@ -454,11 +715,16 @@ def ensure_can_approve(asset: ProjectAsset) -> None:
 def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) -> str:
     """Mô tả cho bộ vẽ AI: tài sản là gì và làm gì (cách dựng nằm ở khối yêu cầu dựng của prompt hệ thống).
 
-    Ghép cách thể hiện, điều không được gợi ra, màu, biểu cảm/tư thế, loại, hạng, cỡ cảnh gần nhất, mức chi
-    tiết, thao tác, bộ phận cử động và góc cần có. `asset_names` là tên của các tài sản trong dự án theo mã:
-    thao tác in tên tài sản đích vì AI vẽ không biết mã; mã không có trong bảng là lỗi.
+    Ghép cách thể hiện, hình dáng, điều không được gợi ra, màu, biểu cảm/tư thế, loại, hạng, cỡ cảnh gần
+    nhất, mức chi tiết, cỡ tương đối, điểm đặt, hướng mặt, thao tác, bộ phận cử động, chữ cố định, bố cục
+    phông và góc cần có; dòng nào không có dữ liệu thì bỏ. `asset_names` là tên của các tài sản trong dự
+    án theo mã: thao tác và cỡ tương đối in tên tài sản vì AI vẽ không biết mã. Đích của thao tác không có
+    trong bảng là lỗi; mốc cỡ không có trong bảng chỉ ghi là không so, vì thiếu cỡ không chặn vẽ.
+    Ma trận góc × trạng thái không nằm ở đây mà ở khối yêu cầu dựng.
     """
     lines = [asset.portrayal]
+    if asset.appearance:
+        lines.append(f"Hình dáng: {asset.appearance}")
     if asset.must_not_imply:
         lines.append("Không được gợi ra: " + "; ".join(asset.must_not_imply) + ".")
     if asset.palette_tokens:
@@ -473,14 +739,57 @@ def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) ->
     lines.append(f"Cỡ cảnh gần nhất: {view_label} ({asset.closest_view}): {view_definition}.")
     detail = asset.detail_level
     lines.append(f"Mức chi tiết khi vẽ: {DETAIL_LABELS[detail]} ({detail.value}).")
+    if asset.scale_ref:
+        lines.append(_scale_text(asset, asset_names))
+    if asset.anchor:
+        lines.append(f"Điểm đặt của cả hình: {ANCHOR_LABELS[asset.anchor]} ({asset.anchor}).")
+    if asset.facing:
+        first = asset.views[0]
+        lines.append(
+            f"Hướng mặt ở góc {first} ({ANGLE_LABELS[first]}): "
+            f"{FACING_LABELS[asset.facing]} ({asset.facing}).")
+        if len(asset.views) > 1:
+            lines.append("Ở các góc khác, giữ cùng phía quay khi góc đó còn thấy được hướng.")
     if asset.interactions:
         lines.append("Thao tác hình này làm: " + "; ".join(
             _interaction_text(i, asset_names) for i in asset.interactions) + ".")
     if asset.articulation:
         lines.append("Bộ phận cử động: " + "; ".join(
             f"{a.part} (điểm xoay: {a.pivot})" for a in asset.articulation) + ".")
+    if asset.content:
+        lines.append(
+            "Chữ cố định trên hình, chép đúng từng ký tự; mỗi ô là một phần tách riêng, ghi ở đoạn Ô CHỮ của "
+            "yêu cầu dựng. Ngoài các ô này, hình không có chữ nào khác:")
+        lines.extend(f"- {c.slot}: «{c.text}»" for c in asset.content)
+    if asset.backdrop_layout is not None:
+        lines.extend(_backdrop_layout_lines(asset.backdrop_layout))
     lines.append("Góc cần có: " + ", ".join(f"{v} ({ANGLE_LABELS[v]})" for v in asset.views) + ".")
     return "\n".join(lines)
+
+
+def _scale_text(asset: ProjectAsset, asset_names: Mapping[str, str]) -> str:
+    """Dòng cỡ tương đối; mốc cỡ không còn trong dự án thì ghi là không so."""
+    name = asset_names.get(asset.scale_ref)
+    if not name:
+        return "Cỡ tương đối: không so với tài sản nào."
+    return (
+        f"Cỡ tương đối: cao bằng {asset.scale_ratio:g} lần {name}. Khâu dựng dùng số này để đặt cỡ hình "
+        f"trong khung; khi vẽ, giữ cho phần nào chạm hay khớp với {name} có tỉ lệ hợp với cỡ đó.")
+
+
+def _backdrop_layout_lines(layout: BackdropLayout) -> list[str]:
+    """Các dòng bố cục phông: lớp từ xa đến gần, chân trời, và vùng để trống khi có."""
+    lines = [
+        "Bố cục phông, các lớp từ xa đến gần; mỗi lớp vẽ trong nhánh layer cùng tên, lớp không có trong danh "
+        "sách thì nhánh đó trả null:",
+        *(f"- {item.layer} ({LAYER_LABELS[item.layer]}): {item.description}" for item in layout.layers),
+        f"Đường chân trời hay mép mặt sàn: {HORIZON_LABELS[layout.horizon]} ({layout.horizon}).",
+    ]
+    if layout.free_zones:
+        lines.append(
+            "Vùng để trống cho tài sản khác đứng vào, không vẽ chi tiết rối mắt ở đó: "
+            + ", ".join(f"{FREE_ZONE_LABELS[z]} ({z})" for z in layout.free_zones) + ".")
+    return lines
 
 
 def _interaction_text(interaction: AssetInteraction, asset_names: Mapping[str, str]) -> str:

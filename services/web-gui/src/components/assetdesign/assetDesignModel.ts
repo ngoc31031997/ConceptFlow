@@ -1,4 +1,17 @@
-import type { AssetProposal, ManifestAsset, ManifestFinding, ManifestState, ProposalsView } from "../../api/client";
+import {
+  ASSET_VIEW_LABELS,
+  type AssetProposal,
+  type ManifestAsset,
+  type ManifestFinding,
+  type ManifestState,
+  type ProposalsView,
+} from "../../api/client";
+import {
+  anchorText,
+  facingText,
+  layerLines,
+  layoutFootText,
+} from "../storyboard/storyboardModel";
 import type { StoryboardFocus } from "../../utils/flow";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
@@ -57,6 +70,11 @@ export const CHECK_CODE = "code_incomplete";
 export const CHECK_SHOT_STATE = "shot_state_missing";
 export const CHECK_STATE_UNUSED = "state_unused";
 export const CHECK_ASSET_UNUSED = "asset_unused";
+export const CHECK_SPEC_MISSING = "spec_missing";
+export const CHECK_SCALE = "scale_not_comparable";
+export const CHECK_FREE_ZONE = "outside_free_zone";
+export const CHECK_PARTS = "parts_mismatch";
+export const CHECK_VIEW_STATE = "view_state_missing";
 
 /** The key a finding's id carries after `<check>:<asset id>:` (a shot, a state, "parent" or a rule ref), or "". */
 export function findingKey(f: ManifestFinding): string {
@@ -107,6 +125,28 @@ function placesOf(f: ManifestFinding, asset: ManifestAsset | undefined): Step11T
       return [
         { block: "shots", assetId: id, label: "Dùng trong shot ở 11.3" },
         { block: "list", assetId: id, label: "Xoá tài sản ở 11.1" },
+      ];
+    case CHECK_SPEC_MISSING:
+      return [{ block: "list", assetId: id, label: "Điền trường thiếu ở 11.1" }];
+    case CHECK_SCALE:
+      return [{ block: "list", assetId: id, label: "Sửa cỡ ở 11.1" }];
+    case CHECK_PARTS:
+      return [{ block: "list", assetId: id, label: "Sửa bộ phận ở 11.1" }];
+    case CHECK_FREE_ZONE:
+      return [
+        key
+          ? { block: "shots", assetId: id, shotId: key, label: `Mở shot ${key} ở 11.3` }
+          : { block: "shots", assetId: id, label: "Mở shot ở 11.3" },
+        { block: "list", assetId: id, label: "Sửa vùng trống ở 11.1" },
+      ];
+    case CHECK_VIEW_STATE:
+      // A shot names the angle and state it needs; a missing cell of the code is redrawn.
+      if (key.startsWith("code:")) return [{ block: "draw", assetId: id, label: "Vẽ lại ở 11.2" }];
+      return [
+        key
+          ? { block: "shots", assetId: id, shotId: key, label: `Mở shot ${key} ở 11.3` }
+          : { block: "shots", assetId: id, label: "Mở shot ở 11.3" },
+        { block: "list", assetId: id, label: "Khai góc của trạng thái ở 11.1" },
       ];
     default:
       return [{ block: "list", assetId: id, label: "Mở ở bước 11" }];
@@ -234,4 +274,45 @@ export function rebuildSummary(before: ManifestState | null, after: ManifestStat
       ? "Không còn lỗi."
       : `Còn ${after.blocking_count} lỗi chặn, ${after.warning_count} cảnh báo.`;
   return `${after.assets.length} tài sản, ${changes}. ${open}`;
+}
+
+/** One described field of an asset of the manifest, ready to show: the label and its value ("" for a field not written yet). */
+export interface SpecLine {
+  label: string;
+  value: string;
+}
+
+/**
+ * The new description fields of a manifest asset in reading order. A field that does not apply to the
+ * asset (fixed text outside infographic and interface, a layout outside a backdrop) is left out.
+ */
+export function specLines(a: ManifestAsset, assets: ManifestAsset[]): SpecLine[] {
+  const lines: SpecLine[] = [{ label: "Hình dáng", value: (a.appearance ?? "").trim() }];
+  const ref = a.scale?.ref ?? "";
+  const refName = assets.find((x) => x.asset_id === ref)?.name ?? ref;
+  lines.push({
+    label: "Cỡ tương đối",
+    value: ref === "" ? "không so với tài sản nào" : `cao bằng ${a.scale?.ratio ?? 0} lần ${refName}`,
+  });
+  lines.push({ label: "Điểm đặt", value: anchorText(a.anchor ?? "") });
+  lines.push({ label: "Hướng mặt", value: facingText(a.facing ?? "") });
+  if (a.group === "infographic" || a.group === "interface") {
+    lines.push({ label: "Nội dung trên hình", value: (a.content ?? []).map((c) => `${c.slot}: ${c.text}`).join("; ") });
+  }
+  if (a.kind === "backdrop") {
+    const layout = a.backdrop_layout ?? null;
+    lines.push({
+      label: "Bố cục phông",
+      value: layout !== null && layout.layers.length > 0 ? `${layerLines(layout).join("; ")}. ${layoutFootText(layout)}` : "",
+    });
+  }
+  return lines;
+}
+
+/** The angles of an asset of the manifest and the angles each state is drawn from, one text per state; [] when the manifest has no angles. */
+export function stateViewLines(a: ManifestAsset): string[] {
+  const name = (v: string) => (ASSET_VIEW_LABELS as Record<string, string>)[v] ?? v;
+  return a.states
+    .filter((s) => (s.views ?? []).length > 0)
+    .map((s) => `${s.state_id}: ${(s.views ?? []).map(name).join(", ")}`);
 }

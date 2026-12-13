@@ -73,7 +73,7 @@ const storyboardAssetsVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH củ
 {{note}}
 
 ## VIỆC CẦN LÀM
-Liệt kê các tài sản video thật sự cần: thứ nào xuất hiện ở từ hai unit trở lên, hoặc cần giữ nguyên diện mạo suốt video, thì thành tài sản. Không lập tài sản cho thứ chỉ thoáng qua. Mỗi tài sản:
+Liệt kê các tài sản video thật sự cần. Một thứ thành tài sản khi thoả một trong ba điều kiện: xuất hiện ở từ hai unit trở lên; cần giữ nguyên diện mạo suốt video; hoặc là chủ thể hay vật chính của ít nhất một unit, tức thông tin hình bắt buộc của unit đó cần thấy nó. Thứ chỉ thoáng qua, không unit nào cần thấy rõ nó, thì không lập tài sản. Mỗi tài sản:
 - concept_id: mã của MỘT mục trong danh sách nhân vật, vật thể, khái niệm ở trên mà tài sản thể hiện. CHỈ dùng mã có trong danh sách, chép đúng từng ký tự. Phông nền không gắn mục nào thì để "".
 - name: tên thành phần dạng PascalCase, chỉ chữ và số, ngắn, đọc là hiểu.
 - type: loại chi tiết của tài sản, CHỈ lấy một type trong bộ loại ở trên, chép đúng từng ký tự. Nhóm và kind của bộ vẽ do máy suy ra từ type, bạn không viết. Chọn theo câu hỏi: ngoài đời, và trong video này, nó là gì?
@@ -103,6 +103,13 @@ Liệt kê các tài sản video thật sự cần: thứ nào xuất hiện ở
   - part là tên bộ phận của tài sản này làm thao tác: chữ thường tiếng Anh không dấu, nối bằng gạch dưới (ví dụ thumb, lid). Cùng một bộ phận thì luôn cùng một tên.
   Tài sản bị thao tác không ghi ngược lại thao tác đó.
 - views: các góc nhìn tài sản cần có để diễn các unit của nó, ít nhất một, không lặp, CHỈ lấy từ front (chính diện), three_quarter (nghiêng ba phần tư), side (ngang), back (phía sau), top (từ trên xuống). Góc đầu tiên là góc dùng nhiều nhất. Chỉ thêm góc khi có unit thật sự cần thấy tài sản từ góc đó: mỗi góc là thêm một bản vẽ. Phông nền chỉ ghi một góc.
+- scale: cỡ tương đối của tài sản so với một tài sản khác, {ref, ratio}.
+  - ref là name của MỘT tài sản khác, CHỈ lấy trong chính danh sách bạn trả về, chép đúng từng ký tự; thường là tài sản hero, hoặc tài sản nó thao tác cùng. Tài sản không lấy chính nó làm ref.
+  - ratio là chiều cao của tài sản này chia cho chiều cao của ref khi cả hai cùng đứng trong một khung: một số dương, nhỏ hơn 1 khi tài sản thấp hơn ref, lớn hơn 1 khi cao hơn.
+  - Tài sản có thao tác với một target thì ref là chính target đó, hoặc cùng ref với target.
+  - Phông nền, và tài sản không so được với thứ gì, ghi ref "" và ratio 0.
+- anchor: điểm đặt của cả hình, CHỈ một trong: bottom_center (đứng hay nằm trên một mặt), center (lơ lửng, hoặc là hình đồ hoạ), top_center (treo từ trên xuống), left_center (gắn vào một mép hay vách ở bên trái hình), right_center (gắn vào một mép hay vách ở bên phải hình). Tài sản có cha vẫn ghi anchor theo cách chính nó được đặt; điểm gắn vào tài sản cha được viết ở lượt sau, trong các bộ phận cử động. Phông nền: center.
+- facing: hướng mặt của tài sản ở góc đầu tiên trong views, CHỈ một trong: left (quay sang trái màn hình), right (quay sang phải màn hình), viewer (nhìn thẳng ra người xem), none (không có hướng, ví dụ hình tròn hay ký hiệu đối xứng). Phông nền: none.
 - base_illustration_id: id của MỘT hình trong thư viện nếu hình đó thật sự làm nền tốt cho tài sản: loại của hình gốc phải hợp với kind của type đã chọn (backdrop với backdrop; character, prop, graphic với figure) và tên, thẻ của hình hợp với thứ tài sản thể hiện; không có hình hợp thì "". CHỈ dùng id có trong thư viện.
 - units: các mã unit mà tài sản xuất hiện, theo thứ tự; CHỈ dùng mã có trong kế hoạch hình.
 - same_as: nếu tài sản này là một tài sản hiện có (giữ hoặc sửa), ghi mã của nó (AST-...); tài sản mới để "".
@@ -113,12 +120,12 @@ Liệt kê các tài sản video thật sự cần: thứ nào xuất hiện ở
 - Một dấu hiệu nhìn thấy được hiện lên, đổi hay mất đi trên một tài sản khác, và đủ điều kiện thành tài sản như mọi thứ khác, thì là tài sản riêng có type thuộc nhóm Hiệu ứng, parent là tài sản nó nằm trên; không viết nó lẫn vào tài sản kia.
 - Tài sản hiện có đang được dùng thì giữ lại (có thể sửa), trừ khi ghi chú của Creator yêu cầu bỏ.
 - Các trường Creator đã sửa tay giữ nguyên giá trị đang có, trừ khi ghi chú của Creator yêu cầu đổi.
-- Không viết khoá asset_id, status, group, kind, detail_level, portrayal, must_not_imply, palette_tokens, visual_rule_refs, states, articulation: máy tự cấp, tự tính, hoặc được viết ở lượt sau.
-- Viết bằng tiếng Việt; concept_id, name, type, parent, tier, closest_view, verb, target, part, góc nhìn, mã unit và id hình giữ nguyên dạng ASCII.
+- Không viết khoá asset_id, status, group, kind, detail_level, portrayal, appearance, must_not_imply, palette_tokens, visual_rule_refs, states, articulation, content, backdrop_layout: máy tự cấp, tự tính, hoặc được viết ở lượt sau.
+- Viết bằng tiếng Việt; concept_id, name, type, parent, tier, closest_view, verb, target, part, ref, anchor, facing, góc nhìn, mã unit và id hình giữ nguyên dạng ASCII.
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"assets":[{"same_as":"","concept_id":"...","name":"...","type":"...","parent":"","tier":"support","closest_view":"medium","interactions":[{"verb":"press","target":"...","part":"..."}],"views":["front"],"base_illustration_id":"","units":["VP-001","VP-002"]}]}`
+{"assets":[{"same_as":"","concept_id":"...","name":"...","type":"...","parent":"","tier":"support","closest_view":"medium","interactions":[{"verb":"press","target":"...","part":"..."}],"views":["front"],"scale":{"ref":"...","ratio":0.5},"anchor":"bottom_center","facing":"right","base_illustration_id":"","units":["VP-001","VP-002"]}]}`
 
 const storyboardUnitVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Kế hoạch hình và chuỗi hình đã chốt; tài sản đã được vẽ và duyệt. Ở bước này bạn viết các SHOT của MỘT unit: mỗi shot là một khung hình cụ thể, nói rõ cái gì nằm ở đâu trên màn hình và xảy ra điều gì.
 
@@ -143,7 +150,7 @@ const storyboardUnitVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh v
 ## CHUỖI HÌNH CỦA UNIT (vai trò trong mạch, nhịp, chuyển cảnh, motif)
 {{sequence_item}}
 
-## TÀI SẢN ĐÃ DUYỆT (mã, tên, loại, hạng, cỡ cảnh gần nhất, góc có sẵn, mô tả, trạng thái có sẵn)
+## TÀI SẢN ĐÃ DUYỆT (mã, tên, loại, hạng, cỡ cảnh gần nhất, góc có sẵn, mô tả, trạng thái có sẵn kèm các góc có trạng thái đó, vùng trống của phông nền)
 {{assets}}
 
 ## VỊ TRÍ ĐƯỢC PHÉP
@@ -171,6 +178,7 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 - composition: subject là tài sản hoặc đối tượng chính của khung (ưu tiên mã tài sản); subject_position là vị trí của nó; subject_angle là góc nhìn của nó; main_object là vật chính còn lại nếu có, không có thì ""; main_object_position là vị trí của vật đó, không có thì ""; main_object_angle là góc nhìn của vật đó, không có thì ""; camera_view là góc máy. subject_position, main_object_position và camera_view CHỈ lấy từ các danh sách được phép ở trên.
 - subject_angle và main_object_angle CHỈ lấy trong góc có sẵn của chính tài sản đó, chép đúng từng ký tự; chọn góc cho người xem thấy rõ điều shot kể. Đối tượng không phải tài sản thì góc của nó là "". Góc không có trong góc có sẵn của tài sản thì khung không dựng được.
 - Ba trường subject_position, main_object_position và camera_view dùng ba danh sách riêng, không lấy giá trị của danh sách này điền sang trường khác. Tên một vị trí không bao giờ là góc máy: khung chia đôi màn hình thì vị trí lấy từ danh sách vị trí, còn camera_view là comparison. Góc nhìn của tài sản (front, side…) cũng không phải góc máy.
+- Khung có một phông nền trong asset_refs mà phông đó có vùng trống thì đặt subject và main_object vào các vùng trống đó khi được. Đặt ở vị trí khác thì ghi vào notes: vật nào, đặt ở đâu, vì sao không vào vùng trống. Khung chia đôi màn hình không phải theo luật này.
 - Không đưa tài sản vào gần hơn cỡ cảnh gần nhất của nó: tài sản chỉ được vẽ đủ chi tiết tới mức đó (extreme_close: một bộ phận lấp khung; close: cả tài sản lấp gần hết khung; medium: khoảng nửa khung; wide: nhỏ trong cảnh; extreme_wide: rất nhỏ hoặc ở xa). Đây là phần màn hình tài sản chiếm, không phải camera_view; ở cùng góc máy, tài sản hạng cao chiếm nhiều khung hơn tài sản hạng thấp. Khung thật sự cần thấy tài sản gần hơn mức đó thì vẫn viết, và ghi điều đó vào notes để Creator quyết định.
 - action_summary: trong khung xảy ra điều gì, một hai câu, đủ để vẽ.
 - on_screen_text: nhãn chữ vẽ trên vật trong khung, mỗi nhãn có text, target và style.
@@ -182,8 +190,9 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 - asset_refs: các tài sản xuất hiện trong khung, mỗi mục {asset_id, state}.
   - asset_id CHỈ lấy từ danh sách tài sản đã duyệt. Khung dùng một thứ chưa có tài sản thì ghi điều đó vào notes, không tự đặt mã.
   - state là trạng thái của tài sản trong khung này, CHỈ lấy state_id trong trạng thái có sẵn của chính tài sản đó, chép đúng từng ký tự; chọn trạng thái khớp điều action_summary tả. Tài sản chưa có trạng thái có sẵn nào thì state là "".
+  - Trạng thái phải có ở góc mà khung chọn cho tài sản đó: subject_angle với subject, main_object_angle với main_object, góc đầu tiên của tài sản với các tài sản khác trong khung.
   - Mỗi tài sản chỉ có một trạng thái trong một khung: khung tả một thay đổi thì chọn trạng thái người xem cần thấy nhất để hiểu shot.
-  - Khung cần tài sản ở một trạng thái chưa có thì chọn trạng thái có sẵn gần nhất, và ghi vào notes: tài sản nào, cần trạng thái gì, đang dùng trạng thái nào thay. Không tự đặt state_id mới.
+  - Khung cần tài sản ở một trạng thái chưa có, hoặc trạng thái đó không có ở góc đã chọn, thì chọn trạng thái có sẵn gần nhất ở góc đó, và ghi vào notes: tài sản nào, cần trạng thái gì ở góc nào, đang dùng trạng thái nào thay. Không tự đặt state_id mới.
 - notes: điều người sau cần lưu ý về shot này; không có thì [].
 
 ## LUẬT
@@ -339,7 +348,7 @@ const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH
 ## CREATIVE BRIEF
 {{brief}}
 
-## TÀI SẢN ĐANG VIẾT (mã, khái niệm, tên, nhóm, type, kind, tài sản cha, hạng, cỡ cảnh gần nhất, thao tác, góc cần có, hình gốc)
+## TÀI SẢN ĐANG VIẾT (mã, khái niệm, tên, nhóm, type, kind, tài sản cha, hạng, cỡ cảnh gần nhất, thao tác, góc cần có, hình gốc, cỡ tương đối, điểm neo, hướng mặt)
 {{asset}}
 
 ## YÊU CẦU MẶC ĐỊNH CỦA LOẠI (type, nghĩa, những gì khâu dựng chuyển động cần ở loại này)
@@ -354,7 +363,7 @@ const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH
 ## CÁC MỤC CỦA NGÔN NGỮ HÌNH ẢNH ĐÃ CHỐT (mã ref, tóm tắt)
 {{visual_rules}}
 
-## CÁC UNIT CÓ TÀI SẢN NÀY (mã, beat, thông tin hình bắt buộc, cách thể hiện, lời thoại)
+## CÁC UNIT CÓ TÀI SẢN NÀY (mã, beat, thông tin hình bắt buộc, cách thể hiện, nhãn của kế hoạch hình, lời thoại)
 {{units}}
 
 ## CÁC TÀI SẢN KHÁC CỦA VIDEO (tên, hạng, mô tả nếu đã có)
@@ -371,14 +380,17 @@ const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH
 
 ## VIỆC CẦN LÀM
 Viết chi tiết cho tài sản đang viết:
-- portrayal: tài sản này gợi ra cảm giác gì trong video này (tính cách, vai trò, trạng thái), viết tự do, đủ cụ thể để người vẽ hiểu. Phải khớp cách vẽ đã chốt của mục khái niệm.
+- portrayal: tài sản này gợi ra cảm giác gì trong video này (tính cách, vai trò, trạng thái), viết tự do, đủ cụ thể để người vẽ hiểu. Phải khớp cách vẽ đã chốt của mục khái niệm. Không tả hình dáng ở đây: hình dáng viết ở appearance.
+- appearance: tài sản trông ra sao để vẽ, viết tự do, gồm: hình khối tổng thể và tỉ lệ giữa các phần; các bộ phận chính và vị trí của chúng trên tài sản; chất liệu và bề mặt; các chi tiết giúp nhận ra nó. Tả tài sản ở trạng thái đầu tiên, nhìn từ góc đầu tiên trong góc cần có, khớp điểm neo và hướng mặt của nó; khác biệt của các trạng thái khác nằm ở states. Phải theo đúng cách vẽ đã chốt của mục khái niệm: không thêm chi tiết mà cách vẽ đó lược bỏ.
 - must_not_imply: những điều hình KHÔNG được gợi ý; lấy từ mục khái niệm đã chốt và thêm điều cần tránh riêng cho tài sản này; không có thì [].
 - palette_tokens: các token màu của tài sản, CHỈ lấy token có trong bảng màu. Khác các tài sản khác đủ để người xem phân biệt, trừ khi chúng cố ý cùng nhóm.
 - visual_rule_refs: các mục của ngôn ngữ hình ảnh đã chốt mà người vẽ phải theo khi vẽ tài sản này, CHỈ lấy mã ref trong danh sách các mục ở trên, chép đúng từng ký tự. Tài sản gắn một khái niệm thì luôn có mục của khái niệm đó. Chỉ thêm mục thật sự quyết định hình dáng, chất liệu, màu, nét, ánh sáng hay cách thể hiện của chính tài sản này; không thêm mục chỉ nói về bố cục khung hay chữ trên màn hình.
-- states: các trạng thái nhìn thấy được của tài sản mà các unit ở trên cần, mỗi mục {state_id, description}; ít nhất một.
+- states: các trạng thái nhìn thấy được của tài sản mà các unit ở trên cần, mỗi mục {state_id, description, views}; ít nhất một.
   - Trạng thái là dáng tài sản đang có tại một lúc (mở hay đóng, đầy hay rỗng, nguyên hay nứt, tư thế, biểu cảm), không phải hành động. Hành động đưa tài sản từ trạng thái này sang trạng thái kia đã nằm ở thao tác, không viết thành trạng thái.
   - state_id: tên ngắn chữ thường tiếng Anh không dấu, nối bằng gạch dưới, đọc là hiểu (ví dụ idle, lid_open), không trùng nhau trong tài sản.
   - description: một câu tả tài sản trông ra sao ở trạng thái đó, đủ để vẽ: bộ phận nào ở đâu, ra sao, khác gì trạng thái đầu. Không ghi mã unit, mã shot hay lời thoại; không tả tài sản khác hay hiệu ứng là tài sản riêng.
+  - views: các góc mà trạng thái này cần được vẽ, CHỈ lấy trong góc cần có của tài sản, chép đúng từng ký tự, không lặp; [] nghĩa là chỉ cần ở góc đầu tiên. Chỉ thêm một góc khi có unit thật sự cần thấy tài sản ở trạng thái này từ góc đó: mỗi cặp góc và trạng thái là thêm một bản vẽ.
+  - Trạng thái đầu tiên luôn được vẽ ở mọi góc cần có, nên views của nó để [].
   - Trạng thái đầu tiên là dáng nghỉ, dùng nhiều nhất; hình được vẽ ở trạng thái này khi shot không chỉ định.
   - Mỗi thao tác của tài sản cần ít nhất một trạng thái tả rõ bộ phận làm thao tác đang ở đâu và ra sao; unit cho thấy cả quá trình thì có trạng thái trước và sau thao tác.
   - Yêu cầu mặc định của loại có nêu trạng thái thì lấy đúng những trạng thái mà các unit cần trong số đó.
@@ -387,17 +399,29 @@ Viết chi tiết cho tài sản đang viết:
   - mỗi part trong thao tác của tài sản, cùng tên, chép đúng từng ký tự;
   - mỗi bộ phận, lớp hay điểm neo mà yêu cầu mặc định của loại ở trên nêu và có trên tài sản này;
   - mỗi bộ phận đổi chỗ, đổi dáng, hiện ra hay mất đi giữa các trạng thái;
+  - mỗi slot trong content và mỗi layer trong backdrop_layout, cùng tên, chép đúng từng ký tự;
   - điểm gắn vào tài sản cha, khi tài sản có tài sản cha.
   Không thêm bộ phận mà loại không đòi và không unit nào cần thấy nó cử động hay thay đổi. Chỉ để [] khi không mục nào ở trên áp dụng.
+- content: CHỈ với tài sản thuộc nhóm infographic (Đồ hoạ thông tin) hoặc interface (Giao diện); tài sản nhóm khác ghi []. Là các chữ, số hay công thức nằm cố định trên chính hình, mỗi mục {slot, text}:
+  - slot: tên ô hay phần tử mang chữ đó: chữ thường tiếng Anh không dấu, nối bằng gạch dưới, không trùng nhau trong tài sản (ví dụ axis_x, bar_1, cell_3).
+  - text: đúng chữ, số hay công thức hiện ở ô đó.
+  - Chỉ ghi chữ là một phần của chính hình: số trên trục, nhãn cột, ô trong bảng, chữ trên màn hình giao diện. Chú thích và tiêu đề cho cả khung không ghi ở đây: chúng là chữ trên màn hình của shot.
+  - Dữ kiện CHỈ lấy từ dữ kiện của mục khái niệm đã chốt và lời thoại của các unit ở trên; không tự bịa số, nhãn hay đơn vị. Ô cần một số mà đầu vào không có thì không ghi ô đó.
+  - Nhãn đã có trong kế hoạch hình của unit ở trên thì không ghi vào content: shot sẽ đặt nhãn đó lên hình.
+  - Mỗi slot cũng là một mục trong articulation, cùng tên, để khâu dựng cho nó hiện ra riêng.
+- backdrop_layout: CHỈ với tài sản có type backdrop; tài sản khác ghi null. Gồm:
+  - layers: các lớp của phông theo thứ tự từ xa đến gần, mỗi mục {layer, description}, ít nhất một. layer là tên lớp, CHỈ lấy trong sky (trời), far (xa), mid (giữa), near (gần), không trùng nhau; description là một câu tả lớp đó có gì. Mỗi layer cũng là một mục trong articulation, cùng tên, để khâu dựng làm chuyển động theo chiều sâu.
+  - horizon: vị trí đường chân trời hay mép mặt sàn trong khung, CHỈ một trong: high (cao), middle (giữa), low (thấp), none (không có, ví dụ phông trừu tượng hay nhìn từ trên xuống).
+  - free_zones: các vùng của khung mà phông để trống cho tài sản khác đứng vào, CHỈ lấy trong upper_left, upper_center, upper_right, center_left, center, center_right, lower_left, lower_center, lower_right, không lặp. Chọn theo chỗ các unit ở trên cần đặt nhân vật, vật hay hình đồ hoạ; vùng trống không có chi tiết làm rối mắt. Không vùng nào để trống thì [].
 
 ## LUẬT
 - Chỉ dựa vào đầu vào ở trên; không trái cách vẽ và điều không được gợi ý đã chốt.
 - Khi cách vẽ đã chốt làm mất một bộ phận mà thao tác, trạng thái hay yêu cầu của loại cần (ví dụ cách vẽ gộp nhiều phần thành một khối trong khi tài sản phải kẹp hay vặn bằng một phần trong đó), không bỏ yêu cầu và không phá cách vẽ: ghi rõ bộ phận tối thiểu cần tách ra (ví dụ ngón cái tách khỏi khối ngón) vào articulation và states, và tả nó vẫn theo đúng phong cách đã chốt.
 - Chi tiết hiện có chỉ có expressions mà chưa có states thì rút states từ expressions: gộp các câu tả cùng một dáng, bỏ phần là hành động, mã unit hay hiệu ứng của tài sản khác.
-- Không đổi mã, khái niệm, tên, nhóm, type, tài sản cha, hạng, cỡ cảnh gần nhất, thao tác, góc cần có hay hình gốc của tài sản.
+- Không đổi mã, khái niệm, tên, nhóm, type, tài sản cha, hạng, cỡ cảnh gần nhất, thao tác, góc cần có, hình gốc, cỡ tương đối, điểm neo hay hướng mặt của tài sản.
 - Các trường Creator đã sửa tay giữ nguyên giá trị đang có, trừ khi ghi chú của Creator yêu cầu đổi.
-- Viết bằng tiếng Việt; token màu, mã ref, state_id và tên bộ phận (part) giữ nguyên dạng ASCII như đầu vào.
+- Viết bằng tiếng Việt; token màu, mã ref, state_id, tên bộ phận (part), góc nhìn, slot, layer, horizon và vùng trống giữ nguyên dạng ASCII như đầu vào. text của content viết đúng như chữ hiện trên hình.
 
 ## ĐẦU RA
 Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
-{"detail":{"portrayal":"...","must_not_imply":["..."],"palette_tokens":["..."],"visual_rule_refs":["..."],"states":[{"state_id":"...","description":"..."}],"articulation":[{"part":"...","pivot":"..."}]}}`
+{"detail":{"portrayal":"...","appearance":"...","must_not_imply":["..."],"palette_tokens":["..."],"visual_rule_refs":["..."],"states":[{"state_id":"...","description":"...","views":[]}],"articulation":[{"part":"...","pivot":"..."}],"content":[{"slot":"...","text":"..."}],"backdrop_layout":{"layers":[{"layer":"...","description":"..."}],"horizon":"middle","free_zones":["..."]}}}`

@@ -29,16 +29,18 @@ class FakePreviewer:
     def __init__(self, materials=("matte",), error=None):
         self.names, self.error, self.previews, self.views = materials, error, 0, None
         self.states = None
+        self.cells = None
 
     def materials(self):
         if self.error:
             raise self.error
         return [{"name": n} for n in self.names]
 
-    def preview(self, kit, name, code, props, gif, kind, views=(), states=()):
+    def preview(self, kit, name, code, props, gif, kind, views=(), states=(), cells=()):
         self.previews += 1
         self.views = views
         self.states = states
+        self.cells = cells
 
         class Out:
             ok, png, gif, error = True, "cG5n", "", ""
@@ -117,17 +119,27 @@ def test_a_drawing_missing_a_state_is_refused_before_tsc_and_names_it():
     assert out.diagnostics[0]["message"].startswith("[G2] hình cần 2 trạng thái (closed, open)")
 
 
-def test_several_states_with_several_angles_warn_that_only_the_main_angle_is_drawn():
+def test_several_states_with_several_angles_hand_the_declared_cells_to_the_matrix_without_a_warning():
     previewer = FakePreviewer()
     both = STATED.replace(
         "state = 'closed',", "state = 'closed', angle = 'front',").replace(
         "state?: 'closed' | 'open'", "state?: 'closed' | 'open'; angle?: 'front' | 'side'").replace(
         "{state === 'open'", "{angle === 'side' ? <g /> : null}{state === 'open'")
+    cells = (("front", "closed"), ("side", "closed"), ("front", "open"))
     out = use_case(previewer).run(
-        phatsang_kit(), "Blob", both, views=("front", "side"), states=("closed", "open"))
+        phatsang_kit(), "Blob", both, views=("front", "side"), states=("closed", "open"), cells=cells)
     assert out.ok and previewer.states == ("closed", "open") and previewer.views == ("front", "side")
-    assert out.warnings == [{
-        "message": "lưới 2 trạng thái chỉ dựng ở góc front; các góc side không có trong ảnh", "line": None}]
+    assert previewer.cells == cells
+    assert out.warnings == []
+
+
+def test_a_text_inside_a_content_slot_part_is_not_an_s1_warning():
+    previewer = FakePreviewer()
+    code = CLEAN.replace(
+        "</Figure>",
+        '<Mechanism><Part name="label" pivot={[0, 0]}><text>12%</text></Part></Mechanism></Figure>')
+    out = use_case(previewer).run(phatsang_kit(), "Blob", code, parts=("label",), slots=("label",))
+    assert out.ok and not any("[S1]" in w["message"] for w in out.warnings)
 
 
 def test_a_backdrop_drops_its_states_and_warns():

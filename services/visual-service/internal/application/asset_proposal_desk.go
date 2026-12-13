@@ -569,11 +569,13 @@ func (d *AssetProposalDesk) Approve(ctx context.Context, projectID, proposalID s
 }
 
 // createAsset creates the new asset of an asset proposal at rendering, planned,
-// with the step-11 frame, the states and the units of its shots.
+// with the step-11 frame and placement, the states with the views each is
+// drawn from and the units of its shots.
 func (d *AssetProposalDesk) createAsset(ctx context.Context, projectID string, pl *approvalPlan, p domain.AssetProposal) (string, error) {
 	sb := pl.sb
 	in := AssetInput{ConceptID: p.ConceptID, Name: p.Name, Type: p.Type, ParentAssetID: p.Parent, Tier: p.Tier,
-		ClosestView: p.ClosestView, Views: append([]string{}, p.Views...), States: append([]domain.AssetState{}, p.States...),
+		ClosestView: p.ClosestView, Views: append([]string{}, p.Views...), States: nonNilStates(domain.ExplicitStates(p.States, p.Views)),
+		Scale: p.Scale, Anchor: p.Anchor, Facing: p.Facing, Content: []domain.AssetContent{},
 		VisualRuleRefs: []string{}, Interactions: []domain.AssetInteraction{}, MustNotImply: []string{}, PaletteTokens: []string{},
 		Expressions: []string{}, Articulation: []domain.AssetArticulation{}, Units: append([]string{}, pl.units...), ToLibrary: true}
 	if err := applyAssetType(&in, false, sb.catalog); err != nil {
@@ -594,12 +596,12 @@ func (d *AssetProposalDesk) createAsset(ctx context.Context, projectID string, p
 	return created.AssetID, nil
 }
 
-// addState adds the new state of a state proposal to the asset at rendering; its
-// states become the Creator's.
+// addState adds the new state of a state proposal, with the views it is drawn
+// from, to the asset at rendering; its states become the Creator's.
 func (d *AssetProposalDesk) addState(ctx context.Context, projectID string, pl *approvalPlan, p domain.AssetProposal) error {
 	sb := pl.sb
 	in := AssetInputOf(pl.current)
-	in.States = append(append([]domain.AssetState{}, in.States...), domain.AssetState{StateID: p.StateID, Description: p.Description})
+	in.States = append(append([]domain.AssetState{}, in.States...), domain.AssetState{StateID: p.StateID, Description: p.Description, Views: p.Views})
 	if err := checkAssetInput(in, sb.assets, p.AssetID, sb.in.VisualRuleRefs()); err != nil {
 		return err
 	}

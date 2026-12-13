@@ -136,6 +136,7 @@ class IllustrationPreviewer:
     def preview(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure", views: tuple[str, ...] = (), states: tuple[str, ...] = (),
+        cells: tuple[tuple[str, str], ...] = (),
     ) -> PreviewResult:
         """Dựng ảnh xem trước (và GIF nếu `gif`) của một hình.
 
@@ -143,7 +144,8 @@ class IllustrationPreviewer:
         viện), một góc thì ảnh đơn với prop `angle` đó, nhiều góc thì bảng turnaround mỗi góc một ô có nhãn.
         `states` là mã các trạng thái: một trạng thái thì ảnh đơn với prop `state` đó, nhiều trạng thái thì
         lưới mỗi trạng thái một ô có nhãn, vẽ ở góc đầu tiên của `views` (nếu có); rỗng thì không có prop
-        `state`.
+        `state`. Nhiều trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc: `cells` là các ô
+        `(view, state)` được khai và được vẽ, ô khác để trống có nhãn "không khai".
         """
         materials = self.materials()
         with self._lock:
@@ -154,7 +156,7 @@ class IllustrationPreviewer:
             msg = {
                 "id": rid, "kit": kit, "materials": materials, "name": name, "props": props or {}, "gif": gif,
                 "kind": kind, "views": list(views),
-                "states": list(states),
+                "states": list(states), "cells": [{"view": v, "state": s} for v, s in cells],
             }
             if code:
                 msg["code"] = code

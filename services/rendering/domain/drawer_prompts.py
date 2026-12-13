@@ -27,6 +27,7 @@ from domain.project_asset import (
     AssetArticulation,
     AssetState,
     ProjectAsset,
+    explicit_state_views,
 )
 
 PROMPT_OWNER = "rendering"
@@ -80,6 +81,12 @@ _ARTICULATION_HEAD = (
     "đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt <Mechanism> bên trong <Bone> "
     "mang bộ phận đó. Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để thấy nó cử động, kể cả khi phong cách "
     "gộp các khối; mọi phần khác giữ đúng phong cách:")
+_CONTENT_HEAD = (
+    "Ô CHỮ — hình mang chữ cố định ở các ô dưới đây; chữ của từng ô ghi trong mô tả, chép đúng từng ký tự. "
+    "Mỗi ô là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, nằm trong một <Mechanism>, pivot đặt ở "
+    "giữa ô; ô đã có trong BỘ PHẬN CỬ ĐỘNG là chính <Part> đó, không vẽ thêm lần nữa. Chữ vẽ bằng <text> bên "
+    "trong <Part> của ô, đủ lớn để đọc được ở cỡ cảnh gần nhất, cùng màu và nét với hình. Chữ trong ô dùng "
+    "phông của video, không tự chọn phông khác. Đây là chữ duy nhất được có trên hình:")
 _EXTREME_CLOSE_TEXT = (
     "CẬN ĐẶC TẢ (extreme_close) — sẽ có shot một bộ phận của hình lấp cả khung: vẽ chi tiết bề mặt của các "
     "bộ phận được cận (thường là bộ phận làm thao tác): vân, nếp, mép, khe, đường nối, ốc vít… đúng theo "
@@ -89,7 +96,8 @@ _EXTREME_CLOSE_TEXT = (
 @dataclass(frozen=True)
 class DrawingBuild:
     """Yêu cầu dựng một hình: mức chi tiết và, với hình của tài sản dự án, loại, loại chi tiết (`type_id`),
-    cỡ cảnh gần nhất, bộ phận cử động, trạng thái và góc nhìn. Hình thư viện vẽ độc lập chỉ có mức chi tiết (`kind` rỗng, `views` rỗng).
+    cỡ cảnh gần nhất, bộ phận cử động, ô chữ (`slots`), trạng thái, góc nhìn và các ô góc × trạng thái được
+    khai (`cells`). Hình thư viện vẽ độc lập chỉ có mức chi tiết (`kind` rỗng, `views` rỗng).
 
     Dùng chung cho khối `{{build}}` của prompt bộ vẽ và cho bộ kiểm hình."""
 
@@ -100,6 +108,10 @@ class DrawingBuild:
     views: tuple[str, ...] = ()
     states: tuple[AssetState, ...] = ()
     type_id: str = ""
+    #: Tên các ô chữ cố định (`slot` của `content`); mỗi ô là một `<Part name>` bắt buộc.
+    slots: tuple[str, ...] = ()
+    #: Các cặp `(view, state)` được khai, theo hàng trạng thái rồi cột góc; rỗng khi không có trạng thái.
+    cells: tuple[tuple[str, str], ...] = ()
 
     @property
     def state_ids(self) -> tuple[str, ...]:
@@ -108,21 +120,37 @@ class DrawingBuild:
 
     @property
     def parts(self) -> tuple[str, ...]:
-        """Tên các bộ phận cử động, mỗi tên là một `<Part name>` bộ kiểm hình đòi."""
-        return tuple(a.part for a in self.articulation)
+        """Tên các bộ phận cử động rồi tên các ô chữ, không trùng; mỗi tên là một `<Part name>` bộ kiểm hình
+        đòi."""
+        out: list[str] = []
+        for name in (*(a.part for a in self.articulation), *self.slots):
+            if name not in out:
+                out.append(name)
+        return tuple(out)
+
+    @property
+    def full_matrix(self) -> bool:
+        """Mọi trạng thái có ở mọi góc."""
+        return len(self.cells) == len(self.views) * len(self.states)
 
 
 def build_for_asset(asset: ProjectAsset) -> DrawingBuild:
-    """Yêu cầu dựng của một tài sản dự án; mức chi tiết là mức máy tính từ hạng và cỡ cảnh gần nhất."""
+    """Yêu cầu dựng của một tài sản dự án; mức chi tiết là mức máy tính từ hạng và cỡ cảnh gần nhất.
+
+    `cells` lấy từ `views` tường minh của từng trạng thái (trạng thái chưa có góc riêng tính theo luật đọc
+    của `explicit_state_views` cho hàng đã ghi góc), giữ thứ tự góc của tài sản."""
+    states = explicit_state_views(asset.states, asset.views, legacy=False)
+    cells = tuple(
+        (view, state.state_id) for state in states for view in asset.views if view in state.views)
     return DrawingBuild(
         detail=asset.detail_level, kind=asset.kind, closest_view=asset.closest_view,
-        articulation=asset.articulation, views=asset.views, states=asset.states,
-        type_id=asset.type)
+        articulation=asset.articulation, views=asset.views, states=states,
+        type_id=asset.type, slots=tuple(c.slot for c in asset.content), cells=cells)
 
 
 def build_instruction(build: DrawingBuild) -> str:
-    """Khối `{{build}}`: các đoạn mức chi tiết, loại, loại chi tiết, bộ phận cử động, trạng thái, góc nhìn,
-    chi tiết bề mặt theo thứ tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
+    """Khối `{{build}}`: các đoạn mức chi tiết, loại, loại chi tiết, bộ phận cử động, ô chữ, trạng thái, góc
+    nhìn, chi tiết bề mặt theo thứ tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
     paragraphs = [_DETAIL_TEXT[build.detail]]
     if build.kind in _KIND_TEXT:
         paragraphs.append(_KIND_TEXT[build.kind])
@@ -132,8 +160,10 @@ def build_instruction(build: DrawingBuild) -> str:
     if build.articulation:
         paragraphs.append("\n".join(
             [_ARTICULATION_HEAD, *(f"- {a.part} — điểm xoay: {a.pivot}" for a in build.articulation)]))
+    if build.slots:
+        paragraphs.append("\n".join([_CONTENT_HEAD, *(f"- {slot}" for slot in build.slots)]))
     if build.states:
-        paragraphs.append(_states_text(build.states))
+        paragraphs.append(_states_text(build))
     if build.views:
         paragraphs.append(_views_text(build.views))
     if build.closest_view == VIEW_EXTREME_CLOSE:
@@ -151,9 +181,11 @@ def _type_text(found: AssetType) -> str:
         "hoà vào khối bên cạnh.")
 
 
-def _states_text(states: Sequence[AssetState]) -> str:
+def _states_text(build: DrawingBuild) -> str:
     """Đoạn trạng thái: một trạng thái thì vẽ đúng trạng thái đó; nhiều trạng thái thì prop state với một
-    nhánh cho mỗi trạng thái. Mặc định là trạng thái đầu."""
+    nhánh cho mỗi trạng thái. Mặc định là trạng thái đầu. Ma trận góc × trạng thái không đủ thì liệt kê các
+    cặp được khai, mỗi góc một dòng; cặp khác vẽ trạng thái đầu."""
+    states = build.states
     first = states[0].state_id
     if len(states) == 1:
         return (
@@ -161,14 +193,23 @@ def _states_text(states: Sequence[AssetState]) -> str:
             f"và vẽ hình ở trạng thái: {states[0].description}.")
     values = "|".join(f'"{st.state_id}"' for st in states)
     lines = "\n".join(f"- {st.state_id} — {st.description}" for st in states)
-    return (
+    head = (
         f"TRẠNG THÁI — component nhận prop state với các giá trị {values} (mặc định \"{first}\") và vẽ một "
         f"nhánh riêng cho từng trạng thái:\n{lines}\n"
         "Mọi nhánh là cùng một vật: cùng hộp vw × vh, cùng tỉ lệ, cùng màu, phần không đổi giữ đúng chỗ; chỉ "
         "đổi điều mô tả của trạng thái nói. Mỗi <Part> và <Bone> có trong mọi nhánh với cùng name: bộ phận "
         "bị che hay chưa hiện ở một trạng thái thì không vẽ phần đó, nhưng <Part> của nó vẫn có trong nhánh "
-        "với cùng name. state và angle là hai prop độc lập: mỗi góc nhìn có đủ mọi trạng thái. Trạng thái "
-        "chỉ đổi theo prop state, không đổi theo frame.")
+        "với cùng name. state và angle là hai prop độc lập")
+    if build.full_matrix:
+        return (
+            f"{head}: mỗi góc nhìn có đủ mọi trạng thái. Trạng thái chỉ đổi theo prop state, không đổi theo "
+            "frame.")
+    pairs = "\n".join(
+        f"- {view}: " + ", ".join(state for v, state in build.cells if v == view) for view in build.views)
+    return (
+        f"{head}. Chỉ cần vẽ các cặp góc và trạng thái dưới đây, mỗi góc một dòng:\n{pairs}\n"
+        f"Cặp góc và trạng thái không có trong danh sách thì vẽ trạng thái \"{first}\" ở góc đó, không ném "
+        "lỗi. Trạng thái chỉ đổi theo prop state, không đổi theo frame.")
 
 
 def _views_text(views: Sequence[str]) -> str:

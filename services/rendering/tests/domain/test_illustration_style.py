@@ -300,3 +300,22 @@ def test_a_type_that_needs_moving_parts_needs_at_least_one_part_in_the_code():
 def test_a_backdrop_is_not_checked_for_states_or_type():
     errors, _ = rules(BACKDROP, kind="backdrop", states=("closed", "open"), type_id="device")
     assert "G2" not in errors and "P2" not in errors
+
+
+
+def test_text_inside_the_part_of_a_content_slot_is_not_an_s1_warning_but_text_elsewhere_is():
+    inside = CLEAN.replace(
+        "<g transform",
+        '<Mechanism><Part name="title" pivot={[0, 0]}><g><text>Doanh thu</text></g></Part>'
+        '<Part name="lid" pivot={[0, 0]}><text>x</text></Part></Mechanism><g transform', 1)
+    errors, warnings = check_style(inside, parts=("title", "lid"), slots=("title",))
+    s1 = [w for w in warnings if w.rule == "S1"]
+    assert errors == [] and len(s1) == 1
+    assert s1[0].line == inside[:inside.index("<text>x")].count("\n") + 1
+    _, without_slots = check_style(inside, parts=("title", "lid"))
+    assert len([w for w in without_slots if w.rule == "S1"]) == 2
+
+
+def test_a_content_slot_without_its_part_is_a_p1_error():
+    errors, _ = check_style(with_parts(CLEAN, "bar_1"), parts=("bar_1", "title"), slots=("title",))
+    assert [e.rule for e in errors] == ["P1"] and "title" in errors[0].message

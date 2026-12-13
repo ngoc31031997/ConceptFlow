@@ -41,4 +41,4 @@ CÁCH GỌI: <Scene backdrop={Tên} backdropProps={{color, ground, light}} /> �
 <toàn bộ file: import từ 'react', 'remotion', './conceptflow-mini/illustration', './conceptflow-mini/scene'; đúng MỘT export function Tên(...)>
 ```
 
-Trước khi trả lời, tự soát: nhận prop layer và vẽ đủ bốn lớp (lớp không có gì thì null); kích thước lấy từ useVideoConfig, mỗi lớp phủ kín useLayerBox; giữa khung để trống cho nhân vật; màu dịu hơn nhân vật, lớp xa nhạt hơn; một nguồn sáng rõ; không mặt, không chữ, không ảnh; gradient tối đa 4, id từ useSvgId; có prop color, ground, light, still; chuyển động nhỏ, chậm, theo frame.
+Trước khi trả lời, tự soát: nhận prop layer và vẽ đủ bốn lớp (lớp không có gì thì null); kích thước lấy từ useVideoConfig, mỗi lớp phủ kín useLayerBox; giữa khung để trống cho nhân vật, hoặc, khi mô tả ghi vùng để trống, để trống đúng các vùng đó; mô tả ghi bố cục phông thì mỗi lớp vẽ đúng điều mô tả của lớp đó; màu dịu hơn nhân vật, lớp xa nhạt hơn; một nguồn sáng rõ; không mặt, không chữ, không ảnh; gradient tối đa 4, id từ useSvgId; có prop color, ground, light, still; chuyển động nhỏ, chậm, theo frame.

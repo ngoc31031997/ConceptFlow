@@ -263,8 +263,12 @@ class FakePreview:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.calls = result, error, []
 
-    def run(self, kit, name, code, props, gif, kind, detail, views=(), parts=(), states=(), type_id=""):
+    def run(
+        self, kit, name, code, props, gif, kind, detail, views=(), parts=(), states=(), type_id="", slots=(),
+        cells=(),
+    ):
         self.calls.append((kit, name, code, props, gif, kind, detail, views, parts, states, type_id))
+        self.slots_cells = (slots, cells)
         if self.error:
             raise self.error
         return self.result

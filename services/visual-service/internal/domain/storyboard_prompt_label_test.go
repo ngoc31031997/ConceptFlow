@@ -75,7 +75,9 @@ func TestFindingFixTemplateParsesWithTheFixParser(t *testing.T) {
 
 func TestAssetListTemplateParsesWithTheAssetsParser(t *testing.T) {
 	sample := templateJSON(t, PromptRoleStoryboardAssets, `{"assets":`)
-	filled := fillTemplate(t, sample, `"astronaut"`, `"Astronaut"`, `"human"`, `""`, `"thumb"`)
+	filled := fillTemplate(t, sample, `"astronaut"`, `"Astronaut"`, `"human"`, `""`, `"thumb"`, `""`)
+	// The only asset of the sample compares with nothing, so its ratio is 0.
+	filled = strings.Replace(filled, `"ratio":0.5`, `"ratio":0`, 1)
 	got, err := ParseAssetsReply([]byte(filled), AssetsReplyContext{
 		Catalog:    sbCatalog(),
 		ConceptIDs: map[string]bool{"astronaut": true},
@@ -84,23 +86,29 @@ func TestAssetListTemplateParsesWithTheAssetsParser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the template with valid values is refused: %v", err)
 	}
-	if len(got) != 1 || got[0].ClosestView != ShotSizeMedium || got[0].Interactions[0].Part != "thumb" || !reflect.DeepEqual(got[0].Views, []string{"front"}) {
+	if len(got) != 1 || got[0].ClosestView != ShotSizeMedium || got[0].Interactions[0].Part != "thumb" || !reflect.DeepEqual(got[0].Views, []string{"front"}) ||
+		got[0].Anchor != "bottom_center" || got[0].Facing != "right" || got[0].Scale != (AssetScale{}) {
 		t.Errorf("the template keys are read: %+v", got)
 	}
 }
 
 func TestAssetDetailTemplateParsesWithTheDetailParser(t *testing.T) {
 	sample := templateJSON(t, PromptRoleStoryboardAssetDetail, `{"detail":`)
-	filled := fillTemplate(t, sample, `"nhỏ bé"`, `"anh hùng"`, `"ink"`, `"visual_language.shape_rules"`, `"idle"`, `"đứng yên"`, `"thumb"`, `"gốc ngón cái"`)
+	// The sample carries both content and a backdrop layout, so the context
+	// takes both, and its one moving part is the slot and the layer at once.
+	filled := fillTemplate(t, sample, `"nhỏ bé"`, `"tròn, hai lớp"`, `"siêu nhân"`, `"ink"`, `"visual_language.shape_rules"`, `"idle"`, `"đứng yên"`,
+		`"far"`, `"lớp xa"`, `"far"`, `"10 km"`, `"far"`, `"núi xa"`, `"center"`)
 	human, _ := sbCatalog().Type("human")
 	d, err := ParseAssetDetailReply([]byte(filled), AssetDetailContext{Palette: map[string]bool{"ink": true},
-		VisualRules: map[string]bool{"visual_language.shape_rules": true}, Type: &human, InteractionParts: []string{"thumb"}})
+		VisualRules: map[string]bool{"visual_language.shape_rules": true}, Type: &human, InteractionParts: []string{"far"},
+		Group: "infographic", Kind: AssetKindBackdrop, Views: []string{"front"}})
 	if err != nil {
 		t.Fatalf("the template with valid values is refused: %v", err)
 	}
-	want := []AssetArticulation{{Part: "thumb", Pivot: "gốc ngón cái"}}
-	if !reflect.DeepEqual(d.Articulation, want) {
-		t.Errorf("articulation %+v, want %+v", d.Articulation, want)
+	want := []AssetArticulation{{Part: "far", Pivot: "lớp xa"}}
+	if !reflect.DeepEqual(d.Articulation, want) || d.Appearance != "tròn, hai lớp" || len(d.Content) != 1 || d.BackdropLayout == nil ||
+		d.BackdropLayout.Horizon != "middle" || !reflect.DeepEqual(d.States[0].Views, []string{}) {
+		t.Errorf("the template keys are read: %+v", d)
 	}
 }
 
