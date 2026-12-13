@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 
 import pytest
 
 from adapters.storage.shot_render_files import ShotRenderFiles
 from application.shot_render import ShotRender, ShotRenderRejectedError
-from domain.shot_timeline import InvalidShotRequestError, ShotBuildFailedError
+from domain.shot_timeline import InvalidShotRequestError, ShotBuildFailedError, ShotRenderCancelledError
 from tests.shot_timeline_fakes import PROJECT, FakeFiles, FakeRecords, body, track
 
 OUT_DIR = f"/shared/{PROJECT}/animation/v1/shots"
@@ -31,7 +32,8 @@ class FakeVideoBuilder:
         self.calls: list[dict] = []
         self.fail = fail
 
-    def shot_video(self, scene, width, height, fps, frames, video_path, poster_path, on_progress=None):
+    def shot_video(self, scene, width, height, fps, frames, video_path, poster_path, on_progress=None,
+                   cancel=None):
         self.calls.append({"scene": scene, "width": width, "height": height, "fps": fps, "frames": frames,
                            "video": video_path, "poster": poster_path})
         if on_progress is not None:
@@ -120,3 +122,68 @@ async def test_a_failed_build_leaves_no_file_behind(tmp_path):
     with pytest.raises(ShotBuildFailedError, match="arm_left"):
         await use_case.render(PROJECT, payload())
     assert os.listdir(shots_dir(tmp_path)) == []
+
+
+class StoppableVideoBuilder(FakeVideoBuilder):
+    """Bộ dựng giả chạy tới khi cờ huỷ được bật, rồi ném ShotRenderCancelledError như bộ dựng thật."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = threading.Event()
+
+    def shot_video(self, scene, width, height, fps, frames, video_path, poster_path, on_progress=None,
+                   cancel=None):
+        self.calls.append({"video": video_path})
+        with open(video_path, "wb") as f:
+            f.write(b"half an mp4")
+        self.started.set()
+        if not cancel.wait(timeout=5):
+            raise AssertionError("the build was never told to stop")
+        raise ShotRenderCancelledError("Creator đã huỷ bản render trong lúc dựng")
+
+
+async def test_cancelling_a_build_that_is_rendering_stops_the_builder_and_publishes_nothing(tmp_path):
+    builder = StoppableVideoBuilder()
+    use_case, _ = make(tmp_path, builder)
+    render = asyncio.create_task(use_case.render(PROJECT, payload()))
+    assert await asyncio.to_thread(builder.started.wait, 5)
+    assert use_case.cancel(PROJECT, 12) is True
+    with pytest.raises(ShotRenderCancelledError):
+        await render
+    assert not shots_dir(tmp_path).exists() or os.listdir(shots_dir(tmp_path)) == []
+
+
+async def test_a_build_cancelled_while_it_waits_is_dropped_without_reaching_the_builder(tmp_path):
+    use_case, builder = make(tmp_path)
+    assert use_case.cancel(PROJECT, 12) is False
+    started: list[bool] = []
+
+    async def on_started() -> None:
+        started.append(True)
+
+    with pytest.raises(ShotRenderCancelledError, match="trước khi dựng"):
+        await use_case.render(PROJECT, payload(), on_started=on_started)
+    assert builder.calls == [] and started == []
+    assert not shots_dir(tmp_path).exists() or os.listdir(shots_dir(tmp_path)) == []
+
+
+async def test_a_cancel_only_drops_its_own_build(tmp_path):
+    use_case, builder = make(tmp_path)
+    use_case.cancel(PROJECT, 11)
+    result = await use_case.render(PROJECT, payload())
+    assert result.video_path == f"{OUT_DIR}/SH-001_v2.mp4" and len(builder.calls) == 1
+
+
+async def test_a_build_that_finishes_as_it_is_cancelled_is_discarded(tmp_path):
+    use_case = None
+
+    class FinishingBuilder(FakeVideoBuilder):
+        def shot_video(self, *args, **kwargs):
+            duration = super().shot_video(*args, **kwargs)
+            use_case.cancel(PROJECT, 12)
+            return duration
+
+    use_case, _ = make(tmp_path, FinishingBuilder())
+    with pytest.raises(ShotRenderCancelledError, match="vừa xong"):
+        await use_case.render(PROJECT, payload())
+    assert not shots_dir(tmp_path).exists() or os.listdir(shots_dir(tmp_path)) == []

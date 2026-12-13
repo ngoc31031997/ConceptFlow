@@ -25,6 +25,8 @@
  *   -> {"id", "op": "shot_video", ...as "shot" without "frame", "output": mp4 path, "poster": png path}
  *       (the whole shot as an h264 mp4 without audio, and its last frame as a png)
  *   <- {"id", "ok": true, "path": output}
+ *   -> {"op": "cancel", "id"}   (stop the `shot_video` request `id`; read at once, even while it renders)
+ *   <- {"id", "ok": false, "cancelled": true, "error": "..."}   (the reply of the stopped request)
  *   <- {"id", "ok": false, "error": "..."}
  *
  * Every request carries `kit` and `materials` (the material table rendering
@@ -38,7 +40,7 @@
  * figure is driven by the frame number.
  */
 import {bundle} from '@remotion/bundler';
-import {openBrowser, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import {makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {transform} from 'esbuild';
 import {readFileSync, rmSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -49,7 +51,11 @@ import {fileURLToPath} from 'node:url';
 const browserExecutable = process.env.REMOTION_BROWSER || null;
 const entry = fileURLToPath(new URL('./src/illustration-preview/host.tsx', import.meta.url));
 const serveUrl = await bundle({entryPoint: entry});
-const browser = await openBrowser('chrome', {browserExecutable, chromiumOptions: {enableMultiProcessOnLinux: true, gl: 'swangle'}});
+// `gl: null` leaves Chrome to raster the page on the CPU, with WebGL (the kit's shader backdrops) on its
+// software fallback. Forcing SwiftShader as the GPU (`swangle`) makes Chrome raster the page on it: slower by
+// about 4x, and a page dense with masked, blurred forms then loses whole raster tiles of a layer on some
+// frames (the drawing is cut at a horizontal line).
+const browser = await openBrowser('chrome', {browserExecutable, chromiumOptions: {enableMultiProcessOnLinux: true, gl: null}});
 const out = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 
 /** A render needs the drawing tokens and the material table; without either nothing is drawn. */
@@ -125,12 +131,35 @@ async function handleShot(req) {
   return {id: req.id, ok: true, path: req.output};
 }
 
+/** Error thrown when a `cancel` line stopped a request; its reply carries `cancelled: true`. */
+class CancelledError extends Error {}
+
+/**
+ * Cancel state of each `shot_video` request read but not yet answered, by id: `cancel` stops the Remotion
+ * render the request is in, `cancelled` tells the steps between renders to give up.
+ */
+const videoCancels = new Map();
+
+function cancelVideo(id) {
+  const entry = videoCancels.get(id);
+  if (!entry) return;
+  entry.cancelled = true;
+  entry.cancel();
+}
+
 /**
  * The whole shot as an h264 mp4 at `req.output` (no audio), and its last frame as a png at `req.poster`.
  * While it renders, a `{id, progress}` line (whole percent, 0-100) goes out each time the percent changes.
+ * A `cancel` line for `req.id` stops it with CancelledError.
  */
 async function handleShotVideo(req) {
+  const entry = videoCancels.get(req.id);
+  const check = () => {
+    if (entry.cancelled) throw new CancelledError('Creator đã huỷ bản render trong lúc dựng');
+  };
+  check();
   const {composition, inputProps} = await shotProps(req);
+  check();
   let percent = -1;
   const onProgress = ({progress}) => {
     const now = Math.floor(progress * 100);
@@ -138,10 +167,16 @@ async function handleShotVideo(req) {
     percent = now;
     out({id: req.id, progress: now});
   };
-  await renderMedia({composition, serveUrl, inputProps, codec: 'h264', muted: true, outputLocation: req.output,
-    puppeteerInstance: browser, onProgress});
-  await renderStill({composition, serveUrl, inputProps, frame: composition.durationInFrames - 1, output: req.poster,
-    puppeteerInstance: browser});
+  try {
+    await renderMedia({composition, serveUrl, inputProps, codec: 'h264', muted: true, outputLocation: req.output,
+      puppeteerInstance: browser, onProgress, cancelSignal: entry.signal});
+    check();
+    await renderStill({composition, serveUrl, inputProps, frame: composition.durationInFrames - 1, output: req.poster,
+      puppeteerInstance: browser, cancelSignal: entry.signal});
+  } catch (err) {
+    check();
+    throw err;
+  }
   return {id: req.id, ok: true, path: req.output};
 }
 
@@ -182,14 +217,32 @@ async function handle(req) {
 
 // One request at a time: the caller serialises, and one browser tab keeps memory flat.
 let chain = Promise.resolve();
+// A `cancel` line acts at once instead of queueing behind the request it stops.
 createInterface({input: process.stdin}).on('line', (line) => {
+  let req = null;
+  try {
+    req = JSON.parse(line);
+  } catch {
+    // An unreadable line still gets its error reply, in order, below.
+  }
+  if (req?.op === 'cancel') {
+    cancelVideo(req.id);
+    return;
+  }
+  if (req?.op === 'shot_video') {
+    const {cancelSignal, cancel} = makeCancelSignal();
+    videoCancels.set(req.id, {signal: cancelSignal, cancel, cancelled: false});
+  }
   chain = chain.then(async () => {
-    let req;
     try {
-      req = JSON.parse(line);
+      if (req === null) JSON.parse(line);
       out(await handle(req));
     } catch (err) {
-      out({id: req?.id ?? null, ok: false, error: String(err?.message ?? err).slice(0, 4000)});
+      const reply = {id: req?.id ?? null, ok: false, error: String(err?.message ?? err).slice(0, 4000)};
+      if (err instanceof CancelledError) reply.cancelled = true;
+      out(reply);
+    } finally {
+      if (req?.op === 'shot_video') videoCancels.delete(req.id);
     }
   });
 }).on('close', () => chain.then(() => browser.close({silent: true})).then(() => process.exit(0)));

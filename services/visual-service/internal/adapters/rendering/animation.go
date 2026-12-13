@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"visual/internal/application"
@@ -53,6 +54,25 @@ func (c *Client) MeasureShot(ctx context.Context, projectID, videoPath string) (
 		out.FreezeSegments = []domain.TimeSegment{}
 	}
 	return out, nil
+}
+
+// CancelShotRender posts to
+// POST /internal/v1/projects/{id}/animation/builds/{n}/cancel: rendering
+// stops the shot render if it is being built, or drops it when its command
+// comes. Any answer but 200 wraps application.ErrShotRenderStopFailed with
+// rendering's status and reason.
+func (c *Client) CancelShotRender(ctx context.Context, projectID string, buildNo int) error {
+	path := "/internal/v1/projects/" + url.PathEscape(projectID) + "/animation/builds/" + strconv.Itoa(buildNo) + "/cancel"
+	status, raw, err := c.send(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		// send words a lost call as a failure of the font list; keep only its cause.
+		return fmt.Errorf("%w: %s", application.ErrShotRenderStopFailed,
+			strings.TrimPrefix(err.Error(), application.ErrRenderingFailed.Error()+": "))
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("%w: %v", application.ErrShotRenderStopFailed, refusal(status, raw))
+	}
+	return nil
 }
 
 // ShotTimelineCheck posts a shot's scene to

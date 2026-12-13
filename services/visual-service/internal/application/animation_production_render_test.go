@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -135,6 +136,9 @@ func TestAnimationCancelRenderFreesTheShotAndRefusesTheLateOutcome(t *testing.T)
 		if b := f.store.builds[1]; b.Status != domain.BuildCancelled {
 			t.Errorf("started=%v: the render is cancelled: %+v", started, b)
 		}
+		if len(f.rendering.cancelled) != 1 || f.rendering.cancelled[0] != 1 {
+			t.Errorf("started=%v: rendering is told to stop render 1 once: %v", started, f.rendering.cancelled)
+		}
 		if st.Shots[0].Status != domain.ShotTimelineReady || st.Shots[0].Error != "" || st.Shots[0].Build.Status != domain.BuildCancelled {
 			t.Errorf("started=%v: the shot leaves rendering without an error: %+v", started, st.Shots[0])
 		}
@@ -158,6 +162,46 @@ func TestAnimationCancelRenderFreesTheShotAndRefusesTheLateOutcome(t *testing.T)
 		if got := jsonObject(t, f.renders.sent[2]); got["shot_version"] != float64(2) {
 			t.Errorf("started=%v: the next render takes the next shot version: %v", started, got["shot_version"])
 		}
+	}
+}
+
+func TestAnimationCancelRenderChangesNothingWhenRenderingDoesNotTakeTheStop(t *testing.T) {
+	ctx := context.Background()
+	f := draftWithTimeline(t)
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+		t.Fatal(err)
+	}
+	f.rendering.cancelErr = fmt.Errorf("%w: connection refused", ErrShotRenderStopFailed)
+	_, err := f.desk.CancelRender(ctx, "p1", 1)
+	if !errors.Is(err, ErrShotRenderStopFailed) || !errors.Is(err, ErrRenderingFailed) {
+		t.Fatalf("a stop rendering did not take is a rendering failure: %v", err)
+	}
+	if b := f.store.builds[1]; b.Status != domain.BuildPending {
+		t.Errorf("the render stays as it was: %+v", b)
+	}
+	if row := f.store.shots[1][0]; row.RenderStatus != domain.BuildPending {
+		t.Errorf("the shot row stays rendering: %+v", row)
+	}
+	f.rendering.cancelErr = nil
+	if _, err := f.desk.CancelRender(ctx, "p1", 1); err != nil {
+		t.Fatalf("the Creator can cancel again once rendering answers: %v", err)
+	}
+}
+
+func TestAnimationCancelRenderOfAFinishedRenderDoesNotReachRendering(t *testing.T) {
+	ctx := context.Background()
+	f := draftWithTimeline(t)
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildFailed, Error: "hỏng"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.desk.CancelRender(ctx, "p1", 1); !errors.Is(err, domain.ErrAnimationBuildFinished) {
+		t.Errorf("a finished render cannot be cancelled: %v", err)
+	}
+	if len(f.rendering.cancelled) != 0 {
+		t.Errorf("rendering is not told to stop a finished render: %v", f.rendering.cancelled)
 	}
 }
 

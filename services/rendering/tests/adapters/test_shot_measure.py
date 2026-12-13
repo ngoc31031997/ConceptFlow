@@ -52,7 +52,7 @@ def shots(tmp_path: Path) -> Path:
 
 async def post(root: Path, body: object, probe: ShotVideoProbe | None = None) -> httpx.Response:
     app = FastAPI()
-    app.include_router(create_animation_router(None, ShotMeasure(probe or ShotVideoProbe(root))))
+    app.include_router(create_animation_router(None, ShotMeasure(probe or ShotVideoProbe(root)), None))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rendering") as http:
         return await http.post(URL, json=body)
 

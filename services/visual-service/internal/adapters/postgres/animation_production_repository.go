@@ -572,8 +572,9 @@ func (r *AnimationProductionRepository) StartAnimationBuild(ctx context.Context,
 
 // CancelAnimationBuild marks render buildNo cancelled when it has no outcome
 // yet, and the shot row of a draft that still points at it too; the row keeps
-// its last ready render.
-func (r *AnimationProductionRepository) CancelAnimationBuild(ctx context.Context, projectID string, buildNo int) error {
+// its last ready render. stop runs while the render's row is locked, so an
+// outcome rendering reports meanwhile waits and then finds it cancelled.
+func (r *AnimationProductionRepository) CancelAnimationBuild(ctx context.Context, projectID string, buildNo int, stop func(context.Context) error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin shot render cancel: %w", err)
@@ -591,6 +592,9 @@ func (r *AnimationProductionRepository) CancelAnimationBuild(ctx context.Context
 	}
 	if status != domain.BuildPending && status != domain.BuildRunning {
 		return domain.ErrAnimationBuildFinished
+	}
+	if err := stop(ctx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE animation_builds SET status = 'cancelled', finished_at = now()
 		WHERE project_id = $1 AND build_no = $2`, projectID, buildNo); err != nil {

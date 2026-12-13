@@ -621,7 +621,11 @@ function ShotRow({
                 ? `Bản v${shot.version} đã có giữ nguyên.`
                 : "Shot chưa có bản render nào; vẫn giữ timeline."}
             </li>
-            <li>rendering có thể vẫn dựng nốt ở nền; kết quả đó bị bỏ.</li>
+            <li>
+              {queuedRender
+                ? "Máy dựng bỏ qua bản này khi tới lượt."
+                : "Máy dựng dừng bản này ngay và nhận shot kế tiếp."}
+            </li>
           </ul>
         </FormDialog>
         <FormDialog

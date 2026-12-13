@@ -4,6 +4,7 @@
 một khung; không ghi gì.
 `POST …/animation/measure` đo mp4 của một shot đã render và trả số liệu thô; không ghi gì. Hợp đồng ở
 `docs/contracts/shot-review-v1.md`.
+`POST …/animation/builds/{build_no}/cancel` dừng bản render shot đang dựng, hoặc bỏ nó khi tới lượt.
 Lỗi là `{"error": "<thông báo>"}`. Hợp đồng ở `docs/contracts/animation-production-v1.md`.
 """
 
@@ -16,6 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from application.shot_measure import ShotMeasure
+from application.shot_render import ShotRender
 from application.shot_timeline import ShotTimelineCheck
 from domain.illustration import IllustrationError
 from domain.project_asset import validate_project_id
@@ -34,8 +36,24 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def create_animation_router(timeline_check: ShotTimelineCheck, shot_measure: ShotMeasure) -> APIRouter:
+def create_animation_router(
+    timeline_check: ShotTimelineCheck, shot_measure: ShotMeasure, shot_render: ShotRender,
+) -> APIRouter:
+    """Route nội bộ của bước Sản xuất animation: kiểm timeline, đo video, huỷ bản render shot."""
     router = APIRouter()
+
+    @router.post("/internal/v1/projects/{project_id}/animation/builds/{build_no}/cancel")
+    async def cancel_shot_render(project_id: str, build_no: int):
+        try:
+            validate_project_id(project_id)
+        except IllustrationError as exc:
+            return _error(400, str(exc))
+        if build_no < 1:
+            return _error(400, f"build_no phải là số nguyên dương: {build_no}")
+        building = shot_render.cancel(project_id, build_no)
+        logger.info("cancel shot render build_no=%s of project_id=%s (building=%s)",
+                    build_no, project_id, building)
+        return {"build_no": build_no, "building": building}
 
     @router.post("/internal/v1/projects/{project_id}/animation/timeline-check")
     async def check_timeline(project_id: str, request: Request):

@@ -10,16 +10,17 @@ from fastapi import FastAPI
 from adapters.http.animation import create_animation_router
 from adapters.storage.shot_video_probe import ShotVideoProbe
 from application.shot_measure import ShotMeasure
+from application.shot_render import ShotRender
 from application.shot_timeline import ShotTimelineCheck
 from tests.shot_timeline_fakes import PROJECT, FakeBuilder, FakeFiles, FakeRecords, body, track
 
 URL = f"/internal/v1/projects/{PROJECT}/animation/timeline-check"
 
 
-def client(builder: FakeBuilder | None = None) -> httpx.AsyncClient:
+def client(builder: FakeBuilder | None = None, shot_render: ShotRender | None = None) -> httpx.AsyncClient:
     check = ShotTimelineCheck(FakeRecords(), FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
     app = FastAPI()
-    app.include_router(create_animation_router(check, ShotMeasure(ShotVideoProbe())))
+    app.include_router(create_animation_router(check, ShotMeasure(ShotVideoProbe()), shot_render))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rendering")
 
 
@@ -63,3 +64,36 @@ async def test_a_scene_that_fails_to_build_is_a_build_failed_error_not_a_5xx():
     assert response.status_code == 200
     expected = [{"code": "build_failed", "action_id": "", "text": "Robot threw: boom"}]
     assert response.json()["errors"] == expected
+
+
+class RecordingShotRender:
+    """Đứng thay ShotRender: ghi lại bản render được huỷ và báo nó đang dựng hay không."""
+
+    def __init__(self, building: bool) -> None:
+        self.building = building
+        self.cancelled: list[tuple[str, int]] = []
+
+    def cancel(self, project_id: str, build_no: int) -> bool:
+        self.cancelled.append((project_id, build_no))
+        return self.building
+
+
+async def test_cancel_route_stops_the_build_and_says_whether_it_was_rendering():
+    renders = RecordingShotRender(building=True)
+    async with client(shot_render=renders) as http:
+        response = await http.post(f"/internal/v1/projects/{PROJECT}/animation/builds/12/cancel")
+    assert response.status_code == 200
+    assert response.json() == {"build_no": 12, "building": True}
+    assert renders.cancelled == [(PROJECT, 12)]
+
+
+async def test_cancel_route_refuses_a_bad_project_or_build_number():
+    renders = RecordingShotRender(building=False)
+    async with client(shot_render=renders) as http:
+        bad_project = await http.post("/internal/v1/projects/..%2Fetc/animation/builds/12/cancel")
+        bad_build = await http.post(f"/internal/v1/projects/{PROJECT}/animation/builds/0/cancel")
+        not_a_number = await http.post(f"/internal/v1/projects/{PROJECT}/animation/builds/abc/cancel")
+    assert bad_project.status_code in (400, 404)
+    assert bad_build.status_code == 400
+    assert not_a_number.status_code == 422
+    assert renders.cancelled == []

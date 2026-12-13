@@ -28,11 +28,16 @@ from adapters.rendering.remotion_renderer import _probe_duration
 from adapters.rendering.typescript_checker import _pump
 from application.illustration_ports import MaterialTablePort
 from domain.errors import AnimationEngineError
-from domain.shot_timeline import ShotBuilderUnavailableError, ShotBuildFailedError
+from domain.shot_timeline import ShotBuilderUnavailableError, ShotBuildFailedError, ShotRenderCancelledError
 
 
 class IllustrationPreviewError(RuntimeError):
     """Bộ dựng xem trước không chạy được (khác với hình vẽ sai)."""
+
+
+#: Khoảng giây giữa hai lần xem cờ huỷ trong lúc chờ bộ dựng trả lời.
+CANCEL_POLL_SECONDS = 0.5
+CANCELLED_WHILE_BUILDING = "Creator đã huỷ bản render trong lúc dựng"
 
 
 def _span(seconds: int) -> str:
@@ -100,17 +105,28 @@ class IllustrationPreviewer:
     def _await(
         self, match, timeout: int | None = None, task: str = "xem trước",
         on_other: Callable[[dict], None] | None = None,
+        cancel: threading.Event | None = None, on_cancel: Callable[[], None] | None = None,
     ) -> dict:
         """Chờ dòng trả lời đầu tiên khớp `match`; dòng JSON khác (nếu có `on_other`) được đưa cho nó.
 
+        Khi `cancel` được bật, `on_cancel` được gọi một lần (từ luồng đang chờ) rồi vẫn chờ câu trả lời.
         Quá `timeout` giây hay tiến trình thoát → dừng tiến trình và ném IllustrationPreviewError, nêu `task`.
         """
         limit = timeout or self._timeout
         deadline = time.monotonic() + limit
+        asked_to_cancel = False
         while True:
+            if cancel is not None and on_cancel is not None and not asked_to_cancel and cancel.is_set():
+                asked_to_cancel = True
+                on_cancel()
+            wait = max(0.0, deadline - time.monotonic())
+            if cancel is not None and not asked_to_cancel:
+                wait = min(wait, CANCEL_POLL_SECONDS)
             try:
-                line = self._replies.get(timeout=max(0.0, deadline - time.monotonic()))
+                line = self._replies.get(timeout=wait)
             except queue.Empty:
+                if time.monotonic() < deadline:
+                    continue
                 self._stop()
                 raise IllustrationPreviewError(f"{task} quá {_span(limit)}") from None
             if line is None:
@@ -261,13 +277,15 @@ class IllustrationPreviewer:
 
     def shot_video(
         self, scene: dict, width: int, height: int, fps: int, frames: int, video_path: str, poster_path: str,
-        on_progress: Callable[[int], None] | None = None,
+        on_progress: Callable[[int], None] | None = None, cancel: threading.Event | None = None,
     ) -> float:
         """Dựng cả shot (`ShotScene`) thành mp4 h264 `video_path` và PNG khung cuối `poster_path`.
 
         `on_progress` nhận phần trăm đã dựng (0–100) mỗi khi nó đổi, gọi từ luồng đang chờ bộ dựng.
-        Trả thời lượng của mp4 đo bằng ffprobe. Cảnh không dựng được hay file ra không đọc được →
-        ShotBuildFailedError; bộ dựng không chạy được (kể cả quá giờ) → ShotBuilderUnavailableError.
+        `cancel` bật (trước hay trong lúc dựng) → bộ dựng dừng lượt này, giữ tiến trình và trình duyệt cho
+        lượt sau, và hàm ném ShotRenderCancelledError. Trả thời lượng của mp4 đo bằng ffprobe. Cảnh không dựng
+        được hay file ra không đọc được → ShotBuildFailedError; bộ dựng không chạy được (kể cả quá giờ) →
+        ShotBuilderUnavailableError.
         """
 
         def progress_line(reply: dict) -> None:
@@ -275,11 +293,22 @@ class IllustrationPreviewer:
             if on_progress is not None and reply.get("id") == rid and isinstance(percent, int):
                 on_progress(percent)
 
+        def send_cancel() -> None:
+            try:
+                assert self._proc is not None and self._proc.stdin is not None
+                self._proc.stdin.write(json.dumps({"op": "cancel", "id": rid}) + "\n")
+                self._proc.stdin.flush()
+            except OSError as exc:
+                self._stop()
+                raise IllustrationPreviewError(f"bộ dựng không nhận lệnh dừng: {exc}") from exc
+
         try:
             materials = self.materials()
         except IllustrationPreviewError as exc:
             raise ShotBuilderUnavailableError(str(exc)) from exc
         with self._lock:
+            if cancel is not None and cancel.is_set():
+                raise ShotRenderCancelledError("Creator đã huỷ bản render trước khi dựng")
             try:
                 if self._proc is None or self._proc.poll() is not None:
                     self._start()
@@ -297,9 +326,11 @@ class IllustrationPreviewer:
                 # Dòng tiến độ cũng mang `id`; chỉ dòng có `ok` là trả lời.
                 reply = self._await(
                     lambda r: r.get("id") == rid and "ok" in r, self._video_timeout, task="dựng video shot",
-                    on_other=progress_line)
+                    on_other=progress_line, cancel=cancel, on_cancel=send_cancel)
             except IllustrationPreviewError as exc:
                 raise ShotBuilderUnavailableError(str(exc)) from exc
+        if reply.get("cancelled"):
+            raise ShotRenderCancelledError(str(reply.get("error") or CANCELLED_WHILE_BUILDING))
         if not reply.get("ok"):
             raise ShotBuildFailedError(str(reply.get("error", "lỗi không rõ")))
         try:

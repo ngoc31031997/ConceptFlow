@@ -4,8 +4,10 @@ Lúc bộ dựng bắt đầu shot, sự kiện `shot_render_started` (qua outbo
 rời hàng chờ; trong lúc dựng, phần trăm đã dựng đi qua `progress.fanout` (chỉ để hiện, không bền). Lệnh
 không thuộc saga nào của dự án: lệnh huỷ bước không bỏ nó (xem `RenderingCommandDispatcher`). Mọi lần dựng
 hỏng — payload sai, timeline có lỗi, bộ dựng hỏng, file trùng tên, lỗi ghi file — thành sự kiện
-`shot_render_failed`, để orchestrator ghi bản render là `failed` thay vì chờ mãi. Lệnh thiếu `build_no` thì
-không có bản render nào để báo về, nên bị bỏ. Hợp đồng ở `docs/contracts/animation-production-v1.md`.
+`shot_render_failed`, để orchestrator ghi bản render là `failed` thay vì chờ mãi. Bản Creator đã huỷ cũng
+kết thúc bằng `shot_render_failed`; visual-service đã ghi nó `cancelled` nên từ chối sự kiện đó. Lệnh thiếu
+`build_no` thì không có bản render nào để báo về, nên bị bỏ. Hợp đồng ở
+`docs/contracts/animation-production-v1.md`.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from adapters.persistence.inbox import InboxRepository
 from adapters.persistence.outbox import OutboxRepository
 from application.shot_render import ShotRender
 from domain.illustration import IllustrationError
+from domain.shot_timeline import ShotRenderCancelledError
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +101,10 @@ class RenderShotCommandHandler:
         try:
             result = await self._use_case.render(
                 project_id, payload, on_started=started, on_progress=progressed)
+        except ShotRenderCancelledError as exc:
+            logger.info("render_shot build_no=%s of project_id=%s stopped: %s", build_no, project_id, exc)
+            event_type = "shot_render_failed"
+            body = {"event_type": event_type, "build_no": build_no, "error_message": str(exc)}
         except (IllustrationError, OSError, ValueError) as exc:
             logger.warning("render_shot build_no=%s failed for project_id=%s: %s", build_no, project_id, exc)
             event_type = "shot_render_failed"

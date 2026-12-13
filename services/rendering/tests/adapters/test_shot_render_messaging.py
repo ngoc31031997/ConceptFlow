@@ -143,3 +143,20 @@ async def test_a_running_build_sends_its_percent_for_the_shot(tmp_path):
     # 0 when the build starts, then each percent the builder reports.
     assert [p[3] for p in progress.sent] == [0, 0, 50, 100]
     assert {p[:3] for p in progress.sent} == {(PROJECT, "SH-001", 12)}
+
+
+async def test_a_cancelled_build_reports_shot_render_failed_without_starting(tmp_path):
+    builder = FakeVideoBuilder()
+    pool = FakePool()
+    use_case = ShotRender(
+        FakeRecords(), FakeFiles(), builder, ShotRenderFiles(tmp_path), asyncio.Semaphore(1))
+    handler = RenderShotCommandHandler(
+        use_case, pool, InboxRepository(pool), CancelAwareOutbox(OutboxRepository()))
+    dispatcher = RenderingCommandDispatcher(validate=Unused(), render=Unused(), render_shot=handler)
+    use_case.cancel(PROJECT, 12)
+    msg = message(payload())
+    await dispatcher.handle(msg)
+    assert msg.acked and builder.calls == []
+    [event] = events(pool)
+    assert event["event_type"] == "shot_render_failed" and event["build_no"] == 12
+    assert "huỷ" in event["error_message"]

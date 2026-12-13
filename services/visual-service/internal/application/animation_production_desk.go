@@ -98,20 +98,30 @@ type AnimationProductionStorePort interface {
 	StartAnimationBuild(ctx context.Context, projectID string, buildNo int) error
 	// CancelAnimationBuild marks a pending or running render cancelled, and
 	// the draft shot row that points at it too, so the outcome rendering
-	// reports later is refused. An unknown render is
-	// domain.ErrUnknownAnimationBuild, one with an outcome domain.ErrAnimationBuildFinished.
-	CancelAnimationBuild(ctx context.Context, projectID string, buildNo int) error
+	// reports later is refused. stop runs while the render's row is locked,
+	// before anything is written: its error leaves the render as it was and
+	// is returned. An unknown render is domain.ErrUnknownAnimationBuild, one
+	// with an outcome domain.ErrAnimationBuildFinished.
+	CancelAnimationBuild(ctx context.Context, projectID string, buildNo int, stop func(context.Context) error) error
 }
 
-// AnimationRenderingPort reads the locked storyboard at rendering and has its
-// shot builder check a shot's scene.
+// AnimationRenderingPort reads the locked storyboard at rendering, has its
+// shot builder check a shot's scene, and stops a shot render.
 type AnimationRenderingPort interface {
 	// StoryboardVersion returns one locked storyboard, or domain.ErrNoVersion.
 	StoryboardVersion(ctx context.Context, projectID string, version int) (StoryboardVersionRecord, error)
 	// ShotTimelineCheck has the shot builder check a scene and draw one still;
 	// rendering writes nothing. No usable answer wraps ErrTimelineCheckFailed.
 	ShotTimelineCheck(ctx context.Context, projectID string, req domain.ShotTimelineCheckRequest) (domain.ShotTimelineCheckResult, error)
+	// CancelShotRender has rendering stop shot render buildNo if it is being
+	// built, or drop it when its turn comes. No usable answer wraps
+	// ErrShotRenderStopFailed.
+	CancelShotRender(ctx context.Context, projectID string, buildNo int) error
 }
+
+// ErrShotRenderStopFailed: rendering did not take the order to stop a shot
+// render. It matches ErrRenderingFailed under errors.Is (502).
+var ErrShotRenderStopFailed error = renderingFailure("rendering không nhận lệnh dừng bản render")
 
 // ErrTimelineCheckFailed: rendering's timeline-check gave no usable answer
 // (no answer, a status other than 200, an unreadable body). It matches

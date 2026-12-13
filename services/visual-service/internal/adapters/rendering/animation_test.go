@@ -77,3 +77,38 @@ func TestShotTimelineCheckRefusalsAreRenderingFailures(t *testing.T) {
 		t.Errorf("unreachable: %v", err)
 	}
 }
+
+func TestCancelShotRenderPostsToTheBuildCancelRoute(t *testing.T) {
+	var path, method string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, method = r.URL.Path, r.Method
+		_, _ = w.Write([]byte(`{"build_no":12,"building":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	if err := NewClient(srv.URL, time.Second).CancelShotRender(context.Background(), "p1", 12); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/internal/v1/projects/p1/animation/builds/12/cancel" {
+		t.Errorf("posted %s %s", method, path)
+	}
+}
+
+func TestCancelShotRenderRefusalsAreRenderingFailures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"build_no phải là số nguyên dương: 0"}`))
+	}))
+	t.Cleanup(srv.Close)
+	err := NewClient(srv.URL, time.Second).CancelShotRender(context.Background(), "p1", 0)
+	if !errors.Is(err, application.ErrShotRenderStopFailed) || !errors.Is(err, application.ErrRenderingFailed) ||
+		!strings.Contains(err.Error(), "build_no phải là số nguyên dương") {
+		t.Errorf("a refusal says what failed and why: %v", err)
+	}
+	dead := httptest.NewServer(http.NotFoundHandler())
+	c := NewClient(dead.URL, time.Second)
+	dead.Close()
+	err = c.CancelShotRender(context.Background(), "p1", 1)
+	if !errors.Is(err, application.ErrShotRenderStopFailed) || strings.Contains(err.Error(), "font") {
+		t.Errorf("no answer is a stop failure, not a font failure: %v", err)
+	}
+}

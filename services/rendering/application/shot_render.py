@@ -4,6 +4,9 @@ Phần dựng cảnh của lệnh qua đúng bộ kiểm của `timeline-check` 
 lỗi thì không dựng. Bộ dựng cảnh ghi mp4 và ảnh khung cuối vào một thư mục tạm, cạnh đó là `<name>.json` chép
 nguyên payload; chỉ khi đủ ba file chúng mới được chuyển vào `output.dir`, và không bao giờ đè file đã có. Xem
 ADR-0063.
+
+Creator huỷ một bản render theo `(project_id, build_no)`: bản đang dựng dừng ngay, bản còn chờ trong hàng bị
+bỏ khi tới lượt. Danh sách bản bị huỷ chỉ nằm trong bộ nhớ của tiến trình.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +24,7 @@ from application.shot_timeline import ShotAssetFilesPort, ShotAssetRecordsPort, 
 from domain.illustration import IllustrationError
 from domain.shot_timeline import (
     SHARED_ROOT,
+    ShotRenderCancelledError,
     build_scene_spec,
     check_shot,
     frame_count,
@@ -41,11 +46,13 @@ class ShotVideoPort(Protocol):
     def shot_video(
         self, scene: dict, width: int, height: int, fps: int, frames: int, video_path: str, poster_path: str,
         on_progress: Callable[[int], None] | None = None,
+        cancel: threading.Event | None = None,
     ) -> float:
         """Dựng cả shot thành mp4 (`video_path`) và PNG khung cuối (`poster_path`); trả thời lượng đo từ file.
 
-        `on_progress` nhận phần trăm đã dựng mỗi khi nó đổi, gọi từ luồng của bộ dựng. Ném
-        ShotBuildFailedError khi cảnh không dựng được, ShotBuilderUnavailableError khi bộ dựng không chạy.
+        `on_progress` nhận phần trăm đã dựng mỗi khi nó đổi, gọi từ luồng của bộ dựng. `cancel` bật → dừng
+        lượt dựng và ném ShotRenderCancelledError. Ném ShotBuildFailedError khi cảnh không dựng được,
+        ShotBuilderUnavailableError khi bộ dựng không chạy.
         """
 
 
@@ -125,6 +132,23 @@ class ShotRender:
         self._builder = builder
         self._output = output
         self._gate = gate
+        # Bản render Creator đã huỷ mà lệnh của nó chưa chạy xong, và cờ huỷ của bản đang dựng.
+        self._cancelled: set[tuple[str, int]] = set()
+        self._building: dict[tuple[str, int], threading.Event] = {}
+
+    def cancel(self, project_id: str, build_no: int) -> bool:
+        """Huỷ bản render `build_no` của dự án; trả True khi nó đang dựng (bộ dựng dừng ngay).
+
+        Bản chưa tới lượt bị bỏ khi lệnh của nó tới. Lệnh của bản bị huỷ kết thúc bằng
+        ShotRenderCancelledError.
+        """
+        key = (project_id, build_no)
+        self._cancelled.add(key)
+        building = self._building.get(key)
+        if building is None:
+            return False
+        building.set()
+        return True
 
     async def render(
         self, project_id: str, payload: dict, on_started: Callable[[], Awaitable[None]] | None = None,
@@ -135,10 +159,26 @@ class ShotRender:
         `on_started` được chờ đúng lúc bộ dựng bắt đầu shot này (đã qua kiểm, đã tới lượt); `on_progress`
         nhận phần trăm đã dựng, gọi từ luồng của bộ dựng.
 
+        Bản render (`build_no` của payload) bị huỷ trước hay trong lúc dựng → ShotRenderCancelledError.
         Payload hay timeline sai, file đích đã có → ShotRenderRejectedError; thân sai hình dạng →
         InvalidShotRequestError; cảnh không dựng được → ShotBuildFailedError; bộ dựng không chạy được →
         ShotBuilderUnavailableError; lỗi ghi file → OSError. Lỗi nào cũng không để lại file trong `output.dir`.
         """
+        key = (project_id, payload.get("build_no"))
+        try:
+            return await self._render(project_id, payload, key, on_started, on_progress)
+        finally:
+            self._cancelled.discard(key)
+
+    def _check_cancelled(self, key: tuple) -> None:
+        if key in self._cancelled:
+            raise ShotRenderCancelledError("Creator đã huỷ bản render trước khi dựng")
+
+    async def _render(
+        self, project_id: str, payload: dict, key: tuple,
+        on_started: Callable[[], Awaitable[None]] | None, on_progress: Callable[[int], None] | None,
+    ) -> ShotRenderResult:
+        self._check_cancelled(key)
         request = parse_shot_request(project_id, payload)
         out = parse_output(project_id, payload)
         facts, missing = await read_asset_facts(self._records, self._files, project_id, request.assets)
@@ -161,11 +201,19 @@ class ShotRender:
             video = staging / f"{out.name}.mp4"
             poster = staging / f"{out.name}.png"
             async with self._gate:
-                if on_started is not None:
-                    await on_started()
-                duration = await asyncio.to_thread(
-                    self._builder.shot_video, scene, out.width, out.height, out.fps, frames, str(video),
-                    str(poster), on_progress)
+                self._check_cancelled(key)
+                cancel = threading.Event()
+                self._building[key] = cancel
+                try:
+                    if on_started is not None:
+                        await on_started()
+                    duration = await asyncio.to_thread(
+                        self._builder.shot_video, scene, out.width, out.height, out.fps, frames, str(video),
+                        str(poster), on_progress, cancel)
+                finally:
+                    del self._building[key]
+                if cancel.is_set():
+                    raise ShotRenderCancelledError("Creator đã huỷ bản render lúc bộ dựng vừa xong")
             for path in (video, poster):
                 if not path.is_file() or path.stat().st_size == 0:
                     raise ShotRenderRejectedError(f"bộ dựng không ghi ra {path.name}")

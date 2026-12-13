@@ -235,13 +235,16 @@ func (s *fakeAnimationStore) StartAnimationBuild(_ context.Context, _ string, n 
 	return nil
 }
 
-func (s *fakeAnimationStore) CancelAnimationBuild(_ context.Context, _ string, n int) error {
+func (s *fakeAnimationStore) CancelAnimationBuild(ctx context.Context, _ string, n int, stop func(context.Context) error) error {
 	b, ok := s.builds[n]
 	if !ok {
 		return domain.ErrUnknownAnimationBuild
 	}
 	if !b.Unfinished() {
 		return domain.ErrAnimationBuildFinished
+	}
+	if err := stop(ctx); err != nil {
+		return err
 	}
 	b.Status = domain.BuildCancelled
 	s.builds[n] = b
@@ -311,13 +314,16 @@ func (s *fakeAnimationStore) ConceptVersion(_ context.Context, _ string, n int) 
 	return VersionRecord{Version: n, Document: raw}, err
 }
 
-// fakeAnimationRendering serves the locked storyboard and answers every
-// timeline-check with check (or checkErr), recording the requests.
+// fakeAnimationRendering serves the locked storyboard, answers every
+// timeline-check with check (or checkErr), recording the requests, and records
+// every stopped render (or refuses the stop with cancelErr).
 type fakeAnimationRendering struct {
 	storyboard domain.StoryboardDocument
 	check      domain.ShotTimelineCheckResult
 	checkErr   error
 	checked    []domain.ShotTimelineCheckRequest
+	cancelErr  error
+	cancelled  []int
 }
 
 func (f *fakeAnimationRendering) StoryboardVersion(_ context.Context, _ string, n int) (StoryboardVersionRecord, error) {
@@ -326,6 +332,14 @@ func (f *fakeAnimationRendering) StoryboardVersion(_ context.Context, _ string, 
 	}
 	raw, err := json.Marshal(f.storyboard)
 	return StoryboardVersionRecord{Version: n, Document: raw}, err
+}
+
+func (f *fakeAnimationRendering) CancelShotRender(_ context.Context, _ string, buildNo int) error {
+	if f.cancelErr != nil {
+		return f.cancelErr
+	}
+	f.cancelled = append(f.cancelled, buildNo)
+	return nil
 }
 
 func (f *fakeAnimationRendering) ShotTimelineCheck(_ context.Context, _ string, req domain.ShotTimelineCheckRequest) (domain.ShotTimelineCheckResult, error) {

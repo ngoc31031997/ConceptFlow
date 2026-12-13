@@ -116,15 +116,17 @@ func (d *AnimationProductionDesk) Render(ctx context.Context, projectID, shotID 
 }
 
 // CancelRender drops shot render buildNo while it waits in rendering's queue
-// or is being built: the shot leaves "rendering" at once and can be sent to
-// render again, keeping its last ready render. rendering is not stopped; the
-// outcome it reports later is refused (domain.ErrAnimationBuildFinished), so
-// nothing it writes reaches the shot.
+// or is being built: rendering stops building it (or skips it when its turn
+// comes), and the shot leaves "rendering" at once and can be sent to render
+// again, keeping its last ready render. The outcome rendering reports for it
+// is refused (domain.ErrAnimationBuildFinished). When rendering does not take
+// the stop, nothing changes and the error wraps ErrShotRenderStopFailed.
 func (d *AnimationProductionDesk) CancelRender(ctx context.Context, projectID string, buildNo int) (*AnimationProductionState, error) {
 	if strings.TrimSpace(projectID) == "" {
 		return nil, ErrNoProjectID
 	}
-	if err := d.store.CancelAnimationBuild(ctx, projectID, buildNo); err != nil {
+	stop := func(ctx context.Context) error { return d.rendering.CancelShotRender(ctx, projectID, buildNo) }
+	if err := d.store.CancelAnimationBuild(ctx, projectID, buildNo, stop); err != nil {
 		return nil, err
 	}
 	return d.State(ctx, projectID)

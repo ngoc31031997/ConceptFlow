@@ -127,6 +127,10 @@ class ShotBuilderUnavailableError(IllustrationError):
     """Bộ dựng không chạy được (tiến trình Node, trình duyệt, quá giờ) (503); không có ảnh giả."""
 
 
+class ShotRenderCancelledError(IllustrationError):
+    """Bản render shot bị Creator huỷ trước khi dựng xong; không có file nào được giữ lại."""
+
+
 @dataclass(frozen=True)
 class ShotPlacement:
     """Một tài sản đặt lên sân khấu ở đầu shot: ô của từ vựng khung, góc nhìn, trạng thái và nguồn."""

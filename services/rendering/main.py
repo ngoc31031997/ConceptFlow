@@ -160,6 +160,10 @@ async def run() -> None:
     )
     previewer, preview_gate = builders.preview, builders.preview_gate
     production_files = AssetProductionFiles()
+    # Một ShotRender cho cả lệnh `render_shot` lẫn route huỷ, để lệnh huỷ tới đúng bản đang dựng.
+    shot_render = ShotRender(
+        ProjectAssetRepository(pool), production_files, builders.video, ShotRenderFiles(),
+        builders.video_gate)
 
     command_handler = RenderingCommandDispatcher(
         # Cổng kiểm tra chạy trước TTS: script sai bị chặn trước khi
@@ -176,10 +180,7 @@ async def run() -> None:
         ),
         # Video từng shot của bước Sản xuất animation. See ADR-0063.
         render_shot=RenderShotCommandHandler(
-            ShotRender(ProjectAssetRepository(pool), production_files, builders.video, ShotRenderFiles(),
-                       builders.video_gate),
-            pool, inbox, outbox, ProgressPublisher(progress_exchange),
-        ),
+            shot_render, pool, inbox, outbox, ProgressPublisher(progress_exchange)),
     )
     relay = OutboxRelay(pool, exchange, make_persistent_message, EVENTS_ROUTING_KEY)
     relay.start()
@@ -250,7 +251,7 @@ async def run() -> None:
     shot_measure = ShotMeasure(ShotVideoProbe(timeout_seconds=int(
         os.environ.get("SHOT_MEASURE_TIMEOUT_SECONDS", DEFAULT_MEASURE_TIMEOUT_SECONDS))))
     library_router.include_router(create_animation_router(ShotTimelineCheck(
-        ProjectAssetRepository(pool), production_files, previewer, preview_gate), shot_measure))
+        ProjectAssetRepository(pool), production_files, previewer, preview_gate), shot_measure, shot_render))
     library_router.include_router(create_material_router(materials))
     library_router.include_router(create_drawer_guide_router(guides))
     system_prompts, missing_prompts = load_system_prompts(Path(__file__).parent / "domain" / "system_prompts")
