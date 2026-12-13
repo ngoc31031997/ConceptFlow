@@ -195,15 +195,20 @@ export function Shape(props: ShapeProps) {
           <stop offset="1" stopColor={mix(lit, shadow, 0.55)} />
         </linearGradient>
         <clipPath id={`${id}-clip`}>{geometryElement(geometry, {}, kit.radius)}</clipPath>
+        {/*
+          Both masks keep the default mask region (the masked group's box plus 10%): their white part is the
+          form itself, so nothing they let through lies outside it. A wider region costs time, not pixels:
+          Chrome works each mask over its whole region, for every form, on every frame.
+        */}
         {/* Core shadow: the form minus itself pushed toward the light leaves a crescent on the far side. */}
-        <mask id={`${id}-core`} maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">
+        <mask id={`${id}-core`}>
           {geometryElement(geometry, {fill: '#fff'}, kit.radius)}
           <g transform={`translate(${toward[0]} ${toward[1]})`}>
             {geometryElement(geometry, {fill: '#000'}, kit.radius)}
           </g>
         </mask>
         {/* Rim: the form minus itself pushed away from the light leaves a crescent on the lit edge. */}
-        <mask id={`${id}-rim`} maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">
+        <mask id={`${id}-rim`}>
           {geometryElement(geometry, {fill: '#fff'}, kit.radius)}
           <g transform={`translate(${away[0]} ${away[1]})`}>
             {geometryElement(geometry, {fill: '#000'}, kit.radius)}
