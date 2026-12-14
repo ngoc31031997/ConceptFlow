@@ -93,6 +93,7 @@ export function ShotReviewIssuesBlock({
                           </Button>
                           <Button
                             variant="primary"
+                            className={styles.holdSize}
                             disabled={off}
                             loading={review.isPending(`close:${i.issue_id}`)}
                             onClick={() => void review.closeIssue(i.issue_id)}
@@ -139,6 +140,21 @@ export function ShotReviewIssuesBlock({
         <Button variant="ghost" disabled={off || state.shots.length === 0} onClick={onAdd} data-testid="sr-add-issue">
           + Thêm issue
         </Button>
+        <Button
+          variant="primary"
+          className={styles.holdSize}
+          disabled={off || !issues.some(unclosed)}
+          loading={review.isPending("close-all")}
+          onClick={() => void review.closeAllIssues()}
+          data-testid="sr-close-all"
+        >
+          Đã xử lý tất cả
+        </Button>
+        {review.errorFor("close-all") && (
+          <span className={researchStyles.error} role="alert" data-testid="sr-close-all-error">
+            {review.errorFor("close-all")}
+          </span>
+        )}
       </div>
     </>
   );

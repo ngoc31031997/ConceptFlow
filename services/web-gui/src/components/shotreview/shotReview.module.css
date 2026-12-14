@@ -99,3 +99,15 @@
 .download {
   text-decoration: none;
 }
+
+/* A button whose spinner sits over its left padding, so working never changes its size. */
+.holdSize {
+  position: relative;
+}
+
+.holdSize[aria-busy="true"] > span {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  margin: -6px 0 0;
+}

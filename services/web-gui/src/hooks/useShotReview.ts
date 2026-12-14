@@ -36,6 +36,8 @@ export interface ShotReviewControls {
   setModel: (model: string) => Promise<void>;
   /** Marks an issue fixed straight from its row; a refusal is kept under `close:<issueId>`. */
   closeIssue: (issueId: string) => Promise<void>;
+  /** Closes every unclosed issue one after another; a refusal is kept under `close-all`. */
+  closeAllIssues: () => Promise<void>;
   /** The changes below answer a dialog: a refusal is thrown so the dialog can show it. */
   addIssue: (fields: ShotIssueFields) => Promise<void>;
   editIssue: (issueId: string, fields: Partial<ShotIssueFields>) => Promise<void>;
@@ -129,6 +131,18 @@ export function useShotReview(projectId: string): ShotReviewControls {
     setModel: (model) => item("model", () => setShotReviewModel(projectId, model)),
     addIssue: (fields) => change(() => addShotIssue(projectId, fields, revision)),
     editIssue: (id, fields) => change(() => editShotIssue(projectId, id, fields, revision)),
+    closeAllIssues: () =>
+      item("close-all", async () => {
+        const ids = (state?.document?.issues ?? []).filter((i) => i.status !== "closed").map((i) => i.issue_id);
+        let rev = revision;
+        let latest: ShotReviewState | null = null;
+        for (const id of ids) {
+          latest = await closeShotIssue(projectId, id, "", rev);
+          rev = latest.revision;
+        }
+        if (!latest) throw new Error("Không có issue nào để đóng.");
+        return latest;
+      }),
     closeIssue: (id) => item(`close:${id}`, () => closeShotIssue(projectId, id, "", revision)),
     reopenIssue: (id, note) => change(() => reopenShotIssue(projectId, id, note, revision)),
     deleteIssue: (id) => change(() => deleteShotIssue(projectId, id, revision)),
