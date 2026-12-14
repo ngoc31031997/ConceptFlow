@@ -46,6 +46,8 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const [playing, setPlaying] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  /** What the last "Duyệt tất cả" did, shown next to the button. */
+  const [approvedNote, setApprovedNote] = useState<string | null>(null);
 
   const draft = state.status === "draft";
   const blocker = aiBlocker(state);
@@ -70,9 +72,49 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
   }
 
   const error = review.errorFor("model") ?? cancelError;
+  const unseen = state.shots.filter((s) => s.decision === "pending");
+  const approvable = unseen.filter((s) => s.can_approve).length;
+  const held = unseen.length - approvable;
+  const approvingAll = review.isPending("approve-all");
+
+  /** Approves every unseen shot that may be approved and says how many were. */
+  async function approveAll() {
+    setApprovedNote(null);
+    const approved = await review.approvePendingShots();
+    if (approved > 0) setApprovedNote(`Đã duyệt ${approved} shot.`);
+  }
 
   return (
     <>
+      {draft && (
+        <div className={motionStyles.bar} data-testid="sr-approve-all-bar">
+          <Button
+            variant="primary"
+            className={styles.holdSize}
+            disabled={readOnly || approvable === 0 || session !== null}
+            loading={approvingAll}
+            onClick={() => void approveAll()}
+            data-testid="sr-approve-all"
+          >
+            {approvingAll ? "Đang duyệt…" : `Duyệt tất cả shot chưa xem (${approvable})`}
+          </Button>
+          {held > 0 && (
+            <span className={researchStyles.hint} data-testid="sr-approve-all-held">
+              {held} shot chưa xem còn issue critical/major chưa đóng: không duyệt hàng loạt.
+            </span>
+          )}
+          {approvedNote && !approvingAll && (
+            <span className={researchStyles.hint} role="status" data-testid="sr-approve-all-done">
+              {approvedNote}
+            </span>
+          )}
+          {review.errorFor("approve-all") && (
+            <span className={researchStyles.error} role="alert" data-testid="sr-approve-all-error">
+              {review.errorFor("approve-all")}
+            </span>
+          )}
+        </div>
+      )}
       <div className={styles.cards}>
         {state.shots.map((s) => (
           <ShotCard
@@ -365,7 +407,7 @@ function ShotCard({
                 type="radio"
                 name={`sr-decision-${id}`}
                 checked={shot.decision === d}
-                disabled={off || held || review.isPending(`decide:${id}`)}
+                disabled={off || held || review.isPending(`decide:${id}`) || review.isPending("approve-all")}
                 onChange={() => void review.decide(id, d)}
                 data-testid={`${testId}-${d}`}
               />{" "}

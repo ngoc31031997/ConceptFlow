@@ -175,6 +175,37 @@ describe("ShotReviewStepPage", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("p1", "SH-002", "approve", "", 4));
   });
 
+  it("approves every unseen shot that may be approved, chaining the revision, and keeps other decisions", async () => {
+    current = screenState({
+      shots: [
+        shot("SH-001", { can_approve: false, open_issue_ids: ["SR-001"] }),
+        shot("SH-002", { decision: "revise", reviewed_render_version: 1 }),
+        shot("SH-003"),
+        shot("SH-004", { note: "ổn" }),
+      ],
+    });
+    let rev = 4;
+    const save = vi.spyOn(apiClient, "setShotDecision").mockImplementation(async () => {
+      rev += 1;
+      return { ...current, revision: rev };
+    });
+    renderPage();
+    const button = (await screen.findByTestId("sr-approve-all")) as HTMLButtonElement;
+    expect(button.textContent).toContain("(2)");
+    expect(screen.getByTestId("sr-approve-all-held").textContent).toContain("1 shot");
+    fireEvent.click(button);
+    expect((await screen.findByTestId("sr-approve-all-done")).textContent).toBe("Đã duyệt 2 shot.");
+    expect(save.mock.calls).toEqual([
+      ["p1", "SH-003", "approve", "", 4],
+      ["p1", "SH-004", "approve", "ổn", 5],
+    ]);
+  });
+
+  it("disables approve-all when no unseen shot may be approved", async () => {
+    renderPage();
+    expect(((await screen.findByTestId("sr-approve-all")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("sends the chosen issues to step 16 and opens it with the returned note", async () => {
     const fix = vi.spyOn(apiClient, "requestShotFix").mockResolvedValue({
       state: screenState(),

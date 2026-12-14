@@ -177,7 +177,7 @@ export function ShotReviewStepPage() {
                 <StoryboardSection
                   {...section(1)}
                   title="Shot"
-                  intro="Bấm khung hình để xem video, chọn quyết định cho từng shot. Chọn shot cho AI rà ở ô dưới mỗi khung; nút AI nằm dưới danh sách."
+                  intro="Bấm khung hình để xem video, chọn quyết định cho từng shot, hoặc duyệt một lần mọi shot chưa xem bằng nút trên cùng. Chọn shot cho AI rà ở ô dưới mỗi khung; nút AI nằm dưới danh sách."
                   chip={countChip(
                     state.shots.length > 0 && count("pending") === 0,
                     `${count("approve")} duyệt · ${count("revise")} cần sửa · ${count("blocked")} bị chặn · ${count("pending")} chưa xem`,

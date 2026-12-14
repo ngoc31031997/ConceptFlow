@@ -32,6 +32,12 @@ export interface ShotReviewControls {
   reload: () => Promise<void>;
   refresh: () => Promise<void>;
   decide: (shotId: string, decision: ShotDecision) => Promise<void>;
+  /**
+   * Approves, one after another, every shot still "Chưa xem" that may be approved; a shot the
+   * Creator already marked revise or blocked keeps its decision. Resolves with how many shots were
+   * approved; a refusal is kept under `approve-all`.
+   */
+  approvePendingShots: () => Promise<number>;
   measure: (shotId: string) => Promise<void>;
   setModel: (model: string) => Promise<void>;
   /** Marks an issue fixed straight from its row; a refusal is kept under `close:<issueId>`. */
@@ -126,6 +132,22 @@ export function useShotReview(projectId: string): ShotReviewControls {
     decide: (shotId, decision) => {
       const note = state?.shots.find((s) => s.shot_id === shotId)?.note ?? "";
       return item(`decide:${shotId}`, () => setShotDecision(projectId, shotId, decision, note, revision));
+    },
+    approvePendingShots: async () => {
+      let approved = 0;
+      await item("approve-all", async () => {
+        const shots = (state?.shots ?? []).filter((s) => s.decision === "pending" && s.can_approve);
+        let rev = revision;
+        let latest: ShotReviewState | null = null;
+        for (const s of shots) {
+          latest = await setShotDecision(projectId, s.shot_id, "approve", s.note, rev);
+          rev = latest.revision;
+          approved += 1;
+        }
+        if (!latest) throw new Error("Không có shot chưa xem nào duyệt được.");
+        return latest;
+      });
+      return approved;
     },
     measure: (shotId) => item(`measure:${shotId}`, () => measureShot(projectId, shotId, revision)),
     setModel: (model) => item("model", () => setShotReviewModel(projectId, model)),
