@@ -354,6 +354,8 @@ class IllustrationDrawer:
     async def check_code(self, code: str, req: CodeCheckRequest) -> CheckedDrawing:
         """Kiểm tên component rồi dựng thử `code` với kit của người gọi; không ghi gì, không thử lại.
 
+        Chỉ dựng PNG (`gif=False`): tài sản dự án chỉ lưu PNG nên không cần render GIF.
+
         Lỗi là DrawCheckError: `wrong_name` khi hàm export không mang đúng `req.name`, còn lại theo
         chẩn đoán của bộ dựng (`syntax`, `render`, `kit`) kèm dòng và đoạn code quanh dòng.
         """
@@ -373,7 +375,7 @@ class IllustrationDrawer:
             out = await self._library.render(
                 "", req.name, code, kind_or_figure(req.kind), req.build.detail, kit=req.kit,
                 views=req.build.views, parts=req.build.parts, states=req.build.state_ids,
-                type_id=req.build.type_id, slots=req.build.slots, cells=req.build.cells)
+                type_id=req.build.type_id, slots=req.build.slots, cells=req.build.cells, gif=False)
         except InvalidIllustrationError as exc:
             raise draw_check_error(code, exc.diagnostics) from exc
         return CheckedDrawing(code=code, rendered=out)

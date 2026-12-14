@@ -7,6 +7,7 @@ import pytest
 from application.illustration_drawer import (
     MAX_DRAW_ATTEMPTS,
     MAX_OWN_REFERENCES,
+    CodeCheckRequest,
     DrawRequest,
     IllustrationDrawer,
 )
@@ -202,6 +203,19 @@ async def test_the_tier_decides_the_detail_the_drawing_remembers_and_the_rendere
     # Hình thư viện vẽ độc lập chỉ có đoạn mức chi tiết của khối yêu cầu dựng.
     assert f"DỰNG: {build_instruction(DrawingBuild(detail=DetailLevel.RICH))}\nLINH KIỆN" in system
     assert "LOẠI:" not in system and "GÓC NHÌN" not in system and "BỘ PHẬN CỬ ĐỘNG" not in system
+
+
+async def test_draw_renders_the_library_gif_with_the_png():
+    drawer, _, _, rend, _, _ = make([reply("Motorbike", MOTO)])
+    await drawer.draw(draw_request())
+    assert rend.last["gif"] is True
+
+
+async def test_check_code_renders_only_the_png_for_a_project_asset():
+    drawer, _, _, rend, _, _ = make([])
+    checked = await drawer.check_code(MOTO, CodeCheckRequest(name="Motorbike", kit={}))
+    assert rend.last["gif"] is False
+    assert checked.rendered.ok and checked.rendered.gif == b""
 
 
 async def test_draw_asks_the_reference_service_once_per_drawing_not_once_per_attempt():

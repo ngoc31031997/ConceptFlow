@@ -128,9 +128,12 @@ class IllustrationLibrary:
         self, ref_id: str, name: str, code: str, kind: IllustrationKind, detail: DetailLevel | str,
         kit: dict | None = None, views: tuple[str, ...] = (), parts: tuple[str, ...] = (),
         states: tuple[str, ...] = (), type_id: str = "", slots: tuple[str, ...] = (),
-        cells: tuple[tuple[str, str], ...] = (),
+        cells: tuple[tuple[str, str], ...] = (), *, gif: bool = True,
     ) -> RenderedIllustration:
         """Kiểm tra và dựng `code` thành hình hay nền (`kind`); bị từ chối là InvalidIllustrationError.
+
+        `gif` False bỏ qua ảnh GIF của lượt dựng (dùng cho tài sản dự án, chỉ cần PNG); mặc định True
+        giữ GIF cho thư viện hình.
 
         `detail` là mức chi tiết khi vẽ (mức lạ tính như `medium`). `views` là các góc nhìn và `parts`
         tên các bộ phận cử động của tài sản dự án (rỗng với hình thư viện); `states` là mã các trạng thái và
@@ -142,7 +145,7 @@ class IllustrationLibrary:
             kit = await self.kit_for(ref_id)
         out = await self._renderer.render(
             kit, name, code, kind_or_figure(kind).value, detail_or_medium(detail).value, views, parts,
-            states, type_id, slots, cells)
+            states, type_id, slots, cells, gif=gif)
         if not out.ok:
             raise InvalidIllustrationError(out.diagnostics)
         return out

@@ -70,10 +70,12 @@ class IllustrationRendererPort(Protocol):
     async def render(
         self, kit: dict, name: str, code: str, kind: str, detail: str, views: tuple[str, ...] = (),
         parts: tuple[str, ...] = (), states: tuple[str, ...] = (), type_id: str = "",
-        slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (),
+        slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (), *, gif: bool = True,
     ) -> RenderedIllustration:
         """Kiểm tra rồi dựng `code` (rỗng = hình dựng sẵn của kit theo tên). Code sai là kết quả
         `ok=False`; bộ dựng không chạy được ném RendererUnavailableError.
+
+        `gif` False bỏ qua ảnh GIF (kết quả có `gif` rỗng), dùng khi chỉ cần PNG.
 
         `detail` là mức chi tiết khi vẽ. `views` là các góc nhìn và `parts` tên các bộ phận cử động của
         tài sản (rỗng với hình thư viện); `states` là mã các trạng thái, `type_id` loại chi tiết, `slots`

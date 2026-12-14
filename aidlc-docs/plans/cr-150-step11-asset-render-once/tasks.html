@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-150: Bước 11 dựng ảnh tài sản một lần</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-150: Bước 11 dựng ảnh tài sản một lần",
+  "summary": "Mỗi lượt vẽ tài sản ở bước 11 đang tốn 2 PNG + 2 GIF (3 lượt dựng khi có xem trước), trong khi chỉ cần 1 PNG. CR này tắt GIF cho tài sản dự án (thư viện hình giữ GIF) và cho rendering giữ tạm kết quả kiểm+dựng đã qua theo dấu nội dung, để draw-apply và draw-check lặp lại dùng lại PNG thay vì dựng lại. Không đổi màn hình, prompt hay hình dạng API.",
+  "branch": "feature/cr-150-step11-asset-render-once",
+  "created": "2026-12-14",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Ghi thiết kế và cập nhật hợp đồng storyboard-v1",
+      "service": "docs",
+      "goal": "Có ghi chú thiết kế ngắn của CR và hợp đồng storyboard-v1 mô tả đúng hành vi mới của draw-check/draw-apply.",
+      "steps": [
+        "Viết aidlc-docs/construction/plans/cr-150-render-once-design.md (tiếng Việt): vấn đề (GIF thừa hưởng từ thư viện hình qua library.render cố định gif=True, tài sản dự án chỉ lưu PNG; draw-check rồi draw-apply dựng lại cùng code; luồng xem trước của ai-runs gọi draw-check, rồi khi áp dụng gọi draw-check lại và draw-apply = 3 lượt dựng); quyết định 1: tham số gif đi suốt IllustrationRendererPort -> IllustrationLibrary.render, check_code của bộ vẽ tài sản dự án truyền gif=False, đường thư viện hình giữ gif=True; quyết định 2: bộ giữ tạm kết quả trong PreviewIllustrationUseCase (bộ nhớ tiến trình rendering), khoá = sha256 của JSON chuẩn hoá gồm kit, bộ vật liệu đã dùng để dựng, name, code, props, gif, kind, detail, views, parts, states, type_id, slots, cells; chỉ giữ kết quả ok; tối đa 64 mục (LRU), sống 30 phút; skeleton và từ vựng nạp lúc khởi động nên không vào khoá; khởi động lại rendering là mất bộ giữ tạm, an toàn vì chỉ là dựng lại; vì sao không phải lỗ hổng 'tin bên gọi' (bộ giữ tạm nằm ở server, khoá theo nội dung); ngoài phạm vi: Remotion Player trong trình duyệt, vòng tự sửa, pool bộ dựng, bước 16.",
+        "Sửa docs/contracts/storyboard-v1.md: mục draw-apply (dòng 'kiểm và dựng lại code (không tin kết quả draw-check trước)') và bảng route: rendering dùng lại kết quả kiểm+dựng mà chính nó đã có cho đúng code, kit, bộ vật liệu và yêu cầu dựng trong 30 phút, không thì kiểm và dựng lại; vẫn không tin gì từ bên gọi. Ghi rằng ảnh của tài sản dự án chỉ có PNG. Mục route visual-service (paste -> draw-check lại rồi draw-apply) thêm rằng hai lần này dùng lại kết quả đã dựng. Hình dạng request/response không đổi."
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-150-render-once-design.md",
+        "docs/contracts/storyboard-v1.md"
+      ],
+      "acceptance": [
+        "File thiết kế tồn tại, nêu đủ hai quyết định, khoá, giới hạn 64 mục/30 phút, ngoài phạm vi",
+        "storyboard-v1.md không còn câu nói draw-apply luôn dựng lại; hình dạng request/response không đổi",
+        "Không sửa file code nào"
+      ],
+      "depends_on": [],
+      "difficulty": 2,
+      "reason": "Viết tài liệu theo thiết kế đã chốt trong plan, không có quyết định mới.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T2",
+      "title": "Tài sản dự án không dựng GIF",
+      "service": "rendering",
+      "goal": "Kiểm/dựng tài sản dự án (IllustrationDrawer.check_code, dùng bởi draw-check và draw-apply) không còn dựng GIF; thư viện hình (vẽ, vẽ lại, dựng lại ảnh, nhập backup) vẫn dựng GIF như cũ.",
+      "steps": [
+        "Thêm tham số `gif: bool = True` vào IllustrationRendererPort.render (application/illustration_ports.py), InProcessIllustrationRenderer.render (adapters/rendering/library_renderer.py, đang truyền True cố định cho PreviewIllustrationUseCase.run) và IllustrationLibrary.render (application/illustration_library.py); truyền xuống tới PreviewIllustrationUseCase.run.",
+        "IllustrationDrawer.check_code (application/illustration_drawer.py) gọi library.render với gif=False; các đường khác giữ mặc định.",
+        "Cập nhật docstring theo docs/code-standards-rules.md (không ghi số CR).",
+        "Sửa mọi fake renderer trong services/rendering/tests đang cài IllustrationRendererPort cho nhận gif; thêm test: check_code yêu cầu gif=False; draw (thư viện) yêu cầu gif=True; RenderedIllustration của check_code có gif rỗng.",
+        "Chạy toàn bộ test của services/rendering (pytest), báo kết quả; test test_illustration_kit merger đã hỏng sẵn trước đây, nếu vẫn hỏng thì báo là có sẵn, không sửa."
+      ],
+      "files": [
+        "services/rendering/application/illustration_ports.py",
+        "services/rendering/adapters/rendering/library_renderer.py",
+        "services/rendering/application/illustration_library.py",
+        "services/rendering/application/illustration_drawer.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "check_code gọi bộ dựng với gif=False (có test)",
+        "Đường thư viện hình vẫn gif=True (có test)",
+        "pytest services/rendering qua, trừ test hỏng sẵn đã báo rõ"
+      ],
+      "depends_on": [],
+      "difficulty": 2,
+      "reason": "Thêm một tham số truyền qua 3 lớp theo mẫu có sẵn, một service.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done"
+    },
+    {
+      "id": "T3",
+      "title": "Giữ tạm kết quả kiểm+dựng theo dấu nội dung",
+      "service": "rendering",
+      "goal": "Gọi PreviewIllustrationUseCase.run hai lần với cùng đầu vào (kể cả cùng bộ vật liệu) trong 30 phút chỉ dựng một lần; lần sau trả lại PNG/GIF và cảnh báo đã giữ.",
+      "steps": [
+        "Tạo lớp giữ tạm thuần Python (vd. application/preview_cache.py): khoá sha256 của json.dumps(sort_keys=True, separators gọn, ensure_ascii=False) gồm kit, materials, name, code, props, gif, kind, detail, views, parts, states, type_id, slots, cells; tối đa 64 mục, bỏ mục dùng lâu nhất khi đầy (LRU); mỗi mục sống 1800 giây; đồng hồ tiêm được (time.monotonic mặc định) để test; an toàn đa luồng bằng threading.Lock vì run chạy trong asyncio.to_thread.",
+        "PreviewIllustrationUseCase.run (application/preview_illustration.py): đọc bộ vật liệu một lần ở đầu (self._preview.materials()), dùng nó cho kiểm style, cho khoá, và truyền vào IllustrationPreviewer.preview qua tham số mới `materials: list[dict] | None = None` (adapters/rendering/illustration_previewer.py; None thì tự đọc như bây giờ) để ảnh và khoá dùng cùng một bộ. Trúng khoá thì trả kết quả đã giữ, không chạy kiểm tĩnh, tsc hay bộ dựng. Chỉ giữ kết quả ok=True. Kết quả hỏng, lỗi bộ dựng (ngoại lệ) không giữ.",
+        "Nối dây trong main.py nếu cần (một bộ giữ tạm cho PreviewIllustrationUseCase); giới hạn là hằng số có tên trong code, không thêm biến môi trường.",
+        "Ghi log mức debug khi trúng khoá (tên component, 12 ký tự đầu của khoá).",
+        "Test mới (tests/test_preview_cache.py hoặc tương tự, fake previewer và tsc đếm số lần gọi): cùng đầu vào gọi 2 lần -> previewer.preview 1 lần, kết quả giống nhau; đổi code / kit / materials / gif / cells -> dựng lại; kết quả ok=False không giữ; quá 30 phút (đồng hồ giả) -> dựng lại; quá 64 mục -> mục cũ nhất bị bỏ; materials truyền vào preview đúng bộ đã dùng làm khoá.",
+        "Chạy toàn bộ pytest của services/rendering, báo kết quả (test_illustration_kit merger hỏng sẵn thì báo là có sẵn)."
+      ],
+      "files": [
+        "services/rendering/application/preview_cache.py",
+        "services/rendering/application/preview_illustration.py",
+        "services/rendering/adapters/rendering/illustration_previewer.py",
+        "services/rendering/main.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "Cùng đầu vào trong 30 phút chỉ một lần previewer.preview (có test)",
+        "Khác bất kỳ phần nào của khoá, kể cả bộ vật liệu, thì dựng lại (có test)",
+        "Không giữ kết quả hỏng; có TTL và LRU 64 mục (có test)",
+        "Bộ vật liệu dùng để dựng là đúng bộ trong khoá",
+        "pytest services/rendering qua, trừ test hỏng sẵn đã báo rõ"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 3,
+      "reason": "Logic giữ tạm có khoá, TTL, LRU và đa luồng trong một service; cần test cẩn thận.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

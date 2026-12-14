@@ -301,6 +301,16 @@ async def test_the_renderer_reports_rejected_code_and_an_unavailable_engine():
         ).render(phatsang_kit(), "Bus", "code", "figure", "medium")
 
 
+async def test_the_renderer_passes_the_gif_flag_to_the_preview():
+    fake = FakePreview(IllustrationPreview(True, png=base64.b64encode(b"PNG").decode()))
+    out = await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(
+        phatsang_kit(), "Bus", "code", "figure", "medium", gif=False)
+    assert fake.calls[0][4] is False and out.gif == b""
+    await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(
+        phatsang_kit(), "Bus", "code", "figure", "medium")
+    assert fake.calls[1][4] is True
+
+
 async def test_the_renderer_passes_the_asset_views_parts_states_and_type_to_the_preview():
     fake = FakePreview(IllustrationPreview(True, png=base64.b64encode(b"PNG").decode()))
     await InProcessIllustrationRenderer(fake, asyncio.Semaphore(1)).render(

@@ -167,17 +167,20 @@ class FakeRenderer:
 
     async def render(
         self, kit, name, code, kind, detail, views=(), parts=(), states=(), type_id="", slots=(), cells=(),
+        *, gif=True,
     ):
         self.calls.append(f"{name}|{code}")
         self.last = {
             "kit": kit, "kind": kind, "detail": detail, "views": tuple(views), "parts": tuple(parts),
-            "states": tuple(states), "type_id": type_id, "slots": tuple(slots), "cells": tuple(cells)}
+            "states": tuple(states), "type_id": type_id, "slots": tuple(slots), "cells": tuple(cells),
+            "gif": gif}
         if self.unreachable:
             raise RendererUnavailableError("dựng xem trước: rendering unreachable")
         if self.fail or "BROKEN" in code:
             return RenderedIllustration(False, list(self.findings))
         return RenderedIllustration(
-            True, warnings=list(self.warnings), png=f"PNG:{name}{code}".encode(), gif=b"GIF")
+            True, warnings=list(self.warnings), png=f"PNG:{name}{code}".encode(),
+            gif=b"GIF" if gif else b"")
 
 
 STYLE = {

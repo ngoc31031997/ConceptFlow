@@ -8,14 +8,18 @@ lượt vẽ lại của LLM biết sửa chỗ nào.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from adapters.rendering.illustration_previewer import IllustrationPreviewer
 from adapters.rendering.typescript_checker import TypeScriptChecker
+from application.preview_cache import ResultCache, content_key
 from domain.illustration_asset import validate_asset_code
 from domain.illustration_style import check_style
 from domain.kit import validate_kit
 from domain.vocabulary_rules import KitValues
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -32,9 +36,12 @@ class PreviewIllustrationUseCase:
     def __init__(
         self, typescript: TypeScriptChecker, previewer: IllustrationPreviewer,
         skeletons: dict[str, dict[str, str | None]], vocabulary: dict[str, list[str]],
+        cache: ResultCache[IllustrationPreview] | None = None,
     ) -> None:
         """`skeletons` và `vocabulary` là bộ xương và các danh sách giá trị của gói Remotion
-        (domain.kits.load_skeletons, load_vocabulary)."""
+        (domain.kits.load_skeletons, load_vocabulary). `cache` giữ các kết quả dựng thành công theo dấu
+        nội dung của đầu vào; bỏ trống thì dùng bộ nhớ tạm mặc định (64 kết quả, 30 phút)."""
+        self._cache: ResultCache[IllustrationPreview] = cache if cache is not None else ResultCache()
         self._ts = typescript
         self._preview = previewer
         self._skeletons = skeletons
@@ -62,13 +69,40 @@ class PreviewIllustrationUseCase:
         đó; nền không có trạng thái nên bỏ `states` và báo bằng một cảnh báo. `slots` là tên các ô chữ:
         `<text>` trong `<Part>` của một ô không bị cảnh báo S1. `cells` là các ô `(view, state)` được khai: nhiều
         trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc, ô được khai vẽ hình, ô không khai
-        để trống và ghi "không khai"; chỉ nhiều trạng thái thì lưới mỗi trạng thái một ô."""
+        để trống và ghi "không khai"; chỉ nhiều trạng thái thì lưới mỗi trạng thái một ô.
+
+        Bộ vật liệu đọc một lần ở đầu lượt và dùng cho luật style, cho dấu nội dung và cho lượt dựng, nên
+        ảnh luôn khớp với dấu của nó. Cùng đầu vào (kể cả bộ vật liệu) trong thời hạn thì trả lại kết
+        quả đã giữ mà không kiểm hay dựng lại; chỉ kết quả thành công được giữ."""
         validate_kit(kit)
+        material_rows = self._preview.materials()
+        key = content_key({
+            "kit": kit, "materials": material_rows, "name": name, "code": code, "props": props,
+            "gif": gif, "kind": kind, "detail": detail, "views": views, "parts": parts,
+            "states": states, "type_id": type_id, "slots": slots, "cells": cells,
+        })
+        kept = self._cache.get(key)
+        if kept is not None:
+            log.debug("preview_illustration: dùng lại kết quả đã giữ %s", key[:12])
+            return _copy(kept)
+        result = self._check_and_render(
+            kit, name, code, props, gif, kind, detail, views, parts, states, type_id, slots, cells,
+            material_rows)
+        if result.ok:
+            self._cache.put(key, _copy(result))
+        return result
+
+    def _check_and_render(
+        self, kit: dict, name: str, code: str, props: dict | None, gif: bool, kind: str, detail: str,
+        views: tuple[str, ...], parts: tuple[str, ...], states: tuple[str, ...], type_id: str,
+        slots: tuple[str, ...], cells: tuple[tuple[str, str], ...], material_rows: list[dict],
+    ) -> IllustrationPreview:
+        """Luật tĩnh, tsc rồi dựng; `material_rows` là bộ vật liệu dùng cho cả luật style lẫn lượt dựng."""
         if code:
             issues = validate_asset_code(name, code)
             if issues:
                 return IllustrationPreview(False, [{"message": i.message, "line": i.line} for i in issues])
-            materials = [m["name"] for m in self._preview.materials()]
+            materials = [m["name"] for m in material_rows]
             values = KitValues(self._vocabulary, self._skeletons, materials)
             style_errors, style_warnings = check_style(
                 code, kind, detail, values, parts, views, states, type_id, slots)
@@ -89,10 +123,18 @@ class PreviewIllustrationUseCase:
             warnings = [*warnings, {"message": _backdrop_states_warning(states), "line": None}]
             states = ()
             cells = ()
-        out = self._preview.preview(kit, name, code, props, gif, kind, views, states, cells)
+        out = self._preview.preview(
+            kit, name, code, props, gif, kind, views, states, cells, materials=material_rows)
         if not out.ok:
             return IllustrationPreview(False, [{"message": out.error, "line": None}], warnings=warnings)
         return IllustrationPreview(True, png=out.png, gif=out.gif, warnings=warnings)
+
+
+def _copy(preview: IllustrationPreview) -> IllustrationPreview:
+    """Bản sao có danh sách riêng, để người gọi sửa kết quả không làm đổi kết quả đang giữ."""
+    return IllustrationPreview(
+        preview.ok, [dict(d) for d in preview.diagnostics], preview.png, preview.gif,
+        [dict(w) for w in preview.warnings])
 
 
 def _backdrop_views_warning(views: tuple[str, ...]) -> str:

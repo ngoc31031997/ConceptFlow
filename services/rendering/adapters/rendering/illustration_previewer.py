@@ -152,7 +152,7 @@ class IllustrationPreviewer:
     def preview(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure", views: tuple[str, ...] = (), states: tuple[str, ...] = (),
-        cells: tuple[tuple[str, str], ...] = (),
+        cells: tuple[tuple[str, str], ...] = (), materials: list[dict] | None = None,
     ) -> PreviewResult:
         """Dựng ảnh xem trước (và GIF nếu `gif`) của một hình.
 
@@ -162,8 +162,10 @@ class IllustrationPreviewer:
         lưới mỗi trạng thái một ô có nhãn, vẽ ở góc đầu tiên của `views` (nếu có); rỗng thì không có prop
         `state`. Nhiều trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc: `cells` là các ô
         `(view, state)` được khai và được vẽ, ô khác để trống có nhãn "không khai".
+        `materials` là bộ vật liệu người gọi đã dùng để kiểm; None thì đọc lại từ bảng.
         """
-        materials = self.materials()
+        if materials is None:
+            materials = self.materials()
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
                 self._start()

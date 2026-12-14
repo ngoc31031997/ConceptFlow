@@ -36,7 +36,7 @@ class FakePreviewer:
             raise self.error
         return [{"name": n} for n in self.names]
 
-    def preview(self, kit, name, code, props, gif, kind, views=(), states=(), cells=()):
+    def preview(self, kit, name, code, props, gif, kind, views=(), states=(), cells=(), materials=None):
         self.previews += 1
         self.views = views
         self.states = states
