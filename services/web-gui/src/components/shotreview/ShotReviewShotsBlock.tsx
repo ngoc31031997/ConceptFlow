@@ -7,6 +7,7 @@ import {
   shotReviewAiPath,
   type AiRun,
   type ShotDecision,
+  type ShotReviewIssue,
   type ShotReviewPreview,
   type ShotReviewShot,
   type ShotReviewState,
@@ -21,7 +22,8 @@ import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, Dropdown } from "../ui";
-import { DECISIONS, SEVERITY_TONE, aiBlocker, chip, issuesOf, unclosed } from "./shotReviewModel";
+import { FormDialog } from "../visualplan/PlanDialogs";
+import { DECISIONS, ISSUE_SOURCES, SEVERITY_TONE, aiBlocker, blocking, chip, issuesOf, unclosed } from "./shotReviewModel";
 import styles from "./shotReview.module.css";
 
 interface ShotsProps {
@@ -48,6 +50,7 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
   const [cancelError, setCancelError] = useState<string | null>(null);
   /** What the last "Duyệt tất cả" did, shown next to the button. */
   const [approvedNote, setApprovedNote] = useState<string | null>(null);
+  const [confirmingAll, setConfirmingAll] = useState(false);
 
   const draft = state.status === "draft";
   const blocker = aiBlocker(state);
@@ -73,15 +76,18 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
 
   const error = review.errorFor("model") ?? cancelError;
   const unseen = state.shots.filter((s) => s.decision === "pending");
-  const approvable = unseen.filter((s) => s.can_approve).length;
-  const held = unseen.length - approvable;
+  const unseenIds = new Set(unseen.map((s) => s.shot_id));
+  /** The critical/major issues that hold unseen shots back; "Duyệt tất cả" closes them once confirmed. */
+  const heldIssues = issuesOf(state).filter((i) => blocking(i) && unseenIds.has(i.shot_id));
+  const held = unseen.filter((s) => !s.can_approve).length;
   const approvingAll = review.isPending("approve-all");
 
-  /** Approves every unseen shot that may be approved and says how many were. */
-  async function approveAll() {
+  /** Closes the confirmed issues, approves every unseen shot and says what it did. */
+  async function approveAll(closeIssueIds: string[]) {
     setApprovedNote(null);
-    const approved = await review.approvePendingShots();
-    if (approved > 0) setApprovedNote(`Đã duyệt ${approved} shot.`);
+    const { closed, approved } = await review.approvePendingShots(closeIssueIds);
+    if (closed > 0) setApprovedNote(`Đã đóng ${closed} issue, duyệt ${approved} shot.`);
+    else if (approved > 0) setApprovedNote(`Đã duyệt ${approved} shot.`);
   }
 
   return (
@@ -91,16 +97,16 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
           <Button
             variant="primary"
             className={styles.holdSize}
-            disabled={readOnly || approvable === 0 || session !== null}
+            disabled={readOnly || unseen.length === 0 || session !== null}
             loading={approvingAll}
-            onClick={() => void approveAll()}
+            onClick={() => (heldIssues.length > 0 ? setConfirmingAll(true) : void approveAll([]))}
             data-testid="sr-approve-all"
           >
-            {approvingAll ? "Đang duyệt…" : `Duyệt tất cả shot chưa xem (${approvable})`}
+            {approvingAll ? "Đang duyệt…" : `Duyệt tất cả shot chưa xem (${unseen.length})`}
           </Button>
           {held > 0 && (
             <span className={researchStyles.hint} data-testid="sr-approve-all-held">
-              {held} shot chưa xem còn issue critical/major chưa đóng: không duyệt hàng loạt.
+              {held} shot chưa xem còn issue critical/major chưa đóng: bấm duyệt sẽ hỏi trước khi đóng các issue đó.
             </span>
           )}
           {approvedNote && !approvingAll && (
@@ -115,6 +121,13 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
           )}
         </div>
       )}
+      <ApproveAllDialog
+        open={confirmingAll}
+        issues={heldIssues}
+        unseenCount={unseen.length}
+        onClose={() => setConfirmingAll(false)}
+        onConfirm={() => approveAll(heldIssues.map((i) => i.issue_id))}
+      />
       <div className={styles.cards}>
         {state.shots.map((s) => (
           <ShotCard
@@ -256,6 +269,53 @@ export function ShotReviewShotsBlock({ review, state, projectId, readOnly, onAdd
         )}
       </Dialog>
     </>
+  );
+}
+
+/**
+ * Asks before "Duyệt tất cả shot chưa xem" closes the critical/major issues that hold unseen shots
+ * back: names each issue it closes, what gets approved and what stays as it is. A refusal of the
+ * server is shown next to the button, under `approve-all`.
+ */
+function ApproveAllDialog({
+  open,
+  issues,
+  unseenCount,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  issues: ShotReviewIssue[];
+  unseenCount: number;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      title="Đóng issue chặn và duyệt mọi shot chưa xem?"
+      confirmLabel={`Đóng ${issues.length} issue và duyệt ${unseenCount} shot`}
+      confirmVariant="impact"
+      onConfirm={onConfirm}
+      hasInput={false}
+      size="md"
+      testId="sr-approve-all-dialog"
+    >
+      <p>Các issue critical/major này đang chặn duyệt shot chưa xem; chúng được đóng như bấm “Đã xử lý”:</p>
+      <ul className={storyboardStyles.noticeList} data-testid="sr-approve-all-issues">
+        {issues.map((i) => (
+          <li key={i.issue_id}>
+            <strong>{i.issue_id}</strong> · {i.shot_id} · {i.severity} · {ISSUE_SOURCES[i.source]}: {i.issue}
+          </li>
+        ))}
+      </ul>
+      <p className={storyboardStyles.notice}>
+        <strong>Ảnh hưởng:</strong> {unseenCount} shot chưa xem được duyệt; sau khi chốt, bước 18 dựng từ các shot này.
+        Shot đã chọn “Cần sửa” hay “Bị chặn” và issue của chúng, cùng mọi issue minor, giữ nguyên. Bước này không tự
+        chốt. Trước khi chốt, issue mở lại được ở mục Issue và quyết định đổi được trên từng shot.
+      </p>
+    </FormDialog>
   );
 }
 

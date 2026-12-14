@@ -5,10 +5,8 @@ import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button } from "../ui";
 import type { IssueAct } from "./IssueDialogs";
-import { ISSUE_STATUS, SEVERITY_TONE, chip, deletable, issuesOf, unclosed } from "./shotReviewModel";
+import { ISSUE_SOURCES, ISSUE_STATUS, SEVERITY_TONE, chip, deletable, issuesOf, unclosed } from "./shotReviewModel";
 import styles from "./shotReview.module.css";
-
-const SOURCES = { creator: "Creator", ai: "AI gợi ý", machine: "Máy" };
 
 /**
  * Block 3 of step 17: the issue log (the rows of shot-review-log.csv) and the button that adds one.
@@ -68,7 +66,7 @@ export function ShotReviewIssuesBlock({
                     <span className={chip(ISSUE_STATUS[i.status].tone)}>{ISSUE_STATUS[i.status].text}</span>
                   </td>
                   <td>
-                    <span className={chip(i.source === "ai" ? "run" : "todo")}>{SOURCES[i.source]}</span>
+                    <span className={chip(i.source === "ai" ? "run" : "todo")}>{ISSUE_SOURCES[i.source]}</span>
                     {i.rule && <div className={storyboardStyles.mono}>{i.rule}</div>}
                   </td>
                   <td>

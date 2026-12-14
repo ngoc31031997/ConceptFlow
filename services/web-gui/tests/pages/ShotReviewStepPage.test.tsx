@@ -175,11 +175,11 @@ describe("ShotReviewStepPage", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("p1", "SH-002", "approve", "", 4));
   });
 
-  it("approves every unseen shot that may be approved, chaining the revision, and keeps other decisions", async () => {
+  it("approves every unseen shot at once when none is held, chaining the revision, and keeps other decisions", async () => {
     current = screenState({
+      document: { ...screenState().document!, issues: [{ ...ISSUE, shot_id: "SH-002" }] },
       shots: [
-        shot("SH-001", { can_approve: false, open_issue_ids: ["SR-001"] }),
-        shot("SH-002", { decision: "revise", reviewed_render_version: 1 }),
+        shot("SH-002", { decision: "revise", reviewed_render_version: 1, can_approve: false }),
         shot("SH-003"),
         shot("SH-004", { note: "ổn" }),
       ],
@@ -189,19 +189,79 @@ describe("ShotReviewStepPage", () => {
       rev += 1;
       return { ...current, revision: rev };
     });
+    const close = vi.spyOn(apiClient, "closeShotIssue");
     renderPage();
     const button = (await screen.findByTestId("sr-approve-all")) as HTMLButtonElement;
     expect(button.textContent).toContain("(2)");
-    expect(screen.getByTestId("sr-approve-all-held").textContent).toContain("1 shot");
+    expect(screen.queryByTestId("sr-approve-all-held")).toBeNull();
     fireEvent.click(button);
     expect((await screen.findByTestId("sr-approve-all-done")).textContent).toBe("Đã duyệt 2 shot.");
+    expect(screen.queryByTestId("sr-approve-all-dialog")).toBeNull();
+    expect(close).not.toHaveBeenCalled();
     expect(save.mock.calls).toEqual([
       ["p1", "SH-003", "approve", "", 4],
       ["p1", "SH-004", "approve", "ổn", 5],
     ]);
   });
 
-  it("disables approve-all when no unseen shot may be approved", async () => {
+  it("asks before closing the critical/major issues of unseen shots, then closes only those and approves every unseen shot", async () => {
+    const minor: ShotReviewIssue = { ...ISSUE, issue_id: "SR-002", shot_id: "SH-003", severity: "minor", issue: "Hơi nhanh." };
+    const ofRevised: ShotReviewIssue = { ...ISSUE, issue_id: "SR-003", shot_id: "SH-002", issue: "Sai vị trí." };
+    current = screenState({
+      document: { ...screenState().document!, issues: [ISSUE, minor, ofRevised] },
+      shots: [
+        shot("SH-001", { can_approve: false, open_issue_ids: ["SR-001"] }),
+        shot("SH-002", { decision: "revise", reviewed_render_version: 1, can_approve: false, open_issue_ids: ["SR-003"] }),
+        shot("SH-003", { open_issue_ids: ["SR-002"] }),
+      ],
+    });
+    let rev = 4;
+    const close = vi.spyOn(apiClient, "closeShotIssue").mockImplementation(async () => {
+      rev += 1;
+      return {
+        ...current,
+        revision: rev,
+        shots: current.shots.map((s) => (s.shot_id === "SH-001" ? { ...s, can_approve: true, open_issue_ids: [] } : s)),
+      };
+    });
+    const save = vi.spyOn(apiClient, "setShotDecision").mockImplementation(async () => {
+      rev += 1;
+      return { ...current, revision: rev };
+    });
+    renderPage();
+    const button = (await screen.findByTestId("sr-approve-all")) as HTMLButtonElement;
+    expect(button.textContent).toContain("(2)");
+    expect(screen.getByTestId("sr-approve-all-held").textContent).toContain("1 shot");
+    fireEvent.click(button);
+    const listed = (await screen.findByTestId("sr-approve-all-issues")).textContent ?? "";
+    expect(listed).toContain("SR-001");
+    expect(listed).not.toContain("SR-002");
+    expect(listed).not.toContain("SR-003");
+    const confirm = screen.getByTestId("sr-approve-all-dialog-confirm");
+    expect(confirm.textContent).toBe("Đóng 1 issue và duyệt 2 shot");
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    expect((await screen.findByTestId("sr-approve-all-done")).textContent).toBe("Đã đóng 1 issue, duyệt 2 shot.");
+    expect(close.mock.calls).toEqual([["p1", "SR-001", "", 4]]);
+    expect(save.mock.calls).toEqual([
+      ["p1", "SH-001", "approve", "", 5],
+      ["p1", "SH-003", "approve", "", 6],
+    ]);
+  });
+
+  it("closes and approves nothing when the Creator cancels the confirmation", async () => {
+    const close = vi.spyOn(apiClient, "closeShotIssue");
+    const save = vi.spyOn(apiClient, "setShotDecision");
+    renderPage();
+    fireEvent.click(await screen.findByTestId("sr-approve-all"));
+    fireEvent.click(await screen.findByTestId("sr-approve-all-dialog-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("sr-approve-all-dialog")).toBeNull());
+    expect(close).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("disables approve-all when no shot is unseen", async () => {
+    current = screenState({ shots: [shot("SH-002", { decision: "revise", reviewed_render_version: 1 })] });
     renderPage();
     expect(((await screen.findByTestId("sr-approve-all")) as HTMLButtonElement).disabled).toBe(true);
   });

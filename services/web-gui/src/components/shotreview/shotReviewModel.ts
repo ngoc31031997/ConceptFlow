@@ -41,6 +41,9 @@ export const ISSUE_STATUS: Record<ShotIssueStatus, { text: string; tone: Tone }>
   closed: { text: "đã đóng", tone: "ok" },
 };
 
+/** Who wrote an issue, as the issue log names it. */
+export const ISSUE_SOURCES: Record<ShotReviewIssue["source"], string> = { creator: "Creator", ai: "AI gợi ý", machine: "Máy" };
+
 export const HISTORY_EVENTS: Record<string, string> = {
   created: "tạo",
   edited: "sửa",

@@ -20,6 +20,12 @@ import {
 } from "../api/client";
 import { visualErrorText } from "./useVisualConcept";
 
+/** What one "Duyệt tất cả shot chưa xem" did. */
+export interface ApproveAllResult {
+  closed: number;
+  approved: number;
+}
+
 /** What the step 17 screen gets from useShotReview. */
 export interface ShotReviewControls {
   /** null until the server answers. */
@@ -33,11 +39,13 @@ export interface ShotReviewControls {
   refresh: () => Promise<void>;
   decide: (shotId: string, decision: ShotDecision) => Promise<void>;
   /**
-   * Approves, one after another, every shot still "Chưa xem" that may be approved; a shot the
-   * Creator already marked revise or blocked keeps its decision. Resolves with how many shots were
-   * approved; a refusal is kept under `approve-all`.
+   * Closes the given issues, then approves, one after another, every shot still "Chưa xem" that the
+   * server then lets be approved; a shot the Creator already marked revise or blocked keeps its
+   * decision. The caller passes the critical/major issues that hold unseen shots back, once the
+   * Creator confirmed closing them. Resolves with how many issues were closed and shots approved,
+   * also when it stopped part way; a refusal is kept under `approve-all`.
    */
-  approvePendingShots: () => Promise<number>;
+  approvePendingShots: (closeIssueIds: string[]) => Promise<ApproveAllResult>;
   measure: (shotId: string) => Promise<void>;
   setModel: (model: string) => Promise<void>;
   /** Marks an issue fixed straight from its row; a refusal is kept under `close:<issueId>`. */
@@ -133,21 +141,25 @@ export function useShotReview(projectId: string): ShotReviewControls {
       const note = state?.shots.find((s) => s.shot_id === shotId)?.note ?? "";
       return item(`decide:${shotId}`, () => setShotDecision(projectId, shotId, decision, note, revision));
     },
-    approvePendingShots: async () => {
-      let approved = 0;
+    approvePendingShots: async (closeIssueIds) => {
+      const done: ApproveAllResult = { closed: 0, approved: 0 };
       await item("approve-all", async () => {
-        const shots = (state?.shots ?? []).filter((s) => s.decision === "pending" && s.can_approve);
-        let rev = revision;
-        let latest: ShotReviewState | null = null;
-        for (const s of shots) {
-          latest = await setShotDecision(projectId, s.shot_id, "approve", s.note, rev);
-          rev = latest.revision;
-          approved += 1;
+        if (!state) throw new Error("Màn hình chưa tải xong.");
+        let latest = state;
+        for (const id of closeIssueIds) {
+          latest = await closeShotIssue(projectId, id, "", latest.revision);
+          done.closed += 1;
         }
-        if (!latest) throw new Error("Không có shot chưa xem nào duyệt được.");
+        // Which shots may be approved is read from the server's answer after the closes.
+        const shots = latest.shots.filter((s) => s.decision === "pending" && s.can_approve);
+        for (const s of shots) {
+          latest = await setShotDecision(projectId, s.shot_id, "approve", s.note, latest.revision);
+          done.approved += 1;
+        }
+        if (done.approved === 0) throw new Error("Không có shot chưa xem nào duyệt được.");
         return latest;
       });
-      return approved;
+      return done;
     },
     measure: (shotId) => item(`measure:${shotId}`, () => measureShot(projectId, shotId, revision)),
     setModel: (model) => item("model", () => setShotReviewModel(projectId, model)),
