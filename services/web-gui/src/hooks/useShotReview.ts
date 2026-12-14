@@ -34,10 +34,11 @@ export interface ShotReviewControls {
   decide: (shotId: string, decision: ShotDecision) => Promise<void>;
   measure: (shotId: string) => Promise<void>;
   setModel: (model: string) => Promise<void>;
+  /** Marks an issue fixed straight from its row; a refusal is kept under `close:<issueId>`. */
+  closeIssue: (issueId: string) => Promise<void>;
   /** The changes below answer a dialog: a refusal is thrown so the dialog can show it. */
   addIssue: (fields: ShotIssueFields) => Promise<void>;
   editIssue: (issueId: string, fields: Partial<ShotIssueFields>) => Promise<void>;
-  closeIssue: (issueId: string, note: string) => Promise<void>;
   reopenIssue: (issueId: string, note: string) => Promise<void>;
   deleteIssue: (issueId: string) => Promise<void>;
   requestFix: (shotId: string, issueIds: string[], note: string) => Promise<ShotReviewFixResult["fix"]>;
@@ -128,7 +129,7 @@ export function useShotReview(projectId: string): ShotReviewControls {
     setModel: (model) => item("model", () => setShotReviewModel(projectId, model)),
     addIssue: (fields) => change(() => addShotIssue(projectId, fields, revision)),
     editIssue: (id, fields) => change(() => editShotIssue(projectId, id, fields, revision)),
-    closeIssue: (id, note) => change(() => closeShotIssue(projectId, id, note, revision)),
+    closeIssue: (id) => item(`close:${id}`, () => closeShotIssue(projectId, id, "", revision)),
     reopenIssue: (id, note) => change(() => reopenShotIssue(projectId, id, note, revision)),
     deleteIssue: (id) => change(() => deleteShotIssue(projectId, id, revision)),
     requestFix: async (shotId, issueIds, note) => {

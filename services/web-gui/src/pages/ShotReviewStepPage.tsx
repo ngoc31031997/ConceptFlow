@@ -202,6 +202,7 @@ export function ShotReviewStepPage() {
                   testId="sr-section-issues"
                 >
                   <ShotReviewIssuesBlock
+                    review={review}
                     state={state}
                     readOnly={readOnly}
                     onAdd={() => setDialog({ kind: "issue", issue: null, shotId: state.shots[0]?.shot_id ?? "" })}

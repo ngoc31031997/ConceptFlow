@@ -113,15 +113,10 @@ export function IssueDialog({
   );
 }
 
-/** Which of the three status changes of an issue a dialog confirms. */
-export type IssueAct = "close" | "reopen" | "delete";
+/** Which status change of an issue a dialog confirms; closing one needs no dialog. */
+export type IssueAct = "reopen" | "delete";
 
 const ACTS: Record<IssueAct, { title: string; confirm: string; impact: string }> = {
-  close: {
-    title: "Đóng issue",
-    confirm: "Đã xử lý",
-    impact: "Issue chuyển “đã đóng”; nếu là critical/major thì nút “Duyệt” của shot mở lại.",
-  },
   reopen: {
     title: "Mở lại issue",
     confirm: "Mở lại",
@@ -153,13 +148,9 @@ export function IssueActDialog({
       onClose={onClose}
       title={`${a.title} ${issue.issue_id}?`}
       confirmLabel={a.confirm}
-      confirmVariant={act === "delete" ? "danger" : act === "reopen" ? "impact" : "primary"}
+      confirmVariant={act === "delete" ? "danger" : "impact"}
       onConfirm={() =>
-        act === "delete"
-          ? review.deleteIssue(issue.issue_id)
-          : act === "close"
-            ? review.closeIssue(issue.issue_id, note.trim())
-            : review.reopenIssue(issue.issue_id, note.trim())
+        act === "delete" ? review.deleteIssue(issue.issue_id) : review.reopenIssue(issue.issue_id, note.trim())
       }
       hasInput={act !== "delete"}
       size="sm"
