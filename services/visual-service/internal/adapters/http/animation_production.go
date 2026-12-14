@@ -93,6 +93,7 @@ func writeAnimation(w http.ResponseWriter, body any, err error) {
 		{domain.ErrAnimationBuildRunning, http.StatusConflict, "build_running"},
 		{domain.ErrAnimationInputsOutdated, http.StatusConflict, "inputs_outdated"},
 		{domain.ErrAnimationShotChangedSincePreview, http.StatusConflict, "shot_changed_since_preview"},
+		{domain.ErrAnimationShotHasNoErrors, http.StatusConflict, "shot_has_no_errors"},
 		{domain.ErrAnimationBuildFinished, http.StatusConflict, "build_finished"},
 		{domain.ErrNothingToLock, http.StatusConflict, "nothing_changed"},
 		{domain.ErrUnknownAnimationShot, http.StatusNotFound, ""},

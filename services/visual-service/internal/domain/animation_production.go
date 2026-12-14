@@ -140,15 +140,6 @@ type AnimationProductionDraft struct {
 	RenderSettings RenderSettings `json:"render_settings"`
 }
 
-// ExtraPlacement puts an asset the storyboard frame does not place at a free
-// position of the frame vocabulary.
-type ExtraPlacement struct {
-	AssetID  string `json:"asset_id"`
-	Position string `json:"position"`
-	Angle    string `json:"angle"`
-	State    string `json:"state"`
-}
-
 // TimelineTrack is the parameters written for one action of the motion-spec.
 type TimelineTrack struct {
 	ActionID string         `json:"action_id"`
@@ -465,17 +456,28 @@ func shortHash(v any) string {
 
 // ShotInputHash is the hash of what a shot's timeline is written against, in
 // three dot-separated parts so a change can be named: the shot's actions
-// without their description, the frame layout with the step 8–10 versions
-// that colour it, and the asset-production version of every asset of the shot.
+// without their description (with the parameters step 13 wrote and the shot's
+// extra placements), the frame layout with the step 8–10 versions that colour
+// it, and the asset-production version of every asset of the shot. Empty
+// parameters and no extra placements stay out of the hashed JSON, so a shot
+// without them hashes as it did before motion-specs carried them.
 func ShotInputHash(sh MotionShot, layout ShotLayout, frameSources StoryboardSourceVersions, assetIDs []string, versions map[string]int) string {
 	type action struct {
 		ActionID, TargetAssetID, Type string
 		Start, End                    float64
 		Easing, Part, ToState         string
+		Params                        map[string]any `json:",omitempty"`
 	}
 	actions := make([]action, 0, len(sh.Actions))
 	for _, a := range sh.Actions {
-		actions = append(actions, action{a.ActionID, a.TargetAssetID, a.Type, a.StartTimeSeconds, a.EndTimeSeconds, a.Easing, a.Part, a.ToState})
+		actions = append(actions, action{a.ActionID, a.TargetAssetID, a.Type, a.StartTimeSeconds, a.EndTimeSeconds, a.Easing, a.Part, a.ToState, a.Params})
+	}
+	var actionPart any = actions
+	if len(sh.ExtraPlacements) > 0 {
+		actionPart = struct {
+			Actions         []action
+			ExtraPlacements []ExtraPlacement
+		}{actions, sh.ExtraPlacements}
 	}
 	frame := struct {
 		Layout  ShotLayout
@@ -487,7 +489,7 @@ func ShotInputHash(sh MotionShot, layout ShotLayout, frameSources StoryboardSour
 	for _, id := range ids {
 		assets = append(assets, UsedAsset{AssetID: id, Version: versions[id]})
 	}
-	return strings.Join([]string{shortHash(actions), shortHash(frame), shortHash(assets)}, ".")
+	return strings.Join([]string{shortHash(actionPart), shortHash(frame), shortHash(assets)}, ".")
 }
 
 // changedInputParts names the parts of an input hash that differ, in order.
@@ -541,15 +543,18 @@ var (
 )
 
 // paramReader checks one action's parameters against the table of its type.
+// It keeps the first problem found: path names the nested object it is in
+// ("" at the top, " · by" inside by) and msg says what is wrong.
 type paramReader struct {
-	where  string
+	path   string
 	params map[string]any
-	err    error
+	msg    string
+	at     string
 }
 
 func (p *paramReader) fail(format string, args ...any) {
-	if p.err == nil {
-		p.err = shapeError("%s: %s", p.where, fmt.Sprintf(format, args...))
+	if p.msg == "" {
+		p.msg, p.at = fmt.Sprintf(format, args...), p.path
 	}
 }
 
@@ -612,23 +617,51 @@ func (p *paramReader) by(maxX, maxY float64) {
 		p.fail("by phải là object {dx, dy}")
 		return
 	}
-	inner := paramReader{where: p.where + " · by", params: obj}
+	inner := paramReader{path: p.path + " · by", params: obj}
 	inner.onlyKeys("dx", "dy")
 	inner.number("dx", -maxX, maxX, true)
 	inner.number("dy", -maxY, maxY, true)
-	if inner.err != nil && p.err == nil {
-		p.err = inner.err
+	if inner.msg != "" && p.msg == "" {
+		p.msg, p.at = inner.msg, inner.at
 	}
 }
 
 // ValidateTrackParams checks the parameters of one action against the table of
 // its type, for the whole asset (part "") or one of its parts. A missing or
-// unknown key, a wrong type or a value out of range is ErrInvalidEdit.
+// unknown key, a wrong type or a value out of range is ErrInvalidEdit, its
+// text led by where.
 func ValidateTrackParams(where, actionType, part string, params map[string]any) error {
 	if params == nil {
 		return shapeError("%s: thiếu params", where)
 	}
-	p := &paramReader{where: where, params: params}
+	if at, msg := trackParamsProblem(actionType, part, params); msg != "" {
+		return shapeError("%s%s: %s", where, at, msg)
+	}
+	return nil
+}
+
+// TrackParamsProblem says in words why params do not fit the table of the
+// action's type and part ("to_scale = 12 ngoài khoảng [0,05; 8]", "by · dx =
+// …"), "" when they fit. It applies the rules of ValidateTrackParams.
+func TrackParamsProblem(actionType, part string, params map[string]any) string {
+	if params == nil {
+		return "thiếu params"
+	}
+	at, msg := trackParamsProblem(actionType, part, params)
+	if msg == "" {
+		return ""
+	}
+	if at = strings.TrimPrefix(at, " · "); at != "" {
+		return at + " · " + msg
+	}
+	return msg
+}
+
+// trackParamsProblem checks params against the table of the action's type and
+// part and returns the first problem: the nested object it is in and what is
+// wrong; msg is "" when the parameters fit.
+func trackParamsProblem(actionType, part string, params map[string]any) (at, msg string) {
+	p := &paramReader{params: params}
 	whole := part == ""
 	switch actionType {
 	case "translate":
@@ -696,7 +729,7 @@ func ValidateTrackParams(where, actionType, part string, params map[string]any) 
 	default:
 		p.fail("loại action %q không có bảng tham số", actionType)
 	}
-	return p.err
+	return p.at, p.msg
 }
 
 // ValidateTimeline checks a timeline's shape against the shot: every track
@@ -725,16 +758,36 @@ func ValidateTimeline(sh MotionShot, tl ShotTimeline, views, states map[string][
 		}
 	}
 	for i, e := range tl.ExtraPlacements {
-		switch {
-		case strings.TrimSpace(e.AssetID) == "":
-			return shapeError("extra_placements[%d] thiếu asset_id", i)
-		case !oneOf(e.Position, ShotPositions):
-			return shapeError("extra_placements[%d].position %q không thuộc %s", i, e.Position, strings.Join(ShotPositions, ", "))
-		case e.Angle != "" && !contains(views[e.AssetID], e.Angle):
-			return shapeError("extra_placements[%d].angle %q không phải góc của %s", i, e.Angle, e.AssetID)
-		case e.State != "" && !contains(states[e.AssetID], e.State):
-			return shapeError("extra_placements[%d].state %q không phải trạng thái của %s", i, e.State, e.AssetID)
+		if err := validateExtraPlacement(i, e); err != nil {
+			return err
 		}
+		if err := validateExtraPlacementAsset(i, e, views, states); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateExtraPlacement checks what an extra placement's shape needs on its
+// own: an asset id and a position of the frame vocabulary.
+func validateExtraPlacement(i int, e ExtraPlacement) error {
+	switch {
+	case strings.TrimSpace(e.AssetID) == "":
+		return shapeError("extra_placements[%d] thiếu asset_id", i)
+	case !oneOf(e.Position, ShotPositions):
+		return shapeError("extra_placements[%d].position %q không thuộc %s", i, e.Position, strings.Join(ShotPositions, ", "))
+	}
+	return nil
+}
+
+// validateExtraPlacementAsset checks an extra placement's angle and state
+// against the asset's views and states; "" names the asset's first one.
+func validateExtraPlacementAsset(i int, e ExtraPlacement, views, states map[string][]string) error {
+	switch {
+	case e.Angle != "" && !contains(views[e.AssetID], e.Angle):
+		return shapeError("extra_placements[%d].angle %q không phải góc của %s", i, e.Angle, e.AssetID)
+	case e.State != "" && !contains(states[e.AssetID], e.State):
+		return shapeError("extra_placements[%d].state %q không phải trạng thái của %s", i, e.State, e.AssetID)
 	}
 	return nil
 }
@@ -826,9 +879,9 @@ type AnimationBuilt struct {
 type shotScene struct {
 	motion     MotionShot
 	layout     ShotLayout
-	assets     map[string]DocumentAsset
+	kinds      map[string]string
 	refs       []AssetRef
-	production map[string]ProductionAsset
+	states     map[string][]string
 	row        ShotProduction
 	build      *AnimationBuild
 	inputHash  string
@@ -857,23 +910,25 @@ func BuildAnimationProduction(in AnimationBuildInput) AnimationBuilt {
 // latest build, and computes its hashes.
 func shotScenes(in AnimationBuildInput) []shotScene {
 	assets := map[string]DocumentAsset{}
+	kinds := map[string]string{}
 	for _, a := range in.Sources.Storyboard.Assets {
 		assets[a.AssetID] = a
+		kinds[a.AssetID] = a.Kind
 	}
 	frames := map[string]DocumentShot{}
 	for _, sh := range in.Sources.Storyboard.Shots {
 		frames[sh.ShotID] = sh
 	}
-	production := map[string]ProductionAsset{}
+	states := map[string][]string{}
 	versions := map[string]int{}
 	for _, a := range in.Sources.AssetProduction.Assets {
-		production[a.AssetID] = a
+		states[a.AssetID] = a.States
 		versions[a.AssetID] = a.Version
 	}
 	out := make([]shotScene, 0, len(in.Sources.Motion.Shots))
 	for _, ms := range in.Sources.Motion.Shots {
 		frame := frames[ms.ShotID]
-		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), assets: assets, refs: frame.AssetRefs, production: production}
+		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), kinds: kinds, refs: frame.AssetRefs, states: states}
 		row, ok := in.Rows[ms.ShotID]
 		if !ok {
 			row = NewShotProduction(ms.ShotID, len(out))
@@ -959,93 +1014,74 @@ func shotChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 		add(ANTimelineStale, AnimationLevelError, "", fmt.Sprintf("%s · timeline viết khi %s khác bây giờ. Tạo lại hoặc xác nhận vẫn hợp.",
 			id, strings.Join(changedInputParts(sc.row.InputHash, sc.inputHash), ", ")))
 	}
-	placed := map[string]bool{}
-	for _, p := range sc.layout.Placements {
-		placed[p.AssetID] = true
-	}
-	for _, e := range sc.row.Timeline.ExtraPlacements {
-		placed[e.AssetID] = true
-	}
-	for _, a := range sc.motion.Actions {
-		backdrop := sc.assets[a.TargetAssetID].Kind == AssetKindBackdrop
-		switch {
-		case backdrop:
-			add(ANUnsupported, AnimationLevelError, a.ActionID, fmt.Sprintf("%s · %s: bộ dựng chưa làm được hành động trên nền %s. Sửa action ở bước 13.", id, a.ActionID, a.TargetAssetID))
-		case a.Type == MotionActionStateChange && a.Part != "":
-			add(ANUnsupported, AnimationLevelError, a.ActionID, fmt.Sprintf("%s · %s: bộ dựng chưa đổi trạng thái riêng một bộ phận (“%s”). Sửa action ở bước 13.", id, a.ActionID, a.Part))
+	// Out-of-frame and repeated-state findings follow the render and extra
+	// placement items, so a shot's list reads in the contract's order.
+	late := []AnimationCheck{}
+	for _, f := range StagingFindings(sc.staging()) {
+		c := animationStagingCheck(f, id, in.Pinned.Storyboard)
+		if f.Rule == StagingOutOfFrame || f.Rule == StagingStateSame {
+			late = append(late, c)
+			continue
 		}
-		if !backdrop && !placed[a.TargetAssetID] {
-			add(ANPlacement, AnimationLevelError, a.ActionID, fmt.Sprintf("%s · %s dùng %s, khung storyboard không đặt tài sản này. Thêm vị trí cho nó trong timeline, hoặc đặt nó vào bố cục ở bước 11.", id, a.ActionID, a.TargetAssetID))
-		}
+		out = append(out, c)
 	}
-	out = append(out, positionChecks(in, sc)...)
-	out = append(out, overlapChecks(sc)...)
 	out = append(out, renderChecks(in, sc)...)
 	for _, e := range sc.row.Timeline.ExtraPlacements {
 		add(ANExtraPlacement, AnimationLevelWarn, "", fmt.Sprintf("%s · %s không có trong khung storyboard; timeline đặt nó ở “%s”.", id, e.AssetID, e.Position))
 	}
-	out = append(out, outOfFrameChecks(sc)...)
-	out = append(out, stateSameChecks(sc)...)
-	return out
+	return append(out, late...)
 }
 
-// positionChecks: an extra placement takes a free position and names an asset
-// of the shot's references.
-func positionChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
-	id := sc.motion.ShotID
-	out := []AnimationCheck{}
-	taken := map[string]string{}
-	for _, p := range sc.layout.Placements {
-		taken[p.Position] = p.AssetID
-	}
-	for _, e := range sc.row.Timeline.ExtraPlacements {
-		if other, ok := taken[e.Position]; ok {
-			out = append(out, AnimationCheck{Code: ANPositionTaken, Level: AnimationLevelError, ShotID: id,
-				Text: fmt.Sprintf("%s · %s đặt ở “%s”, vị trí này đã có %s.", id, e.AssetID, e.Position, other)})
-		} else {
-			taken[e.Position] = e.AssetID
-		}
-		if _, ok := RefState(sc.refs, e.AssetID); !ok {
-			out = append(out, AnimationCheck{Code: ANPositionTaken, Level: AnimationLevelError, ShotID: id,
-				Text: fmt.Sprintf("%s · %s không có trong shot ở storyboard v%d.", id, e.AssetID, in.Pinned.Storyboard)})
-		}
-	}
-	return out
+// staging is the shot as the builder stages it with the row's timeline and
+// the asset-production states.
+func (sc shotScene) staging() ShotStaging {
+	return ShotStaging{Shot: sc.motion, Layout: sc.layout, Kinds: sc.kinds, Refs: sc.refs, States: sc.states,
+		Params: sc.row.Timeline.Params, ExtraPlacements: sc.row.Timeline.ExtraPlacements}
 }
 
-// animatedProperty is the property each action type changes, as the Creator reads it.
-var animatedProperty = map[string]string{
-	"translate": "vị trí", "scale": "cỡ", "rotate": "góc xoay", "fade_in": "độ mờ", "fade_out": "độ mờ",
-	"deform": "biến dạng", MotionActionStateChange: "trạng thái",
+// animationStagingCheck words a staging finding as a step 16 item: the
+// AN-* code of its rule at the finding's level. storyboardVersion is the
+// pinned storyboard the shot's references come from.
+func animationStagingCheck(f StagingFinding, shotID string, storyboardVersion int) AnimationCheck {
+	c := AnimationCheck{Level: f.Level, ShotID: shotID, ActionID: f.ActionID}
+	x := f.Facts
+	switch f.Rule {
+	case StagingUnsupportedBackdrop:
+		c.Code = ANUnsupported
+		c.Text = fmt.Sprintf("%s · %s: bộ dựng chưa làm được hành động trên nền %s. Sửa action ở bước 13.", shotID, f.ActionID, x.AssetID)
+	case StagingUnsupportedPartState:
+		c.Code = ANUnsupported
+		c.Text = fmt.Sprintf("%s · %s: bộ dựng chưa đổi trạng thái riêng một bộ phận (“%s”). Sửa action ở bước 13.", shotID, f.ActionID, x.Part)
+	case StagingPlacement:
+		c.Code = ANPlacement
+		c.Text = fmt.Sprintf("%s · %s dùng %s, khung storyboard không đặt tài sản này. Thêm vị trí cho nó trong timeline, hoặc đặt nó vào bố cục ở bước 11.", shotID, f.ActionID, x.AssetID)
+	case StagingPositionTaken:
+		c.Code = ANPositionTaken
+		c.Text = fmt.Sprintf("%s · %s đặt ở “%s”, vị trí này đã có %s.", shotID, x.AssetID, x.Position, x.OtherAssetID)
+	case StagingNotInShot:
+		c.Code = ANPositionTaken
+		c.Text = fmt.Sprintf("%s · %s không có trong shot ở storyboard v%d.", shotID, x.AssetID, storyboardVersion)
+	case StagingOverlap:
+		c.Code = ANOverlap
+		c.Text = fmt.Sprintf("%s · %s và %s cùng đổi %s của %s%s trong %s–%s s.", shotID, x.FirstActionID, f.ActionID, x.Property, x.AssetID, partSuffix(x.Part), viSeconds(x.From), viSeconds(x.To))
+	case StagingOutOfFrame:
+		c.Code = ANOutOfFrame
+		c.Text = fmt.Sprintf("%s · %s: tâm %s kết thúc ngoài khung (%s, %s).", shotID, f.ActionID, x.AssetID, viNumber(x.X), viNumber(x.Y))
+	case StagingStateSame:
+		c.Code = ANStateSame
+		c.Text = fmt.Sprintf("%s · %s đổi %s sang “%s”, nhưng nó đang ở trạng thái này.", shotID, f.ActionID, x.AssetID, x.State)
+	default:
+		panic(fmt.Sprintf("staging rule %q has no step 16 wording", f.Rule))
+	}
+	return c
 }
 
-// overlapChecks: two actions never change the same property of the same
-// (asset, part) at overlapping times. Actions that only touch end to end do
-// not overlap.
-func overlapChecks(sc shotScene) []AnimationCheck {
-	id := sc.motion.ShotID
-	out := []AnimationCheck{}
-	acts := sc.motion.Actions
-	for i := 0; i < len(acts); i++ {
-		for j := i + 1; j < len(acts); j++ {
-			a, b := acts[i], acts[j]
-			prop := animatedProperty[a.Type]
-			if a.TargetAssetID != b.TargetAssetID || a.Part != b.Part || prop == "" || prop != animatedProperty[b.Type] {
-				continue
-			}
-			s, e := math.Max(a.StartTimeSeconds, b.StartTimeSeconds), math.Min(a.EndTimeSeconds, b.EndTimeSeconds)
-			if s >= e {
-				continue
-			}
-			part := ""
-			if a.Part != "" {
-				part = fmt.Sprintf(" / “%s”", a.Part)
-			}
-			out = append(out, AnimationCheck{Code: ANOverlap, Level: AnimationLevelError, ShotID: id, ActionID: b.ActionID,
-				Text: fmt.Sprintf("%s · %s và %s cùng đổi %s của %s%s trong %s–%s s.", id, a.ActionID, b.ActionID, prop, a.TargetAssetID, part, viSeconds(s), viSeconds(e))})
-		}
+// partSuffix names a part after its asset (" / “arm”"), "" for the whole asset.
+func partSuffix(part string) string {
+	if part == "" {
+		return ""
 	}
-	return out
+	return fmt.Sprintf(" / “%s”", part)
 }
 
 // renderChecks: the shot has a ready render of what it is now, its latest
@@ -1096,117 +1132,6 @@ func latestBuildFailed(in AnimationBuildInput, sc shotScene) (bool, string) {
 // shotRendering reports whether the shot's latest render is still running.
 func shotRendering(in AnimationBuildInput, sc shotScene) bool {
 	return sc.build != nil && sc.build.Unfinished() && !sc.build.TimedOut(in.Now, in.BuildTimeout)
-}
-
-// sortedActions is the shot's actions of one type in time order.
-func sortedActions(ms MotionShot, keep func(MotionAction) bool) []MotionAction {
-	out := []MotionAction{}
-	for _, a := range ms.Actions {
-		if keep(a) {
-			out = append(out, a)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].StartTimeSeconds < out[j].StartTimeSeconds })
-	return out
-}
-
-// startPositions is where each placed asset's centre is at the start of the
-// shot, in stage pixels.
-func startPositions(sc shotScene) map[string][2]float64 {
-	out := map[string][2]float64{}
-	put := func(assetID, pos string) {
-		if p, ok := stagePositions[pos]; ok {
-			out[assetID] = [2]float64{p[0] * AnimationStageWidth, p[1] * AnimationStageHeight}
-		}
-	}
-	for _, p := range sc.layout.Placements {
-		put(p.AssetID, p.Position)
-	}
-	for _, e := range sc.row.Timeline.ExtraPlacements {
-		if _, ok := out[e.AssetID]; !ok {
-			put(e.AssetID, e.Position)
-		}
-	}
-	return out
-}
-
-// outOfFrameChecks: after each whole-asset translate the asset's centre is on
-// the stage, unless the translate sends it off an edge on purpose. After an
-// off-stage target the centre is unknown until the next to_position.
-func outOfFrameChecks(sc shotScene) []AnimationCheck {
-	id := sc.motion.ShotID
-	out := []AnimationCheck{}
-	centres := startPositions(sc)
-	for _, a := range sortedActions(sc.motion, func(a MotionAction) bool { return a.Type == "translate" && a.Part == "" }) {
-		params := sc.row.Timeline.Params(a.ActionID)
-		if params == nil {
-			continue
-		}
-		if to, ok := params["to_position"].(string); ok {
-			if p, inFrame := stagePositions[to]; inFrame {
-				centres[a.TargetAssetID] = [2]float64{p[0] * AnimationStageWidth, p[1] * AnimationStageHeight}
-			} else {
-				delete(centres, a.TargetAssetID)
-			}
-			continue
-		}
-		by, _ := params["by"].(map[string]any)
-		c, known := centres[a.TargetAssetID]
-		dx, okX := by["dx"].(float64)
-		dy, okY := by["dy"].(float64)
-		if !known || !okX || !okY {
-			continue
-		}
-		c = [2]float64{c[0] + dx, c[1] + dy}
-		centres[a.TargetAssetID] = c
-		if c[0] < 0 || c[0] > AnimationStageWidth || c[1] < 0 || c[1] > AnimationStageHeight {
-			out = append(out, AnimationCheck{Code: ANOutOfFrame, Level: AnimationLevelWarn, ShotID: id, ActionID: a.ActionID,
-				Text: fmt.Sprintf("%s · %s: tâm %s kết thúc ngoài khung (%s, %s).", id, a.ActionID, a.TargetAssetID, viNumber(c[0]), viNumber(c[1]))})
-		}
-	}
-	return out
-}
-
-// startState is the state an asset is drawn in at the start of the shot: the
-// state the frame or the extra placement gives it, then the state of its
-// reference, then its first state at asset-production.
-func startState(sc shotScene, assetID string) string {
-	for _, p := range sc.layout.Placements {
-		if p.AssetID == assetID && p.State != "" {
-			return p.State
-		}
-	}
-	for _, e := range sc.row.Timeline.ExtraPlacements {
-		if e.AssetID == assetID && e.State != "" {
-			return e.State
-		}
-	}
-	if s, ok := RefState(sc.refs, assetID); ok && s != "" {
-		return s
-	}
-	if states := sc.production[assetID].States; len(states) > 0 {
-		return states[0]
-	}
-	return ""
-}
-
-// stateSameChecks: a state_change moves the asset to a state it is not already in.
-func stateSameChecks(sc shotScene) []AnimationCheck {
-	id := sc.motion.ShotID
-	out := []AnimationCheck{}
-	current := map[string]string{}
-	for _, a := range sortedActions(sc.motion, func(a MotionAction) bool { return a.Type == MotionActionStateChange && a.Part == "" }) {
-		st, ok := current[a.TargetAssetID]
-		if !ok {
-			st = startState(sc, a.TargetAssetID)
-		}
-		if a.ToState != "" && a.ToState == st {
-			out = append(out, AnimationCheck{Code: ANStateSame, Level: AnimationLevelWarn, ShotID: id, ActionID: a.ActionID,
-				Text: fmt.Sprintf("%s · %s đổi %s sang “%s”, nhưng nó đang ở trạng thái này.", id, a.ActionID, a.TargetAssetID, a.ToState)})
-		}
-		current[a.TargetAssetID] = a.ToState
-	}
-	return out
 }
 
 // shotStatus applies the status rule in order: rendering, needs_fix,
@@ -1430,6 +1355,9 @@ var (
 	ErrAnimationInputsOutdated = errors.New("bản nháp đang ghim input cũ; cập nhật input rồi chạy lại")
 	// ErrAnimationShotChangedSincePreview: the shot row was written after the AI's preview.
 	ErrAnimationShotChangedSincePreview = errors.New("shot đã đổi sau khi xem trước; chạy lại lượt AI của shot")
+	// ErrAnimationShotHasNoErrors: every action of the shot has its parameters
+	// and no check error but "not rendered" is left, so an AI turn has nothing to write.
+	ErrAnimationShotHasNoErrors = errors.New("shot đã đủ tham số và không có lỗi; không cần lượt AI. Bấm “Render” để dựng shot")
 	// ErrUnknownAnimationShot: the shot is not in the pinned motion-spec.
 	ErrUnknownAnimationShot = errors.New("không có shot này trong motion-spec")
 	// ErrUnknownAnimationBuild: the video has no shot render with this number.

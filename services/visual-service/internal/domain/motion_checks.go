@@ -25,6 +25,13 @@ const (
 	MSTransition     = "MS-TRANSITION"
 	MSDuration       = "MS-DURATION"
 	MSContinuity     = "MS-CONTINUITY"
+	MSParams         = "MS-PARAMS"
+	MSUnsupported    = "MS-UNSUPPORTED"
+	MSOverlap        = "MS-OVERLAP"
+	MSPlacement      = "MS-PLACEMENT"
+	MSPositionTaken  = "MS-POSITION-TAKEN"
+	MSOutOfFrame     = "MS-OUT-OF-FRAME"
+	MSStateSame      = "MS-STATE-SAME"
 	MotionLevelError = "error"
 	MotionLevelWarn  = "warning"
 )
@@ -43,17 +50,24 @@ type MotionCheck struct {
 }
 
 // MotionCheckInput is what the checks read: the pinned inputs, the draft, its
-// refs and the latest locked version of every input.
+// refs, the latest locked version of every input and, by action id, why the
+// AI's params of an action were dropped.
 type MotionCheckInput struct {
-	Sources MotionSources
-	Doc     MotionSpec
-	Refs    MotionInputRefs
-	Latest  MotionSourceVersions
+	Sources     MotionSources
+	Doc         MotionSpec
+	Refs        MotionInputRefs
+	Latest      MotionSourceVersions
+	ParamIssues map[string]string
 }
 
 type motionChecker struct {
 	in  MotionCheckInput
 	out []MotionCheck
+	// kinds and frameAssets come from the pinned storyboard, states from the
+	// pinned asset-manifest; the staging rules read them.
+	kinds       map[string]string
+	frameAssets map[string]DocumentAsset
+	states      map[string][]string
 }
 
 func (c *motionChecker) add(code, level string, s *MotionShot, unitID, format string, args ...any) {
@@ -77,8 +91,14 @@ func (c *motionChecker) errf(code string, s *MotionShot, format string, args ...
 // nor the static mark reports MS-STATIC.
 // Flat start and end states carry no asset or state ids, so states are only
 // compared key by key between shots (MS-CONTINUITY).
+// Written shots also run the shot builder's staging rules (StagingFindings),
+// at the levels step 16 gives them.
 func MotionChecks(in MotionCheckInput) []MotionCheck {
-	c := &motionChecker{in: in}
+	c := &motionChecker{in: in, kinds: map[string]string{}, frameAssets: map[string]DocumentAsset{}}
+	for _, a := range in.Sources.Storyboard.Assets {
+		c.kinds[a.AssetID], c.frameAssets[a.AssetID] = a.Kind, a
+	}
+	_, c.states = in.Sources.AssetViewsAndStates()
 	c.inputs()
 	c.beats()
 	c.coverage()
@@ -89,6 +109,8 @@ func MotionChecks(in MotionCheckInput) []MotionCheck {
 			continue
 		}
 		c.shot(s)
+		c.params(s)
+		c.staging(s)
 		c.transition(i)
 	}
 	c.unitDurations()
@@ -201,6 +223,97 @@ func (c *motionChecker) shot(s *MotionShot) {
 		}
 	}
 	c.sync(s)
+}
+
+// params reports the actions with no params: an error when the AI wrote
+// them wrong (ParamIssues), a warning on a moving shot otherwise, since step
+// 16 will need them filled.
+func (c *motionChecker) params(s *MotionShot) {
+	for _, a := range s.Actions {
+		if a.HasParams() {
+			continue
+		}
+		if why, ok := c.in.ParamIssues[a.ActionID]; ok {
+			c.errf(MSParams, s, "%s · %s (%s): AI ghi tham số sai (%s), chưa có tham số. Sửa tay hoặc bấm “AI sửa shot”.", s.ShotID, a.ActionID, a.Type, why)
+			continue
+		}
+		if !s.IsStatic {
+			c.add(MSParams, MotionLevelWarn, s, "", "%s · %s (%s) chưa có tham số; bước 16 sẽ cần AI hoặc Creator điền.", s.ShotID, a.ActionID, a.Type)
+		}
+	}
+}
+
+// placementRules are the staging rules that read the extra placements and
+// the translate parameters; they run only on a shot whose actions all have
+// params, so a shot reopened with no params yet goes on to step 16 as before.
+var placementRules = map[StagingRule]bool{
+	StagingPlacement: true, StagingPositionTaken: true, StagingNotInShot: true, StagingOutOfFrame: true,
+}
+
+// staging runs the shot builder's staging rules on the shot against its
+// storyboard frame. A shot no longer in the storyboard has no frame to stage
+// on; MS-COVERAGE already reports it.
+func (c *motionChecker) staging(s *MotionShot) {
+	frame, ok := c.storyboardShot(s.ShotID)
+	if !ok {
+		return
+	}
+	params := map[string]map[string]any{}
+	for _, a := range s.Actions {
+		if a.HasParams() {
+			params[a.ActionID] = a.Params
+		}
+	}
+	st := ShotStaging{Shot: *s, Layout: ShotFrameLayout(frame, c.frameAssets), Kinds: c.kinds, Refs: frame.AssetRefs, States: c.states,
+		Params: func(id string) map[string]any { return params[id] }, ExtraPlacements: s.ExtraPlacements}
+	all := s.HasAllParams()
+	for _, f := range StagingFindings(st) {
+		if !all && placementRules[f.Rule] {
+			continue
+		}
+		code, text := c.stagingText(s.ShotID, f)
+		c.add(code, f.Level, s, "", "%s", text)
+	}
+}
+
+// stagingText words a staging finding as a step 13 item: its MS-* code and
+// how to fix it in the motion-spec.
+func (c *motionChecker) stagingText(shotID string, f StagingFinding) (string, string) {
+	x := f.Facts
+	switch f.Rule {
+	case StagingUnsupportedBackdrop:
+		return MSUnsupported, fmt.Sprintf("%s · %s: bộ dựng chưa làm được hành động trên nền %s. Đổi đích hoặc bỏ hành động.", shotID, f.ActionID, x.AssetID)
+	case StagingUnsupportedPartState:
+		return MSUnsupported, fmt.Sprintf("%s · %s: bộ dựng chưa đổi trạng thái riêng một bộ phận (“%s”). Đổi sang cả tài sản hoặc bỏ hành động.", shotID, f.ActionID, x.Part)
+	case StagingPlacement:
+		return MSPlacement, fmt.Sprintf("%s · %s dùng %s, khung storyboard không đặt tài sản này. Thêm chỗ đặt cho nó, hoặc đặt nó vào bố cục ở bước 11.", shotID, f.ActionID, x.AssetID)
+	case StagingPositionTaken:
+		return MSPositionTaken, fmt.Sprintf("%s · %s đặt ở “%s”, vị trí này đã có %s.", shotID, x.AssetID, x.Position, x.OtherAssetID)
+	case StagingNotInShot:
+		return MSPositionTaken, fmt.Sprintf("%s · %s không có trong shot ở storyboard v%d.", shotID, x.AssetID, c.in.Sources.Versions.Storyboard)
+	case StagingOverlap:
+		return MSOverlap, fmt.Sprintf("%s · %s và %s cùng đổi %s của %s%s trong %s–%s s.", shotID, x.FirstActionID, f.ActionID, x.Property, x.AssetID, partSuffix(x.Part), viSeconds(x.From), viSeconds(x.To))
+	case StagingOutOfFrame:
+		return MSOutOfFrame, fmt.Sprintf("%s · %s: tâm %s kết thúc ngoài khung (%s, %s).", shotID, f.ActionID, x.AssetID, viNumber(x.X), viNumber(x.Y))
+	case StagingStateSame:
+		return MSStateSame, fmt.Sprintf("%s · %s đổi %s sang “%s”, nhưng nó đang ở trạng thái này.", shotID, f.ActionID, x.AssetID, x.State)
+	}
+	panic(fmt.Sprintf("staging rule %q has no step 13 wording", f.Rule))
+}
+
+// AssetViewsAndStates are each manifest asset's views and state ids in
+// order, as the timeline rules read them.
+func (src MotionSources) AssetViewsAndStates() (map[string][]string, map[string][]string) {
+	views, states := map[string][]string{}, map[string][]string{}
+	for _, a := range src.Manifest.Assets {
+		views[a.AssetID] = append([]string{}, a.Views...)
+		ids := make([]string, 0, len(a.States))
+		for _, st := range a.States {
+			ids = append(ids, st.StateID)
+		}
+		states[a.AssetID] = ids
+	}
+	return views, states
 }
 
 func assetHasPart(a ManifestAsset, part string) bool {

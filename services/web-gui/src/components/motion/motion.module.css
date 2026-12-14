@@ -204,3 +204,51 @@
   max-width: 100%;
   font-family: inherit;
 }
+
+/* The parameter fields of one action, wrapped under its row. */
+.paramGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.paramField {
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.paramMissing {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* The parameters and the extra placements a shot card lists under its timeline. */
+.paramList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* The last frame of a previewed shot, and the builder errors that stand in its place. */
+.still {
+  width: 100%;
+  max-width: 420px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.stillErrors {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  font-size: 12.5px;
+}

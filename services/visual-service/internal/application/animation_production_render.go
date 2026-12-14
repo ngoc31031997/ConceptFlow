@@ -211,24 +211,6 @@ func (d *AnimationProductionDesk) RenderShots(ctx context.Context, projectID str
 	return &AnimationRenderState{AnimationProductionState: out, Skipped: skipped}, nil
 }
 
-// renderAfterApply sends a shot whose AI timeline was just stored to render,
-// unless the shot cannot render yet (no parameters, a blocking check): then the
-// timeline stays stored and the checks show why. The orchestrator not taking
-// the command is an error that says the timeline is stored.
-func (d *AnimationProductionDesk) renderAfterApply(ctx context.Context, projectID, shotID string) (*AnimationProductionState, error) {
-	st, err := d.renderScreen(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	err = d.startRender(ctx, st, shotID)
-	switch {
-	case err == nil, errors.Is(err, domain.ErrTimelineIncomplete), errors.Is(err, domain.ErrAnimationChecksFailed):
-		return d.State(ctx, projectID)
-	default:
-		return nil, fmt.Errorf("đã lưu timeline của %s nhưng chưa render được: %w", shotID, err)
-	}
-}
-
 // previewStill has rendering's shot builder check the shot with timeline tl
 // and draw its last frame into the preview: the still when it builds, else
 // what the builder cannot build in render_errors and no still. A builder that

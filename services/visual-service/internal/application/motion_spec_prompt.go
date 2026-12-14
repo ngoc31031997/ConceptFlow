@@ -13,6 +13,9 @@ import (
 // draft pins and the draft itself. An empty variable prints none; {{current}}
 // with nothing written prints "(chưa có)". Seconds are written as JSON numbers
 // (decimal point, no trailing zero), the way the AI must write them back.
+// {{stage}}, {{positions}} and {{param_table}} are the words of step 16's
+// shot_timeline prompt, and the frame of each shot is laid out by the shot
+// builder's ShotFrameLayout, so both steps tell the AI the same stage.
 
 func motionSeconds(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
@@ -43,6 +46,9 @@ func motionVars(rec MotionRecord, src domain.MotionSources, beat, note string) m
 	idx := rec.Doc.BeatShots(beat)
 	return map[string]string{
 		"motion_language": motionLanguageLines(src.Concept.MotionLanguage),
+		"stage":           domain.TimelineStageText(),
+		"positions":       domain.TimelinePositionsText(),
+		"param_table":     domain.TimelineParamTableText(),
 		"pace":            motionPaceText(src.Concept.MotionLanguage, beat),
 		"lines":           motionLinesText(src, beat),
 		"units":           motionUnitsText(src, beat),
@@ -153,6 +159,9 @@ func motionUnitsText(src domain.MotionSources, beat string) string {
 	return linesOrNone(out)
 }
 
+// motionAssetsText is every asset of the beat's shots as the pinned
+// asset-manifest has it: whether it is a backdrop, its parts, states and the
+// views an extra placement's angle may name.
 func motionAssetsText(src domain.MotionSources, beat string) string {
 	seen := map[string]bool{}
 	var blocks []string
@@ -178,13 +187,18 @@ func motionAssetsText(src domain.MotionSources, beat string) string {
 			for _, st := range a.States {
 				states = append(states, st.StateID+" — "+st.Description)
 			}
-			blocks = append(blocks, fmt.Sprintf("%s — %s — %s/%s\nbộ phận: %s\ntrạng thái: %s",
-				a.AssetID, a.Name, a.Group, a.Type, orNone(strings.Join(parts, "; ")), orNone(strings.Join(states, "; "))))
+			head := fmt.Sprintf("%s — %s — %s/%s", a.AssetID, a.Name, a.Group, a.Type)
+			if a.Kind == domain.AssetKindBackdrop {
+				head += " — nền"
+			}
+			blocks = append(blocks, fmt.Sprintf("%s\nbộ phận: %s\ntrạng thái: %s\ngóc vẽ: %s",
+				head, orNone(strings.Join(parts, "; ")), orNone(strings.Join(states, "; ")), orNone(strings.Join(a.Views, ", "))))
 		}
 	}
 	return blocksOrNone(blocks)
 }
 
+// compositionText writes the storyboard frame's composition on one line.
 func compositionText(c domain.ShotComposition) string {
 	var parts []string
 	place := func(what, pos, angle string) {
@@ -208,16 +222,38 @@ func compositionText(c domain.ShotComposition) string {
 	return strings.Join(parts, " · ")
 }
 
+// motionFrameLines are the lines of a shot's storyboard frame as the shot
+// builder stages it (ShotFrameLayout): the camera view, each placed asset with
+// its role, position, angle and state, the free frame cells and the backdrop.
+func motionFrameLines(frame domain.DocumentShot, assets map[string]domain.DocumentAsset) []string {
+	layout := domain.ShotFrameLayout(frame, assets)
+	lines := []string{"khung: cỡ " + orNone(layout.CameraView)}
+	for _, p := range layout.Placements {
+		lines = append(lines, fmt.Sprintf("đã đặt: %s — %s — %s — %s — %s", placementRoleNames[p.Role], p.AssetID, orNone(p.Position),
+			orNone(p.Angle), orNone(p.State)))
+	}
+	if len(layout.Placements) == 0 {
+		lines = append(lines, "đã đặt: "+none)
+	}
+	lines = append(lines, "ô còn trống: "+orNone(strings.Join(freeFrameCells(layout), ", ")))
+	if layout.BackgroundAssetID != "" {
+		return append(lines, "nền: "+layout.BackgroundAssetID)
+	}
+	return append(lines, "nền: không có tài sản nền")
+}
+
 func motionShotsText(doc domain.MotionSpec, src domain.MotionSources, beat string) string {
+	assets := map[string]domain.DocumentAsset{}
+	for _, a := range src.Storyboard.Assets {
+		assets[a.AssetID] = a
+	}
 	var blocks []string
 	for _, s := range src.Storyboard.Shots {
 		if s.BeatID != beat {
 			continue
 		}
 		lines := []string{fmt.Sprintf("%s — %s — câu %s — mục đích: %s", s.ShotID, s.UnitID, orNone(strings.Join(s.ScriptRefs, ", ")), s.ShotPurpose)}
-		if c := compositionText(s.Composition); c != "" {
-			lines = append(lines, "bố cục: "+c)
-		}
+		lines = append(lines, motionFrameLines(s, assets)...)
 		lines = append(lines, "hành động trong khung: "+s.ActionSummary)
 		refs := make([]string, 0, len(s.AssetRefs))
 		for _, r := range s.AssetRefs {
@@ -247,6 +283,8 @@ func motionShotsText(doc domain.MotionSpec, src domain.MotionSources, beat strin
 	return blocksOrNone(blocks)
 }
 
+// motionPrevShotText is the stored motion of the shot just before the beat,
+// with each action's params and the shot's extra placements.
 func motionPrevShotText(doc domain.MotionSpec, idx []int) string {
 	if len(idx) == 0 || idx[0] == 0 {
 		return none
@@ -257,12 +295,23 @@ func motionPrevShotText(doc domain.MotionSpec, idx []int) string {
 	}
 	acts := make([]string, 0, len(s.Actions))
 	for _, a := range s.Actions {
-		target := a.TargetAssetID
-		if a.Part != "" {
-			target += "." + a.Part
+		params := "(chưa có)"
+		if a.HasParams() {
+			params = motionJSONText(a.Params)
 		}
-		acts = append(acts, fmt.Sprintf("%s %s %s %s–%s: %s", a.ActionID, a.Type, target,
-			motionSeconds(a.StartTimeSeconds), motionSeconds(a.EndTimeSeconds), a.Description))
+		acts = append(acts, fmt.Sprintf("%s %s %s %s–%s: %s · params %s", a.ActionID, a.Type, actionTarget(a),
+			motionSeconds(a.StartTimeSeconds), motionSeconds(a.EndTimeSeconds), a.Description, params))
+	}
+	extra := make([]string, 0, len(s.ExtraPlacements))
+	for _, e := range s.ExtraPlacements {
+		angle, state := e.Angle, e.State
+		if angle == "" {
+			angle = "góc đầu"
+		}
+		if state == "" {
+			state = "trạng thái của shot"
+		}
+		extra = append(extra, fmt.Sprintf("%s @ %s (%s, %s)", e.AssetID, e.Position, angle, state))
 	}
 	out := "chuyển cảnh ra: " + none
 	if t := s.TransitionOut; t != nil {
@@ -272,6 +321,7 @@ func motionPrevShotText(doc domain.MotionSpec, idx []int) string {
 		fmt.Sprintf("%s — %s — thời lượng %s", s.ShotID, s.UnitID, motionSeconds(s.DurationSeconds)),
 		"trạng thái cuối: " + motionJSONText(s.EndState),
 		"hành động: " + orNone(strings.Join(acts, "; ")),
+		"đặt thêm: " + orNone(strings.Join(extra, "; ")),
 		out,
 	}, "\n")
 }
@@ -306,7 +356,7 @@ func motionCurrentText(rec MotionRecord, beat string, idx []int) string {
 		s := rec.Doc.Shots[i]
 		shots = append(shots, domain.MotionProposal{ShotID: s.ShotID, IsStatic: s.IsStatic, DurationSeconds: s.DurationSeconds,
 			StartState: s.StartState, Actions: s.Actions, EndState: s.EndState, NarrationSync: s.NarrationSync,
-			TransitionOut: s.TransitionOut, TechnicalRisks: s.TechnicalRisks})
+			TransitionOut: s.TransitionOut, TechnicalRisks: s.TechnicalRisks, ExtraPlacements: s.ExtraPlacements})
 	}
 	return motionJSONText(struct {
 		Shots []domain.MotionProposal `json:"shots"`

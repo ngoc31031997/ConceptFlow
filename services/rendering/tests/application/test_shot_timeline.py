@@ -23,7 +23,9 @@ from tests.shot_timeline_fakes import (
     FakeRecords,
     body,
     codes,
+    drawn_records,
     records,
+    storyboard_asset,
     track,
 )
 
@@ -88,3 +90,42 @@ async def test_a_malformed_body_is_raised_before_reading_any_file():
     with pytest.raises(InvalidShotRequestError):
         await check.check(PROJECT, {"shot_id": "SH-001"})
     assert builder.calls == []
+
+
+def storyboard_assets() -> list[dict]:
+    return [storyboard_asset(a, n)
+            for a, n in (("AST-ROBOT-001", "Robot"), ("AST-STAR-001", "Star"), ("AST-SPACE-001", "Space"))]
+
+
+async def test_storyboard_assets_are_built_from_the_current_storyboard_code_without_reading_any_file():
+    rows = drawn_records()
+    check, builder = make(files={}, rows=rows)
+    result = await check.check(PROJECT, body(assets=storyboard_assets()))
+    assert result.errors == () and base64.b64decode(result.png_base64) == PNG
+    [call] = builder.calls
+    robot = call["scene"]["placements"][0]
+    assert robot["asset_id"] == "AST-ROBOT-001" and robot["code"] == rows["AST-ROBOT-001"].code
+    assert call["scene"]["background"]["backdrop"]["code"] == rows["AST-SPACE-001"].code
+
+
+async def test_a_storyboard_asset_without_code_or_record_is_asset_file_missing_and_nothing_is_built():
+    rows = drawn_records()
+    rows["AST-STAR-001"] = rows["AST-STAR-001"].with_(code="")
+    rows.pop("AST-SPACE-001")
+    check, builder = make(files={}, rows=rows)
+    result = await check.check(PROJECT, body(assets=storyboard_assets()))
+    assert [e.code for e in result.errors] == [CODE_ASSET_FILE_MISSING, CODE_ASSET_FILE_MISSING]
+    assert "AST-STAR-001" in result.errors[0].text and "chưa có code" in result.errors[0].text
+    assert "AST-SPACE-001" in result.errors[1].text
+    assert result.png_base64 == "" and builder.calls == []
+
+
+async def test_locked_files_and_storyboard_assets_can_be_mixed_in_one_check():
+    assets = body()["assets"]
+    assets[1] = storyboard_asset("AST-STAR-001", "Star")
+    check, builder = make(rows=drawn_records())
+    result = await check.check(PROJECT, body(assets=assets))
+    assert result.errors == ()
+    robot, star = builder.calls[0]["scene"]["placements"]
+    assert robot["code"] == codes()[f"/shared/{PROJECT}/asset-production/v1/AST-ROBOT-001.tsx"]
+    assert star["code"] == drawn_records()["AST-STAR-001"].code

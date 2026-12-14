@@ -21,13 +21,16 @@ import (
 // Creator's own note and may be empty.
 func shotFixNote(shotID string, errs []domain.MotionCheck, assets []string, creator string) string {
 	lines := []string{
-		fmt.Sprintf("CHỈ SỬA shot %s. Các shot khác của beat trả lại y nguyên như bản đang có.", shotID),
+		fmt.Sprintf("CHỈ SỬA shot %s. Các shot khác của beat trả lại y nguyên như bản đang có, kể cả params của từng hành động và extra_placements.", shotID),
 		fmt.Sprintf("Sửa %s sao cho hết các lỗi máy kiểm sau:", shotID),
 	}
 	for _, c := range errs {
 		lines = append(lines, "- "+c.Code+": "+c.Text)
 	}
-	lines = append(lines, fmt.Sprintf("actions của %s chỉ được dùng các tài sản của shot này: %s.", shotID, orNone(strings.Join(assets, ", "))))
+	lines = append(lines,
+		fmt.Sprintf("actions của %s chỉ được dùng các tài sản của shot này: %s. Tài sản trong đó mà khung chưa đặt thì đặt trong extra_placements của %s.",
+			shotID, orNone(strings.Join(assets, ", ")), shotID),
+		fmt.Sprintf("Mọi hành động của %s có params đủ và đúng bảng tham số, kể cả hành động không bị máy kiểm báo.", shotID))
 	if creator = strings.TrimSpace(creator); creator != "" {
 		lines = append(lines, "Ghi chú thêm của Creator: "+creator)
 	}
@@ -62,8 +65,9 @@ func withoutCreatorFields(paths []string, shotID string, fields []string) []stri
 }
 
 // mergeShotFix merges the shot's whole proposal into a copy of the draft and
-// ignores the proposals of every other shot. It also returns the fields the
-// Creator had edited that the proposal changes.
+// ignores the proposals of every other shot; the shot's old param issues go
+// with its old actions and the proposal's take their place. It also returns
+// the fields the Creator had edited that the proposal changes.
 func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, proposals []domain.MotionProposal) (MotionRecord, []string, error) {
 	i := rec.Doc.Shot(shotID)
 	if i < 0 {
@@ -81,7 +85,7 @@ func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, pro
 	}
 	stored, marked := rec.Doc.Shots[i], rec.CreatorFields
 	rec.CreatorFields = withoutCreatorFields(marked, shotID, domain.MotionShotFields)
-	rec, _, err := mergeShots(rec, []int{i}, byID)
+	rec, _, err := mergeShots(rec, src, []int{i}, byID)
 	if err != nil {
 		return rec, nil, err
 	}
@@ -97,8 +101,13 @@ func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, pro
 }
 
 // PreviewShotFix is what applying the AI's fix of the shot would store, with the
-// checks of that shot; nothing is stored.
+// checks of that shot and its last frame; nothing is stored.
 func (d *MotionSpecDesk) PreviewShotFix(ctx context.Context, projectID, shotID string, proposals []domain.MotionProposal) (*MotionBeatPreview, error) {
+	return d.previewShotFix(ctx, projectID, shotID, proposals, true)
+}
+
+// previewShotFix is PreviewShotFix; the still is drawn only when withStills holds.
+func (d *MotionSpecDesk) previewShotFix(ctx context.Context, projectID, shotID string, proposals []domain.MotionProposal, withStills bool) (*MotionBeatPreview, error) {
 	rec, src, err := d.pinnedDraft(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -111,12 +120,13 @@ func (d *MotionSpecDesk) PreviewShotFix(ctx context.Context, projectID, shotID s
 	if err != nil {
 		return nil, err
 	}
-	shot := merged.Doc.Shots[merged.Doc.Shot(shotID)]
-	out := &MotionBeatPreview{BeatID: shot.BeatID, Shots: []domain.MotionShot{shot}, Checks: []domain.MotionCheck{},
-		CreatorKept: map[string][]string{}, CreatorReplaced: map[string][]string{shotID: replaced}, Revision: rec.Revision}
-	for _, c := range domain.MotionChecks(domain.MotionCheckInput{Sources: src, Doc: merged.Doc, Refs: merged.InputRefs, Latest: l.versions}) {
-		if c.ShotID == shotID {
-			out.Checks = append(out.Checks, c)
+	i := merged.Doc.Shot(shotID)
+	checks := domain.MotionChecks(checkInput(merged, src, l.versions))
+	out := newMotionPreview(merged, merged.Doc.Shots[i].BeatID, []int{i}, checks, func(c domain.MotionCheck) bool { return c.ShotID == shotID }, rec.Revision)
+	out.CreatorReplaced = map[string][]string{shotID: replaced}
+	if withStills {
+		if out.Stills, err = d.previewStills(ctx, projectID, src, out.Shots); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -180,7 +190,7 @@ func (d *MotionSpecDesk) FixShot(ctx context.Context, projectID, shotID, note st
 		return nil, err
 	}
 	finish(&rec, src)
-	errs := shotErrors(domain.MotionChecks(domain.MotionCheckInput{Sources: src, Doc: rec.Doc, Refs: rec.InputRefs, Latest: l.versions}), shotID)
+	errs := shotErrors(domain.MotionChecks(checkInput(rec, src, l.versions)), shotID)
 	if len(errs) == 0 {
 		return nil, domain.ErrShotHasNoErrors
 	}
@@ -206,7 +216,7 @@ func (d *MotionSpecDesk) FixShot(ctx context.Context, projectID, shotID, note st
 	if err != nil {
 		return nil, err
 	}
-	pv, err := d.PreviewShotFix(ctx, projectID, shotID, proposals)
+	pv, err := d.previewShotFix(ctx, projectID, shotID, proposals, previewWanted(ctx))
 	if errors.Is(err, domain.ErrInvalidEdit) {
 		return nil, fmt.Errorf("%w: %v", domain.ErrUnreadableReply, err)
 	}

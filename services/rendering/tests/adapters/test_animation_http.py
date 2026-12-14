@@ -12,13 +12,26 @@ from adapters.storage.shot_video_probe import ShotVideoProbe
 from application.shot_measure import ShotMeasure
 from application.shot_render import ShotRender
 from application.shot_timeline import ShotTimelineCheck
-from tests.shot_timeline_fakes import PROJECT, FakeBuilder, FakeFiles, FakeRecords, body, track
+from tests.shot_timeline_fakes import (
+    PROJECT,
+    FakeBuilder,
+    FakeFiles,
+    FakeRecords,
+    body,
+    drawn_records,
+    storyboard_asset,
+    track,
+)
 
 URL = f"/internal/v1/projects/{PROJECT}/animation/timeline-check"
 
 
-def client(builder: FakeBuilder | None = None, shot_render: ShotRender | None = None) -> httpx.AsyncClient:
-    check = ShotTimelineCheck(FakeRecords(), FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
+def client(
+    builder: FakeBuilder | None = None, shot_render: ShotRender | None = None,
+    records: FakeRecords | None = None,
+) -> httpx.AsyncClient:
+    check = ShotTimelineCheck(
+        records or FakeRecords(), FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
     app = FastAPI()
     app.include_router(create_animation_router(check, ShotMeasure(ShotVideoProbe()), shot_render))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rendering")
@@ -65,6 +78,30 @@ async def test_a_scene_that_fails_to_build_is_a_build_failed_error_not_a_5xx():
     expected = [{"code": "build_failed", "action_id": "", "text": "Robot threw: boom"}]
     assert response.json()["errors"] == expected
 
+
+
+async def test_storyboard_assets_answer_200_with_a_png_built_from_the_storyboard_code():
+    rows = drawn_records()
+    builder = FakeBuilder()
+    assets = [storyboard_asset("AST-ROBOT-001", "Robot"), storyboard_asset("AST-STAR-001", "Star"),
+              storyboard_asset("AST-SPACE-001", "Space")]
+    async with client(builder, records=FakeRecords(rows)) as http:
+        response = await http.post(URL, json=body(assets=assets))
+    assert response.status_code == 200
+    assert response.json()["errors"] == [] and response.json()["png_base64"]
+    assert builder.calls[0]["scene"]["placements"][0]["code"] == rows["AST-ROBOT-001"].code
+
+
+async def test_a_storyboard_asset_not_drawn_yet_answers_200_with_asset_file_missing_and_no_png():
+    rows = drawn_records()
+    rows["AST-ROBOT-001"] = rows["AST-ROBOT-001"].with_(code="")
+    builder = FakeBuilder()
+    assets = [storyboard_asset("AST-ROBOT-001", "Robot")] + body()["assets"][1:]
+    async with client(builder, records=FakeRecords(rows)) as http:
+        response = await http.post(URL, json=body(assets=assets))
+    assert response.status_code == 200
+    assert [e["code"] for e in response.json()["errors"]] == ["asset_file_missing"]
+    assert response.json()["png_base64"] == "" and builder.calls == []
 
 class RecordingShotRender:
     """Đứng thay ShotRender: ghi lại bản render được huỷ và báo nó đang dựng hay không."""

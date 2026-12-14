@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS motion_spec_versions (
     PRIMARY KEY (project_id, version)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS motion_spec_one_draft ON motion_spec_versions (project_id) WHERE status = 'draft';
+-- param_issues: by action id of the draft, why the AI's params of that action
+-- were dropped ({"ACT-012": "<reason>"}); only actions still without params.
+ALTER TABLE motion_spec_versions ADD COLUMN IF NOT EXISTS param_issues JSONB NOT NULL DEFAULT '{}';
 -- The next number of a video's visual-plan unit (VP-001, VP-002...); a number
 -- is handed out once and never reused.
 CREATE TABLE IF NOT EXISTS visual_plan_seq (

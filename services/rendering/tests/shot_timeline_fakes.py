@@ -59,6 +59,18 @@ def codes() -> dict[str, str]:
     }
 
 
+def drawn_records() -> dict[str, ProjectAsset]:
+    """Hồ sơ như `records()`, mỗi tài sản đã vẽ ở bước Storyboard: code hiện tại khác file đã chốt."""
+    drawn = {"AST-ROBOT-001": ROBOT_CODE.replace("r={40}", "r={44}"), "AST-STAR-001": STAR_CODE,
+             "AST-LAMP-001": LAMP_CODE, "AST-SPACE-001": SPACE_CODE}
+    return {asset_id: record.with_(code=drawn[asset_id]) for asset_id, record in records().items()}
+
+
+def storyboard_asset(asset_id: str, name: str) -> dict:
+    """Mục `assets[]` không có file: dựng từ code hiện tại ở bước Storyboard."""
+    return {"asset_id": asset_id, "name": name, "version": 0, "source": "storyboard"}
+
+
 def track(action_id: str, kind: str, params: dict, **over) -> dict:
     """Một track của cả tài sản AST-ROBOT-001 trong 0–2 s, tuyến tính."""
     entry = {"action_id": action_id, "target_asset_id": "AST-ROBOT-001", "part": "", "type": kind,

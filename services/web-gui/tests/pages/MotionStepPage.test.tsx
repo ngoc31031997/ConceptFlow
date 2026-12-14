@@ -58,8 +58,10 @@ function shot(
         easing: "linear",
         part: "",
         to_state: "",
+        params: { to_position: "center_right", arc: 0.2 },
       },
     ],
+    extra_placements: [],
     end_state: { hero_position: "near" },
     narration_sync: [{ script_ref: "b1.1", sync_point_seconds: 0.5, purpose: "bắt đầu" }],
     transition_out: {
@@ -135,6 +137,7 @@ function draftState(over: Partial<MotionState> = {}): MotionState {
         shots: [
           shot("SH-002", "b2", "VP-002", {
             actions: [],
+            extra_placements: [],
             narration_sync: [],
             transition_out: null,
             technical_risks: [],
@@ -226,7 +229,8 @@ beforeEach(() => {
         asset_id: "AST-HERO-001",
         name: "Hero",
         parts: [{ name: "arm", pivot: "vai" }],
-        states: [],
+        views: ["front", "side"],
+        states: [{ state_id: "happy", description: "", used_by_shots: [] }],
       },
       { asset_id: "AST-TABLE-001", name: "Table", parts: [], states: [] },
     ],
@@ -377,6 +381,78 @@ describe("MotionStepPage", () => {
     expect(fields.actions[0].action_id).toBe("ACT-001");
   });
 
+  it("shows each action's parameters and the extra placements on the shot card, and marks an action with none", async () => {
+    motion = draftState();
+    const sh = motion.beats[0].shots[0];
+    sh.actions.push({ ...sh.actions[0], action_id: "ACT-002", type: "scale", params: {} });
+    sh.extra_placements = [
+      { asset_id: "AST-TABLE-001", position: "lower_right", angle: "", state: "" },
+    ];
+    renderPage();
+    const list = await screen.findByTestId("ms-shot-SH-001-params");
+    expect(list).toHaveTextContent("to_position: center_right · arc: 0.2");
+    expect(within(list).getByText("chưa có tham số")).toBeInTheDocument();
+    expect(list).toHaveTextContent("Đặt thêm AST-TABLE-001");
+    expect(list).toHaveTextContent("Dưới phải");
+  });
+
+  it("saves edited parameters and an extra placement, clears params when the type changes, and says what it saved", async () => {
+    const save = vi.spyOn(apiClient, "saveMotionShot").mockImplementation(async () => motion);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ms-shot-SH-001-edit"));
+    const dialog = await screen.findByTestId("ms-shot-dialog");
+    fireEvent.change(within(dialog).getByTestId("ms-edit-params-0-arc"), {
+      target: { value: "0.4" },
+    });
+    fireEvent.click(within(dialog).getByTestId("ms-edit-add-placement"));
+    fireEvent.change(within(dialog).getByLabelText("Vị trí"), {
+      target: { value: "upper_right" },
+    });
+    fireEvent.click(within(dialog).getByTestId("ms-shot-dialog-confirm"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const fields = save.mock.calls[0][2];
+    expect(fields.actions[0].params).toEqual({ to_position: "center_right", arc: 0.4 });
+    expect(fields.extra_placements).toEqual([
+      { asset_id: "AST-TABLE-001", position: "upper_right", angle: "", state: "" },
+    ]);
+    expect(await screen.findByTestId("ms-saved")).toHaveTextContent(
+      "Đã lưu SH-001: 1/1 hành động có tham số, 1 chỗ đặt thêm.",
+    );
+  });
+
+  it("drops the params of an action whose type is changed and shows what is still missing", async () => {
+    const save = vi.spyOn(apiClient, "saveMotionShot").mockImplementation(async () => motion);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ms-shot-SH-001-edit"));
+    const dialog = await screen.findByTestId("ms-shot-dialog");
+    fireEvent.change(within(dialog).getByLabelText("Loại"), { target: { value: "scale" } });
+    expect(within(dialog).getByTestId("ms-edit-params-0")).toBeInTheDocument();
+    expect(within(dialog).queryByTestId("ms-edit-params-0-missing")).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByTestId("ms-edit-params-0-origin"), {
+      target: { value: "top" },
+    });
+    expect(within(dialog).getByTestId("ms-edit-params-0-missing")).toHaveTextContent("to_scale");
+    fireEvent.change(within(dialog).getByTestId("ms-edit-params-0-to_scale"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(within(dialog).getByTestId("ms-shot-dialog-confirm"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][2].actions[0].params).toEqual({ origin: "top", to_scale: 2 });
+  });
+
+  it("opens an old action without params as empty fields and sends {} when untouched", async () => {
+    motion = draftState();
+    const old = motion.beats[0].shots[0];
+    old.actions[0].params = {};
+    const save = vi.spyOn(apiClient, "saveMotionShot").mockImplementation(async () => motion);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("ms-shot-SH-001-edit"));
+    const dialog = await screen.findByTestId("ms-shot-dialog");
+    fireEvent.click(within(dialog).getByTestId("ms-shot-dialog-confirm"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][2].actions[0].params).toEqual({});
+  });
+
   it("opens the edit dialog straight from a finding and lists the shot's assets apart from the others", async () => {
     const finding: apiClient.MotionCheck = {
       code: "MS-ASSET-REF",
@@ -485,6 +561,33 @@ describe("MotionStepPage", () => {
     render(<MotionRunPreview preview={preview} projectId="p1" />);
     expect(screen.getByTestId("ms-run-replaced")).toHaveTextContent("SH-001 (actions, end_state)");
     expect(screen.queryByText(/Giữ trường bạn đã sửa/)).not.toBeInTheDocument();
+  });
+
+  it("shows the last frame of each previewed shot, or the builder errors in its place, and the dropped params", () => {
+    const base = draftState().beats[0].shots[0];
+    const preview = {
+      beat_id: "b1",
+      shots: [base, { ...base, shot_id: "SH-002" }],
+      checks: [],
+      creator_kept: {},
+      param_issues: { "ACT-001": "to_scale = 12 ngoài khoảng [0,05; 8]" },
+      stills: [
+        { shot_id: "SH-001", still_png_base64: "AAAA" },
+        {
+          shot_id: "SH-002",
+          render_errors: [{ code: "params_missing", action_id: "ACT-001", text: "thiếu params" }],
+        },
+      ],
+      revision: 1,
+    };
+    render(<MotionRunPreview preview={preview} projectId="p1" />);
+    expect(screen.getByTestId("ms-still-SH-001")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,AAAA",
+    );
+    expect(screen.getByTestId("ms-still-SH-002-errors")).toHaveTextContent("params_missing");
+    expect(screen.queryByTestId("ms-still-SH-002")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ms-run-param-issues")).toHaveTextContent("ngoài khoảng");
   });
 
   it("folds a shot to its head and a beat to its title, and opens them again", async () => {

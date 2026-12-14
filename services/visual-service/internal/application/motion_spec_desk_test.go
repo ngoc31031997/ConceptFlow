@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,7 +127,22 @@ func (s *fakeMotionStore) LockMotionDraft(_ context.Context, rec MotionRecord) e
 	return domain.ErrMotionDraftChanged
 }
 
-type fakeMotionRendering struct{ boards []StoryboardVersionRecord }
+// fakeMotionRendering is rendering's storyboards and shot builder in memory:
+// every timeline-check answers check, or fails with checkErr, and is kept.
+type fakeMotionRendering struct {
+	boards   []StoryboardVersionRecord
+	check    domain.ShotTimelineCheckResult
+	checkErr error
+	checked  []domain.ShotTimelineCheckRequest
+}
+
+func (f *fakeMotionRendering) ShotTimelineCheck(_ context.Context, _ string, req domain.ShotTimelineCheckRequest) (domain.ShotTimelineCheckResult, error) {
+	f.checked = append(f.checked, req)
+	if f.checkErr != nil {
+		return domain.ShotTimelineCheckResult{}, f.checkErr
+	}
+	return f.check, nil
+}
 
 func (f *fakeMotionRendering) LatestStoryboard(context.Context, string) (StoryboardVersionRecord, error) {
 	if len(f.boards) == 0 {
@@ -162,11 +178,12 @@ type motionRig struct {
 func newMotionRig(t *testing.T) *motionRig {
 	t.Helper()
 	refs := []domain.AssetRef{{AssetID: "AST-A"}}
-	board := domain.StoryboardDocument{Version: 1, Shots: []domain.DocumentShot{
-		{ShotID: "SH-001", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.1", "b1.2"}, FramePath: "storyboard/v1/SH-001.png", AssetRefs: refs},
-		{ShotID: "SH-002", UnitID: "VP-002", BeatID: "b2", ScriptRefs: []string{"b2.1"}, FramePath: "storyboard/v1/SH-002.png", AssetRefs: refs},
-	}}
-	manifest := domain.AssetManifest{Version: 1, Assets: []domain.ManifestAsset{{AssetID: "AST-A", States: []domain.ManifestState{{StateID: "open"}}}}}
+	board := domain.StoryboardDocument{Version: 1, SourceVersions: domain.StoryboardSourceVersions{VisualConcept: 1},
+		Assets: []domain.DocumentAsset{{AssetID: "AST-A", Name: "AssetA", Kind: domain.AssetKindCharacter}}, Shots: []domain.DocumentShot{
+			{ShotID: "SH-001", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.1", "b1.2"}, FramePath: "storyboard/v1/SH-001.png", AssetRefs: refs},
+			{ShotID: "SH-002", UnitID: "VP-002", BeatID: "b2", ScriptRefs: []string{"b2.1"}, FramePath: "storyboard/v1/SH-002.png", AssetRefs: refs},
+		}}
+	manifest := domain.AssetManifest{Version: 1, Assets: []domain.ManifestAsset{{AssetID: "AST-A", Views: []string{"front"}, States: []domain.ManifestState{{StateID: "open"}}}}}
 	plan := domain.PlanDocument{Units: []domain.DocumentUnit{
 		{UnitID: "VP-001", BeatID: "b1", Duration: domain.DocumentDuration{NarrationMinS: 4, PlannedS: 5}},
 		{UnitID: "VP-002", BeatID: "b2", Duration: domain.DocumentDuration{NarrationMinS: 2, PlannedS: 3}},
@@ -177,9 +194,10 @@ func newMotionRig(t *testing.T) *motionRig {
 		plan:      PlanVersionRecord{Version: 1, Document: mustJSON(t, plan)},
 		sequence:  SequenceVersionRecord{Version: 1, PlanVersion: 1, Document: mustJSON(t, domain.SequenceDocument{})},
 	}
-	rendering := &fakeMotionRendering{boards: []StoryboardVersionRecord{{Version: 1, Document: mustJSON(t, board)}}}
+	rendering := &fakeMotionRendering{boards: []StoryboardVersionRecord{{Version: 1, Document: mustJSON(t, board)}},
+		check: domain.ShotTimelineCheckResult{Errors: []domain.ShotTimelineIssue{}, PNGBase64: "iVBORw0KGgo="}}
 	reg := NewRunRegistry(time.Second)
-	desk := NewMotionSpecDesk(store, rendering, &fakeAuthoring{v: lockedScript(t, 1, "C")}).WithRunRegistry(reg)
+	desk := NewMotionSpecDesk(store, rendering, &fakeAuthoring{v: lockedScript(t, 1, "C")}, rendering, fakeKits{}).WithRunRegistry(reg)
 	desk.now = func() time.Time { return time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC) }
 	return &motionRig{desk: desk, store: store, board: rendering, reg: reg}
 }
@@ -276,7 +294,8 @@ func TestMotionEditLockUnlockCycle(t *testing.T) {
 	if err != nil || doc.Status != domain.MotionDocLocked || doc.Review.ApprovedAt == nil {
 		t.Fatalf("the locked document: %+v %v", doc, err)
 	}
-	if c := doc.Review.Comments; len(c) != 1 || c[0].Code != domain.MSContinuity {
+	// The action was written by hand without params, so MS-PARAMS warns too.
+	if c := doc.Review.Comments; len(c) != 2 || c[0].Code != domain.MSParams || c[1].Code != domain.MSContinuity {
 		t.Fatalf("open warnings go into review.comments: %+v", c)
 	}
 	if _, err := r.desk.UpdateShot(ctx, project, "SH-001", shotEdit(t, map[string]any{"duration_seconds": 6})); !errors.Is(err, domain.ErrMotionLocked) {
@@ -439,5 +458,115 @@ func TestMotionConfirmBeat(t *testing.T) {
 	r.writeBothShots(t)
 	if _, err := r.desk.ConfirmBeat(ctx, project, "b1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMotionUpdateShotTakesParamsAndExtraPlacements(t *testing.T) {
+	r := newMotionRig(t)
+	ctx := context.Background()
+	if _, err := r.desk.Refresh(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	action := func(params map[string]any) []map[string]any {
+		return []map[string]any{{"target_asset_id": "AST-A", "type": "translate", "description": "đi", "start_time_seconds": 0, "end_time_seconds": 2,
+			"easing": "linear", "part": "", "to_state": "", "params": params}}
+	}
+	place := func(position, angle, state string) []map[string]any {
+		return []map[string]any{{"asset_id": "AST-A", "position": position, "angle": angle, "state": state}}
+	}
+	st, err := r.desk.UpdateShot(ctx, project, "SH-001", shotEdit(t, map[string]any{
+		"actions":          action(map[string]any{"to_position": "center_right", "arc": 0}),
+		"extra_placements": place("center", "front", "open"),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh := st.Beats[0].Shots[0]
+	if sh.Actions[0].Params["to_position"] != "center_right" || len(sh.ExtraPlacements) != 1 || sh.ExtraPlacements[0].Angle != "front" {
+		t.Fatalf("params and extra placements are stored: %+v", sh)
+	}
+	if !slices.Contains(sh.CreatorFields, domain.ShotFieldExtraPlacements) || !slices.Contains(sh.CreatorFields, domain.ShotFieldActions) {
+		t.Fatalf("both fields become the Creator's: %v", sh.CreatorFields)
+	}
+	rev := st.Revision
+	for name, fields := range map[string]map[string]any{
+		"params out of the table":                {"actions": action(map[string]any{"to_position": "center_right", "arc": 9})},
+		"an unknown params key":                  {"actions": action(map[string]any{"to_position": "center_right", "speed": 2})},
+		"a position outside the frame cells":     {"extra_placements": place("off_left", "", "")},
+		"an angle the manifest does not have":    {"extra_placements": place("center", "back", "")},
+		"a state the manifest does not have":     {"extra_placements": place("center", "", "closed")},
+		"an extra placement with no asset":       {"extra_placements": []map[string]any{{"asset_id": "", "position": "center", "angle": "", "state": ""}}},
+		"an unknown key in an extra placement":   {"extra_placements": []map[string]any{{"asset_id": "AST-A", "position": "center", "angle": "", "state": "", "x": 1}}},
+		"extra placements that are not an array": {"extra_placements": "center"},
+		"params that are not an object": {"actions": []map[string]any{{"target_asset_id": "AST-A", "type": "translate", "description": "đi",
+			"start_time_seconds": 0, "end_time_seconds": 2, "easing": "linear", "part": "", "to_state": "", "params": "x"}}},
+	} {
+		if _, err := r.desk.UpdateShot(ctx, project, "SH-001", shotEdit(t, fields)); !errors.Is(err, domain.ErrInvalidEdit) {
+			t.Errorf("%s: want ErrInvalidEdit, got %v", name, err)
+		}
+	}
+	after, err := r.store.MotionDraft(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Revision != rev {
+		t.Fatal("a refused edit stores nothing")
+	}
+}
+
+func TestMotionUnlockFromA10VersionOpensA11Draft(t *testing.T) {
+	r := newMotionRig(t)
+	ctx := context.Background()
+	if _, err := r.desk.Refresh(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	r.writeBothShots(t)
+	if _, err := r.desk.Lock(ctx, project, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Rewrite the locked row as a "1.0" version stored before params existed.
+	for i, row := range r.store.rows {
+		if row.Status != domain.MotionRowLocked {
+			continue
+		}
+		raw, err := json.Marshal(row.Doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["schema_version"] = "1.0"
+		for _, sh := range doc["shots"].([]any) {
+			shot := sh.(map[string]any)
+			delete(shot, "extra_placements")
+			for _, a := range shot["actions"].([]any) {
+				delete(a.(map[string]any), "params")
+			}
+		}
+		if err := json.Unmarshal(mustJSON(t, doc), &r.store.rows[i].Doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := r.desk.Unlock(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := r.store.MotionDraft(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Doc.SchemaVersion != domain.MotionSchemaVersion || draft.ParamIssues == nil || len(draft.ParamIssues) != 0 {
+		t.Fatalf("the draft opened from a 1.0 version is a 1.1 draft with no param issue: %q %+v", draft.Doc.SchemaVersion, draft.ParamIssues)
+	}
+	sh := draft.Doc.Shots[0]
+	if sh.Actions[0].Params == nil || len(sh.Actions[0].Params) != 0 || sh.ExtraPlacements == nil {
+		t.Fatalf("a 1.0 shot reads with params {} and extra_placements []: %+v", sh)
+	}
+	for _, c := range st.Checks {
+		if c.Code == domain.MSParams && c.Level == domain.MotionLevelError {
+			t.Fatalf("an action of a reopened 1.0 version without params is not an error: %+v", c)
+		}
 	}
 }

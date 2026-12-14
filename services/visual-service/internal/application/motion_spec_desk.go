@@ -16,7 +16,9 @@ import (
 // RunScopeMotion is the running-register scope of step 13; its keys are beat ids.
 const RunScopeMotion = "motion"
 
-// MotionRecord is one row of motion_spec_versions: the draft or a locked version.
+// MotionRecord is one row of motion_spec_versions: the draft or a locked
+// version. ParamIssues holds, by action id, why the AI's params of an action of
+// the draft were dropped; it only names actions that still have no params.
 type MotionRecord struct {
 	ProjectID     string
 	Version       int
@@ -28,6 +30,7 @@ type MotionRecord struct {
 	Revision      int
 	Note          string
 	LockedAt      *time.Time
+	ParamIssues   map[string]string
 }
 
 // MotionStorePort keeps step 13's draft and locked versions in visual-db and
@@ -66,6 +69,13 @@ type MotionRenderingPort interface {
 	StoryboardVersion(ctx context.Context, projectID string, version int) (StoryboardVersionRecord, error)
 }
 
+// ShotStillPort has rendering's shot builder check a shot's scene and draw one
+// still of it; rendering writes nothing. No usable answer wraps
+// ErrTimelineCheckFailed.
+type ShotStillPort interface {
+	ShotTimelineCheck(ctx context.Context, projectID string, req domain.ShotTimelineCheckRequest) (domain.ShotTimelineCheckResult, error)
+}
+
 // MotionSpecDesk is step 13 "Thiết kế chuyển động": it keeps the motion-spec
 // draft over the pinned inputs, checks it with no AI, takes the Creator's edits
 // and the AI's applied proposals, and locks versions. See ADR-0060.
@@ -73,6 +83,8 @@ type MotionSpecDesk struct {
 	store     MotionStorePort
 	rendering MotionRenderingPort
 	authoring AuthoringInputPort
+	stills    ShotStillPort
+	kits      ProjectKitPort
 	running   *runningSet
 	now       func() time.Time
 
@@ -84,9 +96,10 @@ type MotionSpecDesk struct {
 	maxTokens int
 }
 
-// NewMotionSpecDesk wires the desk.
-func NewMotionSpecDesk(store MotionStorePort, rendering MotionRenderingPort, authoring AuthoringInputPort) *MotionSpecDesk {
-	return &MotionSpecDesk{store: store, rendering: rendering, authoring: authoring, now: time.Now}
+// NewMotionSpecDesk wires the desk. stills draws the last frame of each shot of
+// a preview, with the video's drawing kit read from kits.
+func NewMotionSpecDesk(store MotionStorePort, rendering MotionRenderingPort, authoring AuthoringInputPort, stills ShotStillPort, kits ProjectKitPort) *MotionSpecDesk {
+	return &MotionSpecDesk{store: store, rendering: rendering, authoring: authoring, stills: stills, kits: kits, now: time.Now}
 }
 
 // WithRunRegistry shares the service's register of running AI commands.
@@ -259,7 +272,8 @@ func (d *MotionSpecDesk) draft(ctx context.Context, projectID string) (MotionRec
 	return rec, domain.ErrMotionNoDraft
 }
 
-// finish recomputes the machine part of the document from the pinned inputs.
+// finish recomputes the machine part of the document from the pinned inputs
+// and keeps only the param issues of actions that still have no params.
 func finish(rec *MotionRecord, src domain.MotionSources) {
 	rec.Doc.SourceVersions = rec.InputRefs.MotionSourceVersions
 	rec.Doc.LinkTransitions()
@@ -270,6 +284,29 @@ func finish(rec *MotionRecord, src domain.MotionSources) {
 	if rec.CreatorFields == nil {
 		rec.CreatorFields = []string{}
 	}
+	rec.ParamIssues = openParamIssues(rec.Doc, rec.ParamIssues)
+}
+
+// openParamIssues is a copy of issues with only the actions of doc that still
+// have no params.
+func openParamIssues(doc domain.MotionSpec, issues map[string]string) map[string]string {
+	out := map[string]string{}
+	if len(issues) == 0 {
+		return out
+	}
+	for _, s := range doc.Shots {
+		for _, a := range s.Actions {
+			if why, ok := issues[a.ActionID]; ok && !a.HasParams() {
+				out[a.ActionID] = why
+			}
+		}
+	}
+	return out
+}
+
+// checkInput is what the checks read for the draft rec over the pinned inputs.
+func checkInput(rec MotionRecord, src domain.MotionSources, latest domain.MotionSourceVersions) domain.MotionCheckInput {
+	return domain.MotionCheckInput{Sources: src, Doc: rec.Doc, Refs: rec.InputRefs, Latest: latest, ParamIssues: rec.ParamIssues}
 }
 
 func (d *MotionSpecDesk) save(ctx context.Context, rec MotionRecord, src domain.MotionSources) error {
@@ -441,7 +478,7 @@ func (d *MotionSpecDesk) screen(ctx context.Context, projectID string) (*MotionS
 		return nil, err
 	}
 	finish(&draft, src)
-	st.Checks = domain.MotionChecks(domain.MotionCheckInput{Sources: src, Doc: draft.Doc, Refs: draft.InputRefs, Latest: l.versions})
+	st.Checks = domain.MotionChecks(checkInput(draft, src, l.versions))
 	st.ErrorCount = domain.MotionErrorCount(st.Checks)
 	st.WarningCount = len(st.Checks) - st.ErrorCount
 	timing := draft.Doc.Timing
@@ -745,7 +782,9 @@ func (d *MotionSpecDesk) ConfirmBeat(ctx context.Context, projectID, beat string
 
 // UpdateShot writes the Creator's edit of a shot. Each field sent replaces the
 // stored one and becomes the Creator's; a beat with no hash yet takes the hash
-// of its inputs now.
+// of its inputs now. Params and extra placements are checked with the step 16
+// timeline rules against the pinned asset-manifest; breaking them is
+// domain.ErrInvalidEdit.
 func (d *MotionSpecDesk) UpdateShot(ctx context.Context, projectID, shotID string, edit domain.ShotEdit) (*MotionState, error) {
 	rec, src, err := d.pinnedDraft(ctx, projectID)
 	if err != nil {
@@ -761,6 +800,10 @@ func (d *MotionSpecDesk) UpdateShot(ctx context.Context, projectID, shotID strin
 	}
 	shot, fields, next, err := domain.ApplyShotEdit(rec.Doc.Shots[i], edit, rec.NextActionSeq)
 	if err != nil {
+		return nil, err
+	}
+	views, states := src.AssetViewsAndStates()
+	if err := domain.ValidateShotStaging(shot, views, states); err != nil {
 		return nil, err
 	}
 	rec.Doc.Shots[i], rec.NextActionSeq = shot, next
@@ -792,15 +835,41 @@ func addCreatorFields(list []string, shotID string, fields []string) []string {
 
 // MotionBeatPreview is what applying the AI's proposal for a beat would store:
 // the merged shots, the checks of the beat's shots, the Creator's fields it
-// keeps (a beat run) or replaces (a shot fix), by shot id, and the draft
-// revision the preview was made on.
+// keeps (a beat run) or replaces (a shot fix), by shot id, the param issues of
+// the shots' actions, the last frame of each shot (Stills; an AI run that
+// stores at once or applies a preview draws none) and the draft revision the
+// preview was made on.
 type MotionBeatPreview struct {
 	BeatID          string               `json:"beat_id"`
 	Shots           []domain.MotionShot  `json:"shots"`
 	Checks          []domain.MotionCheck `json:"checks"`
 	CreatorKept     map[string][]string  `json:"creator_kept"`
 	CreatorReplaced map[string][]string  `json:"creator_replaced,omitempty"`
+	ParamIssues     map[string]string    `json:"param_issues"`
+	Stills          []MotionShotStill    `json:"stills"`
 	Revision        int                  `json:"revision"`
+}
+
+// newMotionPreview is the preview of the shots at idx of the merged draft,
+// with the checks for which keep holds.
+func newMotionPreview(merged MotionRecord, beat string, idx []int, checks []domain.MotionCheck, keep func(domain.MotionCheck) bool, revision int) *MotionBeatPreview {
+	out := &MotionBeatPreview{BeatID: beat, Shots: []domain.MotionShot{}, Checks: []domain.MotionCheck{}, CreatorKept: map[string][]string{},
+		ParamIssues: map[string]string{}, Stills: []MotionShotStill{}, Revision: revision}
+	for _, i := range idx {
+		s := merged.Doc.Shots[i]
+		out.Shots = append(out.Shots, s)
+		for _, a := range s.Actions {
+			if why, ok := merged.ParamIssues[a.ActionID]; ok {
+				out.ParamIssues[a.ActionID] = why
+			}
+		}
+	}
+	for _, c := range checks {
+		if keep(c) {
+			out.Checks = append(out.Checks, c)
+		}
+	}
+	return out
 }
 
 // mergeBeat merges the proposals into a copy of the draft.
@@ -819,7 +888,7 @@ func (d *MotionSpecDesk) mergeBeat(rec MotionRecord, src domain.MotionSources, b
 	if len(byID) != len(idx) {
 		return rec, nil, fmt.Errorf("%w: đề xuất phải có đúng các shot của beat %s", domain.ErrInvalidEdit, beat)
 	}
-	rec, kept, err := mergeShots(rec, idx, byID)
+	rec, kept, err := mergeShots(rec, src, idx, byID)
 	if err != nil {
 		return rec, nil, err
 	}
@@ -831,8 +900,10 @@ func (d *MotionSpecDesk) mergeBeat(rec MotionRecord, src domain.MotionSources, b
 
 // mergeShots merges into a copy of the draft's shots the proposal of each shot
 // at idx, keeping the fields the Creator edited, and returns the kept fields by
-// shot id.
-func mergeShots(rec MotionRecord, idx []int, byID map[string]domain.MotionProposal) (MotionRecord, map[string][]string, error) {
+// shot id. The param issues of the proposals join a copy of the draft's. A
+// merged shot whose params or extra placements break the step 16 timeline
+// rules at the pinned asset-manifest is domain.ErrInvalidEdit.
+func mergeShots(rec MotionRecord, src domain.MotionSources, idx []int, byID map[string]domain.MotionProposal) (MotionRecord, map[string][]string, error) {
 	creator := map[string]map[string]bool{}
 	for _, p := range rec.CreatorFields {
 		if i := strings.IndexByte(p, '.'); i > 0 {
@@ -843,6 +914,11 @@ func mergeShots(rec MotionRecord, idx []int, byID map[string]domain.MotionPropos
 		}
 	}
 	shots := append([]domain.MotionShot{}, rec.Doc.Shots...)
+	issues := map[string]string{}
+	for id, why := range rec.ParamIssues {
+		issues[id] = why
+	}
+	views, states := src.AssetViewsAndStates()
 	kept := map[string][]string{}
 	next := rec.NextActionSeq
 	for _, i := range idx {
@@ -850,14 +926,20 @@ func mergeShots(rec MotionRecord, idx []int, byID map[string]domain.MotionPropos
 		if !ok {
 			return rec, nil, fmt.Errorf("%w: đề xuất thiếu %s", domain.ErrInvalidEdit, shots[i].ShotID)
 		}
-		merged, k, n, err := domain.MergeProposal(shots[i], p, creator[shots[i].ShotID], next)
+		merged, k, dropped, n, err := domain.MergeProposal(shots[i], p, creator[shots[i].ShotID], next)
 		if err != nil {
 			return rec, nil, fmt.Errorf("%s: %w", shots[i].ShotID, err)
+		}
+		if err := domain.ValidateShotStaging(merged, views, states); err != nil {
+			return rec, nil, fmt.Errorf("%s: %w", shots[i].ShotID, err)
+		}
+		for id, why := range dropped {
+			issues[id] = why
 		}
 		shots[i], next = merged, n
 		kept[merged.ShotID] = k
 	}
-	rec.Doc.Shots, rec.NextActionSeq = shots, next
+	rec.Doc.Shots, rec.NextActionSeq, rec.ParamIssues = shots, next, issues
 	return rec, kept, nil
 }
 
@@ -870,9 +952,15 @@ func copyBeatRefs(m map[string]domain.MotionBeatRef) map[string]domain.MotionBea
 }
 
 // PreviewBeat merges the AI's proposal for the beat's shots into the draft
-// without storing it. A proposal that is not exactly the beat's shots, carries
-// an action id or breaks the format is domain.ErrInvalidEdit.
+// without storing it, and draws the last frame of each of the beat's shots. A
+// proposal that is not exactly the beat's shots, carries an action id or
+// breaks the format is domain.ErrInvalidEdit.
 func (d *MotionSpecDesk) PreviewBeat(ctx context.Context, projectID, beat string, proposals []domain.MotionProposal) (*MotionBeatPreview, error) {
+	return d.previewBeat(ctx, projectID, beat, proposals, true)
+}
+
+// previewBeat is PreviewBeat; the stills are drawn only when withStills holds.
+func (d *MotionSpecDesk) previewBeat(ctx context.Context, projectID, beat string, proposals []domain.MotionProposal, withStills bool) (*MotionBeatPreview, error) {
 	rec, src, err := d.pinnedDraft(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -885,14 +973,12 @@ func (d *MotionSpecDesk) PreviewBeat(ctx context.Context, projectID, beat string
 	if err != nil {
 		return nil, err
 	}
-	checks := domain.MotionChecks(domain.MotionCheckInput{Sources: src, Doc: merged.Doc, Refs: merged.InputRefs, Latest: l.versions})
-	out := &MotionBeatPreview{BeatID: beat, Shots: []domain.MotionShot{}, Checks: []domain.MotionCheck{}, CreatorKept: kept, Revision: rec.Revision}
-	for _, i := range merged.Doc.BeatShots(beat) {
-		out.Shots = append(out.Shots, merged.Doc.Shots[i])
-	}
-	for _, c := range checks {
-		if c.BeatID == beat {
-			out.Checks = append(out.Checks, c)
+	checks := domain.MotionChecks(checkInput(merged, src, l.versions))
+	out := newMotionPreview(merged, beat, merged.Doc.BeatShots(beat), checks, func(c domain.MotionCheck) bool { return c.BeatID == beat }, rec.Revision)
+	out.CreatorKept = kept
+	if withStills {
+		if out.Stills, err = d.previewStills(ctx, projectID, src, out.Shots); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -974,7 +1060,9 @@ func (d *MotionSpecDesk) Lock(ctx context.Context, projectID, note string) (*Mot
 	return d.State(ctx, projectID)
 }
 
-// Unlock opens draft version+1 as a copy of the latest locked version. It is
+// Unlock opens draft version+1 as a copy of the latest locked version, in the
+// current schema version (a "1.0" version reads with params {} and
+// extra_placements [], MotionSpec.UnmarshalJSON). It is
 // domain.ErrMotionDraftExists with a draft, domain.ErrMotionNotLocked with no
 // locked version.
 func (d *MotionSpecDesk) Unlock(ctx context.Context, projectID string) (*MotionState, error) {
@@ -998,7 +1086,8 @@ func (d *MotionSpecDesk) Unlock(ctx context.Context, projectID string) (*MotionS
 		return nil, err
 	}
 	rec.Version++
-	rec.Status, rec.Note, rec.LockedAt, rec.Revision = domain.MotionRowDraft, "", nil, 0
+	rec.Status, rec.Note, rec.LockedAt, rec.Revision, rec.ParamIssues = domain.MotionRowDraft, "", nil, 0, map[string]string{}
+	rec.Doc.SchemaVersion = domain.MotionSchemaVersion
 	rec.Doc.Version, rec.Doc.DocumentID, rec.Doc.Status, rec.Doc.LockedAt = rec.Version, domain.MotionDocumentID(rec.Version), domain.MotionDocInReview, nil
 	rec.Doc.Review = domain.MotionReview{Reviewer: domain.MotionReviewer, Comments: []domain.MotionComment{}}
 	if err := d.store.InsertMotionDraft(ctx, rec); err != nil {

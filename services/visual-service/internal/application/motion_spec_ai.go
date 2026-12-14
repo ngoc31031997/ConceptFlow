@@ -102,9 +102,10 @@ func previewedRevision(ctx context.Context) (int, bool, error) {
 // GenerateBeat has the AI write the motion of the shots of one beat, in one
 // model turn, so an AI outside the system can answer it. The reply is read
 // strictly and merged as PreviewBeat shows it; under an AI run the flow stops
-// there with the preview, and applying it stores the shots only if the draft
-// still has the revision the preview was made on. The beat is held in the
-// running register for the model turn only, so a cancel frees it at once.
+// there with the preview, stills included, and applying it stores the shots
+// only if the draft still has the revision the preview was made on, without
+// drawing the stills again. The beat is held in the running register for the
+// model turn only, so a cancel frees it at once.
 func (d *MotionSpecDesk) GenerateBeat(ctx context.Context, projectID, beat, note string) (*MotionState, error) {
 	if err := d.aiReady(); err != nil {
 		return nil, err
@@ -151,7 +152,7 @@ func (d *MotionSpecDesk) GenerateBeat(ctx context.Context, projectID, beat, note
 	if err != nil {
 		return nil, err
 	}
-	pv, err := d.PreviewBeat(ctx, projectID, beat, proposals)
+	pv, err := d.previewBeat(ctx, projectID, beat, proposals, previewWanted(ctx))
 	if errors.Is(err, domain.ErrInvalidEdit) {
 		return nil, fmt.Errorf("%w: %v", domain.ErrUnreadableReply, err)
 	}

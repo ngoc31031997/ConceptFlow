@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,11 +36,17 @@ func (motionModels) StepDefaultModel(_ context.Context, step string) (string, er
 	return "ollama", nil
 }
 
-// b1Reply is the faked AI reply for beat b1 (one shot, SH-001).
+// b1Reply is the faked AI reply for beat b1 (one shot, SH-001): AST-A, which
+// the frame does not place, is placed at center and moves to center_right.
 const b1Reply = `{"shots":[{"shot_id":"SH-001","is_static":false,"duration_seconds":5,"start_state":{"a_pos":"left"},
- "actions":[{"target_asset_id":"AST-A","type":"translate","description":"đi","start_time_seconds":0,"end_time_seconds":2,"easing":"linear","part":"","to_state":""}],
+ "actions":[{"target_asset_id":"AST-A","type":"translate","description":"đi","start_time_seconds":0,"end_time_seconds":2,"easing":"linear","part":"","to_state":"",
+  "params":{"to_position":"center_right","arc":0}}],
+ "extra_placements":[{"asset_id":"AST-A","position":"center","angle":"","state":""}],
  "end_state":{"a_pos":"right"},"narration_sync":[{"script_ref":"b1.1","sync_point_seconds":0,"purpose":"mở"}],
  "transition_out":{"type":"cut","target_shot_id":"SH-002","duration_seconds":0,"sequence_ref":"VP-002"},"technical_risks":[]}]}`
+
+// b1ReplyBadParams is b1Reply with params out of the table's range.
+var b1ReplyBadParams = strings.Replace(b1Reply, `"params":{"to_position":"center_right","arc":0}`, `"params":{"to_position":"center_right","arc":9}`, 1)
 
 type motionAIRig struct {
 	*motionRig
@@ -90,6 +97,24 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 	if pv.BeatID != "b1" || len(pv.Shots) != 1 || pv.Shots[0].Actions[0].ActionID != "ACT-001" || pv.Revision != before {
 		t.Fatalf("preview %+v", pv)
 	}
+	if len(pv.Stills) != 1 || pv.Stills[0].ShotID != "SH-001" || pv.Stills[0].StillPNGBase64 != "iVBORw0KGgo=" || len(pv.Stills[0].RenderErrors) != 0 {
+		t.Fatalf("the preview carries the shot's last frame: %+v", pv.Stills)
+	}
+	if len(pv.ParamIssues) != 0 || len(pv.Checks) != 0 {
+		t.Fatalf("a reply with good params has no param issue and no finding: %+v %+v", pv.ParamIssues, pv.Checks)
+	}
+	if len(r.board.checked) != 1 {
+		t.Fatalf("one timeline-check per shot of the beat, got %d", len(r.board.checked))
+	}
+	sc := r.board.checked[0]
+	if sc.ShotID != "SH-001" || sc.StillAtSeconds != 5 || len(sc.Tracks) != 1 || sc.Tracks[0].Params["to_position"] != "center_right" ||
+		len(sc.Frame.Placements) != 1 || sc.Frame.Placements[0].Position != "center" || sc.Frame.Placements[0].Source != domain.PlacementSourceTimeline ||
+		string(sc.Kit) == "" {
+		t.Fatalf("the scene is the previewed shot with its params and extra placement: %+v", sc)
+	}
+	if len(sc.Assets) != 1 || sc.Assets[0] != (domain.ShotAssetFile{AssetID: "AST-A", Name: "AssetA", Source: domain.SceneAssetSourceStoryboard}) {
+		t.Fatalf("the still draws the step 11 code of the assets: %+v", sc.Assets)
+	}
 
 	req := r.llm.asked[0]
 	if req.Role != domain.PromptRoleMotionSpecBeat || req.Step != MotionStep || req.Model != "ollama" || !req.ExpectJSON {
@@ -103,7 +128,14 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 		"AST-A —",
 		"trạng thái: open — ",
 		"thời lượng hiện có: 5",
-		"## SHOT LIỀN TRƯỚC BEAT (chuyển động đã lưu)\n(không có)",
+		"## SHOT LIỀN TRƯỚC BEAT (chuyển động đã lưu, kể cả tham số của từng hành động và tài sản đặt thêm)\n(không có)",
+		"## SÂN KHẤU\nsân khấu 1280 × 720 đơn vị",
+		"## TỪ VỰNG VỊ TRÍ\nô khung: upper_left",
+		"- bộ phận: không hỗ trợ (máy kiểm báo lỗi)",
+		"góc vẽ: front",
+		"khung: cỡ (không có)\nđã đặt: (không có)\nô còn trống: upper_left, upper_center",
+		"nền: không có tài sản nền\nhành động trong khung: ",
+		"tài sản: AST-A:—",
 		"nhanh hơn",
 	} {
 		if !strings.Contains(req.System, want) {
@@ -118,6 +150,9 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 	st, err := r.desk.GenerateBeat(WithExternalAI(ctx, paste), project, "b1", "nhanh hơn")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(r.board.checked) != 1 {
+		t.Fatal("applying the preview must not draw the stills again")
 	}
 	if st.Beats[0].State != MotionBeatApplied || st.Beats[0].Shots[0].Actions[0].ActionID != "ACT-001" || st.Model != "" || st.DefaultModel != "ollama" {
 		t.Fatalf("b1 after apply: %+v", st.Beats[0])
@@ -182,9 +217,13 @@ func TestMotionGenerateBeatWithoutARunStoresAtOnce(t *testing.T) {
 	if _, err := r.desk.GenerateBeat(ctx, project, "b2", ""); err != nil {
 		t.Fatal(err)
 	}
+	if len(r.board.checked) != 0 {
+		t.Fatal("a run that stores at once draws no still")
+	}
 	sys := r.llm.asked[1].System
 	for _, want := range []string{"SH-001 — VP-001 — thời lượng 5", `trạng thái cuối: {"a_pos":"right"}`,
-		"hành động: ACT-001 translate AST-A 0–2: đi", "chuyển cảnh ra: cut 0", "không có (beat cuối video)"} {
+		`hành động: ACT-001 translate AST-A 0–2: đi · params {"arc":0,"to_position":"center_right"}`,
+		"đặt thêm: AST-A @ center (góc đầu, trạng thái của shot)", "chuyển cảnh ra: cut 0", "không có (beat cuối video)"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("the b2 prompt lacks %q", want)
 		}
@@ -262,5 +301,132 @@ func TestMotionSetModel(t *testing.T) {
 	}
 	if r.llm.asked[0].Model != "deepseek-chat" {
 		t.Fatalf("the turn ran on %q", r.llm.asked[0].Model)
+	}
+}
+
+func TestMotionBeatPreviewStillsNameWhatKeepsAShotFromBeingDrawn(t *testing.T) {
+	r := newMotionAIRig(t)
+	ctx := context.Background()
+	preview := func(reply string) MotionBeatPreview {
+		t.Helper()
+		r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{reply}
+		capture := NewExternalAIRun(ExternalAICapture, "")
+		if _, err := r.desk.GenerateBeat(WithExternalAI(ctx, capture), project, "b1", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+			t.Fatalf("a capture run stops at the preview, got %v", err)
+		}
+		raw, _ := capture.Preview()
+		var pv MotionBeatPreview
+		if err := json.Unmarshal(raw, &pv); err != nil {
+			t.Fatal(err)
+		}
+		return pv
+	}
+
+	pv := preview(b1ReplyBadParams)
+	if len(r.board.checked) != 0 {
+		t.Fatal("a shot with an action without params is not sent to rendering")
+	}
+	if len(pv.Stills) != 1 || pv.Stills[0].StillPNGBase64 != "" || len(pv.Stills[0].RenderErrors) != 1 ||
+		pv.Stills[0].RenderErrors[0].Code != StillParamsMissing || pv.Stills[0].RenderErrors[0].ActionID != "ACT-001" {
+		t.Fatalf("params_missing names the action: %+v", pv.Stills)
+	}
+	if why := pv.ParamIssues["ACT-001"]; !strings.Contains(why, "arc") {
+		t.Fatalf("the preview says why the params were dropped: %+v", pv.ParamIssues)
+	}
+	if len(pv.Checks) == 0 || pv.Checks[0].Code != domain.MSParams || pv.Checks[0].Level != domain.MotionLevelError {
+		t.Fatalf("dropped params are an MS-PARAMS error: %+v", pv.Checks)
+	}
+
+	issue := domain.ShotTimelineIssue{Code: "part_missing", ActionID: "ACT-002", Text: "không có Part"}
+	r.board.check = domain.ShotTimelineCheckResult{Errors: []domain.ShotTimelineIssue{issue}}
+	pv = preview(b1Reply)
+	if len(pv.Stills) != 1 || pv.Stills[0].StillPNGBase64 != "" || len(pv.Stills[0].RenderErrors) != 1 || pv.Stills[0].RenderErrors[0] != issue {
+		t.Fatalf("the builder's errors stand in for the image: %+v", pv.Stills)
+	}
+
+	r.desk.kits = fakeKits{err: ErrReferenceKitMissing}
+	checked := len(r.board.checked)
+	pv = preview(b1Reply)
+	if len(r.board.checked) != checked || len(pv.Stills) != 1 || len(pv.Stills[0].RenderErrors) != 1 || pv.Stills[0].RenderErrors[0].Code != StillKitMissing {
+		t.Fatalf("no kit is kit_missing, with no call to rendering: %+v", pv.Stills)
+	}
+}
+
+func TestMotionBeatPreviewFailsWhenRenderingDrawsNoStill(t *testing.T) {
+	r := newMotionAIRig(t)
+	ctx := context.Background()
+	rev := r.draftRevision(t)
+	for name, set := range map[string]func(){
+		"no answer": func() { r.board.checkErr = fmt.Errorf("%w: 503", ErrTimelineCheckFailed) },
+		"no error, no image": func() {
+			r.board.checkErr, r.board.check = nil, domain.ShotTimelineCheckResult{Errors: []domain.ShotTimelineIssue{}}
+		},
+	} {
+		set()
+		r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1Reply}
+		capture := NewExternalAIRun(ExternalAICapture, "")
+		_, err := r.desk.GenerateBeat(WithExternalAI(ctx, capture), project, "b1", "")
+		if !errors.Is(err, ErrRenderingFailed) || !errors.Is(err, ErrMotionStillFailed) ||
+			!strings.HasPrefix(err.Error(), "rendering không dựng được ảnh khung cuối của SH-001: ") {
+			t.Errorf("%s: want a clear rendering failure, got %v", name, err)
+		}
+		if _, ok := capture.Preview(); ok {
+			t.Errorf("%s: no preview without the still", name)
+		}
+	}
+	if r.draftRevision(t) != rev {
+		t.Fatal("a failed preview stores nothing")
+	}
+}
+
+func TestMotionApplyStoresParamIssuesUntilTheParamsAreWritten(t *testing.T) {
+	r := newMotionAIRig(t)
+	ctx := context.Background()
+	r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1ReplyBadParams}
+	st, err := r.desk.GenerateBeat(ctx, project, "b1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := r.store.MotionDraft(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rec.ParamIssues["ACT-001"], "arc") || len(rec.ParamIssues) != 1 {
+		t.Fatalf("the draft keeps why the AI's params were dropped: %+v", rec.ParamIssues)
+	}
+	if st.ErrorCount == 0 || st.CanLock {
+		t.Fatalf("dropped params block the lock: %+v", st.Checks)
+	}
+	shot := st.Beats[0].Shots[0]
+	acts := []map[string]any{{"action_id": "ACT-001", "target_asset_id": "AST-A", "type": "translate", "description": "đi", "start_time_seconds": 0,
+		"end_time_seconds": 2, "easing": "linear", "part": "", "to_state": "", "params": map[string]any{"by": map[string]any{"dx": 40, "dy": 0}}}}
+	if _, err := r.desk.UpdateShot(ctx, project, shot.ShotID, shotEdit(t, map[string]any{"actions": acts})); err != nil {
+		t.Fatal(err)
+	}
+	rec, err = r.store.MotionDraft(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.ParamIssues) != 0 {
+		t.Fatalf("an action given params loses its issue: %+v", rec.ParamIssues)
+	}
+}
+
+func TestMotionGenerateBeatRefusesAnExtraPlacementTheManifestDoesNotHave(t *testing.T) {
+	r := newMotionAIRig(t)
+	ctx := context.Background()
+	rev := r.draftRevision(t)
+	for name, reply := range map[string]string{
+		"an angle the asset is not drawn from": strings.Replace(b1Reply, `"angle":""`, `"angle":"back"`, 1),
+		"a state the asset does not have":      strings.Replace(b1Reply, `"state":""}]`, `"state":"closed"}]`, 1),
+		"a position outside the frame cells":   strings.Replace(b1Reply, `"position":"center"`, `"position":"off_left"`, 1),
+	} {
+		r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{reply}
+		if _, err := r.desk.GenerateBeat(ctx, project, "b1", ""); !errors.Is(err, domain.ErrUnreadableReply) {
+			t.Errorf("%s: want ErrUnreadableReply, got %v", name, err)
+		}
+	}
+	if r.draftRevision(t) != rev {
+		t.Fatal("a refused reply stores nothing")
 	}
 }

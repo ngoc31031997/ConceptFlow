@@ -31,7 +31,7 @@ func shotTimelineVars(st *AnimationProductionState, sh domain.MotionShot, note s
 		"frame":          timelineFrameText(frame, assets),
 		"assets":         timelineAssetsText(ids, assets, src.AssetProduction),
 		"previous_shot":  timelinePreviousText(st, sh, ids),
-		"creator_fields": timelineCreatorText(st.built.rows[sh.ShotID]),
+		"creator_fields": timelineKeptText(st.built.rows[sh.ShotID], st.keptTimelineFields(sh)),
 		"note":           orNone(note),
 	}
 }
@@ -90,20 +90,12 @@ func timelineShotText(sh domain.MotionShot) string {
 
 var placementRoleNames = map[string]string{domain.PlacementSubject: "chủ thể", domain.PlacementMain: "vật chính"}
 
-func timelineFrameText(frame domain.DocumentShot, assets map[string]domain.DocumentAsset) string {
-	if frame.ShotID == "" {
-		return none
-	}
-	layout := domain.ShotFrameLayout(frame, assets)
-	lines := []string{"cỡ khung: " + orNone(layout.CameraView)}
+// freeFrameCells are the frame cells of the position vocabulary no placement
+// of the layout takes, in vocabulary order.
+func freeFrameCells(layout domain.ShotLayout) []string {
 	taken := map[string]bool{}
 	for _, p := range layout.Placements {
 		taken[p.Position] = true
-		lines = append(lines, fmt.Sprintf("%s — %s — %s — %s — %s", placementRoleNames[p.Role], p.AssetID, orNone(p.Position),
-			orNone(p.Angle), orNone(p.State)))
-	}
-	if len(layout.Placements) == 0 {
-		lines = append(lines, "tài sản đã đặt: "+none)
 	}
 	free := []string{}
 	for _, pos := range domain.ShotPositions {
@@ -111,7 +103,23 @@ func timelineFrameText(frame domain.DocumentShot, assets map[string]domain.Docum
 			free = append(free, pos)
 		}
 	}
-	lines = append(lines, "ô còn trống: "+orNone(strings.Join(free, ", ")))
+	return free
+}
+
+func timelineFrameText(frame domain.DocumentShot, assets map[string]domain.DocumentAsset) string {
+	if frame.ShotID == "" {
+		return none
+	}
+	layout := domain.ShotFrameLayout(frame, assets)
+	lines := []string{"cỡ khung: " + orNone(layout.CameraView)}
+	for _, p := range layout.Placements {
+		lines = append(lines, fmt.Sprintf("%s — %s — %s — %s — %s", placementRoleNames[p.Role], p.AssetID, orNone(p.Position),
+			orNone(p.Angle), orNone(p.State)))
+	}
+	if len(layout.Placements) == 0 {
+		lines = append(lines, "tài sản đã đặt: "+none)
+	}
+	lines = append(lines, "ô còn trống: "+orNone(strings.Join(freeFrameCells(layout), ", ")))
 	for _, l := range layout.Labels {
 		lines = append(lines, fmt.Sprintf("nhãn %q bám %s", l.Text, orNone(l.Target)))
 	}
@@ -208,10 +216,12 @@ func timelinePreviousText(st *AnimationProductionState, sh domain.MotionShot, id
 	return linesOrNone(lines)
 }
 
-// timelineCreatorText names each timeline field the Creator wrote with its value now.
-func timelineCreatorText(row domain.ShotProduction) string {
+// timelineKeptText names each timeline field the AI turn keeps (the
+// Creator's and, on a turn that only fills what is missing, the ones step 13
+// wrote) with its value now.
+func timelineKeptText(row domain.ShotProduction, fields []string) string {
 	var lines []string
-	for _, f := range row.CreatorFields {
+	for _, f := range fields {
 		switch {
 		case f == creatorFieldExtraPlacements:
 			lines = append(lines, f+" = "+motionJSONText(row.Timeline.Normalized().ExtraPlacements))

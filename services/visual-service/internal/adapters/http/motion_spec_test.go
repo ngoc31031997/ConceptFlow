@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -190,5 +191,34 @@ func TestMotionGenerateServesThePromptToAnExternalAI(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 || !f.external {
 		t.Fatalf("the generate route runs under the external-AI middleware: %d %v %s", rec.Code, f.external, rec.Body.String())
+	}
+}
+
+func TestMotionShotEditPassesParamsAndExtraPlacements(t *testing.T) {
+	f := &fakeMotion{}
+	body := `{"fields":{"actions":[{"action_id":"ACT-001","target_asset_id":"AST-A","type":"translate","description":"đi","start_time_seconds":0,` +
+		`"end_time_seconds":2,"easing":"linear","part":"","to_state":"","params":{"to_position":"center","arc":0}}],` +
+		`"extra_placements":[{"asset_id":"AST-A","position":"center_left","angle":"","state":""}]}}`
+	rec := motionCall(t, f, "PUT", "/v1/projects/p1/motion-spec/shots/SH-001", body)
+	if rec.Code != 200 || !strings.Contains(string(f.edit["actions"]), `"params":{"to_position":"center","arc":0}`) ||
+		string(f.edit["extra_placements"]) != `[{"asset_id":"AST-A","position":"center_left","angle":"","state":""}]` {
+		t.Fatalf("the fields reach the desk as sent: %d %+v", rec.Code, f.edit)
+	}
+	shapeErr := fmt.Errorf("%w: extra_placements[0].angle \"back\" không phải góc của AST-A", domain.ErrInvalidEdit)
+	rec = motionCall(t, &fakeMotion{err: shapeErr}, "PUT", "/v1/projects/p1/motion-spec/shots/SH-001", body)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "không phải góc của AST-A") {
+		t.Fatalf("a shape error of params or extra placements is 400 with its reason: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMotionGenerateAnswers502WhenRenderingDrawsNoStill(t *testing.T) {
+	err := fmt.Errorf("%w của SH-001: %v", application.ErrMotionStillFailed, application.ErrTimelineCheckFailed)
+	rec := motionCall(t, &fakeMotion{err: err}, "POST", "/v1/projects/p1/motion-spec/beats/b1/generate", `{"note":""}`)
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "rendering không dựng được ảnh khung cuối của SH-001") {
+		t.Fatalf("no still is a clear 502: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = motionCall(t, &fakeMotion{err: err}, "POST", "/v1/projects/p1/motion-spec/shots/SH-001/fix", `{"note":""}`)
+	if rec.Code != 502 {
+		t.Fatalf("no still in a shot fix is 502 too: %d %s", rec.Code, rec.Body.String())
 	}
 }

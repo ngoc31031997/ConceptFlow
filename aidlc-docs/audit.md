@@ -3832,3 +3832,21 @@ mà theo sơ đồ này tôi không biết ở bước mỹ thuật lượt 1 ha
 **Context**: Bug fix on branch fix/animatic-voice-box, waiting for approval to commit.
 
 ---
+
+## CR-149 · Bước 13 viết luôn tham số chuyển động — yêu cầu
+**Timestamp**: 2026-12-13
+**User Input**: "kiểm tra lại các bước từ lên kế hoạch hình dựng tài sản vẽ tài sản animatic và animation xem có thể tối ưu dc ko" / "đo lại tốc độ render bước 16 trước đi" / "làm mục 2 trước: gộp tham số chuyển động vào bước 13"
+**AI Response**: Đo render bước 16 sau các bản sửa ngày 13/12: 12–117 s mỗi shot ở 1080p60 (trước 237–603 s). Mở worktree feature/cr-149-motion-params-at-step-13 (không phụ thuộc, không chồng lấn). Viết cr-149-motion-params-at-step-13.md (FR-1..5) và cr-149-requirement-questions.md (Q1–Q6). Chưa thiết kế, chưa code.
+**Context**: Inception CR-149, chờ Creator trả lời câu hỏi.
+
+## CR-149 · /analyze — phân tích chốt, chia task
+**Timestamp**: 2026-12-13
+**User Input**: "/analyze vào phân tích lại được không"; chọn Q1 gộp vào bước 13, Q2 sửa tại chỗ ở bước 16, Q3 ảnh khung cuối mỗi shot, Q6 chỉ bỏ tham số sai, Q4 giữ cách cũ cho dự án cũ, Q5 nút «Render các shot sẵn sàng»; "Chốt, viết tasks.html"
+**AI Response**: Ghi quyết định vào cr-149-motion-params-at-step-13.md và cr-149-requirement-questions.md. Viết aidlc-docs/plans/cr-149-motion-params-at-step-13/tasks.html (T1–T9). Chưa code, chưa commit.
+**Context**: Inception CR-149 xong, chờ Creator chọn model và chạy /run-tasks.
+
+## CR-149 · /run-tasks — duyệt nháp prompt và thiết kế
+**Timestamp**: 2026-12-14
+**User Input**: "bỏ t2 ko cần làm mockup nauwx" / "ok theo đề xuất hết, chạy tiếp đi"
+**AI Response**: Bỏ T2 (mockup). T1 (cr-149-prompt-draft.md) và T3 (cr-149-motion-params-design.md, ADR-0071, motion-spec-v1.md, animation-production-v1.md) xong; Creator duyệt cùng các đề xuất: O1 = A (thêm task rendering T10), O2 = cảnh báo, Q1–Q6 của nháp theo đề xuất. ADR-0071 Accepted. Chạy tiếp T4.
+**Context**: Construction CR-149, chưa commit.

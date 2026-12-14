@@ -89,6 +89,8 @@ function shot(id: string, over: Partial<AnimationShot> = {}): AnimationShot {
     video_url: "",
     preview_url: "",
     fix_step: null,
+    param_sources: {},
+    extra_placements_source: "",
     ...over,
   };
 }
@@ -202,6 +204,7 @@ afterEach(() => {
 
 describe("AnimationProductionStepPage", () => {
   it("opens the shot step 17 sent with its note filled in", async () => {
+    current = screenState({ shots: [shot("SH-001", { status: "needs_fix" })] });
     renderPage("/projects/p1/animation-production?shot=SH-001&fix_note=SR-001%3A+nhanh");
     expect((await screen.findByTestId("an-fix-request")).textContent).toContain("SR-001: nhanh");
     const note = await screen.findByTestId("an-shot-SH-001-ai-dialog-note");
@@ -441,7 +444,8 @@ describe("AnimationProductionStepPage", () => {
     await waitFor(() => expect(apply).toHaveBeenCalledWith("visual", "p1", "r1"));
   });
 
-  it("queues the unfinished shots and opens the next one only after the current run is applied", async () => {
+  it("queues the shots that need AI and opens the next one only after the current run is applied", async () => {
+    current = screenState({ shots: [RENDERED, EMPTY_SHOT, shot("SH-003")] });
     const runOf = (path: string): AiRun => ({
       id: path,
       project_id: "p1",
@@ -482,6 +486,142 @@ describe("AnimationProductionStepPage", () => {
     expect(start.mock.calls[1][2].request.path).toBe(
       "/v1/projects/p1/animation-production/shots/SH-003/generate",
     );
+  });
+
+  it("shows where each action's parameters and the extra placements came from", async () => {
+    const SOURCED = shot("SH-004", {
+      status: "timeline_ready",
+      timeline: {
+        extra_placements: [{ asset_id: "AST-BH-002", position: "trái", angle: "", state: "" }],
+        tracks: [
+          { ...shot("x").timeline.tracks[0], action_id: "ACT-001", params: { to_scale: 1.3 } },
+          { ...shot("x").timeline.tracks[0], action_id: "ACT-002", params: { to_scale: 2 } },
+        ],
+      },
+      param_sources: { "ACT-001": "motion_spec", "ACT-002": "creator" },
+      extra_placements_source: "motion_spec",
+    });
+    current = screenState({ shots: [SOURCED] });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("an-shot-SH-004-view"));
+    const dialog = await screen.findByTestId("an-timeline-dialog");
+    expect(within(dialog).getByText("từ bước 13")).toBeInTheDocument();
+    expect(within(dialog).getByText("Creator sửa ở bước 16")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Đặt thêm (từ bước 13)");
+  });
+
+  it("offers the AI only for shots missing parameters or with an error", async () => {
+    current = screenState({
+      shots: [
+        RENDERED,
+        EMPTY_SHOT,
+        READY,
+        shot("SH-004", {
+          status: "needs_fix",
+          timeline: FILLED,
+          checks: [
+            {
+              code: "AN-OVERLAP",
+              level: "error",
+              shot_id: "SH-004",
+              action_id: "",
+              text: "Hai action chồng nhau.",
+            },
+          ],
+        }),
+      ],
+    });
+    renderPage();
+    expect(await screen.findByTestId("an-generate")).toHaveTextContent(
+      "AI cho shot thiếu tham số / lỗi · 2",
+    );
+    expect(screen.getByTestId("an-shot-SH-002-generate")).toBeInTheDocument();
+    expect(screen.getByTestId("an-shot-SH-004-generate")).toBeInTheDocument();
+    expect(screen.queryByTestId("an-shot-SH-003-generate")).toBeNull();
+    expect(screen.queryByTestId("an-shot-SH-001-generate")).toBeNull();
+  });
+
+  it("says when no shot needs the AI", async () => {
+    current = screenState({ shots: [RENDERED, READY] });
+    renderPage();
+    expect(await screen.findByTestId("an-ai-none")).toHaveTextContent("Không shot nào cần AI");
+    expect(screen.queryByTestId("an-shot-SH-003-generate")).toBeNull();
+  });
+
+  it("shows the server's refusal when a shot with all parameters is sent to the AI", async () => {
+    const message = "Shot SH-002 đã đủ tham số và không có lỗi nên không cần AI.";
+    const run: AiRun = {
+      id: "r9",
+      project_id: "p1",
+      label: "Tạo timeline SH-002",
+      channel: "api",
+      status: "failed",
+      method: "POST",
+      path: "/v1/projects/p1/animation-production/shots/SH-002/generate",
+      body: '{"note":""}',
+      prompt: "",
+      reply: "",
+      preview: null,
+      error: message,
+      created_at: "",
+      updated_at: "",
+    };
+    vi.spyOn(apiClient, "startAiRun").mockResolvedValue(run);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("an-shot-SH-002-generate"));
+    const dialog = screen.getByTestId("an-shot-SH-002-ai-dialog");
+    fireEvent.click(within(dialog).getByTestId("an-shot-SH-002-ai-dialog-run"));
+    expect(await within(dialog).findByTestId("an-shot-SH-002-ai-dialog-error")).toHaveTextContent(
+      message,
+    );
+  });
+
+  it("saves the timeline on apply, says to render it, and does not render", async () => {
+    const run: AiRun = {
+      id: "r2",
+      project_id: "p1",
+      label: "Tạo timeline SH-002",
+      channel: "api",
+      status: "ready",
+      method: "POST",
+      path: "/v1/projects/p1/animation-production/shots/SH-002/generate",
+      body: '{"note":""}',
+      prompt: "prompt",
+      reply: "{}",
+      preview: {
+        shot_id: "SH-002",
+        timeline: {
+          extra_placements: [],
+          tracks: [{ action_id: "ACT-001", params: { to_scale: 2 } }],
+        },
+        checks: [],
+        creator_kept: [],
+        motion_kept: [],
+        still_png_base64: "AAAA",
+        revision: 1,
+      },
+      error: "",
+      created_at: "",
+      updated_at: "",
+    };
+    vi.spyOn(apiClient, "startAiRun").mockResolvedValue(run);
+    const apply = vi
+      .spyOn(apiClient, "applyAiRun")
+      .mockResolvedValue({ run: { ...run, status: "applied" }, state: current });
+    const renderOne = vi.spyOn(apiClient, "renderAnimationShot");
+    const renderMany = vi.spyOn(apiClient, "renderAnimationShots");
+    renderPage();
+    fireEvent.click(await screen.findByTestId("an-shot-SH-002-generate"));
+    const dialog = screen.getByTestId("an-shot-SH-002-ai-dialog");
+    fireEvent.click(within(dialog).getByTestId("an-shot-SH-002-ai-dialog-run"));
+    await within(dialog).findByTestId("an-run-preview");
+    fireEvent.click(within(dialog).getByTestId("an-shot-SH-002-ai-dialog-apply"));
+    await waitFor(() => expect(apply).toHaveBeenCalledWith("visual", "p1", "r2"));
+    expect(await screen.findByTestId("an-saved")).toHaveTextContent(
+      "Đã lưu timeline SH-002. Chưa render: bấm «Render 1 shot» để dựng.",
+    );
+    expect(renderOne).not.toHaveBeenCalled();
+    expect(renderMany).not.toHaveBeenCalled();
   });
 
   it("saves only the fields the Creator changed and refuses text that is not JSON", async () => {

@@ -210,16 +210,41 @@ func TestAnimationProductionRepositoryDraftRowsLockAndBuilds(t *testing.T) {
 		t.Fatalf("stale row revision: %v", err)
 	}
 	keep, _ := repo.ShotRows(ctx, p, 1)
-	if err := repo.RefreshAnimationDraft(ctx, draft, []domain.ShotProduction{domain.NewShotProduction("SH-003", 0), {ShotID: "SH-001", Position: 1}}); err != nil {
+	moved := keep[0]
+	moved.Position = 1
+	if err := repo.RefreshAnimationDraft(ctx, draft, []domain.ShotProduction{domain.NewShotProduction("SH-003", 0), moved}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.RefreshAnimationDraft(ctx, draft, nil); !errors.Is(err, domain.ErrAnimationDraftChanged) {
 		t.Fatalf("stale draft revision: %v", err)
 	}
 	got, _ = repo.ShotRows(ctx, p, 1)
-	if len(got) != 2 || got[0].ShotID != "SH-003" || got[1].ShotID != "SH-001" || got[1].Timeline.Params("ACT-001") == nil || got[1].InputHash != "a.b.c" {
+	if len(got) != 2 || got[0].ShotID != "SH-003" || got[1].ShotID != "SH-001" || got[1].Timeline.Params("ACT-001") == nil || got[1].InputHash != "a.b.c" ||
+		got[1].Revision != moved.Revision {
 		t.Fatalf("after refresh: %+v (kept %+v)", got, keep)
 	}
+
+	// Refresh writes the motion-spec's parameters into a row and gives it a new
+	// revision; a row read before that is refused.
+	draft, _ = repo.AnimationDraft(ctx, p)
+	stepped := got[1]
+	stepped.Timeline.Tracks = []domain.TimelineTrack{{ActionID: "ACT-001", Params: map[string]any{"to_position": "upper_left"}}}
+	written := time.Now().UTC().Truncate(time.Microsecond)
+	stepped.InputHash, stepped.WrittenAt = "d.e.f", &written
+	if err := repo.RefreshAnimationDraft(ctx, draft, []domain.ShotProduction{got[0], stepped}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := repo.ShotRows(ctx, p, 1)
+	if after[1].Timeline.Params("ACT-001")["to_position"] != "upper_left" || after[1].InputHash != "d.e.f" || after[1].WrittenAt == nil ||
+		!after[1].WrittenAt.Equal(written) || after[1].Revision != stepped.Revision+1 || after[0].Revision != got[0].Revision {
+		t.Fatalf("refresh with step 13 parameters: %+v", after)
+	}
+	draft, _ = repo.AnimationDraft(ctx, p)
+	if err := repo.RefreshAnimationDraft(ctx, draft, []domain.ShotProduction{got[0], stepped}); !errors.Is(err, domain.ErrAnimationDraftChanged) {
+		t.Fatalf("a row read before the last write: %v", err)
+	}
+	draft, _ = repo.AnimationDraft(ctx, p)
+	got = after
 
 	// A render result reaches the row that points at it.
 	n := 41

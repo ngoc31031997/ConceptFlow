@@ -7,7 +7,11 @@ import {
   AnimationLockBlock,
 } from "../components/animationproduction/AnimationChecksLockBlocks";
 import { AnimationInputsBlock } from "../components/animationproduction/AnimationInputsBlock";
-import { inputsFine, sectionStates } from "../components/animationproduction/animationModel";
+import {
+  inputsFine,
+  needsAi,
+  sectionStates,
+} from "../components/animationproduction/animationModel";
 import styles from "../components/animationproduction/animationProduction.module.css";
 import { AnimationShotsBlock } from "../components/animationproduction/AnimationShotsBlock";
 import { TimelineEditDialog } from "../components/animationproduction/ShotDialogs";
@@ -134,6 +138,7 @@ export function AnimationProductionStepPage() {
   };
   const next = () => navigate(shotReviewRoute(projectId));
   const rs = state?.render_settings;
+  const fixShot = fix ? state?.shots.find((x) => x.shot_id === fix.shotId) : undefined;
 
   return (
     <div data-testid="animation-production-page">
@@ -182,7 +187,9 @@ export function AnimationProductionStepPage() {
                     ? `${fix.shotId} không có trong bản này.`
                     : state.status === "locked"
                       ? "Bước này đã chốt: bấm “Mở khoá để sửa” ở khối Chốt, rồi chạy lại shot với ghi chú trên."
-                      : "Hộp “Dựng lại” của shot được điền sẵn ghi chú này; render xong thì chốt lại để bước 17 thấy bản mới."}
+                      : fixShot && !needsAi(fixShot)
+                        ? "Shot đã đủ tham số và không lỗi nên AI không chạy lại: sửa bằng “Sửa” trong bảng rồi render lại."
+                        : "Hộp “Dựng lại” của shot được điền sẵn ghi chú này; render xong thì chốt lại để bước 17 thấy bản mới."}
                 </p>
                 <Button
                   variant="ghost"
@@ -253,7 +260,7 @@ export function AnimationProductionStepPage() {
                 <StoryboardSection
                   {...section(2)}
                   title="Shot"
-                  intro="Mỗi shot: AI điền tham số timeline, bộ dựng ghép cảnh rồi render mp4. Xem trước rồi mới áp dụng; render lại tăng phiên bản shot."
+                  intro="Tham số từ bước 13 đã có sẵn; AI chỉ điền shot còn thiếu tham số hoặc lỗi. Xem trước rồi mới áp dụng, áp dụng chỉ lưu timeline. Bấm «Render N shot» để render mp4."
                   chip={countChip(
                     state.total > 0 && state.rendered_count === state.total,
                     `${state.rendered_count}/${state.total} đã render`,

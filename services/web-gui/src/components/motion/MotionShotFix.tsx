@@ -5,6 +5,7 @@ import {
   motionShotFixPath,
   type AiChannel,
   type MotionBeatPreview,
+  type MotionShotStill,
   type MotionShotView,
 } from "../../api/client";
 import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
@@ -13,6 +14,32 @@ import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button } from "../ui";
 import { MotionShotCard } from "./MotionShotCard";
+import styles from "./motion.module.css";
+
+/** The last frame of a previewed shot, or the builder's errors in its place; nothing for a run with no still. */
+function ShotStill({ still }: { still: MotionShotStill }) {
+  if (still.still_png_base64) {
+    return (
+      <img
+        className={styles.still}
+        src={`data:image/png;base64,${still.still_png_base64}`}
+        alt={`Khung cuối ${still.shot_id}`}
+        data-testid={`ms-still-${still.shot_id}`}
+      />
+    );
+  }
+  return (
+    <div className={styles.stillErrors} data-testid={`ms-still-${still.shot_id}-errors`}>
+      <strong>Chưa dựng được khung cuối {still.shot_id}</strong>
+      {(still.render_errors ?? []).map((e, i) => (
+        <span key={`${e.code}-${e.action_id}-${i}`}>
+          <span className={storyboardStyles.mono}>{e.code}</span>
+          {e.action_id ? ` · ${e.action_id}` : ""} · {e.text}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /** The shots that have fields, each written as "SH-001 (actions, end_state)". */
 function shotFieldList(fields: Record<string, string[] | null> | null | undefined) {
@@ -27,17 +54,36 @@ export function MotionRunPreview({ preview, projectId }: { preview: unknown; pro
   const kept = shotFieldList(p.creator_kept);
   const replaced = shotFieldList(p.creator_replaced);
   const checks = p.checks ?? [];
+  const stills = new Map((p.stills ?? []).map((st) => [st.shot_id, st]));
+  const issues = Object.entries(p.param_issues ?? {});
   return (
     <div className={researchStyles.body} data-testid="ms-run-preview">
-      {p.shots.map((s) => (
-        <MotionShotCard
-          key={s.shot_id}
-          projectId={projectId}
-          shot={s}
-          checks={checks.filter((c) => c.shot_id === s.shot_id)}
-          testId={`ms-preview-${s.shot_id}`}
-        />
-      ))}
+      {p.shots.map((s) => {
+        const still = stills.get(s.shot_id);
+        return (
+          <div key={s.shot_id} className={researchStyles.body}>
+            <MotionShotCard
+              projectId={projectId}
+              shot={s}
+              checks={checks.filter((c) => c.shot_id === s.shot_id)}
+              testId={`ms-preview-${s.shot_id}`}
+            />
+            {still && <ShotStill still={still} />}
+          </div>
+        );
+      })}
+      {issues.length > 0 && (
+        <div className={storyboardStyles.notice} data-testid="ms-run-param-issues">
+          AI ghi tham số sai nên các hành động này chưa có tham số:
+          <ul className={storyboardStyles.noticeList}>
+            {issues.map(([action, why]) => (
+              <li key={action}>
+                <span className={storyboardStyles.mono}>{action}</span> · {why}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {kept && <p className={storyboardStyles.notice}>Giữ trường bạn đã sửa: {kept}.</p>}
       {replaced && (
         <p className={storyboardStyles.notice} data-testid="ms-run-replaced">

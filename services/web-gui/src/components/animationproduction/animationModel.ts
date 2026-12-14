@@ -1,5 +1,6 @@
 import type {
   AnimationBuildView,
+  AnimationParamSource,
   AnimationProductionState,
   AnimationShot,
   AnimationShotStatus,
@@ -40,8 +41,8 @@ export const SKIP_REASONS: Record<string, string> = {
   draft_changed: "shot vừa được ghi ở nơi khác, thử lại",
 };
 
-/** Which shots the AI queue fills. */
-export type ShotScope = "unfinished" | "all" | "errors";
+/** Which shots the AI queue fills: every shot that needs AI, or only those whose checks show an error. */
+export type ShotScope = "needs" | "errors";
 
 /**
  * The shots an AI run may fill. A static shot has no action to write parameters for, and a shot
@@ -51,23 +52,52 @@ export function fillable(shot: AnimationShot): boolean {
   return !shot.is_static && shot.status !== "rendering";
 }
 
-/** The shot ids of a queue scope, in shot order. */
-export function shotsInScope(state: AnimationProductionState, scope: ShotScope): string[] {
-  return state.shots
-    .filter(fillable)
-    .filter((s) =>
-      scope === "all"
-        ? true
-        : scope === "errors"
-          ? s.status === "needs_fix"
-          : s.status !== "ready_for_review",
-    )
-    .map((s) => s.shot_id);
-}
-
 /** Whether every action of the shot has its parameters. */
 export function timelineComplete(shot: AnimationShot): boolean {
   return shot.is_static || shot.timeline.tracks.every((t) => t.params !== null);
+}
+
+/**
+ * Whether a check of the shot is an error the AI can fix. The not-yet-rendered note is not one:
+ * a shot with complete parameters only waits for its render.
+ */
+function hasAiError(shot: AnimationShot): boolean {
+  return (shot.checks ?? []).some((c) => c.level === "error" && c.code !== "AN-NOT-RENDERED");
+}
+
+/**
+ * Whether the step 16 AI should fill the shot: an action still has no parameters (a project made
+ * before step 13 wrote them, or a shot step 13 left out), or a check shows an error. A shot with
+ * all its parameters and no such error is the Creator's to edit, so the AI does not offer it.
+ */
+export function needsAi(shot: AnimationShot): boolean {
+  return fillable(shot) && (!timelineComplete(shot) || hasAiError(shot));
+}
+
+/** The shot ids of a queue scope, in shot order. */
+export function shotsInScope(state: AnimationProductionState, scope: ShotScope): string[] {
+  return state.shots
+    .filter(needsAi)
+    .filter((s) => scope === "needs" || hasAiError(s))
+    .map((s) => s.shot_id);
+}
+
+/** The name the screen gives where a set of parameters came from. */
+export const PARAM_SOURCE_TEXT: Record<AnimationParamSource, string> = {
+  motion_spec: "từ bước 13",
+  creator: "Creator sửa ở bước 16",
+  ai: "AI bước 16",
+};
+
+/** The source label of one action's parameters; "" when the action has none written yet. */
+export function paramSourceText(shot: AnimationShot, actionId: string): string {
+  const source = shot.param_sources[actionId];
+  return source ? PARAM_SOURCE_TEXT[source] : "";
+}
+
+/** The source label of the shot's extra placements; "" when it has none. */
+export function placementSourceText(shot: AnimationShot): string {
+  return shot.extra_placements_source ? PARAM_SOURCE_TEXT[shot.extra_placements_source] : "";
 }
 
 /** Whether any parameter of the shot has been written. */

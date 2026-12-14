@@ -30,7 +30,11 @@ func TestMotionSpecRepositoryDraftRevisionLockAndOneDraft(t *testing.T) {
 	if err := repo.InsertMotionDraft(ctx, rec2); !errors.Is(err, domain.ErrMotionDraftExists) {
 		t.Fatalf("a second draft: want ErrMotionDraftExists, got %v", err)
 	}
+	if got, err := repo.MotionDraft(ctx, p); err != nil || got.ParamIssues == nil || len(got.ParamIssues) != 0 {
+		t.Fatalf("a new draft has no param issues: %+v %v", got.ParamIssues, err)
+	}
 	rec.CreatorFields = []string{"SH-001.duration_seconds"}
+	rec.ParamIssues = map[string]string{"ACT-001": "AI không ghi params"}
 	rev, err := repo.SaveMotionDraft(ctx, rec)
 	if err != nil || rev != 1 {
 		t.Fatalf("first save: rev %d %v", rev, err)
@@ -39,7 +43,7 @@ func TestMotionSpecRepositoryDraftRevisionLockAndOneDraft(t *testing.T) {
 		t.Fatalf("a stale revision: want ErrMotionDraftChanged, got %v", err)
 	}
 	got, err := repo.MotionDraft(ctx, p)
-	if err != nil || got.Revision != 1 || len(got.CreatorFields) != 1 {
+	if err != nil || got.Revision != 1 || len(got.CreatorFields) != 1 || got.ParamIssues["ACT-001"] != "AI không ghi params" {
 		t.Fatalf("the saved draft: %+v %v", got, err)
 	}
 	at := time.Now().UTC()

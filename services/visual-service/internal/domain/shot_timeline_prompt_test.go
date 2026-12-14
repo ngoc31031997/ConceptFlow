@@ -56,7 +56,7 @@ func TestTimelineVocabularyMatchesTheShotBuilder(t *testing.T) {
 	for _, want := range []string{
 		"|dx| ≤ 1280, |dy| ≤ 720", "arc (số, [-0.5; 0.5], tuỳ chọn, mặc định 0", "to_scale (số, [0.05; 8]", "to_scale (số, [0.1; 4]",
 		"to_degrees (số, [-720; 720]", "amount (số, [-0.5; 0.5], khác 0", "mỗi số [-1; 1]", "transition (chuỗi: cut, crossfade",
-		"- bộ phận: không hỗ trợ (máy kiểm báo AN-UNSUPPORTED)", "- arc: dương = đường đi vồng lên",
+		"- bộ phận: không hỗ trợ (máy kiểm báo lỗi)", "- arc: dương = đường đi vồng lên",
 	} {
 		if !strings.Contains(table, want) {
 			t.Errorf("the parameter table lacks %q", want)

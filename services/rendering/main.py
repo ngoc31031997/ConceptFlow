@@ -246,7 +246,7 @@ async def run() -> None:
         StoryboardRepository(pool), ProjectAssetRepository(pool), StoryboardFiles(), previewer,
         preview_gate, production_files, ShotRenderFiles())))
     # Bước Sản xuất animation: kiểm timeline của một shot và dựng một khung bằng bộ dựng cảnh, đọc file tsx
-    # đã chốt ở Sản xuất hình. See ADR-0063.
+    # đã chốt ở Sản xuất hình, hay code tài sản hiện tại ở bước Storyboard cho ảnh xem trước. See ADR-0063.
     # Bước Review shot đo mp4 đã render bằng ffprobe/ffmpeg. See ADR-0064.
     shot_measure = ShotMeasure(ShotVideoProbe(timeout_seconds=int(
         os.environ.get("SHOT_MEASURE_TIMEOUT_SECONDS", DEFAULT_MEASURE_TIMEOUT_SECONDS))))

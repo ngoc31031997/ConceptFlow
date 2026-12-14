@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   MOTION_ACTION_TYPES,
   MOTION_EASINGS,
   MOTION_TRANSITIONS,
+  SHOT_POSITIONS,
   type ManifestAsset,
   type MotionAction,
+  type MotionExtraPlacement,
   type MotionShot,
   type MotionShotFields,
   type MotionSyncMark,
@@ -13,7 +15,9 @@ import {
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, FormField, Select, TextArea, TextInput } from "../ui";
+import { POSITION_LABELS } from "../storyboard/storyboardModel";
 import { FormDialog } from "../visualplan/PlanDialogs";
+import { MotionParamsEditor } from "./MotionParamsEditor";
 import { parseStateLines, stateLines } from "./motionModel";
 import styles from "./motion.module.css";
 
@@ -60,6 +64,7 @@ export function MotionShotDialog({
   const [transition, setTransition] = useState<MotionTransitionType>("cut");
   const [transitionSeconds, setTransitionSeconds] = useState("0");
   const [actions, setActions] = useState<MotionAction[]>([]);
+  const [placements, setPlacements] = useState<MotionExtraPlacement[]>([]);
   const [sync, setSync] = useState<MotionSyncMark[]>([]);
   const [startText, setStartText] = useState("");
   const [endText, setEndText] = useState("");
@@ -71,7 +76,8 @@ export function MotionShotDialog({
     setIsStatic(shot.is_static);
     setTransition(shot.transition_out?.type ?? "cut");
     setTransitionSeconds(String(shot.transition_out?.duration_seconds ?? 0));
-    setActions(shot.actions.map((a) => ({ ...a })));
+    setActions(shot.actions.map((a) => ({ ...a, params: { ...(a.params ?? {}) } })));
+    setPlacements((shot.extra_placements ?? []).map((p) => ({ ...p })));
     setSync(shot.narration_sync.map((m) => ({ ...m })));
     setStartText(stateLines(shot.start_state));
     setEndText(stateLines(shot.end_state));
@@ -86,6 +92,8 @@ export function MotionShotDialog({
   const otherAssets = assets.filter((a) => !inShot.has(a.asset_id));
   const setAction = (i: number, patch: Partial<MotionAction>) =>
     setActions((list) => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const setPlacement = (i: number, patch: Partial<MotionExtraPlacement>) =>
+    setPlacements((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const setMark = (i: number, patch: Partial<MotionSyncMark>) =>
     setSync((list) => list.map((m, j) => (j === i ? { ...m, ...patch } : m)));
 
@@ -99,6 +107,7 @@ export function MotionShotDialog({
       actions: isStatic
         ? []
         : actions.map((a) => ({ ...a, to_state: a.type === "state_change" ? a.to_state : "" })),
+      extra_placements: isStatic ? [] : placements,
       narration_sync: sync,
       transition_out: next
         ? {
@@ -204,146 +213,165 @@ export function MotionShotDialog({
                 {actions.map((a, i) => {
                   const asset = assetOf(a.target_asset_id);
                   return (
-                    <tr key={a.action_id || `new-${i}`}>
-                      <td className={storyboardStyles.mono}>{a.action_id || "mới"}</td>
-                      <td>
-                        <Select
-                          value={a.target_asset_id}
-                          onChange={(e) =>
-                            setAction(i, {
-                              target_asset_id: e.target.value,
-                              part: "",
-                              to_state: "",
-                            })
-                          }
-                          aria-label="Tài nguyên"
-                        >
-                          {!asset && (
-                            <option value={a.target_asset_id}>{a.target_asset_id || "—"}</option>
-                          )}
-                          <optgroup label="Asset của shot">
-                            {shotAssets.map((x) => (
-                              <option key={x.asset_id} value={x.asset_id}>
-                                {x.asset_id} · {x.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="Không có trong shot (máy kiểm báo lỗi)">
-                            {otherAssets.map((x) => (
-                              <option key={x.asset_id} value={x.asset_id}>
-                                {x.asset_id} · {x.name} · không có trong shot
-                              </option>
-                            ))}
-                          </optgroup>
-                        </Select>
-                      </td>
-                      <td>
-                        <Select
-                          value={a.part}
-                          onChange={(e) => setAction(i, { part: e.target.value })}
-                          aria-label="Bộ phận"
-                        >
-                          <option value="">cả tài sản</option>
-                          {a.part && !asset?.parts.some((p) => p.name === a.part) && (
-                            <option value={a.part}>{a.part}</option>
-                          )}
-                          {asset?.parts.map((p) => (
-                            <option key={p.name} value={p.name}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
-                      <td>
-                        <Select
-                          value={a.type}
-                          onChange={(e) =>
-                            setAction(i, { type: e.target.value as MotionAction["type"] })
-                          }
-                          aria-label="Loại"
-                        >
-                          {MOTION_ACTION_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
-                      <td>
-                        {a.type === "state_change" ? (
+                    <Fragment key={a.action_id || `new-${i}`}>
+                      <tr>
+                        <td className={storyboardStyles.mono}>{a.action_id || "mới"}</td>
+                        <td>
                           <Select
-                            value={a.to_state}
-                            onChange={(e) => setAction(i, { to_state: e.target.value })}
-                            aria-label="State đích"
+                            value={a.target_asset_id}
+                            onChange={(e) =>
+                              setAction(i, {
+                                target_asset_id: e.target.value,
+                                part: "",
+                                to_state: "",
+                                params: {},
+                              })
+                            }
+                            aria-label="Tài nguyên"
                           >
-                            <option value="">—</option>
-                            {a.to_state &&
-                              !asset?.states.some((s) => s.state_id === a.to_state) && (
-                                <option value={a.to_state}>{a.to_state}</option>
-                              )}
-                            {asset?.states.map((s) => (
-                              <option key={s.state_id} value={s.state_id}>
-                                {s.state_id}
+                            {!asset && (
+                              <option value={a.target_asset_id}>{a.target_asset_id || "—"}</option>
+                            )}
+                            <optgroup label="Asset của shot">
+                              {shotAssets.map((x) => (
+                                <option key={x.asset_id} value={x.asset_id}>
+                                  {x.asset_id} · {x.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Không có trong shot (máy kiểm báo lỗi)">
+                              {otherAssets.map((x) => (
+                                <option key={x.asset_id} value={x.asset_id}>
+                                  {x.asset_id} · {x.name} · không có trong shot
+                                </option>
+                              ))}
+                            </optgroup>
+                          </Select>
+                        </td>
+                        <td>
+                          <Select
+                            value={a.part}
+                            onChange={(e) => setAction(i, { part: e.target.value, params: {} })}
+                            aria-label="Bộ phận"
+                          >
+                            <option value="">cả tài sản</option>
+                            {a.part && !asset?.parts.some((p) => p.name === a.part) && (
+                              <option value={a.part}>{a.part}</option>
+                            )}
+                            {asset?.parts.map((p) => (
+                              <option key={p.name} value={p.name}>
+                                {p.name}
                               </option>
                             ))}
                           </Select>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>
-                        <TextInput
-                          className={styles.num}
-                          type="number"
-                          step="0.1"
-                          value={String(a.start_time_seconds)}
-                          onChange={(e) =>
-                            setAction(i, { start_time_seconds: num(e.target.value) })
-                          }
-                          aria-label="Bắt đầu (s)"
-                        />
-                      </td>
-                      <td>
-                        <TextInput
-                          className={styles.num}
-                          type="number"
-                          step="0.1"
-                          value={String(a.end_time_seconds)}
-                          onChange={(e) => setAction(i, { end_time_seconds: num(e.target.value) })}
-                          aria-label="Kết thúc (s)"
-                        />
-                      </td>
-                      <td>
-                        <Select
-                          value={a.easing}
-                          onChange={(e) =>
-                            setAction(i, { easing: e.target.value as MotionAction["easing"] })
-                          }
-                          aria-label="Easing"
-                        >
-                          {MOTION_EASINGS.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
-                      <td>
-                        <TextInput
-                          value={a.description}
-                          onChange={(e) => setAction(i, { description: e.target.value })}
-                          aria-label="Mô tả"
-                        />
-                      </td>
-                      <td>
-                        <Button
-                          variant="dangerGhost"
-                          onClick={() => setActions((l) => l.filter((_, j) => j !== i))}
-                        >
-                          Bỏ
-                        </Button>
-                      </td>
-                    </tr>
+                        </td>
+                        <td>
+                          <Select
+                            value={a.type}
+                            onChange={(e) =>
+                              setAction(i, {
+                                type: e.target.value as MotionAction["type"],
+                                params: {},
+                              })
+                            }
+                            aria-label="Loại"
+                          >
+                            {MOTION_ACTION_TYPES.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </Select>
+                        </td>
+                        <td>
+                          {a.type === "state_change" ? (
+                            <Select
+                              value={a.to_state}
+                              onChange={(e) => setAction(i, { to_state: e.target.value })}
+                              aria-label="State đích"
+                            >
+                              <option value="">—</option>
+                              {a.to_state &&
+                                !asset?.states.some((s) => s.state_id === a.to_state) && (
+                                  <option value={a.to_state}>{a.to_state}</option>
+                                )}
+                              {asset?.states.map((s) => (
+                                <option key={s.state_id} value={s.state_id}>
+                                  {s.state_id}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>
+                          <TextInput
+                            className={styles.num}
+                            type="number"
+                            step="0.1"
+                            value={String(a.start_time_seconds)}
+                            onChange={(e) =>
+                              setAction(i, { start_time_seconds: num(e.target.value) })
+                            }
+                            aria-label="Bắt đầu (s)"
+                          />
+                        </td>
+                        <td>
+                          <TextInput
+                            className={styles.num}
+                            type="number"
+                            step="0.1"
+                            value={String(a.end_time_seconds)}
+                            onChange={(e) =>
+                              setAction(i, { end_time_seconds: num(e.target.value) })
+                            }
+                            aria-label="Kết thúc (s)"
+                          />
+                        </td>
+                        <td>
+                          <Select
+                            value={a.easing}
+                            onChange={(e) =>
+                              setAction(i, { easing: e.target.value as MotionAction["easing"] })
+                            }
+                            aria-label="Easing"
+                          >
+                            {MOTION_EASINGS.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </Select>
+                        </td>
+                        <td>
+                          <TextInput
+                            value={a.description}
+                            onChange={(e) => setAction(i, { description: e.target.value })}
+                            aria-label="Mô tả"
+                          />
+                        </td>
+                        <td>
+                          <Button
+                            variant="dangerGhost"
+                            onClick={() => setActions((l) => l.filter((_, j) => j !== i))}
+                          >
+                            Bỏ
+                          </Button>
+                        </td>
+                      </tr>
+                      <tr data-testid={`ms-edit-params-row-${i}`}>
+                        <td />
+                        <td colSpan={9}>
+                          <MotionParamsEditor
+                            key={`${a.type}-${a.part}-${a.target_asset_id}`}
+                            action={a}
+                            onChange={(params) => setAction(i, { params })}
+                            testId={`ms-edit-params-${i}`}
+                          />
+                        </td>
+                      </tr>
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -364,12 +392,109 @@ export function MotionShotDialog({
                     easing: "linear",
                     part: "",
                     to_state: "",
+                    params: {},
                   },
                 ])
               }
               data-testid="ms-edit-add-action"
             >
               + Thêm hành động
+            </Button>
+          </div>
+
+          <h4>Đặt thêm vào khung</h4>
+          <p className={researchStyles.hint}>
+            Tài sản mà hành động động tới nhưng khung storyboard không đặt (khung chỉ đặt chủ thể và
+            vật chính).
+          </p>
+          {placements.map((p, i) => {
+            const asset = assetOf(p.asset_id);
+            return (
+              <div key={i} className={styles.row} data-testid={`ms-edit-placement-${i}`}>
+                <Select
+                  value={p.asset_id}
+                  onChange={(e) =>
+                    setPlacement(i, { asset_id: e.target.value, angle: "", state: "" })
+                  }
+                  aria-label="Tài sản đặt thêm"
+                >
+                  {!asset && <option value={p.asset_id}>{p.asset_id || "—"}</option>}
+                  {assets.map((x) => (
+                    <option key={x.asset_id} value={x.asset_id}>
+                      {x.asset_id} · {x.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={p.position}
+                  onChange={(e) => setPlacement(i, { position: e.target.value })}
+                  aria-label="Vị trí"
+                >
+                  {!SHOT_POSITIONS.some((x) => x === p.position) && (
+                    <option value={p.position}>{p.position || "—"}</option>
+                  )}
+                  {SHOT_POSITIONS.map((x) => (
+                    <option key={x} value={x}>
+                      {x} · {POSITION_LABELS[x]}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={p.angle}
+                  onChange={(e) => setPlacement(i, { angle: e.target.value })}
+                  aria-label="Góc"
+                >
+                  <option value="">góc chính</option>
+                  {p.angle && !asset?.views?.includes(p.angle) && (
+                    <option value={p.angle}>{p.angle}</option>
+                  )}
+                  {asset?.views?.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={p.state}
+                  onChange={(e) => setPlacement(i, { state: e.target.value })}
+                  aria-label="Trạng thái"
+                >
+                  <option value="">trạng thái đầu</option>
+                  {p.state && !asset?.states.some((x) => x.state_id === p.state) && (
+                    <option value={p.state}>{p.state}</option>
+                  )}
+                  {asset?.states.map((x) => (
+                    <option key={x.state_id} value={x.state_id}>
+                      {x.state_id}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  variant="dangerGhost"
+                  onClick={() => setPlacements((l) => l.filter((_, j) => j !== i))}
+                >
+                  Bỏ
+                </Button>
+              </div>
+            );
+          })}
+          <div>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setPlacements((l) => [
+                  ...l,
+                  {
+                    asset_id: (otherAssets[0] ?? assets[0])?.asset_id ?? "",
+                    position: "center",
+                    angle: "",
+                    state: "",
+                  },
+                ])
+              }
+              data-testid="ms-edit-add-placement"
+            >
+              + Thêm chỗ đặt
             </Button>
           </div>
         </>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -421,16 +422,23 @@ type AnimationBuildView struct {
 }
 
 // AnimationShotView is one row of the shot table: the document's shot, which
-// fields the Creator wrote, its check items, its latest render, where its
-// files are served and which step fixes it (nil when it is fixed here).
+// fields the Creator wrote, where each action's parameters and the extra
+// placements come from, its check items, its latest render, where its files
+// are served and which step fixes it (nil when it is fixed here).
+// ParamSources holds one TimelineSource per action that has parameters;
+// ExtraPlacementsSource is "" when the shot has no extra placement. A locked
+// version shows both empty: the locked document does not keep which fields
+// the Creator wrote.
 type AnimationShotView struct {
 	domain.AnimationShot
-	CreatorFields []string                `json:"creator_fields"`
-	Checks        []domain.AnimationCheck `json:"checks"`
-	Build         *AnimationBuildView     `json:"build"`
-	VideoURL      string                  `json:"video_url"`
-	PreviewURL    string                  `json:"preview_url"`
-	FixStep       *int                    `json:"fix_step"`
+	CreatorFields         []string                `json:"creator_fields"`
+	ParamSources          map[string]string       `json:"param_sources"`
+	ExtraPlacementsSource string                  `json:"extra_placements_source"`
+	Checks                []domain.AnimationCheck `json:"checks"`
+	Build                 *AnimationBuildView     `json:"build"`
+	VideoURL              string                  `json:"video_url"`
+	PreviewURL            string                  `json:"preview_url"`
+	FixStep               *int                    `json:"fix_step"`
 }
 
 // AnimationVersionView is one locked version in the history.
@@ -519,7 +527,7 @@ func (d *AnimationProductionDesk) State(ctx context.Context, projectID string) (
 			st.Status, st.Version = AnimationStatusLocked, previous.Version
 			rs := previous.Doc.RenderSettings
 			st.RenderSettings = &rs
-			st.setShots(projectID, previous.Doc, nil, nil, nil, nil)
+			st.setShots(projectID, previous.Doc, nil, nil, nil, nil, nil)
 		}
 		return st, nil
 	}
@@ -531,7 +539,7 @@ func (d *AnimationProductionDesk) State(ctx context.Context, projectID string) (
 	rs := draft.Draft.RenderSettings
 	st.RenderSettings = &rs
 	st.draft, st.built = &draft, b
-	st.setShots(projectID, b.Doc, b.Checks, b.rows, b.builds, d.buildFailedAfter())
+	st.setShots(projectID, b.Doc, b.Checks, b.rows, b.builds, b.sources.Motion.Shots, d.buildFailedAfter())
 	st.Checks = b.Checks
 	st.ErrorCount = domain.AnimationErrorCount(b.Checks)
 	st.WarningCount = domain.AnimationWarningCount(b.Checks)
@@ -550,16 +558,24 @@ func (d *AnimationProductionDesk) buildFailedAfter() func(domain.AnimationBuild)
 	return func(b domain.AnimationBuild) bool { return b.TimedOut(now, d.buildTimeout) }
 }
 
-// setShots fills the shot table from a document. checks, rows and builds are
-// nil for a locked document, which is shown as it was locked.
+// setShots fills the shot table from a document. checks, rows, builds and
+// motion (the pinned motion-spec's shots) are nil for a locked document, which
+// is shown as it was locked.
 func (st *AnimationProductionState) setShots(projectID string, doc domain.AnimationProduction, checks []domain.AnimationCheck,
-	rows map[string]domain.ShotProduction, builds map[int]domain.AnimationBuild, timedOut func(domain.AnimationBuild) bool) {
+	rows map[string]domain.ShotProduction, builds map[int]domain.AnimationBuild, motion []domain.MotionShot,
+	timedOut func(domain.AnimationBuild) bool) {
+	motionShots := make(map[string]domain.MotionShot, len(motion))
+	for _, sh := range motion {
+		motionShots[sh.ShotID] = sh
+	}
 	st.Shots = make([]AnimationShotView, 0, len(doc.Shots))
 	for _, s := range doc.Shots {
 		items := domain.ShotChecks(checks, s.ShotID)
-		v := AnimationShotView{AnimationShot: s, CreatorFields: []string{}, Checks: items, FixStep: animationFixStep(items)}
+		v := AnimationShotView{AnimationShot: s, CreatorFields: []string{}, ParamSources: map[string]string{}, Checks: items,
+			FixStep: animationFixStep(items)}
 		if row, ok := rows[s.ShotID]; ok {
 			v.CreatorFields = append(v.CreatorFields, row.CreatorFields...)
+			v.ParamSources, v.ExtraPlacementsSource = timelineSources(row, motionShots[s.ShotID])
 			if row.BuildNo != nil {
 				if b, ok := builds[*row.BuildNo]; ok {
 					status := b.Status
@@ -661,7 +677,9 @@ func (d *AnimationProductionDesk) runningShot(b *animationBuild, shotID string) 
 // Refresh pins the draft to the latest inputs. With no row yet it creates
 // draft v1 with one shot row per motion-spec shot; otherwise it adds and drops
 // shot rows to follow the motion-spec and keeps the timeline, note and renders
-// of the shots that stay. It is the run error when the step cannot run,
+// of the shots that stay. Every row then takes the parameters and extra
+// placements step 13 wrote (see withMotionParams). It is the run error when
+// the step cannot run,
 // domain.ErrAnimationLocked when a version is locked and no draft is open,
 // domain.ErrAnimationBuildRunning while a shot render has no outcome.
 func (d *AnimationProductionDesk) Refresh(ctx context.Context, projectID string) (*AnimationProductionState, error) {
@@ -672,16 +690,19 @@ func (d *AnimationProductionDesk) Refresh(ctx context.Context, projectID string)
 	if err := l.runError(); err != nil {
 		return nil, err
 	}
-	motion, err := d.store.MotionVersion(ctx, projectID, l.versions.MotionSpec)
+	pinned, err := d.sources(ctx, projectID, l.versions)
 	if err != nil {
 		return nil, err
 	}
+	hashes := domain.BuildAnimationProduction(domain.AnimationBuildInput{ProjectID: projectID, Sources: pinned, Pinned: l.versions,
+		Latest: l.domainLatest(), RenderSettings: l.renderSettings, Now: d.now().UTC(), BuildTimeout: d.buildTimeout}).InputHashes
+	at := d.now().UTC()
 	rec, err := d.draft(ctx, projectID)
 	switch {
 	case errors.Is(err, domain.ErrAnimationNoDraft):
 		rec = AnimationProductionRecord{ProjectID: projectID, Version: 1, Status: AnimationRowDraft, InputRefs: l.versions,
 			Draft: domain.AnimationProductionDraft{RenderSettings: l.renderSettings}}
-		if err := d.store.InsertAnimationDraft(ctx, rec, shotRowsFor(motion.Doc, nil)); err != nil {
+		if err := d.store.InsertAnimationDraft(ctx, rec, shotRowsFor(pinned.Motion, nil, hashes, at)); err != nil {
 			return nil, err
 		}
 		return d.State(ctx, projectID)
@@ -698,15 +719,18 @@ func (d *AnimationProductionDesk) Refresh(ctx context.Context, projectID string)
 		}
 	}
 	rec.InputRefs, rec.Draft.RenderSettings = l.versions, l.renderSettings
-	if err := d.store.RefreshAnimationDraft(ctx, rec, shotRowsFor(motion.Doc, b.rows)); err != nil {
+	if err := d.store.RefreshAnimationDraft(ctx, rec, shotRowsFor(pinned.Motion, b.rows, hashes, at)); err != nil {
 		return nil, err
 	}
 	return d.State(ctx, projectID)
 }
 
 // shotRowsFor is one row per motion-spec shot in its order: the existing row
-// when there is one, a new one otherwise.
-func shotRowsFor(motion domain.MotionSpec, existing map[string]domain.ShotProduction) []domain.ShotProduction {
+// when there is one, a new one otherwise, with the motion-spec's parameters
+// laid in. hashes are the shots' input hashes at the pinned inputs; at is when
+// a row whose timeline comes whole from the motion-spec is written.
+func shotRowsFor(motion domain.MotionSpec, existing map[string]domain.ShotProduction, hashes map[string]string,
+	at time.Time) []domain.ShotProduction {
 	out := make([]domain.ShotProduction, 0, len(motion.Shots))
 	for i, sh := range motion.Shots {
 		row, ok := existing[sh.ShotID]
@@ -714,9 +738,118 @@ func shotRowsFor(motion domain.MotionSpec, existing map[string]domain.ShotProduc
 			row = domain.NewShotProduction(sh.ShotID, i)
 		}
 		row.Position = i
-		out = append(out, row)
+		out = append(out, withMotionParams(row, sh, hashes[sh.ShotID], at))
 	}
 	return out
+}
+
+// withMotionParams lays the parameters and extra placements step 13 wrote for
+// shot sh into its row. An action's parameters replace the track's unless the
+// Creator wrote that track here; an action without parameters leaves its
+// track as it is. The extra placements are the motion-spec's when the shot
+// was written at step 13 (an action has parameters or it places an asset) and
+// the Creator did not write them here. A row whose timeline then comes whole
+// from the motion-spec is written against inputHash, the shot as pinned now,
+// so it needs no AI turn and no confirmation; any other row keeps its hash.
+func withMotionParams(row domain.ShotProduction, sh domain.MotionShot, inputHash string, at time.Time) domain.ShotProduction {
+	tl := row.Timeline.Normalized()
+	tracks := append([]domain.TimelineTrack{}, tl.Tracks...)
+	whole := len(sh.Actions) > 0 && sh.HasAllParams()
+	writtenAtStep13 := len(sh.ExtraPlacements) > 0
+	for _, a := range sh.Actions {
+		if !a.HasParams() {
+			continue
+		}
+		writtenAtStep13 = true
+		if hasField(row.CreatorFields, a.ActionID+creatorFieldParamsSuffix) {
+			whole = false
+			continue
+		}
+		tracks = withTrackParams(tracks, a.ActionID, a.Params)
+	}
+	switch {
+	case hasField(row.CreatorFields, creatorFieldExtraPlacements):
+		whole = false
+	case writtenAtStep13:
+		tl.ExtraPlacements = append([]domain.ExtraPlacement{}, sh.ExtraPlacements...)
+	}
+	tl.Tracks = tracks
+	if whole {
+		tl.Tracks = sh.Timeline().Tracks
+	}
+	row.Timeline = tl
+	if whole && inputHash != "" && row.InputHash != inputHash {
+		row.InputHash, row.WrittenAt = inputHash, &at
+	}
+	return row
+}
+
+// withTrackParams sets the parameters of action actionID's track, adding the
+// track when there is none.
+func withTrackParams(tracks []domain.TimelineTrack, actionID string, params map[string]any) []domain.TimelineTrack {
+	for i := range tracks {
+		if tracks[i].ActionID == actionID {
+			tracks[i].Params = params
+			return tracks
+		}
+	}
+	return append(tracks, domain.TimelineTrack{ActionID: actionID, Params: params})
+}
+
+// Sources of a timeline field on the screen.
+const (
+	// TimelineSourceMotionSpec: the value is the one step 13 wrote in the pinned motion-spec.
+	TimelineSourceMotionSpec = "motion_spec"
+	// TimelineSourceCreator: the Creator wrote the field at this step.
+	TimelineSourceCreator = "creator"
+	// TimelineSourceAI: the step's AI turn wrote the value.
+	TimelineSourceAI = "ai"
+)
+
+// timelineSources says where each action's parameters and the extra
+// placements of a row come from, by comparing values (nothing stores it): the
+// Creator's when the field is a Creator field, the motion-spec's when it
+// equals the value of pinned shot sh, the AI's otherwise. Actions without
+// parameters are left out; no extra placement is "".
+func timelineSources(row domain.ShotProduction, sh domain.MotionShot) (map[string]string, string) {
+	motionParams := map[string]map[string]any{}
+	for _, a := range sh.Actions {
+		motionParams[a.ActionID] = a.Params
+	}
+	params := map[string]string{}
+	for _, tr := range row.Timeline.Tracks {
+		if tr.Params == nil {
+			continue
+		}
+		switch mp, ok := motionParams[tr.ActionID]; {
+		case hasField(row.CreatorFields, tr.ActionID+creatorFieldParamsSuffix):
+			params[tr.ActionID] = TimelineSourceCreator
+		case ok && len(mp) > 0 && reflect.DeepEqual(mp, tr.Params):
+			params[tr.ActionID] = TimelineSourceMotionSpec
+		default:
+			params[tr.ActionID] = TimelineSourceAI
+		}
+	}
+	extra := row.Timeline.ExtraPlacements
+	switch {
+	case len(extra) == 0:
+		return params, ""
+	case hasField(row.CreatorFields, creatorFieldExtraPlacements):
+		return params, TimelineSourceCreator
+	case reflect.DeepEqual(extra, sh.ExtraPlacements):
+		return params, TimelineSourceMotionSpec
+	}
+	return params, TimelineSourceAI
+}
+
+// hasField reports whether f is one of the row's Creator fields.
+func hasField(fields []string, f string) bool {
+	for _, x := range fields {
+		if x == f {
+			return true
+		}
+	}
+	return false
 }
 
 // draftScreen returns the screen when it shows a draft, or why there is none.
@@ -817,10 +950,8 @@ func (d *AnimationProductionDesk) EditTimeline(ctx context.Context, projectID, s
 func shapeEditError(msg string) error { return fmt.Errorf("%w: %s", domain.ErrInvalidEdit, msg) }
 
 func addField(fields []string, f string) []string {
-	for _, x := range fields {
-		if x == f {
-			return fields
-		}
+	if hasField(fields, f) {
+		return fields
 	}
 	return append(fields, f)
 }

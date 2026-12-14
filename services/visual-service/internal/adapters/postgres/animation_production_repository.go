@@ -234,9 +234,13 @@ func lockDraftRow(ctx context.Context, tx pgx.Tx, projectID string, version, rev
 }
 
 // RefreshAnimationDraft writes the draft's pins and render settings and makes
-// its shot rows exactly rows: rows already there keep their content and take
-// the new position, new shots are inserted and shots no longer listed are
-// removed.
+// its shot rows exactly rows: rows already there take the new position and
+// the timeline, input hash and written time of rows (the motion-spec's
+// parameters laid in), the rest of their content staying; new shots are
+// inserted and shots no longer listed are removed. A row whose timeline or
+// input hash changes takes a new revision, so an AI preview made on it is
+// refused on apply. A row written since it was read (its revision is no
+// longer the one in rows) is domain.ErrAnimationDraftChanged.
 func (r *AnimationProductionRepository) RefreshAnimationDraft(ctx context.Context, rec application.AnimationProductionRecord, rows []domain.ShotProduction) error {
 	doc, refs, err := animationJSON(rec.Draft, rec.InputRefs)
 	if err != nil {
@@ -264,14 +268,29 @@ func (r *AnimationProductionRepository) RefreshAnimationDraft(ctx context.Contex
 	}
 	fresh := []domain.ShotProduction{}
 	for _, s := range rows {
-		tag, err := tx.Exec(ctx, `UPDATE shot_production SET position = $4, updated_at = now()
-			WHERE project_id = $1 AND version = $2 AND shot_id = $3`, rec.ProjectID, rec.Version, s.ShotID, s.Position)
+		timeline, _, _, err := shotJSON(s)
 		if err != nil {
-			return fmt.Errorf("move shot row %s: %w", s.ShotID, err)
+			return err
 		}
-		if tag.RowsAffected() == 0 {
-			fresh = append(fresh, s)
+		tag, err := tx.Exec(ctx, `UPDATE shot_production SET position = $4, timeline = $6, input_hash = $7, written_at = $8,
+				revision = revision + CASE WHEN timeline = $6::jsonb AND input_hash = $7 THEN 0 ELSE 1 END, updated_at = now()
+			WHERE project_id = $1 AND version = $2 AND shot_id = $3 AND revision = $5`,
+			rec.ProjectID, rec.Version, s.ShotID, s.Position, s.Revision, timeline, s.InputHash, s.WrittenAt)
+		if err != nil {
+			return fmt.Errorf("refresh shot row %s: %w", s.ShotID, err)
 		}
+		if tag.RowsAffected() > 0 {
+			continue
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shot_production WHERE project_id = $1 AND version = $2 AND shot_id = $3)`,
+			rec.ProjectID, rec.Version, s.ShotID).Scan(&exists); err != nil {
+			return fmt.Errorf("read shot row %s: %w", s.ShotID, err)
+		}
+		if exists {
+			return domain.ErrAnimationDraftChanged
+		}
+		fresh = append(fresh, s)
 	}
 	if err := insertShotRows(ctx, tx, rec.ProjectID, rec.Version, fresh); err != nil {
 		return err

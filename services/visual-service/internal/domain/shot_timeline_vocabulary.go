@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// The words of the shot_timeline prompt that describe the stage, the position
-// vocabulary and the parameter table. They are written from the same bounds
-// ValidateTrackParams checks (the constants of animation_production.go), so
+// The words of the shot_timeline and motion_spec_beat prompts that describe the
+// stage, the position vocabulary and the parameter table. They are written from
+// the same bounds ValidateTrackParams checks (the constants of
+// animation_production.go), so
 // the prompt, the parser and the shot builder cannot drift apart. The bounds,
 // the stage and SignConventions mirror services/rendering/domain/shot_timeline.py
 // (STAGE_WIDTH/HEIGHT, ASSET_SCALE_RANGE, PART_SCALE_RANGE, MAX_ARC,
@@ -96,7 +97,7 @@ func TimelineParamTableText() string {
 			"- bộ phận: " + deform + ", quanh điểm xoay của bộ phận",
 		MotionActionStateChange + "\n" +
 			"- cả tài sản: transition (chuỗi: " + strings.Join(stateTransitions, ", ") + "; bắt buộc; cut = đổi ngay ở giây bắt đầu, crossfade = hoà hai trạng thái suốt action)\n" +
-			"- bộ phận: không hỗ trợ (máy kiểm báo " + ANUnsupported + ")",
+			"- bộ phận: không hỗ trợ (máy kiểm báo lỗi)",
 	}
 	signs := make([]string, 0, len(SignConventions))
 	for _, s := range SignConventions {

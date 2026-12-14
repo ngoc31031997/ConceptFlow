@@ -28,12 +28,12 @@ func NewMotionSpecRepository(pool *pgxpool.Pool) *MotionSpecRepository {
 	return &MotionSpecRepository{AssetManifestRepository: NewAssetManifestRepository(pool)}
 }
 
-const motionColumns = `version, status, doc, input_refs, creator_fields, next_action_seq, revision, note, locked_at`
+const motionColumns = `version, status, doc, input_refs, creator_fields, next_action_seq, revision, note, locked_at, param_issues`
 
 func scanMotion(row pgx.Row, projectID string) (application.MotionRecord, error) {
 	rec := application.MotionRecord{ProjectID: projectID}
-	var doc, refs, fields []byte
-	if err := row.Scan(&rec.Version, &rec.Status, &doc, &refs, &fields, &rec.NextActionSeq, &rec.Revision, &rec.Note, &rec.LockedAt); err != nil {
+	var doc, refs, fields, issues []byte
+	if err := row.Scan(&rec.Version, &rec.Status, &doc, &refs, &fields, &rec.NextActionSeq, &rec.Revision, &rec.Note, &rec.LockedAt, &issues); err != nil {
 		return rec, err
 	}
 	if err := json.Unmarshal(doc, &rec.Doc); err != nil {
@@ -45,10 +45,13 @@ func scanMotion(row pgx.Row, projectID string) (application.MotionRecord, error)
 	if err := json.Unmarshal(fields, &rec.CreatorFields); err != nil {
 		return rec, fmt.Errorf("read motion-spec v%d creator fields: %w", rec.Version, err)
 	}
+	if err := json.Unmarshal(issues, &rec.ParamIssues); err != nil {
+		return rec, fmt.Errorf("read motion-spec v%d param issues: %w", rec.Version, err)
+	}
 	return rec, nil
 }
 
-func motionJSON(rec application.MotionRecord) (doc, refs, fields []byte, err error) {
+func motionJSON(rec application.MotionRecord) (doc, refs, fields, issues []byte, err error) {
 	if doc, err = json.Marshal(rec.Doc); err != nil {
 		return
 	}
@@ -59,7 +62,14 @@ func motionJSON(rec application.MotionRecord) (doc, refs, fields []byte, err err
 	if cf == nil {
 		cf = []string{}
 	}
-	fields, err = json.Marshal(cf)
+	if fields, err = json.Marshal(cf); err != nil {
+		return
+	}
+	pi := rec.ParamIssues
+	if pi == nil {
+		pi = map[string]string{}
+	}
+	issues, err = json.Marshal(pi)
 	return
 }
 
@@ -111,13 +121,13 @@ func (r *MotionSpecRepository) MotionVersion(ctx context.Context, projectID stri
 // InsertMotionDraft adds the draft; the one-draft index or a taken version
 // number makes it domain.ErrMotionDraftExists.
 func (r *MotionSpecRepository) InsertMotionDraft(ctx context.Context, rec application.MotionRecord) error {
-	doc, refs, fields, err := motionJSON(rec)
+	doc, refs, fields, issues, err := motionJSON(rec)
 	if err != nil {
 		return err
 	}
 	_, err = r.pool.Exec(ctx, `INSERT INTO motion_spec_versions
-		(project_id, version, status, doc, input_refs, creator_fields, next_action_seq, revision)
-		VALUES ($1, $2, 'draft', $3, $4, $5, $6, 0)`, rec.ProjectID, rec.Version, doc, refs, fields, rec.NextActionSeq)
+		(project_id, version, status, doc, input_refs, creator_fields, next_action_seq, revision, param_issues)
+		VALUES ($1, $2, 'draft', $3, $4, $5, $6, 0, $7)`, rec.ProjectID, rec.Version, doc, refs, fields, rec.NextActionSeq, issues)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return domain.ErrMotionDraftExists
@@ -131,15 +141,15 @@ func (r *MotionSpecRepository) InsertMotionDraft(ctx context.Context, rec applic
 // SaveMotionDraft writes the draft when its revision is still rec.Revision and
 // returns the new revision.
 func (r *MotionSpecRepository) SaveMotionDraft(ctx context.Context, rec application.MotionRecord) (int, error) {
-	doc, refs, fields, err := motionJSON(rec)
+	doc, refs, fields, issues, err := motionJSON(rec)
 	if err != nil {
 		return 0, err
 	}
 	var rev int
 	err = r.pool.QueryRow(ctx, `UPDATE motion_spec_versions
-		SET doc = $3, input_refs = $4, creator_fields = $5, next_action_seq = $6, revision = revision + 1, updated_at = now()
+		SET doc = $3, input_refs = $4, creator_fields = $5, next_action_seq = $6, param_issues = $7, revision = revision + 1, updated_at = now()
 		WHERE project_id = $1 AND status = 'draft' AND revision = $2 RETURNING revision`,
-		rec.ProjectID, rec.Revision, doc, refs, fields, rec.NextActionSeq).Scan(&rev)
+		rec.ProjectID, rec.Revision, doc, refs, fields, rec.NextActionSeq, issues).Scan(&rev)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, domain.ErrMotionDraftChanged
 	}
@@ -152,15 +162,15 @@ func (r *MotionSpecRepository) SaveMotionDraft(ctx context.Context, rec applicat
 // LockMotionDraft turns the draft into a locked version when its revision is
 // still rec.Revision. A locked row is never written again.
 func (r *MotionSpecRepository) LockMotionDraft(ctx context.Context, rec application.MotionRecord) error {
-	doc, refs, fields, err := motionJSON(rec)
+	doc, refs, fields, issues, err := motionJSON(rec)
 	if err != nil {
 		return err
 	}
 	tag, err := r.pool.Exec(ctx, `UPDATE motion_spec_versions
 		SET status = 'locked', doc = $3, input_refs = $4, creator_fields = $5, next_action_seq = $6, note = $7,
-		    locked_at = $8, locked_by = $9, revision = revision + 1, updated_at = now()
+		    locked_at = $8, locked_by = $9, param_issues = $10, revision = revision + 1, updated_at = now()
 		WHERE project_id = $1 AND status = 'draft' AND revision = $2`,
-		rec.ProjectID, rec.Revision, doc, refs, fields, rec.NextActionSeq, rec.Note, rec.LockedAt, domain.MotionReviewer)
+		rec.ProjectID, rec.Revision, doc, refs, fields, rec.NextActionSeq, rec.Note, rec.LockedAt, domain.MotionReviewer, issues)
 	if err != nil {
 		return fmt.Errorf("lock motion-spec draft: %w", err)
 	}

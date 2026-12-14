@@ -22,7 +22,7 @@ from domain.shot_timeline import (
     part_names,
     still_frame,
 )
-from tests.shot_timeline_fakes import PROJECT, codes, records, track
+from tests.shot_timeline_fakes import PROJECT, codes, records, storyboard_asset, track
 from tests.shot_timeline_fakes import body as make_body
 
 LAMP_FILE = {"asset_id": "AST-LAMP-001", "name": "Lamp", "version": 1,
@@ -360,3 +360,37 @@ def test_every_signed_parameter_has_its_direction_written_down():
         "dx", "dy", "to_degrees", "arc", "squash_stretch.amount", "skew_x.amount", "skew_y.amount"}
     assert "xuống" in SIGN_CONVENTIONS["dy"] and "kim đồng hồ" in SIGN_CONVENTIONS["to_degrees"]
     assert len(ACTION_TYPES) == 7
+
+
+# --- mục tài sản dựng từ code ở bước Storyboard ------------------------------------------------------------
+
+
+def test_a_storyboard_asset_is_read_only_when_the_caller_allows_it():
+    assets = make_body()["assets"]
+    assets[0] = storyboard_asset("AST-ROBOT-001", "Robot")
+    request = parse_shot_request(PROJECT, make_body(assets=assets), storyboard_assets=True)
+    robot = request.asset_file("AST-ROBOT-001")
+    assert robot is not None and robot.from_storyboard and robot.file_path == "" and robot.version == 0
+    with pytest.raises(InvalidShotRequestError, match="file_path"):
+        parse_shot_request(PROJECT, make_body(assets=assets))
+
+
+@pytest.mark.parametrize(("entry", "reason"), [
+    ({**storyboard_asset("AST-ROBOT-001", "Robot"), "version": 1}, "version 0"),
+    ({**storyboard_asset("AST-ROBOT-001", "Robot"),
+      "file_path": f"/shared/{PROJECT}/asset-production/v1/AST-ROBOT-001.tsx"}, "không có file_path"),
+    ({**storyboard_asset("AST-ROBOT-001", "Robot"), "source": "draft"}, "source"),
+    ({"asset_id": "AST-ROBOT-001", "name": "Robot", "version": 0,
+      "file_path": f"/shared/{PROJECT}/asset-production/v1/AST-ROBOT-001.tsx"}, "version"),
+])
+def test_a_storyboard_asset_of_the_wrong_shape_is_refused(entry, reason):
+    with pytest.raises(InvalidShotRequestError, match=reason):
+        parse_shot_request(PROJECT, make_body(assets=[entry]), storyboard_assets=True)
+
+
+def test_a_storyboard_asset_that_does_not_export_its_component_names_the_storyboard_code():
+    assets = [storyboard_asset("AST-ROBOT-001", "Droid")] + make_body()["assets"][1:]
+    request = parse_shot_request(PROJECT, make_body(assets=assets), storyboard_assets=True)
+    found = check_shot(request, facts())
+    assert (CODE_COMPONENT_MISSING, "") in codes_of(found)
+    assert "code ở bước Storyboard của AST-ROBOT-001" in found[0].text

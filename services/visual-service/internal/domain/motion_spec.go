@@ -11,8 +11,10 @@ import (
 	"time"
 )
 
-// MotionSchemaVersion is the version of the motion-spec.json format.
-const MotionSchemaVersion = "1.0"
+// MotionSchemaVersion is the version of the motion-spec.json format every new
+// draft is written in. A version locked in "1.0" keeps that number and reads
+// with no parameters and no extra placements (MotionSpec.UnmarshalJSON).
+const MotionSchemaVersion = "1.1"
 
 // Document statuses of motion-spec.json: a draft is in review until locked.
 const (
@@ -130,19 +132,25 @@ type MotionInputRefs struct {
 }
 
 // MotionAction is one movement of an asset or one of its parts inside a shot,
-// in seconds from the start of the shot. Part and ToState extend the Creator's
-// example format.
+// in seconds from the start of the shot. Part, ToState and Params extend the
+// Creator's example format. Params are the shot builder's parameters for the
+// action, by the table of step 16 for its type and part (ValidateTrackParams);
+// an empty object means the action has none yet.
 type MotionAction struct {
-	ActionID         string  `json:"action_id"`
-	TargetAssetID    string  `json:"target_asset_id"`
-	Type             string  `json:"type"`
-	Description      string  `json:"description"`
-	StartTimeSeconds float64 `json:"start_time_seconds"`
-	EndTimeSeconds   float64 `json:"end_time_seconds"`
-	Easing           string  `json:"easing"`
-	Part             string  `json:"part"`
-	ToState          string  `json:"to_state"`
+	ActionID         string         `json:"action_id"`
+	TargetAssetID    string         `json:"target_asset_id"`
+	Type             string         `json:"type"`
+	Description      string         `json:"description"`
+	StartTimeSeconds float64        `json:"start_time_seconds"`
+	EndTimeSeconds   float64        `json:"end_time_seconds"`
+	Easing           string         `json:"easing"`
+	Part             string         `json:"part"`
+	ToState          string         `json:"to_state"`
+	Params           map[string]any `json:"params"`
 }
+
+// HasParams reports whether the action has its builder parameters.
+func (a MotionAction) HasParams() bool { return len(a.Params) > 0 }
 
 // SyncMark says the line ScriptRef starts being read SyncPointSeconds from the
 // start of the shot.
@@ -165,25 +173,50 @@ type ShotTransition struct {
 // MotionShot is the motion plan of one storyboard shot. BeatID, UnitID,
 // FramePath and ScriptRefs are copied by the machine from the storyboard; the
 // rest is written by the AI or the Creator. StartState and EndState are flat
-// key → value objects.
+// key → value objects. ExtraPlacements place the assets the actions move that
+// the storyboard frame does not place.
 type MotionShot struct {
-	ShotID          string          `json:"shot_id"`
-	BeatID          string          `json:"beat_id"`
-	UnitID          string          `json:"unit_id"`
-	FramePath       string          `json:"frame_path"`
-	ScriptRefs      []string        `json:"script_refs"`
-	IsStatic        bool            `json:"is_static"`
-	DurationSeconds float64         `json:"duration_seconds"`
-	StartState      map[string]any  `json:"start_state"`
-	Actions         []MotionAction  `json:"actions"`
-	EndState        map[string]any  `json:"end_state"`
-	NarrationSync   []SyncMark      `json:"narration_sync"`
-	TransitionOut   *ShotTransition `json:"transition_out"`
-	TechnicalRisks  []string        `json:"technical_risks"`
+	ShotID          string           `json:"shot_id"`
+	BeatID          string           `json:"beat_id"`
+	UnitID          string           `json:"unit_id"`
+	FramePath       string           `json:"frame_path"`
+	ScriptRefs      []string         `json:"script_refs"`
+	IsStatic        bool             `json:"is_static"`
+	DurationSeconds float64          `json:"duration_seconds"`
+	StartState      map[string]any   `json:"start_state"`
+	Actions         []MotionAction   `json:"actions"`
+	EndState        map[string]any   `json:"end_state"`
+	NarrationSync   []SyncMark       `json:"narration_sync"`
+	TransitionOut   *ShotTransition  `json:"transition_out"`
+	TechnicalRisks  []string         `json:"technical_risks"`
+	ExtraPlacements []ExtraPlacement `json:"extra_placements"`
 }
 
 // HasMotion reports whether the shot has been given motion: actions, or marked static.
 func (s MotionShot) HasMotion() bool { return s.IsStatic || len(s.Actions) > 0 }
+
+// HasAllParams reports whether every action of the shot has its parameters;
+// a shot with no action has them all.
+func (s MotionShot) HasAllParams() bool {
+	for _, a := range s.Actions {
+		if !a.HasParams() {
+			return false
+		}
+	}
+	return true
+}
+
+// Timeline is the shot's parameters and extra placements as a step 16
+// timeline: one track per action that has parameters, in action order.
+func (s MotionShot) Timeline() ShotTimeline {
+	tl := ShotTimeline{ExtraPlacements: append([]ExtraPlacement{}, s.ExtraPlacements...), Tracks: []TimelineTrack{}}
+	for _, a := range s.Actions {
+		if a.HasParams() {
+			tl.Tracks = append(tl.Tracks, TimelineTrack{ActionID: a.ActionID, Params: a.Params})
+		}
+	}
+	return tl
+}
 
 // MotionUnitTiming is one visual-plan unit's durations from step 9 and the sum
 // of its shots.
@@ -229,6 +262,22 @@ type MotionSpec struct {
 	Timing         MotionTiming         `json:"timing"`
 	Shots          []MotionShot         `json:"shots"`
 	Review         MotionReview         `json:"review"`
+}
+
+// UnmarshalJSON reads a motion-spec with every shot normalized, so a version
+// written before actions had params and shots had extra placements reads with
+// params {} and extra_placements [].
+func (m *MotionSpec) UnmarshalJSON(raw []byte) error {
+	type plain MotionSpec
+	var p plain
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	*m = MotionSpec(p)
+	for i := range m.Shots {
+		m.Shots[i].Normalize()
+	}
+	return nil
 }
 
 // MotionDocumentID is the document id of a version.
@@ -315,11 +364,14 @@ const (
 	ShotFieldNarrationSync  = "narration_sync"
 	ShotFieldTransitionOut  = "transition_out"
 	ShotFieldTechnicalRisks = "technical_risks"
+	// ShotFieldExtraPlacements is a field of its own; an action's params are
+	// part of the actions field.
+	ShotFieldExtraPlacements = "extra_placements"
 )
 
 // MotionShotFields are the fields of a shot the AI and the Creator write.
 var MotionShotFields = []string{ShotFieldIsStatic, ShotFieldDuration, ShotFieldStartState, ShotFieldActions,
-	ShotFieldEndState, ShotFieldNarrationSync, ShotFieldTransitionOut, ShotFieldTechnicalRisks}
+	ShotFieldEndState, ShotFieldNarrationSync, ShotFieldTransitionOut, ShotFieldTechnicalRisks, ShotFieldExtraPlacements}
 
 // CreatorFieldPath is the creator_fields path of a shot's field (SH-001.duration_seconds).
 func CreatorFieldPath(shotID, field string) string { return shotID + "." + field }
@@ -346,7 +398,8 @@ func shapeError(format string, args ...any) error {
 }
 
 // Normalize turns absent lists and maps into empty ones, so the document never
-// carries null where a list or object belongs.
+// carries null where a list or object belongs. An action with no params gets
+// {} on a copy of the action list, so shots sharing the list are not changed.
 func (s *MotionShot) Normalize() {
 	if s.ScriptRefs == nil {
 		s.ScriptRefs = []string{}
@@ -359,6 +412,19 @@ func (s *MotionShot) Normalize() {
 	}
 	if s.Actions == nil {
 		s.Actions = []MotionAction{}
+	}
+	copied := false
+	for i := range s.Actions {
+		if s.Actions[i].Params != nil {
+			continue
+		}
+		if !copied {
+			s.Actions, copied = append([]MotionAction{}, s.Actions...), true
+		}
+		s.Actions[i].Params = map[string]any{}
+	}
+	if s.ExtraPlacements == nil {
+		s.ExtraPlacements = []ExtraPlacement{}
 	}
 	if s.NarrationSync == nil {
 		s.NarrationSync = []SyncMark{}
@@ -399,13 +465,18 @@ func validateAction(i int, a MotionAction) error {
 		return shapeError("%s: to_state chỉ dùng với state_change", where)
 	case a.Type == MotionActionStateChange && strings.TrimSpace(a.ToState) == "":
 		return shapeError("%s: state_change cần to_state", where)
+	case a.HasParams():
+		return ValidateTrackParams(where+".params", a.Type, a.Part, a.Params)
 	}
 	return nil
 }
 
 // ValidateShotShape checks what the format itself forbids: values outside the
-// lists, negative numbers, malformed state keys or values. Breaking a check rule
-// is not a shape error; the checks report it.
+// lists, negative numbers, malformed state keys or values, params that do not
+// fit the table of their action, an extra placement with no asset or a
+// position outside the frame vocabulary. Whether an extra placement's angle
+// and state are the asset's needs the manifest (ValidateShotStaging).
+// Breaking a check rule is not a shape error; the checks report it.
 func ValidateShotShape(s MotionShot) error {
 	if s.DurationSeconds < 0 {
 		return shapeError("duration_seconds không được âm")
@@ -443,7 +514,20 @@ func ValidateShotShape(s MotionShot) error {
 			return shapeError("transition_out: thiếu target_shot_id")
 		}
 	}
+	for i, e := range s.ExtraPlacements {
+		if err := validateExtraPlacement(i, e); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ValidateShotStaging checks the shot's parameters and extra placements with
+// the step 16 timeline rules (ValidateTimeline): views and states are each
+// asset's views and state ids at the pinned asset-manifest. An action with no
+// parameters is not checked.
+func ValidateShotStaging(s MotionShot, views, states map[string][]string) error {
+	return ValidateTimeline(s, s.Timeline(), views, states)
 }
 
 // decodeShotField reads one field of a shot strictly into s.
@@ -471,6 +555,9 @@ func decodeShotField(s *MotionShot, field string, raw json.RawMessage) error {
 	case ShotFieldTechnicalRisks:
 		s.TechnicalRisks = nil
 		return strictDecode(raw, &s.TechnicalRisks)
+	case ShotFieldExtraPlacements:
+		s.ExtraPlacements = nil
+		return strictDecode(raw, &s.ExtraPlacements)
 	}
 	return shapeError("không sửa được trường %q", field)
 }
@@ -480,17 +567,20 @@ type ShotEdit map[string]json.RawMessage
 
 // ApplyShotEdit writes the edit into the shot. Every field sent replaces the
 // stored one, is read strictly (unknown key, wrong type, value outside its
-// list) and becomes the Creator's. A new action without action_id gets the next
-// number from nextSeq; an action_id the shot does not have, or one given twice,
-// is refused. It returns the shot, the fields written (sorted) and the next
-// free action number.
+// list, params that do not fit their action) and becomes the Creator's. A new
+// action without action_id gets the next number from nextSeq; an action_id the
+// shot does not have, or one given twice, is refused. An action whose type or
+// part changes while it is sent with its stored params loses them (params {}),
+// since they belong to the old type; params sent new are checked against the
+// new type. It returns the shot, the fields written (sorted) and the next free
+// action number.
 func ApplyShotEdit(s MotionShot, edit ShotEdit, nextSeq int) (MotionShot, []string, int, error) {
 	if len(edit) == 0 {
 		return s, nil, nextSeq, shapeError("không có trường nào để sửa")
 	}
-	known := map[string]bool{}
+	known := map[string]MotionAction{}
 	for _, a := range s.Actions {
-		known[a.ActionID] = true
+		known[a.ActionID] = a
 	}
 	keys := make([]string, 0, len(edit))
 	for k := range edit {
@@ -506,6 +596,9 @@ func ApplyShotEdit(s MotionShot, edit ShotEdit, nextSeq int) (MotionShot, []stri
 		}
 	}
 	s.Normalize()
+	if _, ok := edit[ShotFieldActions]; ok {
+		dropStaleParams(s.Actions, known)
+	}
 	if err := ValidateShotShape(s); err != nil {
 		return s, nil, nextSeq, err
 	}
@@ -513,11 +606,12 @@ func ApplyShotEdit(s MotionShot, edit ShotEdit, nextSeq int) (MotionShot, []stri
 		seen := map[string]bool{}
 		for i := range s.Actions {
 			id := s.Actions[i].ActionID
+			_, isKnown := known[id]
 			switch {
 			case id == "":
 				s.Actions[i].ActionID = MotionActionID(nextSeq)
 				nextSeq++
-			case !known[id]:
+			case !isKnown:
 				return s, nil, nextSeq, shapeError("actions[%d]: shot không có hành động %s", i, id)
 			case seen[id]:
 				return s, nil, nextSeq, shapeError("actions[%d]: %s có hai lần", i, id)
@@ -528,40 +622,71 @@ func ApplyShotEdit(s MotionShot, edit ShotEdit, nextSeq int) (MotionShot, []stri
 	return s, keys, nextSeq, nil
 }
 
+// dropStaleParams empties the params of every edited action whose type or
+// part differs from the stored action of the same id while its params are the
+// stored ones.
+func dropStaleParams(actions []MotionAction, stored map[string]MotionAction) {
+	for i := range actions {
+		a := &actions[i]
+		old, ok := stored[a.ActionID]
+		if !ok || a.ActionID == "" || (old.Type == a.Type && old.Part == a.Part) || !sameParams(old.Params, a.Params) {
+			continue
+		}
+		a.Params = map[string]any{}
+	}
+}
+
+// sameParams reports whether two parameter sets are equal, nil being {}.
+func sameParams(a, b map[string]any) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return len(a) == len(b)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 // MotionProposal is the AI's proposal for one shot: the same fields as a shot's
-// AI/Creator part, with no action ids.
+// AI/Creator part, with no action ids. ParamIssues holds, by index in Actions,
+// why the params the AI wrote for an action were dropped; that action has
+// params {}. It stays out of the JSON, which the prompt shows the AI as the
+// shots' current motion.
 type MotionProposal struct {
-	ShotID          string          `json:"shot_id"`
-	IsStatic        bool            `json:"is_static"`
-	DurationSeconds float64         `json:"duration_seconds"`
-	StartState      map[string]any  `json:"start_state"`
-	Actions         []MotionAction  `json:"actions"`
-	EndState        map[string]any  `json:"end_state"`
-	NarrationSync   []SyncMark      `json:"narration_sync"`
-	TransitionOut   *ShotTransition `json:"transition_out"`
-	TechnicalRisks  []string        `json:"technical_risks"`
+	ShotID          string           `json:"shot_id"`
+	IsStatic        bool             `json:"is_static"`
+	DurationSeconds float64          `json:"duration_seconds"`
+	StartState      map[string]any   `json:"start_state"`
+	Actions         []MotionAction   `json:"actions"`
+	EndState        map[string]any   `json:"end_state"`
+	NarrationSync   []SyncMark       `json:"narration_sync"`
+	TransitionOut   *ShotTransition  `json:"transition_out"`
+	TechnicalRisks  []string         `json:"technical_risks"`
+	ExtraPlacements []ExtraPlacement `json:"extra_placements"`
+	ParamIssues     map[int]string   `json:"-"`
 }
 
 // MergeProposal writes the AI's proposal for a shot over the stored shot. A
-// field the Creator wrote (kept) stays as it is; every action the AI writes gets
-// a new number from nextSeq. A proposal with an action id or a shape error is
-// refused with ErrInvalidEdit. It returns the merged shot, the fields kept for
-// the Creator and the next free number.
-func MergeProposal(stored MotionShot, p MotionProposal, kept map[string]bool, nextSeq int) (MotionShot, []string, int, error) {
+// field the Creator wrote (kept) stays as it is, an action's params going with
+// the actions field; every action the AI writes gets a new number from
+// nextSeq. A proposal with an action id or a shape error is refused with
+// ErrInvalidEdit. It returns the merged shot, the fields kept for the
+// Creator, the proposal's param issues by the new action ids (empty when the
+// actions were kept) and the next free number.
+func MergeProposal(stored MotionShot, p MotionProposal, kept map[string]bool, nextSeq int) (MotionShot, []string, map[string]string, int, error) {
 	for i, a := range p.Actions {
 		if a.ActionID != "" {
-			return stored, nil, nextSeq, shapeError("actions[%d]: AI không được ghi action_id", i)
+			return stored, nil, nil, nextSeq, shapeError("actions[%d]: AI không được ghi action_id", i)
 		}
 	}
 	cand := stored
 	cand.IsStatic, cand.DurationSeconds, cand.StartState, cand.Actions = p.IsStatic, p.DurationSeconds, p.StartState, p.Actions
 	cand.EndState, cand.NarrationSync, cand.TransitionOut, cand.TechnicalRisks = p.EndState, p.NarrationSync, p.TransitionOut, p.TechnicalRisks
+	cand.ExtraPlacements = p.ExtraPlacements
 	cand.Normalize()
 	if err := ValidateShotShape(cand); err != nil {
-		return stored, nil, nextSeq, err
+		return stored, nil, nil, nextSeq, err
 	}
 	out := stored
 	keptList := []string{}
+	issues := map[string]string{}
 	take := func(field string, apply func()) {
 		if kept[field] {
 			keptList = append(keptList, field)
@@ -578,20 +703,26 @@ func MergeProposal(stored MotionShot, p MotionProposal, kept map[string]bool, ne
 			a.ActionID = MotionActionID(nextSeq)
 			nextSeq++
 			out.Actions[i] = a
+			if why, ok := p.ParamIssues[i]; ok {
+				issues[a.ActionID] = why
+			}
 		}
 	})
 	take(ShotFieldEndState, func() { out.EndState = cand.EndState })
 	take(ShotFieldNarrationSync, func() { out.NarrationSync = cand.NarrationSync })
 	take(ShotFieldTransitionOut, func() { out.TransitionOut = cand.TransitionOut })
 	take(ShotFieldTechnicalRisks, func() { out.TechnicalRisks = cand.TechnicalRisks })
+	take(ShotFieldExtraPlacements, func() { out.ExtraPlacements = cand.ExtraPlacements })
 	out.Normalize()
-	return out, keptList, nextSeq, nil
+	return out, keptList, issues, nextSeq, nil
 }
 
 // ChangedShotFields is the fields of MotionShotFields whose value differs
-// between the two shots. Action ids are not compared: a rewrite numbers its
-// actions anew even when they say the same.
+// between the two shots; actions compare with their params. Action ids are not
+// compared: a rewrite numbers its actions anew even when they say the same.
 func ChangedShotFields(a, b MotionShot) []string {
+	a.Normalize()
+	b.Normalize()
 	av, bv := shotFieldValues(a), shotFieldValues(b)
 	var out []string
 	for _, f := range MotionShotFields {
@@ -609,14 +740,15 @@ func shotFieldValues(s MotionShot) map[string]any {
 		actions[i] = a
 	}
 	return map[string]any{
-		ShotFieldIsStatic:       s.IsStatic,
-		ShotFieldDuration:       s.DurationSeconds,
-		ShotFieldStartState:     s.StartState,
-		ShotFieldActions:        actions,
-		ShotFieldEndState:       s.EndState,
-		ShotFieldNarrationSync:  s.NarrationSync,
-		ShotFieldTransitionOut:  s.TransitionOut,
-		ShotFieldTechnicalRisks: s.TechnicalRisks,
+		ShotFieldIsStatic:        s.IsStatic,
+		ShotFieldDuration:        s.DurationSeconds,
+		ShotFieldStartState:      s.StartState,
+		ShotFieldActions:         actions,
+		ShotFieldEndState:        s.EndState,
+		ShotFieldNarrationSync:   s.NarrationSync,
+		ShotFieldTransitionOut:   s.TransitionOut,
+		ShotFieldTechnicalRisks:  s.TechnicalRisks,
+		ShotFieldExtraPlacements: s.ExtraPlacements,
 	}
 }
 

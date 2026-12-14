@@ -87,7 +87,7 @@ func main() {
 	router.WithAssetManifest(manifestDesk)
 	router.WithAssetProposals(proposalDesk)
 	router.WithMotionSpec(application.NewMotionSpecDesk(postgres.NewMotionSpecRepository(pool), storyboardRendering,
-		authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second)).
+		authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second), storyboardRendering, referenceLibrary).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
 	authoringVoice := authoring.NewClient(cfg.AuthoringServiceURL, 30*time.Second)
 	router.WithAnimaticReview(application.NewAnimaticReviewDesk(postgres.NewAnimaticReviewRepository(pool), storyboardRendering,

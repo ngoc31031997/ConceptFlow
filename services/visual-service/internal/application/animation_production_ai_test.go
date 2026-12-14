@@ -63,7 +63,8 @@ func TestAnimationGeneratePreviewsThenStoresTheTimeline(t *testing.T) {
 	if err := json.Unmarshal(raw, &pv); err != nil {
 		t.Fatal(err)
 	}
-	if pv.ShotID != "SH-001" || pv.Timeline.Params("ACT-001")["to_position"] != "center" || len(pv.CreatorKept) != 0 || pv.Checks == nil {
+	if pv.ShotID != "SH-001" || pv.Timeline.Params("ACT-001")["to_position"] != "center" || len(pv.CreatorKept) != 0 || pv.Checks == nil ||
+		pv.MotionKept == nil || len(pv.MotionKept) != 0 {
 		t.Fatalf("preview %+v", pv)
 	}
 	if pv.StillPNGBase64 != "iVBORw0KGgo=" || len(f.rendering.checked) != 1 {
@@ -106,8 +107,11 @@ func TestAnimationGeneratePreviewsThenStoresTheTimeline(t *testing.T) {
 	if row.Timeline.Params("ACT-001")["arc"] != 0.2 || row.InputHash != st.built.InputHashes["SH-001"] || row.WrittenAt == nil || len(row.CreatorFields) != 0 {
 		t.Errorf("stored row %+v", row)
 	}
-	if st.Shots[0].Status != domain.ShotRendering || len(f.renders.sent) != 1 || f.store.builds[1].RenderHash != st.built.RenderHashes["SH-001"] {
-		t.Errorf("applying sends the shot to render: status %s, sent %d", st.Shots[0].Status, len(f.renders.sent))
+	if st.Shots[0].Status != domain.ShotTimelineReady || len(f.renders.sent) != 0 || len(f.store.builds) != 0 {
+		t.Errorf("applying only stores the timeline: status %s, sent %d, builds %d", st.Shots[0].Status, len(f.renders.sent), len(f.store.builds))
+	}
+	if src := st.Shots[0].ParamSources["ACT-001"]; src != TimelineSourceAI {
+		t.Errorf("the AI's parameters show as the AI's: %q", src)
 	}
 	if len(f.rendering.checked) != 1 {
 		t.Error("applying draws no preview still")
@@ -133,13 +137,13 @@ func TestAnimationGeneratePreviewShowsTheBuilderErrorsAndStillApplies(t *testing
 	if len(errs) != 1 || errs[0].(map[string]any)["code"] != "part_missing" || errs[0].(map[string]any)["action_id"] != "ACT-001" {
 		t.Errorf("the preview lists rendering's errors: %s", raw)
 	}
-	// Applying stores the timeline and sends the render as usual.
+	// Applying stores the timeline and renders nothing.
 	f.llm.replies[domain.PromptRoleShotTimeline] = []string{shotOneReply}
 	if _, err := f.desk.Generate(ctx, "p1", "SH-001", ""); err != nil {
 		t.Fatal(err)
 	}
-	if f.store.shots[1][0].Timeline.Params("ACT-001") == nil || len(f.renders.sent) != 1 {
-		t.Errorf("applied and sent: sent %d", len(f.renders.sent))
+	if f.store.shots[1][0].Timeline.Params("ACT-001") == nil || len(f.renders.sent) != 0 || len(f.store.builds) != 0 {
+		t.Errorf("applied without a render: sent %d, builds %d", len(f.renders.sent), len(f.store.builds))
 	}
 }
 
@@ -188,17 +192,16 @@ func TestAnimationApplyKeepsTheTimelineWithoutRenderingWhenAChecksBlocks(t *test
 	}
 }
 
-func TestAnimationApplyReportsTheRenderTheOrchestratorRefused(t *testing.T) {
+func TestAnimationApplyNeverAsksTheOrchestrator(t *testing.T) {
 	ctx := context.Background()
 	f := newAnimationAI(t)
 	f.renders.err = errors.New("trả 503")
 	f.llm.replies[domain.PromptRoleShotTimeline] = []string{shotOneReply}
-	_, err := f.desk.Generate(ctx, "p1", "SH-001", "")
-	if !errors.Is(err, domain.ErrShotRenderRequestFailed) || !strings.Contains(err.Error(), "đã lưu timeline của SH-001") {
-		t.Fatalf("want the stored timeline and the refused render named, got %v", err)
+	if _, err := f.desk.Generate(ctx, "p1", "SH-001", ""); err != nil {
+		t.Fatalf("applying stores the timeline whatever the orchestrator does: %v", err)
 	}
-	if f.store.shots[1][0].Timeline.Params("ACT-001") == nil || f.store.builds[1].Status != domain.BuildFailed {
-		t.Errorf("timeline stored, render recorded failed: %+v %+v", f.store.shots[1][0], f.store.builds[1])
+	if f.store.shots[1][0].Timeline.Params("ACT-001") == nil || len(f.store.builds) != 0 {
+		t.Errorf("timeline stored, no render recorded: %+v %+v", f.store.shots[1][0], f.store.builds)
 	}
 }
 
@@ -223,13 +226,26 @@ func TestAnimationGenerateRefusesAMalformedReplyAndWritesNothing(t *testing.T) {
 	}
 }
 
+// twoActionReply writes both actions of SH-001 once secondAction gives it ACT-002.
+const twoActionReply = `{"shot_id":"SH-001","extra_placements":[],"tracks":[{"action_id":"ACT-001","params":{"to_position":"center","arc":0.2}},` +
+	`{"action_id":"ACT-002","params":{"to_position":"upper_left"}}]}`
+
+// secondAction gives SH-001 a second translate of AST-A after the first, with
+// params (nil for none).
+func secondAction(f animationDeskFixture, params map[string]any) {
+	sh := &f.store.motions[0].Shots[0]
+	sh.Actions = append(sh.Actions, domain.MotionAction{ActionID: "ACT-002", TargetAssetID: "AST-A", Type: "translate",
+		StartTimeSeconds: 3, EndTimeSeconds: 5, Easing: "linear", Params: params})
+}
+
 func TestAnimationGenerateKeepsTheCreatorsFields(t *testing.T) {
 	ctx := context.Background()
 	f := newAnimationAI(t)
+	secondAction(f.animationDeskFixture, nil)
 	if _, err := f.desk.EditTimeline(ctx, "p1", "SH-001", TimelineEdit{Tracks: tracks(map[string]any{"by": map[string]any{"dx": 40.0, "dy": 0.0}})}); err != nil {
 		t.Fatal(err)
 	}
-	f.llm.replies[domain.PromptRoleShotTimeline] = []string{shotOneReply, shotOneReply}
+	f.llm.replies[domain.PromptRoleShotTimeline] = []string{twoActionReply, twoActionReply}
 	capture := NewExternalAIRun(ExternalAICapture, "")
 	if _, err := f.desk.Generate(WithExternalAI(ctx, capture), "p1", "SH-001", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
 		t.Fatal(err)
@@ -248,6 +264,84 @@ func TestAnimationGenerateKeepsTheCreatorsFields(t *testing.T) {
 	}
 	if p := f.store.shots[1][0].Timeline.Params("ACT-001"); p["by"] == nil || p["to_position"] != nil {
 		t.Errorf("stored params %+v", p)
+	}
+}
+
+func TestAnimationGenerateRefusesAShotWithEveryParameterAndNoError(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationAI(t)
+	if _, err := f.desk.EditTimeline(ctx, "p1", "SH-001", TimelineEdit{Tracks: tracks(map[string]any{"to_position": "center"})}); err != nil {
+		t.Fatal(err)
+	}
+	for _, shot := range []string{"SH-001", "SH-002"} {
+		if _, err := f.desk.Generate(ctx, "p1", shot, ""); !errors.Is(err, domain.ErrAnimationShotHasNoErrors) {
+			t.Errorf("%s: want ErrAnimationShotHasNoErrors, got %v", shot, err)
+		}
+	}
+	if len(f.llm.asked) != 0 {
+		t.Error("no model turn for a shot with nothing to write")
+	}
+}
+
+func TestAnimationGenerateFillsMissingParametersAndKeepsStep13s(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationAI(t)
+	step13 := map[string]any{"to_position": "upper_right"}
+	f.store.motions[0].Shots[0].Actions[0].Params = step13
+	secondAction(f.animationDeskFixture, nil)
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	f.llm.replies[domain.PromptRoleShotTimeline] = []string{twoActionReply, twoActionReply}
+	capture := NewExternalAIRun(ExternalAICapture, "")
+	if _, err := f.desk.Generate(WithExternalAI(ctx, capture), "p1", "SH-001", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+		t.Fatalf("a shot missing ACT-002's parameters gets a turn: %v", err)
+	}
+	if !strings.Contains(f.llm.asked[0].System, `ACT-001.params = {"to_position":"upper_right"}`) {
+		t.Error("the prompt names step 13's parameters as kept")
+	}
+	raw, _ := capture.Preview()
+	var pv ShotTimelinePreview
+	_ = json.Unmarshal(raw, &pv)
+	if strings.Join(pv.MotionKept, ",") != "ACT-001.params" || len(pv.CreatorKept) != 0 ||
+		pv.Timeline.Params("ACT-001")["to_position"] != "upper_right" || pv.Timeline.Params("ACT-002")["to_position"] != "upper_left" {
+		t.Fatalf("step 13's parameters win and the AI fills ACT-002: %+v", pv)
+	}
+	st, err := f.desk.Generate(ctx, "p1", "SH-001", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := f.store.shots[1][0]
+	if row.Timeline.Params("ACT-001")["to_position"] != "upper_right" || row.Timeline.Params("ACT-002") == nil || len(row.CreatorFields) != 0 {
+		t.Errorf("stored row %+v", row)
+	}
+	if src := st.Shots[0].ParamSources; src["ACT-001"] != TimelineSourceMotionSpec || src["ACT-002"] != TimelineSourceAI {
+		t.Errorf("sources after the turn: %+v", src)
+	}
+}
+
+func TestAnimationGenerateRewritesStep13sParametersOfAShotWithAnError(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationAI(t)
+	// Two translates of AST-A overlap: AN-OVERLAP is an error the AI may fix by
+	// rewriting step 13's parameters.
+	f.store.motions[0].Shots[0].Actions[0].Params = map[string]any{"to_position": "upper_right"}
+	sh := &f.store.motions[0].Shots[0]
+	sh.Actions = append(sh.Actions, domain.MotionAction{ActionID: "ACT-002", TargetAssetID: "AST-A", Type: "translate",
+		StartTimeSeconds: 1, EndTimeSeconds: 4, Easing: "linear", Params: map[string]any{"to_position": "upper_left"}})
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	f.llm.replies[domain.PromptRoleShotTimeline] = []string{twoActionReply}
+	capture := NewExternalAIRun(ExternalAICapture, "")
+	if _, err := f.desk.Generate(WithExternalAI(ctx, capture), "p1", "SH-001", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+		t.Fatalf("a shot with an error gets a turn: %v", err)
+	}
+	raw, _ := capture.Preview()
+	var pv ShotTimelinePreview
+	_ = json.Unmarshal(raw, &pv)
+	if len(pv.MotionKept) != 0 || pv.Timeline.Params("ACT-001")["to_position"] != "center" {
+		t.Fatalf("the AI rewrites step 13's parameters: %+v", pv)
 	}
 }
 

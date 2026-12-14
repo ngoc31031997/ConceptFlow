@@ -98,6 +98,59 @@ func TestBuildShotSceneRefusals(t *testing.T) {
 	}
 }
 
+func TestBuildStoryboardStillSceneStagesLikeStep16WithStep11Code(t *testing.T) {
+	in := sceneInput()
+	in.Sources.Storyboard.Assets[0].Name, in.Sources.Storyboard.Assets[1].Name, in.Sources.Storyboard.Assets[2].Name = "SpaceBg", "Astronaut", "Label"
+	ms := in.Sources.Motion.Shots[0]
+	ms.ExtraPlacements = in.Timeline.ExtraPlacements
+	for i := range ms.Actions {
+		ms.Actions[i].Params = in.Timeline.Params(ms.Actions[i].ActionID)
+	}
+	step16, err := BuildShotScene(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := BuildStoryboardStillScene(ShotStageInput{Shot: ms, Frame: in.Sources.Storyboard.Shots[0], Assets: in.Sources.Storyboard.Assets,
+		Concept: in.Concept, Kit: in.Kit, Timeline: ms.Timeline()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(struct {
+		F ShotFrame
+		T []DocumentTrack
+	}{step16.Frame, step16.Tracks})
+	b, _ := json.Marshal(struct {
+		F ShotFrame
+		T []DocumentTrack
+	}{sc.Frame, sc.Tracks})
+	if string(a) != string(b) {
+		t.Errorf("the step 13 still is staged like the step 16 render:\n%s\n%s", a, b)
+	}
+	want := []ShotAssetFile{{AssetID: "AST-BG-001", Name: "SpaceBg", Source: SceneAssetSourceStoryboard},
+		{AssetID: "AST-ASTRO-001", Name: "Astronaut", Source: SceneAssetSourceStoryboard},
+		{AssetID: "AST-LABEL-001", Name: "Label", Source: SceneAssetSourceStoryboard}}
+	if len(sc.Assets) != len(want) {
+		t.Fatalf("assets in placing order, one the storyboard does not list left out: %+v", sc.Assets)
+	}
+	for i := range want {
+		if sc.Assets[i] != want[i] {
+			t.Errorf("asset %d: %+v, want %+v", i, sc.Assets[i], want[i])
+		}
+	}
+	raw, _ := json.Marshal(sc.Assets[0])
+	if string(raw) != `{"asset_id":"AST-BG-001","name":"SpaceBg","version":0,"source":"storyboard"}` {
+		t.Errorf("a step 11 asset entry has version 0, no file_path: %s", raw)
+	}
+	raw, _ = json.Marshal(step16.Assets[0])
+	if strings.Contains(string(raw), "source") {
+		t.Errorf("a step 15 file entry carries no source: %s", raw)
+	}
+	ms.Actions[2].Params = map[string]any{}
+	if _, err := BuildStoryboardStillScene(ShotStageInput{Shot: ms, Frame: in.Sources.Storyboard.Shots[0], Timeline: ms.Timeline()}); !errors.Is(err, ErrTimelineIncomplete) {
+		t.Errorf("an action with no parameters: %v", err)
+	}
+}
+
 func TestShotRenderCommandOutput(t *testing.T) {
 	rs, _ := RenderSettingsFor("720p30")
 	cmd := NewShotRenderCommand("p1", 2, 12, 3, rs, ShotScene{ShotID: "SH-001"})

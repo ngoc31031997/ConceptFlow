@@ -40,6 +40,76 @@ func TestParseMotionReplyRefusesWhatTheMachineWrites(t *testing.T) {
 	}
 }
 
+const motionReplyParams = `{"shots":[{"shot_id":"SH-001","is_static":false,"duration_seconds":5,"start_state":{},
+ "actions":[{"target_asset_id":"AST-A","type":"translate","description":"đi","start_time_seconds":0,"end_time_seconds":2,"easing":"linear","part":"","to_state":"","params":{"to_position":"center_right","arc":0.2}},
+  {"target_asset_id":"AST-A","type":"scale","description":"to","start_time_seconds":2,"end_time_seconds":3,"easing":"linear","part":"","to_state":"","params":PARAMS}],
+ "end_state":{},"narration_sync":[],"transition_out":null,"technical_risks":[],
+ "extra_placements":[{"asset_id":"AST-B","position":"upper_left","angle":"","state":""}]}]}`
+
+func replyWithParams(params string) []byte {
+	return []byte(strings.Replace(motionReplyParams, "PARAMS", params, 1))
+}
+
+func TestParseMotionReplyReadsParamsAndExtraPlacements(t *testing.T) {
+	ps, err := ParseMotionReply(replyWithParams(`{"to_scale":1.5,"origin":"bottom"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ps[0]
+	if p.Actions[0].Params["to_position"] != "center_right" || p.Actions[1].Params["to_scale"] != 1.5 || len(p.ParamIssues) != 0 {
+		t.Fatalf("good params should be read as written: %+v", p)
+	}
+	if len(p.ExtraPlacements) != 1 || p.ExtraPlacements[0].Position != "upper_left" {
+		t.Fatalf("extra placements should be read: %+v", p.ExtraPlacements)
+	}
+}
+
+func TestParseMotionReplyDropsOnlyTheBadParamsOfOneAction(t *testing.T) {
+	cases := map[string]struct{ params, why string }{
+		"out of range": {`{"to_scale":12}`, "to_scale = 12 ngoài khoảng [0,05; 8]"},
+		"unknown key":  {`{"to_scale":2,"speed":1}`, "khoá lạ \"speed\""},
+		"wrong type":   {`{"to_scale":"2"}`, "to_scale phải là số"},
+		"empty":        {`{}`, "params rỗng"},
+		"not object":   {`[1,2]`, "params không phải object"},
+		"null":         {`null`, "AI không ghi params"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			ps, err := ParseMotionReply(replyWithParams(c.params))
+			if err != nil {
+				t.Fatalf("bad params should not refuse the reply: %v", err)
+			}
+			p := ps[0]
+			if p.Actions[0].Params["to_position"] != "center_right" {
+				t.Fatalf("the other action should keep its params: %+v", p.Actions[0])
+			}
+			if p.Actions[1].Params == nil || len(p.Actions[1].Params) != 0 {
+				t.Fatalf("the bad action should have params {}: %v", p.Actions[1].Params)
+			}
+			if !strings.Contains(p.ParamIssues[1], c.why) {
+				t.Fatalf("want reason %q, got %v", c.why, p.ParamIssues)
+			}
+		})
+	}
+	missing := strings.Replace(string(replyWithParams(`{}`)), `,"params":{}`, "", 1)
+	ps, err := ParseMotionReply([]byte(missing))
+	if err != nil || ps[0].ParamIssues[1] != "AI không ghi params" {
+		t.Fatalf("an action with no params key should be kept with a reason: %v %v", ps, err)
+	}
+}
+
+func TestParseMotionReplyRefusesBadExtraPlacements(t *testing.T) {
+	cases := map[string]string{
+		"unknown key in a placement":  strings.Replace(string(replyWithParams(`{"to_scale":2}`)), `"state":""}`, `"state":"","z":1}`, 1),
+		"placement of the wrong type": strings.Replace(string(replyWithParams(`{"to_scale":2}`)), `"position":"upper_left"`, `"position":3`, 1),
+	}
+	for name, raw := range cases {
+		if _, err := ParseMotionReply([]byte(raw)); !errors.Is(err, ErrUnreadableReply) {
+			t.Errorf("%s: want ErrUnreadableReply, got %v", name, err)
+		}
+	}
+}
+
 func TestMotionSpecBeatPromptShipsBeforeStep14WithItsVariables(t *testing.T) {
 	ps := SystemPrompts()
 	last := ps[len(ps)-5]

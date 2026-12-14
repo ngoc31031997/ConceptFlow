@@ -1,10 +1,11 @@
 """Timeline của một shot cho bộ dựng cảnh tất định: từ vựng, bảng tham số, quy ước chiều và bộ kiểm.
 
 Bộ dựng (`ShotScene` trong `remotion_project/src/conceptflow-mini/shot.tsx`) ghép cảnh của một shot từ bố cục
-khung storyboard, file tsx tài nguyên đã chốt, action của motion-spec và tham số của timeline. Module này là
-nguồn duy nhất của bảng tham số, khoảng cho phép và quy ước chiều (`dx`/`dy`, `to_degrees`, `arc`, `amount`
-của `deform`): bộ dựng tính đúng theo các quy ước này, bộ kiểm dùng các khoảng này, và lời prompt điền tham
-số đọc `SIGN_CONVENTIONS`. Xem ADR-0063.
+khung storyboard, file tsx tài nguyên đã chốt (ảnh xem trước có thể dựng từ code tài sản hiện tại ở bước
+Storyboard), action của motion-spec và tham số của timeline. Module này là nguồn duy nhất của bảng tham số,
+khoảng cho phép và quy ước chiều (`dx`/`dy`, `to_degrees`, `arc`, `amount` của `deform`): bộ dựng tính đúng
+theo các quy ước này, bộ kiểm dùng các khoảng này, và lời prompt điền tham số đọc `SIGN_CONVENTIONS`. Xem
+ADR-0063.
 
 Bộ kiểm không đổi gì và không đoán: thân sai hình dạng là `InvalidShotRequestError` (400); mọi điều bộ dựng
 không dựng được là một `TimelineIssue` có mã rõ (`asset_file_missing`, `component_missing`, `part_missing`,
@@ -111,6 +112,9 @@ ACTION_PROPERTY = {
 
 SHARED_ROOT = "/shared"
 ASSET_FILE_FOLDER = "asset-production"
+#: Nguồn của mục `assets[]` không có file: tài sản dựng từ code hiện tại ở bước Storyboard (chỉ
+#: `timeline-check` nhận, cho ảnh xem trước khi bước 15 chưa có file).
+ASSET_SOURCE_STORYBOARD = "storyboard"
 COMPONENT_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 ACTION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
@@ -155,12 +159,29 @@ class ShotLabel:
 
 @dataclass(frozen=True)
 class ShotAssetFile:
-    """File tsx đã chốt của một tài sản (`file_path` tuyệt đối dưới `/shared/{project_id}/`)."""
+    """Nguồn code tsx của một tài sản trong cảnh.
+
+    Mục thường là file đã chốt (`file_path` tuyệt đối dưới `/shared/{project_id}/`, `source` rỗng). Mục có
+    `source` = `storyboard` không có file (`file_path` rỗng, `version` 0): code lấy từ hồ sơ tài sản ở bước
+    Storyboard.
+    """
 
     asset_id: str
     name: str
     version: int
     file_path: str
+    source: str = ""
+
+    @property
+    def from_storyboard(self) -> bool:
+        return self.source == ASSET_SOURCE_STORYBOARD
+
+    @property
+    def origin(self) -> str:
+        """Nơi code của tài sản được đọc, để nêu trong thông báo lỗi."""
+        if self.from_storyboard:
+            return f"code ở bước Storyboard của {self.asset_id}"
+        return self.file_path
 
 
 @dataclass(frozen=True)
@@ -210,7 +231,7 @@ class ShotRequest:
 
 @dataclass(frozen=True)
 class AssetFacts:
-    """Điều bộ kiểm cần biết về một tài sản: hồ sơ ở bước Storyboard và code tsx đã chốt ở bước 15."""
+    """Điều bộ kiểm cần biết về một tài sản: hồ sơ ở bước Storyboard và code tsx để dựng."""
 
     asset_id: str
     name: str
@@ -304,7 +325,7 @@ def _parse_label(item: object, index: int, placed: set[str]) -> ShotLabel:
     return ShotLabel(text, px, target, style)
 
 
-def _parse_asset(item: object, index: int) -> ShotAssetFile:
+def _parse_asset(item: object, index: int, storyboard_assets: bool) -> ShotAssetFile:
     where = f"assets[{index}]"
     entry = _object(item, where)
     asset_id = _string(entry, "asset_id", where)
@@ -313,10 +334,19 @@ def _parse_asset(item: object, index: int) -> ShotAssetFile:
     _require(bool(COMPONENT_NAME_RE.match(name)),
              f"{where}: name {name!r} không phải tên component PascalCase")
     version = entry.get("version")
-    _require(isinstance(version, int) and not isinstance(version, bool) and version >= 1,
-             f"{where}: version phải là số nguyên dương")
+    _require(isinstance(version, int) and not isinstance(version, bool),
+             f"{where}: version phải là số nguyên")
     assert isinstance(version, int)
-    return ShotAssetFile(asset_id, name, version, _string(entry, "file_path", where))
+    if "source" not in entry:
+        _require(version >= 1, f"{where}: version phải là số nguyên dương")
+        return ShotAssetFile(asset_id, name, version, _string(entry, "file_path", where))
+    source = entry["source"]
+    _require(source == ASSET_SOURCE_STORYBOARD,
+             f"{where}: source {source!r} lạ, chỉ nhận {ASSET_SOURCE_STORYBOARD!r}")
+    _require(storyboard_assets, f"{where}: chỉ nhận mục có file_path (file tsx đã chốt ở bước 15)")
+    _require("file_path" not in entry, f"{where}: mục source {ASSET_SOURCE_STORYBOARD!r} không có file_path")
+    _require(version == 0, f"{where}: mục source {ASSET_SOURCE_STORYBOARD!r} có version 0")
+    return ShotAssetFile(asset_id, name, 0, "", ASSET_SOURCE_STORYBOARD)
 
 
 def _parse_track(item: object, index: int) -> Track:
@@ -341,10 +371,12 @@ def asset_file_inside_project(project_id: str, file_path: str) -> bool:
     return file_path.startswith(prefix) and file_path.endswith(".tsx") and clean
 
 
-def parse_shot_request(project_id: str, body: object) -> ShotRequest:
+def parse_shot_request(project_id: str, body: object, *, storyboard_assets: bool = False) -> ShotRequest:
     """Kiểm hình dạng thân `timeline-check` (phần dựng cảnh của lệnh `render_shot`) rồi dựng `ShotRequest`.
 
-    Sai kiểu, thiếu trường, ngoài từ vựng của khung, đường dẫn tài nguyên ra ngoài thư mục của dự án → ném
+    `storyboard_assets` bật thì `assets[]` nhận thêm mục `{asset_id, name, version: 0, source: "storyboard"}`
+    không có `file_path` (chỉ `timeline-check` bật; `render_shot` chỉ dựng từ file đã chốt). Sai kiểu, thiếu
+    trường, ngoài từ vựng của khung, đường dẫn tài nguyên ra ngoài thư mục của dự án → ném
     InvalidShotRequestError. Giá trị của từng track (loại, đích, bộ phận, thời điểm, tham số) không kiểm ở
     đây:
     đó là việc của `check_shot`, trả mục lỗi theo action.
@@ -379,10 +411,13 @@ def parse_shot_request(project_id: str, body: object) -> ShotRequest:
     texts = _list(frame.get("on_screen_text", []), "frame.on_screen_text")
     _require(len(texts) <= MAX_TEXT_LINES, f"tối đa {MAX_TEXT_LINES} nhãn chữ")
     labels = tuple(_parse_label(t, i, set(ids)) for i, t in enumerate(texts))
-    assets = tuple(_parse_asset(a, i) for i, a in enumerate(_list(root.get("assets"), "assets")))
+    assets = tuple(
+        _parse_asset(a, i, storyboard_assets) for i, a in enumerate(_list(root.get("assets"), "assets")))
     asset_ids = [a.asset_id for a in assets]
     _require(len(set(asset_ids)) == len(asset_ids), "assets có asset_id lặp")
     for asset in assets:
+        if asset.from_storyboard:
+            continue
         _require(asset_file_inside_project(project_id, asset.file_path),
                  f"file_path của {asset.asset_id} phải là file .tsx dưới {SHARED_ROOT}/{project_id}/"
                  f"{ASSET_FILE_FOLDER}/: {asset.file_path!r}")
@@ -676,12 +711,12 @@ def check_shot(request: ShotRequest, facts: Mapping[str, AssetFacts]) -> list[Ti
     for asset_id in stage_ids:
         if asset_id not in listed:
             issues.append(TimelineIssue(CODE_ASSET_FILE_MISSING, "", (
-                f"{asset_id} được đặt trong cảnh nhưng không có trong assets (không có file tsx đã chốt)")))
+                f"{asset_id} được đặt trong cảnh nhưng không có trong assets (không có code tsx để dựng)")))
     for asset in request.assets:
         found = facts.get(asset.asset_id)
         if found is not None and not exports_component(found.code, asset.name):
             issues.append(TimelineIssue(CODE_COMPONENT_MISSING, "", (
-                f"{asset.file_path} không export component {asset.name!r}")))
+                f"{asset.origin} không export component {asset.name!r}")))
     background = facts.get(request.background_asset_id)
     if background is not None and background.kind != KIND_BACKDROP:
         issues.append(TimelineIssue(CODE_PARAMS_INVALID, "", (

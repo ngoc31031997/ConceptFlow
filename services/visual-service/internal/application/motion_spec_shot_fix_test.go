@@ -145,3 +145,58 @@ func TestMotionShotFixReplacesTheCreatorFieldsItChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestMotionFixShotRewritesDroppedParamsAndDrawsTheStill(t *testing.T) {
+	r := newMotionAIRig(t)
+	ctx := context.Background()
+	r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1ReplyBadParams}
+	if _, err := r.desk.GenerateBeat(ctx, project, "b1", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1Reply}
+	capture := NewExternalAIRun(ExternalAICapture, "")
+	if _, err := r.desk.FixShot(WithExternalAI(ctx, capture), project, "SH-001", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+		t.Fatalf("dropped params open the fix, which stops at the preview: %v", err)
+	}
+	asked := r.llm.asked[len(r.llm.asked)-1].System
+	for _, want := range []string{
+		"CHỈ SỬA shot SH-001. Các shot khác của beat trả lại y nguyên như bản đang có, kể cả params của từng hành động và extra_placements.",
+		"- MS-PARAMS: SH-001 · ACT-001 (translate): AI ghi tham số sai (",
+		"chỉ được dùng các tài sản của shot này: AST-A. Tài sản trong đó mà khung chưa đặt thì đặt trong extra_placements của SH-001.",
+		"Mọi hành động của SH-001 có params đủ và đúng bảng tham số, kể cả hành động không bị máy kiểm báo.",
+	} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the fix note lacks %q", want)
+		}
+	}
+	raw, ok := capture.Preview()
+	if !ok {
+		t.Fatal("no preview")
+	}
+	var pv MotionBeatPreview
+	if err := json.Unmarshal(raw, &pv); err != nil {
+		t.Fatal(err)
+	}
+	if len(pv.Stills) != 1 || pv.Stills[0].ShotID != "SH-001" || pv.Stills[0].StillPNGBase64 == "" || len(pv.ParamIssues) != 0 || len(pv.Checks) != 0 {
+		t.Fatalf("the fix preview has the shot's still and no issue left: %+v", pv)
+	}
+	if len(r.board.checked) != 1 {
+		t.Fatalf("one timeline-check for the fixed shot, got %d", len(r.board.checked))
+	}
+
+	paste := NewExternalAIRun(ExternalAIPaste, b1Reply).AfterPreview(raw)
+	if _, err := r.desk.FixShot(WithExternalAI(ctx, paste), project, "SH-001", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.board.checked) != 1 {
+		t.Fatal("applying the fix must not draw the still again")
+	}
+	rec, err := r.store.MotionDraft(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.ParamIssues) != 0 || !rec.Doc.Shots[0].Actions[0].HasParams() || len(rec.Doc.Shots[0].ExtraPlacements) != 1 {
+		t.Fatalf("the fix stores its params and extra placement and drops the old issue: %+v %+v", rec.ParamIssues, rec.Doc.Shots[0])
+	}
+}

@@ -105,29 +105,34 @@ func (d *AnimationProductionDesk) withModels(ctx context.Context, projectID stri
 
 // ShotTimelinePreview is what applying the AI's timeline of a shot would
 // store: the timeline with the Creator's fields kept, the check items of the
-// shot with it, the Creator fields that won over the reply, and the shot row
-// revision it was made on. Exactly one of StillPNGBase64 (the last frame of
-// the shot as rendering's shot builder draws it, base64 PNG) and RenderErrors
-// (what the builder cannot build) is set; the other is left out of the JSON.
+// shot with it, the Creator fields that won over the reply, the fields step 13
+// wrote that won over it (MotionKept: "ACT-x.params", "extra_placements"), and
+// the shot row revision it was made on. Exactly one of StillPNGBase64 (the
+// last frame of the shot as rendering's shot builder draws it, base64 PNG) and
+// RenderErrors (what the builder cannot build) is set; the other is left out
+// of the JSON.
 type ShotTimelinePreview struct {
 	ShotID         string                     `json:"shot_id"`
 	Timeline       domain.ShotTimeline        `json:"timeline"`
 	Checks         []domain.AnimationCheck    `json:"checks"`
 	CreatorKept    []string                   `json:"creator_kept"`
+	MotionKept     []string                   `json:"motion_kept"`
 	StillPNGBase64 string                     `json:"still_png_base64,omitempty"`
 	RenderErrors   []domain.ShotTimelineIssue `json:"render_errors,omitempty"`
 	Revision       int                        `json:"revision"`
 }
 
-// Generate has the AI write the timeline of one shot, in one model turn. The
-// reply is read strictly (a malformed one is domain.ErrUnreadableReply and
-// nothing is stored); the fields the Creator wrote win over it. Under an AI
-// run the flow stops with the preview, whose still (or the builder's errors)
-// rendering's timeline-check gives; applying it
-// stores the timeline with the shot's current input hash only if the shot row
-// is still at the previewed revision, then sends the shot to render unless a
-// check keeps it from rendering. The shot is held in the running register for
-// the model turn only.
+// Generate has the AI write the timeline of one shot, in one model turn. Only
+// a shot that misses parameters or has a check error needs one: any other is
+// domain.ErrAnimationShotHasNoErrors. The reply is read strictly (a malformed
+// one is domain.ErrUnreadableReply and nothing is stored); the fields the
+// Creator wrote win over it, and so do the ones step 13 wrote when the turn
+// only fills what is missing (see motionKeptFields). Under an AI run the flow
+// stops with the preview, whose still (or the builder's errors) rendering's
+// timeline-check gives; applying it stores the timeline with the shot's
+// current input hash only if the shot row is still at the previewed revision.
+// Applying renders nothing: rendering starts from Render or RenderShots. The
+// shot is held in the running register for the model turn only.
 func (d *AnimationProductionDesk) Generate(ctx context.Context, projectID, shotID, note string) (*AnimationProductionState, error) {
 	if err := d.aiReady(); err != nil {
 		return nil, err
@@ -140,6 +145,9 @@ func (d *AnimationProductionDesk) Generate(ctx context.Context, projectID, shotI
 	st, sh, err := d.generateScreen(ctx, projectID, shotID)
 	if err != nil {
 		return nil, err
+	}
+	if _, applying := previewApplied(ctx); !applying && !st.shotNeedsAI(sh) {
+		return nil, domain.ErrAnimationShotHasNoErrors
 	}
 	model, err := d.modelFor(ctx, projectID)
 	if err != nil {
@@ -208,13 +216,63 @@ func (d *AnimationProductionDesk) generateScreen(ctx context.Context, projectID,
 	return st, sh, nil
 }
 
-// keepCreatorFields lays the fields the Creator wrote in row over the AI's
-// timeline and names the ones kept. review_note is not part of a timeline.
-func keepCreatorFields(row domain.ShotProduction, proposed domain.ShotTimeline) (domain.ShotTimeline, []string) {
+// shotNeedsAI reports whether shot sh misses a parameter or has a check
+// error other than not being rendered: the only shots an AI turn is for.
+func (st *AnimationProductionState) shotNeedsAI(sh domain.MotionShot) bool {
+	row := st.built.rows[sh.ShotID]
+	if !sh.IsStatic {
+		for _, a := range sh.Actions {
+			if row.Timeline.Params(a.ActionID) == nil {
+				return true
+			}
+		}
+	}
+	for _, c := range domain.ShotChecks(st.Checks, sh.ShotID) {
+		if c.Level == domain.AnimationLevelError && c.Code != domain.ANNotRendered {
+			return true
+		}
+	}
+	return false
+}
+
+// motionKeptFields are the timeline fields of shot sh the AI turn keeps as
+// step 13 wrote them: when the shot's only errors are missing parameters and
+// not being rendered, the turn just fills what is missing, so every action's
+// parameters and the extra placements that still equal the motion-spec's
+// stay. A shot with any other error gets none: the AI may rewrite them.
+func (st *AnimationProductionState) motionKeptFields(sh domain.MotionShot) []string {
+	for _, c := range domain.ShotChecks(st.Checks, sh.ShotID) {
+		if c.Level == domain.AnimationLevelError && c.Code != domain.ANParams && c.Code != domain.ANNotRendered {
+			return []string{}
+		}
+	}
+	row := st.built.rows[sh.ShotID]
+	params, extra := timelineSources(row, sh)
+	out := []string{}
+	for _, a := range sh.Actions {
+		if params[a.ActionID] == TimelineSourceMotionSpec {
+			out = append(out, a.ActionID+creatorFieldParamsSuffix)
+		}
+	}
+	if extra == TimelineSourceMotionSpec {
+		out = append(out, creatorFieldExtraPlacements)
+	}
+	return out
+}
+
+// keptTimelineFields are the fields of the row that win over the AI's
+// timeline of shot sh: the Creator's, then those motionKeptFields keeps.
+func (st *AnimationProductionState) keptTimelineFields(sh domain.MotionShot) []string {
+	return append(append([]string{}, st.built.rows[sh.ShotID].CreatorFields...), st.motionKeptFields(sh)...)
+}
+
+// keepRowFields lays the row's value of each of fields over the AI's timeline
+// and names the ones kept. review_note is not part of a timeline.
+func keepRowFields(row domain.ShotProduction, proposed domain.ShotTimeline, fields []string) (domain.ShotTimeline, []string) {
 	tl := domain.ShotTimeline{ExtraPlacements: append([]domain.ExtraPlacement{}, proposed.ExtraPlacements...),
 		Tracks: append([]domain.TimelineTrack{}, proposed.Tracks...)}
 	kept := []string{}
-	for _, f := range row.CreatorFields {
+	for _, f := range fields {
 		switch {
 		case f == creatorFieldExtraPlacements:
 			tl.ExtraPlacements = append([]domain.ExtraPlacement{}, row.Timeline.Normalized().ExtraPlacements...)
@@ -240,7 +298,15 @@ func keepCreatorFields(row domain.ShotProduction, proposed domain.ShotTimeline) 
 // screen shows it.
 func (d *AnimationProductionDesk) previewTimeline(st *AnimationProductionState, sh domain.MotionShot, proposed domain.ShotTimeline) (ShotTimelinePreview, error) {
 	row := st.built.rows[sh.ShotID]
-	tl, kept := keepCreatorFields(row, proposed)
+	tl, kept := keepRowFields(row, proposed, st.keptTimelineFields(sh))
+	creatorKept, motionKept := []string{}, []string{}
+	for _, f := range kept {
+		if hasField(row.CreatorFields, f) {
+			creatorKept = append(creatorKept, f)
+		} else {
+			motionKept = append(motionKept, f)
+		}
+	}
 	views, states := st.built.assetVocabulary()
 	if err := domain.ValidateTimeline(sh, tl, views, states); err != nil {
 		return ShotTimelinePreview{}, fmt.Errorf("trường Creator đã sửa không còn hợp với shot, sửa tay trước khi chạy lại: %w", err)
@@ -256,12 +322,12 @@ func (d *AnimationProductionDesk) previewTimeline(st *AnimationProductionState, 
 		Sources: st.built.sources, Pinned: rec.InputRefs, Latest: st.latest.domainLatest(), RenderSettings: rec.Draft.RenderSettings,
 		Rows: rows, Builds: st.built.builds, Now: d.now().UTC(), BuildTimeout: d.buildTimeout})
 	return ShotTimelinePreview{ShotID: sh.ShotID, Timeline: tl.Normalized(), Checks: domain.ShotChecks(built.Checks, sh.ShotID),
-		CreatorKept: kept, Revision: st.built.rows[sh.ShotID].Revision}, nil
+		CreatorKept: creatorKept, MotionKept: motionKept, Revision: st.built.rows[sh.ShotID].Revision}, nil
 }
 
 // applyTimeline stores the AI's timeline on the shot row it was previewed on,
-// with the Creator's fields as they are now, then sends the shot to render
-// (see renderAfterApply).
+// with the kept fields as they are now, and the shot's current input hash.
+// It renders nothing.
 func (d *AnimationProductionDesk) applyTimeline(ctx context.Context, projectID, shotID string, proposed domain.ShotTimeline, revision int) (*AnimationProductionState, error) {
 	st, sh, err := d.generateScreen(ctx, projectID, shotID)
 	if err != nil {
@@ -283,5 +349,5 @@ func (d *AnimationProductionDesk) applyTimeline(ctx context.Context, projectID, 
 		}
 		return nil, err
 	}
-	return d.renderAfterApply(ctx, projectID, shotID)
+	return d.State(ctx, projectID)
 }

@@ -8,16 +8,17 @@ import (
 func motionFixtureSources() MotionSources {
 	v := MotionSourceVersions{Storyboard: 1, AssetManifest: 1, VisualConcept: 1, VisualSequence: 1, Script: 1, VisualPlan: 1}
 	refs := []AssetRef{{AssetID: "AST-A"}}
+	frame := ShotComposition{Subject: "AST-A", SubjectPosition: "center"}
 	return MotionSources{
 		Versions: v,
 		Storyboard: StoryboardDocument{Shots: []DocumentShot{
-			{ShotID: "SH-001", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.1"}, FramePath: "storyboard/v1/SH-001.png", AssetRefs: refs},
-			{ShotID: "SH-002", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.2"}, FramePath: "storyboard/v1/SH-002.png", AssetRefs: refs},
-			{ShotID: "SH-003", UnitID: "VP-002", BeatID: "b2", ScriptRefs: []string{"b2.1"}, FramePath: "storyboard/v1/SH-003.png", AssetRefs: refs},
+			{ShotID: "SH-001", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.1"}, FramePath: "storyboard/v1/SH-001.png", AssetRefs: refs, Composition: frame},
+			{ShotID: "SH-002", UnitID: "VP-001", BeatID: "b1", ScriptRefs: []string{"b1.2"}, FramePath: "storyboard/v1/SH-002.png", AssetRefs: refs, Composition: frame},
+			{ShotID: "SH-003", UnitID: "VP-002", BeatID: "b2", ScriptRefs: []string{"b2.1"}, FramePath: "storyboard/v1/SH-003.png", AssetRefs: refs, Composition: frame},
 		}},
 		Manifest: AssetManifest{Assets: []ManifestAsset{
-			{AssetID: "AST-A", Parts: []ManifestPart{{Name: "arm"}}, States: []ManifestState{{StateID: "open"}}},
-			{AssetID: "AST-B"},
+			{AssetID: "AST-A", Parts: []ManifestPart{{Name: "arm"}}, States: []ManifestState{{StateID: "shut"}, {StateID: "open"}}},
+			{AssetID: "AST-B", Views: []string{"front", "side"}, States: []ManifestState{{StateID: "lit"}}},
 		}},
 		Plan: PlanDocument{Units: []DocumentUnit{
 			{UnitID: "VP-001", BeatID: "b1", Duration: DocumentDuration{NarrationMinS: 5, PlannedS: 6}},
@@ -32,7 +33,8 @@ func motionFixture() MotionCheckInput {
 	src := motionFixtureSources()
 	shots := BuildMotionShots(src, nil)
 	shots[0].DurationSeconds = 3
-	shots[0].Actions = []MotionAction{{ActionID: "ACT-001", TargetAssetID: "AST-A", Type: "translate", StartTimeSeconds: 0, EndTimeSeconds: 2, Easing: "linear", Part: "arm"}}
+	shots[0].Actions = []MotionAction{{ActionID: "ACT-001", TargetAssetID: "AST-A", Type: "translate", StartTimeSeconds: 0, EndTimeSeconds: 2, Easing: "linear", Part: "arm",
+		Params: map[string]any{"by": map[string]any{"dx": 0.1, "dy": 0.0}}}}
 	shots[0].NarrationSync = []SyncMark{{ScriptRef: "b1.1", SyncPointSeconds: 0.5}}
 	shots[0].EndState = map[string]any{"pos": "mid"}
 	shots[0].TransitionOut = &ShotTransition{Type: "cut", TargetShotID: "SH-002"}
@@ -41,7 +43,8 @@ func motionFixture() MotionCheckInput {
 	shots[1].StartState = map[string]any{"pos": "mid"}
 	shots[1].TransitionOut = &ShotTransition{Type: "fade", TargetShotID: "SH-003", DurationSeconds: 0.5, SequenceRef: "VP-002"}
 	shots[2].DurationSeconds = 4
-	shots[2].Actions = []MotionAction{{ActionID: "ACT-002", TargetAssetID: "AST-A", Type: MotionActionStateChange, StartTimeSeconds: 0, EndTimeSeconds: 1, Easing: "ease-in", ToState: "open"}}
+	shots[2].Actions = []MotionAction{{ActionID: "ACT-002", TargetAssetID: "AST-A", Type: MotionActionStateChange, StartTimeSeconds: 0, EndTimeSeconds: 1, Easing: "ease-in", ToState: "open",
+		Params: map[string]any{"transition": "cut"}}}
 	doc := NewMotionSpec("p", 1)
 	doc.Shots = shots
 	refs := MotionInputRefs{MotionSourceVersions: src.Versions, Beats: map[string]MotionBeatRef{
@@ -135,6 +138,42 @@ func TestMotionChecksReportEachRule(t *testing.T) {
 			func(in *MotionCheckInput) { in.Doc.Shots[2].DurationSeconds = 4.1 }},
 		{"state key changes across a cut", MSContinuity, MotionLevelWarn, "SH-001 → SH-002 · pos kết thúc ở “mid” nhưng bắt đầu ở “far”",
 			func(in *MotionCheckInput) { in.Doc.Shots[1].StartState["pos"] = "far" }},
+		{"params the AI wrote wrong", MSParams, MotionLevelError, "SH-001 · ACT-001 (translate): AI ghi tham số sai (to_scale = 12 ngoài khoảng [0,05; 8]), chưa có tham số. Sửa tay hoặc bấm “AI sửa shot”.",
+			func(in *MotionCheckInput) {
+				in.Doc.Shots[0].Actions[0].Params = map[string]any{}
+				in.ParamIssues = map[string]string{"ACT-001": "to_scale = 12 ngoài khoảng [0,05; 8]"}
+			}},
+		{"params not written yet", MSParams, MotionLevelWarn, "SH-001 · ACT-001 (translate) chưa có tham số; bước 16 sẽ cần AI hoặc Creator điền.",
+			func(in *MotionCheckInput) { in.Doc.Shots[0].Actions[0].Params = map[string]any{} }},
+		{"action on a backdrop", MSUnsupported, MotionLevelError, "SH-001 · ACT-001: bộ dựng chưa làm được hành động trên nền AST-A. Đổi đích hoặc bỏ hành động.",
+			func(in *MotionCheckInput) {
+				in.Sources.Storyboard.Assets = []DocumentAsset{{AssetID: "AST-A", Kind: AssetKindBackdrop}}
+			}},
+		{"state change of one part", MSUnsupported, MotionLevelError, "SH-003 · ACT-002: bộ dựng chưa đổi trạng thái riêng một bộ phận (“arm”). Đổi sang cả tài sản hoặc bỏ hành động.",
+			func(in *MotionCheckInput) { in.Doc.Shots[2].Actions[0].Part = "arm" }},
+		{"two actions change one property at once", MSOverlap, MotionLevelError, "SH-001 · ACT-001 và ACT-003 cùng đổi vị trí của AST-A / “arm” trong 1–2 s.",
+			func(in *MotionCheckInput) {
+				in.Doc.Shots[0].Actions = append(in.Doc.Shots[0].Actions, MotionAction{ActionID: "ACT-003", TargetAssetID: "AST-A", Type: "translate",
+					StartTimeSeconds: 1, EndTimeSeconds: 3, Easing: "linear", Part: "arm", Params: map[string]any{"by": map[string]any{"dx": 0.0, "dy": 0.1}}})
+			}},
+		{"target the frame does not place", MSPlacement, MotionLevelError, "SH-001 · ACT-001 dùng AST-A, khung storyboard không đặt tài sản này. Thêm chỗ đặt cho nó, hoặc đặt nó vào bố cục ở bước 11.",
+			func(in *MotionCheckInput) { in.Sources.Storyboard.Shots[0].Composition = ShotComposition{} }},
+		{"extra placement on a taken position", MSPositionTaken, MotionLevelError, "SH-001 · AST-B đặt ở “center”, vị trí này đã có AST-A.",
+			func(in *MotionCheckInput) {
+				in.Sources.Storyboard.Shots[0].AssetRefs = []AssetRef{{AssetID: "AST-A"}, {AssetID: "AST-B"}}
+				in.Doc.Shots[0].ExtraPlacements = []ExtraPlacement{{AssetID: "AST-B", Position: "center"}}
+			}},
+		{"extra placement of an asset outside the shot", MSPositionTaken, MotionLevelError, "SH-001 · AST-B không có trong shot ở storyboard v1.",
+			func(in *MotionCheckInput) {
+				in.Doc.Shots[0].ExtraPlacements = []ExtraPlacement{{AssetID: "AST-B", Position: "upper_left"}}
+			}},
+		{"translate ends off the stage", MSOutOfFrame, MotionLevelWarn, "SH-001 · ACT-001: tâm AST-A kết thúc ngoài khung (1640, 360).",
+			func(in *MotionCheckInput) {
+				in.Doc.Shots[0].Actions[0].Part = ""
+				in.Doc.Shots[0].Actions[0].Params = map[string]any{"by": map[string]any{"dx": 1000.0, "dy": 0.0}}
+			}},
+		{"state change to the state it is in", MSStateSame, MotionLevelWarn, "SH-003 · ACT-002 đổi AST-A sang “shut”, nhưng nó đang ở trạng thái này.",
+			func(in *MotionCheckInput) { in.Doc.Shots[2].Actions[0].ToState = "shut" }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -168,5 +207,59 @@ func TestMotionErrorCountCountsOnlyErrors(t *testing.T) {
 	got := MotionErrorCount([]MotionCheck{{Level: MotionLevelError}, {Level: MotionLevelWarn}, {Level: MotionLevelError}})
 	if got != 2 {
 		t.Fatalf("want 2 errors, got %d", got)
+	}
+}
+
+func TestMotionChecksSkipPlacementRulesOnShotsWithoutAllParams(t *testing.T) {
+	in := motionFixture()
+	in.Sources.Storyboard.Shots[0].Composition = ShotComposition{}
+	in.Doc.Shots[0].Actions[0].Params = map[string]any{}
+	in.Doc.Shots[0].ExtraPlacements = []ExtraPlacement{{AssetID: "AST-B", Position: "upper_left"}}
+	got := MotionChecks(in)
+	for _, c := range got {
+		if c.ShotID == "SH-001" && (c.Code == MSPlacement || c.Code == MSPositionTaken || c.Code == MSOutOfFrame) {
+			t.Fatalf("a shot missing params should leave placement rules to step 16, got %+v", c)
+		}
+	}
+	if findCheck(got, MSParams, "SH-001 · ACT-001 (translate) chưa có tham số") == nil {
+		t.Fatalf("the missing params should still be reported, got %+v", got)
+	}
+}
+
+func TestMotionChecksStaticShotNeedsNoParams(t *testing.T) {
+	in := motionFixture()
+	in.Doc.Shots[0].IsStatic = true
+	in.Doc.Shots[0].Actions[0].Params = map[string]any{}
+	if f := findCheck(MotionChecks(in), MSParams, "SH-001"); f != nil {
+		t.Fatalf("a static shot should not ask for params, got %+v", *f)
+	}
+}
+
+func TestMotionChecksReportTheAIParamsDroppedFromAReply(t *testing.T) {
+	in := motionFixture()
+	reply := `{"shots":[{"shot_id":"SH-001","is_static":false,"duration_seconds":3,"start_state":{},
+ "actions":[{"target_asset_id":"AST-A","type":"translate","description":"","start_time_seconds":0,"end_time_seconds":1,"easing":"linear","part":"","to_state":"","params":{"to_position":"center_right"}},
+  {"target_asset_id":"AST-A","type":"scale","description":"","start_time_seconds":1,"end_time_seconds":2,"easing":"linear","part":"","to_state":"","params":{"to_scale":12}}],
+ "end_state":{"pos":"mid"},"narration_sync":[{"script_ref":"b1.1","sync_point_seconds":0.5,"purpose":""}],
+ "transition_out":{"type":"cut","target_shot_id":"SH-002","duration_seconds":0,"sequence_ref":""},"technical_risks":[],"extra_placements":[]}]}`
+	ps, err := ParseMotionReply([]byte(reply))
+	if err != nil {
+		t.Fatalf("a reply with one bad params should be kept: %v", err)
+	}
+	merged, _, issues, _, err := MergeProposal(in.Doc.Shots[0], ps[0], nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.Actions[0].Params["to_position"] != "center_right" {
+		t.Fatalf("the action with good params should keep them: %+v", merged.Actions[0])
+	}
+	if len(merged.Actions[1].Params) != 0 || issues["ACT-011"] == "" {
+		t.Fatalf("the action with bad params should have none and a reason: %+v issues %v", merged.Actions[1], issues)
+	}
+	in.Doc.Shots[0] = merged
+	in.ParamIssues = issues
+	f := findCheck(MotionChecks(in), MSParams, "SH-001 · ACT-011 (scale): AI ghi tham số sai (to_scale = 12 ngoài khoảng [0,05; 8])")
+	if f == nil || f.Level != MotionLevelError {
+		t.Fatalf("want an MS-PARAMS error with the reason, got %+v", f)
 	}
 }

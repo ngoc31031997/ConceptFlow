@@ -519,3 +519,50 @@ func TestAnimationBuildResultValidate(t *testing.T) {
 		t.Errorf("failed result: %v", err)
 	}
 }
+
+// inputHashShot is a moving shot with two actions and no parameters.
+func inputHashShot() MotionShot {
+	return MotionShot{ShotID: "SH-001", DurationSeconds: 4, Actions: []MotionAction{
+		{ActionID: "ACT-001", TargetAssetID: "AST-A", Type: "move", Description: "đi sang phải", StartTimeSeconds: 0, EndTimeSeconds: 2, Easing: "ease_in_out"},
+		{ActionID: "ACT-002", TargetAssetID: "AST-B", Type: "state_change", StartTimeSeconds: 2, EndTimeSeconds: 3, Easing: "linear", ToState: "open"},
+	}}
+}
+
+func inputHashOf(sh MotionShot) string {
+	layout := ShotLayout{BackgroundAssetID: "AST-BG", CameraView: "wide",
+		Placements: []ShotPlacement{{AssetID: "AST-A", Role: "subject", Position: "center", Angle: "front"}}}
+	return ShotInputHash(sh, layout, StoryboardSourceVersions{Script: 1, VisualConcept: 2, VisualPlan: 3, VisualSequence: 4},
+		[]string{"AST-B", "AST-A", "AST-BG"}, map[string]int{"AST-A": 2, "AST-B": 1, "AST-BG": 3})
+}
+
+// shotWithoutParamsHash is the input hash of inputHashShot as stored rows
+// already carry it; a shot without parameters must keep hashing to it.
+const shotWithoutParamsHash = "0b1177eedecbd3af.73d3eef28526495e.161b13657ba6414a"
+
+func TestShotInputHashOfAShotWithoutParametersIsUnchanged(t *testing.T) {
+	if got := inputHashOf(inputHashShot()); got != shotWithoutParamsHash {
+		t.Fatalf("hash of a shot without parameters = %s, want the stored %s", got, shotWithoutParamsHash)
+	}
+	sh := inputHashShot()
+	sh.Actions[0].Params, sh.Actions[1].Params, sh.ExtraPlacements = map[string]any{}, map[string]any{}, []ExtraPlacement{}
+	if got := inputHashOf(sh); got != shotWithoutParamsHash {
+		t.Fatalf("empty params and extra placements changed the hash: %s, want %s", got, shotWithoutParamsHash)
+	}
+}
+
+func TestShotInputHashNamesParameterChangesAsActionChanges(t *testing.T) {
+	base := strings.Split(shotWithoutParamsHash, ".")
+	withParams := inputHashShot()
+	withParams.Actions[0].Params = map[string]any{"by": map[string]any{"x": 0.2, "y": 0.0}}
+	withPlacement := inputHashShot()
+	withPlacement.ExtraPlacements = []ExtraPlacement{{AssetID: "AST-B", Position: "upper_right"}}
+	for name, sh := range map[string]MotionShot{"params": withParams, "extra placements": withPlacement} {
+		got := strings.Split(inputHashOf(sh), ".")
+		if got[0] == base[0] || got[1] != base[1] || got[2] != base[2] {
+			t.Errorf("%s: hash parts %v, want only the action part to differ from %v", name, got, base)
+		}
+	}
+	if a, b := inputHashOf(withParams), inputHashOf(withPlacement); a == b {
+		t.Errorf("params and extra placements hash the same: %s", a)
+	}
+}

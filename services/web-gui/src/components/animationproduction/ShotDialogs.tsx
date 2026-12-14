@@ -10,10 +10,16 @@ import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { seconds } from "./animationModel";
+import { paramSourceText, placementSourceText, seconds } from "./animationModel";
 import styles from "./animationProduction.module.css";
 
-/** The actions of a shot with the parameters written for each. */
+/** A small chip naming where a set of parameters came from; renders nothing for an empty text. */
+function SourceChip({ text }: { text: string }) {
+  if (!text) return null;
+  return <span className={researchStyles.chip}>{text}</span>;
+}
+
+/** The actions of a shot with the parameters written for each and where they came from. */
 function TrackTable({ shot }: { shot: AnimationShot }) {
   if (shot.timeline.tracks.length === 0) {
     return <p className={researchStyles.hint}>Shot tĩnh: không có action nào.</p>;
@@ -30,6 +36,7 @@ function TrackTable({ shot }: { shot: AnimationShot }) {
             <th>Đến</th>
             <th>Easing</th>
             <th>Tham số</th>
+            <th>Nguồn</th>
           </tr>
         </thead>
         <tbody>
@@ -50,6 +57,9 @@ function TrackTable({ shot }: { shot: AnimationShot }) {
               <td className={`${storyboardStyles.mono} ${styles.params}`}>
                 {t.params ? JSON.stringify(t.params) : "chưa có"}
               </td>
+              <td>
+                <SourceChip text={paramSourceText(shot, t.action_id)} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -58,11 +68,18 @@ function TrackTable({ shot }: { shot: AnimationShot }) {
   );
 }
 
-function Placements({ placements }: { placements: AnimationExtraPlacement[] }) {
+/** The extra placements of a shot; `source` names where they came from when it is known. */
+function Placements({
+  placements,
+  source = "",
+}: {
+  placements: AnimationExtraPlacement[];
+  source?: string;
+}) {
   if (placements.length === 0) return null;
   return (
     <p className={researchStyles.hint}>
-      Đặt thêm:{" "}
+      Đặt thêm{source ? ` (${source})` : ""}:{" "}
       {placements
         .map(
           (p) =>
@@ -98,7 +115,10 @@ export function TimelineViewDialog({
       {shot && (
         <>
           <TrackTable shot={shot} />
-          <Placements placements={shot.timeline.extra_placements} />
+          <Placements
+            placements={shot.timeline.extra_placements}
+            source={placementSourceText(shot)}
+          />
           {shot.review_note && <p className={researchStyles.hint}>Ghi chú: {shot.review_note}</p>}
           <p className={researchStyles.hint}>
             Action, thời điểm và easing lấy từ motion-spec; AI và bạn chỉ điền tham số.
@@ -115,6 +135,7 @@ export function ShotRunPreview({ preview }: { preview: unknown }) {
   const errors = p.render_errors ?? [];
   const checks = p.checks ?? [];
   const kept = p.creator_kept ?? [];
+  const motionKept = p.motion_kept ?? [];
   return (
     <div className={researchStyles.body} data-testid="an-run-preview">
       {p.still_png_base64 && (
@@ -154,6 +175,9 @@ export function ShotRunPreview({ preview }: { preview: unknown }) {
       <Placements placements={p.timeline.extra_placements} />
       {kept.length > 0 && (
         <p className={storyboardStyles.notice}>Giữ trường bạn đã sửa: {kept.join(", ")}.</p>
+      )}
+      {motionKept.length > 0 && (
+        <p className={storyboardStyles.notice}>Giữ từ bước 13: {motionKept.join(", ")}.</p>
       )}
       {checks.map((c, i) => (
         <p key={`${c.code}-${i}`} className={researchStyles.hint}>
@@ -248,6 +272,7 @@ export function TimelineEditDialog({
             {t.target_asset_id}
             {t.part ? ` / ${t.part}` : ""}
           </span>
+          <SourceChip text={paramSourceText(shot, t.action_id)} />
           <TextArea
             value={params[t.action_id]}
             rows={2}
@@ -292,6 +317,7 @@ export function TimelineEditDialog({
         >
           + Đặt thêm tài nguyên
         </Button>
+        <SourceChip text={placementSourceText(shot)} />
       </div>
       <label className={styles.field} htmlFor="an-edit-note">
         Ghi chú cho shot

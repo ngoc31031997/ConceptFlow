@@ -480,7 +480,8 @@ function BeatCard({
           <p className={researchStyles.hint} data-testid={`${testId}-ai-impact`}>
             AI soạn riêng {beat.beat_id} trong một lượt, đọc chuyển động đã lưu của shot cuối beat
             liền trước. Trường bạn đã sửa tay được giữ; bản đang có giữ đến khi bạn áp dụng kết quả
-            mới. Các beat khác giữ nguyên.
+            mới. Các beat khác giữ nguyên. AI viết luôn tham số từng hành động và chỗ đặt thêm; bản
+            xem trước có ảnh khung cuối của mỗi shot.
           </p>
         }
         onApplied={motion.reload}

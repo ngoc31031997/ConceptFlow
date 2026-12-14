@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import {
   getAssetManifest,
   type ManifestAsset,
+  type MotionShotFields,
   type MotionShotView,
   type MotionState,
 } from "../api/client";
@@ -97,6 +98,12 @@ function stripOf(s: MotionState): StepStripProps {
   };
 }
 
+/** What a saved shot stored, so a save that changes nothing visible on a folded card still says what it did. */
+function savedText(shotId: string, fields: MotionShotFields): string {
+  const withParams = fields.actions.filter((a) => Object.keys(a.params ?? {}).length > 0).length;
+  return `Đã lưu ${shotId}: ${withParams}/${fields.actions.length} hành động có tham số, ${fields.extra_placements.length} chỗ đặt thêm.`;
+}
+
 /**
  * Step 13 of the 21-step flow: motion design. From the locked storyboard, asset manifest,
  * visual concept, visual sequence and script, the AI drafts each beat's motion through a
@@ -114,6 +121,7 @@ export function MotionStepPage() {
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [saved, setSaved] = useState("");
   const [editing, setEditing] = useState<{
     shot: MotionShotView;
     next: NextShot | null;
@@ -229,6 +237,11 @@ export function MotionStepPage() {
         role={ROLE}
         strip={state ? stripOf(state) : undefined}
       >
+        {saved && (
+          <p className={researchStyles.hint} role="status" data-testid="ms-saved">
+            {saved}
+          </p>
+        )}
         {readOnly && flow.status && (
           <p className={researchStyles.banner} role="status" data-testid="ms-read-only">
             {readOnlyReason(flow.status)}
@@ -267,7 +280,10 @@ export function MotionStepPage() {
                   shotAssetIds={editing?.shot.shot_asset_ids ?? []}
                   hasLocked={state.locked_version > 0}
                   onClose={() => setEditing(null)}
-                  onSave={motion.saveShot}
+                  onSave={async (shotId, fields) => {
+                    await motion.saveShot(shotId, fields);
+                    setSaved(savedText(shotId, fields));
+                  }}
                 />
                 <StoryboardSection
                   {...section(0)}

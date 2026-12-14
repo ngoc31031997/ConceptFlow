@@ -682,3 +682,158 @@ func TestAnimationInputsWithoutADocumentAreMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestAnimationRefreshTakesStep13sParametersSoTheShotIsReady(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationDesk()
+	step13 := map[string]any{"to_position": "center"}
+	f.store.motions[0].Shots[0].Actions[0].Params = step13
+	st, err := f.desk.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := f.store.shots[1][0]
+	if row.Timeline.Params("ACT-001")["to_position"] != "center" || row.InputHash != st.built.InputHashes["SH-001"] || row.WrittenAt == nil {
+		t.Fatalf("the row takes step 13's parameters and the current input hash: %+v", row)
+	}
+	for _, sh := range st.Shots {
+		if sh.Status != domain.ShotTimelineReady {
+			t.Errorf("%s: %s, want timeline_ready without an AI turn", sh.ShotID, sh.Status)
+		}
+		for _, c := range sh.Checks {
+			if c.Level == domain.AnimationLevelError && c.Code != domain.ANNotRendered {
+				t.Errorf("%s: unexpected error %s %s", sh.ShotID, c.Code, c.Text)
+			}
+		}
+	}
+	if st.Shots[0].ParamSources["ACT-001"] != TimelineSourceMotionSpec || st.Shots[0].ExtraPlacementsSource != "" {
+		t.Errorf("sources: %+v %q", st.Shots[0].ParamSources, st.Shots[0].ExtraPlacementsSource)
+	}
+	if len(st.Shots[1].ParamSources) != 0 || st.Shots[1].ParamSources == nil {
+		t.Errorf("a static shot has no parameter source: %+v", st.Shots[1].ParamSources)
+	}
+
+	// Step 13 writes new parameters: a refresh replaces them and keeps the shot ready.
+	f.store.motions[0].Shots[0].Actions[0].Params = map[string]any{"to_position": "upper_right"}
+	st, err = f.desk.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row = f.store.shots[1][0]
+	if row.Timeline.Params("ACT-001")["to_position"] != "upper_right" || row.InputHash != st.built.InputHashes["SH-001"] ||
+		st.Shots[0].Status != domain.ShotTimelineReady {
+		t.Errorf("after step 13 changed: %+v %s %+v", row, st.Shots[0].Status, st.Shots[0].Checks)
+	}
+}
+
+func TestAnimationRefreshKeepsTheCreatorsParametersAndFlagsTheChange(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationDesk()
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.desk.EditTimeline(ctx, "p1", "SH-001", TimelineEdit{Tracks: tracks(map[string]any{"to_position": "upper_left"})}); err != nil {
+		t.Fatal(err)
+	}
+	written := f.store.shots[1][0].InputHash
+	f.store.motions[0].Shots[0].Actions[0].Params = map[string]any{"to_position": "center"}
+	st, err := f.desk.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := f.store.shots[1][0]
+	if row.Timeline.Params("ACT-001")["to_position"] != "upper_left" || row.InputHash != written {
+		t.Errorf("the Creator's parameters and hash stay: %+v", row)
+	}
+	if st.Shots[0].ParamSources["ACT-001"] != TimelineSourceCreator {
+		t.Errorf("source: %+v", st.Shots[0].ParamSources)
+	}
+	stale := false
+	for _, c := range st.Shots[0].Checks {
+		stale = stale || (c.Code == domain.ANTimelineStale && strings.Contains(c.Text, "action ở bước 13"))
+	}
+	if !stale {
+		t.Errorf("a step 13 change over the Creator's parameters is flagged: %+v", st.Shots[0].Checks)
+	}
+}
+
+func TestAnimationRefreshOfAnOldMotionSpecKeepsTheAIsParameters(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationDesk()
+	if _, err := f.desk.Refresh(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	ai := f.store.shots[1][0]
+	ai.Timeline.Tracks = []domain.TimelineTrack{{ActionID: "ACT-001", Params: map[string]any{"to_position": "upper_left"}}}
+	ai.InputHash = "a.b.c"
+	f.store.shots[1][0] = ai
+	st, err := f.desk.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := f.store.shots[1][0]
+	if row.Timeline.Params("ACT-001")["to_position"] != "upper_left" || row.InputHash != "a.b.c" {
+		t.Errorf("an action without step 13 parameters leaves the row as it is: %+v", row)
+	}
+	if st.Shots[0].ParamSources["ACT-001"] != TimelineSourceAI {
+		t.Errorf("source: %+v", st.Shots[0].ParamSources)
+	}
+
+	// The same motion-spec on a fresh draft: the shot waits for its AI turn.
+	f = newAnimationDesk()
+	st, err = f.desk.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := false
+	for _, c := range st.Shots[0].Checks {
+		missing = missing || c.Code == domain.ANParams
+	}
+	if st.Shots[0].Status != domain.ShotNotStarted || !missing || f.store.shots[1][0].InputHash != "" {
+		t.Errorf("old motion-spec shot: %s %+v %+v", st.Shots[0].Status, st.Shots[0].Checks, f.store.shots[1][0])
+	}
+}
+
+func TestWithMotionParamsReplacesTheAIsButNotTheCreatorsFields(t *testing.T) {
+	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	extra := []domain.ExtraPlacement{{AssetID: "AST-B", Position: "upper_right"}}
+	sh := domain.MotionShot{ShotID: "SH-001", ExtraPlacements: extra, Actions: []domain.MotionAction{
+		{ActionID: "ACT-001", Type: "translate", Params: map[string]any{"to_position": "center"}},
+		{ActionID: "ACT-002", Type: "translate", Params: map[string]any{"to_position": "upper_left"}},
+	}}
+	row := domain.NewShotProduction("SH-001", 0)
+	row.Timeline.Tracks = []domain.TimelineTrack{{ActionID: "ACT-001", Params: map[string]any{"to_position": "lower_right"}},
+		{ActionID: "ACT-002", Params: map[string]any{"to_position": "full"}}}
+	row.CreatorFields, row.InputHash = []string{"ACT-002.params"}, "old"
+
+	got := withMotionParams(row, sh, "now", at)
+	if got.Timeline.Params("ACT-001")["to_position"] != "center" || got.Timeline.Params("ACT-002")["to_position"] != "full" ||
+		len(got.Timeline.ExtraPlacements) != 1 || got.InputHash != "old" || got.WrittenAt != nil {
+		t.Errorf("the AI's track and the placements follow step 13, the Creator's track and the hash stay: %+v", got)
+	}
+	params, extraSource := timelineSources(got, sh)
+	if params["ACT-001"] != TimelineSourceMotionSpec || params["ACT-002"] != TimelineSourceCreator || extraSource != TimelineSourceMotionSpec {
+		t.Errorf("sources %+v %q", params, extraSource)
+	}
+
+	row.CreatorFields = []string{"extra_placements"}
+	row.Timeline.ExtraPlacements = []domain.ExtraPlacement{{AssetID: "AST-B", Position: "lower_right"}}
+	got = withMotionParams(row, sh, "now", at)
+	if got.Timeline.ExtraPlacements[0].Position != "lower_right" || got.InputHash != "old" {
+		t.Errorf("the Creator's placements stay and keep the row's hash: %+v", got)
+	}
+	if _, extraSource = timelineSources(got, sh); extraSource != TimelineSourceCreator {
+		t.Errorf("extra placements source %q", extraSource)
+	}
+
+	row.CreatorFields = []string{"review_note"}
+	got = withMotionParams(row, sh, "now", at)
+	if got.InputHash != "now" || got.WrittenAt == nil || !got.WrittenAt.Equal(at) || len(got.Timeline.Tracks) != 2 {
+		t.Errorf("a timeline wholly from step 13 is written against the current hash: %+v", got)
+	}
+	row.Timeline.ExtraPlacements = []domain.ExtraPlacement{{AssetID: "AST-B", Position: "lower_right"}}
+	row.CreatorFields = nil
+	if _, extraSource = timelineSources(row, sh); extraSource != TimelineSourceAI {
+		t.Errorf("placements that differ from step 13's are the AI's: %q", extraSource)
+	}
+}

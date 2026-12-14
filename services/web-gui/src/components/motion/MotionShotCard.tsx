@@ -4,8 +4,10 @@ import { usePresence } from "../../hooks/usePresence";
 import glass from "../../styles/glass.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
+import { POSITION_LABELS } from "../storyboard/storyboardModel";
 import { Button } from "../ui";
 import { percentOf, sec, stateValue } from "./motionModel";
+import { paramsEmpty, paramsText } from "./motionParams";
 import styles from "./motion.module.css";
 
 /** The narrowest an action bar is drawn, in percent, so a short action stays readable. */
@@ -78,6 +80,37 @@ export function ShotTimeline({ shot }: { shot: MotionShot }) {
         <span>{sec(d)}</span>
       </div>
     </div>
+  );
+}
+
+/** What the shot builder will draw: each action's parameters and the assets put in beside the frame's. */
+function ShotParams({ shot, testId }: { shot: MotionShot; testId: string }) {
+  const placements = shot.extra_placements ?? [];
+  if (shot.actions.length === 0 && placements.length === 0) return null;
+  return (
+    <ul className={styles.paramList} data-testid={`${testId}-params`}>
+      {shot.actions.map((a, i) => (
+        <li key={a.action_id || i}>
+          <span className={storyboardStyles.mono}>{a.action_id ?? "mới"}</span> · {a.type}
+          {a.part ? `.${a.part}` : ""} ·{" "}
+          {paramsEmpty(a) ? (
+            <span className={`${researchStyles.chip} ${researchStyles.chipWait}`}>
+              chưa có tham số
+            </span>
+          ) : (
+            paramsText(a.params)
+          )}
+        </li>
+      ))}
+      {placements.map((p) => (
+        <li key={`${p.asset_id}-${p.position}`}>
+          Đặt thêm <span className={storyboardStyles.mono}>{p.asset_id}</span> ·{" "}
+          {POSITION_LABELS[p.position] ?? p.position}
+          {p.angle ? ` · góc ${p.angle}` : ""}
+          {p.state ? ` · ${p.state}` : ""}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -203,6 +236,7 @@ export function MotionShotCard({
       {detail.mounted && (
         <div className={`${styles.main} ${reveal}`}>
           <ShotTimeline shot={shot} />
+          <ShotParams shot={shot} testId={testId} />
           <div className={styles.states}>
             <StateBox label="Đầu" map={shot.start_state} />
             <span>→</span>

@@ -5277,6 +5277,21 @@ export interface MotionAction {
   part: string;
   /** The target `state_id` of a `state_change`; "" for every other type. */
   to_state: string;
+  /**
+   * What the shot builder draws with, keys by type and part as step 16's parameter table; `{}`
+   * while the action has none (an older project, or an AI reply the server could not use).
+   */
+  params: Record<string, unknown>;
+}
+
+/** An asset the frame does not place, put in the shot at a frame position. */
+export interface MotionExtraPlacement {
+  asset_id: string;
+  position: string;
+  /** An angle of the asset; "" for its main one. */
+  angle: string;
+  /** A `state_id` of the asset; "" for its first. */
+  state: string;
 }
 
 /** A narration line (`b1.2`) that starts at `sync_point_seconds` from the start of the shot. */
@@ -5311,6 +5326,8 @@ export interface MotionShot {
   narration_sync: MotionSyncMark[];
   transition_out: MotionTransition | null;
   technical_risks: string[];
+  /** The assets the actions move that the frame does not place; `[]` when none. */
+  extra_placements: MotionExtraPlacement[];
 }
 
 /** One finding of the deterministic checks of step 13. */
@@ -5403,11 +5420,30 @@ export interface MotionInputsImpact {
   }[];
 }
 
+/** One error of the shot builder that keeps a still from being drawn. */
+export interface MotionRenderError {
+  /** `params_missing`, `kit_missing`, or a code of rendering's timeline check. */
+  code: string;
+  action_id: string;
+  text: string;
+}
+
+/** The last frame of one previewed shot as a base64 PNG, or what kept it from being drawn; never both. */
+export interface MotionShotStill {
+  shot_id: string;
+  still_png_base64?: string;
+  render_errors?: MotionRenderError[];
+}
+
 /** What applying a beat's AI run would store. */
 export interface MotionBeatPreview {
   beat_id: string;
   shots: MotionShot[];
   checks: MotionCheck[] | null;
+  /** Why the AI's parameters of an action were dropped, by action id. */
+  param_issues?: Record<string, string> | null;
+  /** The last frame of each shot of `shots`, in order; empty when the run stores at once. */
+  stills?: MotionShotStill[] | null;
   /** The fields of each shot the Creator edited, which the run kept. */
   creator_kept: Record<string, string[]> | null;
   /** The fields the Creator edited that a shot fix replaces; absent on a beat run. */
@@ -5426,6 +5462,7 @@ export type MotionShotFields = Pick<
   | "narration_sync"
   | "transition_out"
   | "technical_risks"
+  | "extra_placements"
 >;
 
 const motionPath = (projectId: string) => `/v1/projects/${projectId}/motion-spec`;
@@ -6168,7 +6205,17 @@ export interface AnimationShot {
   preview_url: string;
   /** The step that fixes the shot's errors, null when they are fixed here. */
   fix_step: number | null;
+  /** Where each action's params came from, keyed by action id; only actions that have params are listed. */
+  param_sources: Record<string, AnimationParamSource>;
+  /** Where the extra placements came from; "" when the shot has none. */
+  extra_placements_source: AnimationParamSource | "";
 }
+
+/**
+ * Who wrote a set of step 16 parameters: "motion_spec" is step 13's value as pinned, "creator" is
+ * the Creator's edit on this screen, "ai" is what the step 16 AI wrote.
+ */
+export type AnimationParamSource = "motion_spec" | "creator" | "ai";
 
 /** The screen of step 16. */
 export interface AnimationProductionState {
@@ -6210,6 +6257,8 @@ export interface AnimationShotPreview {
   timeline: { extra_placements: AnimationExtraPlacement[]; tracks: AnimationTrackParams[] };
   checks: AnimationCheck[] | null;
   creator_kept: string[] | null;
+  /** Fields kept from step 13 (`ACT-x.params`, `extra_placements`) instead of the new AI reply. */
+  motion_kept?: string[] | null;
   still_png_base64?: string;
   render_errors?: { code: string; action_id: string; text: string }[];
   revision: number;

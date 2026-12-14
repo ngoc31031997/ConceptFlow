@@ -24,9 +24,9 @@ import { FormDialog } from "../visualplan/PlanDialogs";
 import {
   SKIP_REASONS,
   canRender,
-  fillable,
   hasTimeline,
   isQueued,
+  needsAi,
   renderStage,
   renderable,
   runBlocker,
@@ -84,8 +84,10 @@ export function AnimationShotsBlock({
     projectId,
     state.status === "draft" && state.shots.some((s) => s.status === "rendering"),
   );
-  const [scope, setScope] = useState<ShotScope>("unfinished");
+  const [scope, setScope] = useState<ShotScope>("needs");
   const [rebuildOn, setRebuildOn] = useState<AiChannel | null>(null);
+  // Shots the queue filled in this visit, shown in the notice after each apply.
+  const [saved, setSaved] = useState<string[]>([]);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -94,7 +96,6 @@ export function AnimationShotsBlock({
   const blocker = runBlocker(state);
   const inScope = shotsInScope(state, scope);
   const rebuilt = state.shots.filter((s) => inScope.includes(s.shot_id) && s.version > 0);
-  const anyTimeline = state.shots.some(hasTimeline);
   const ready = renderable(state);
   const session = queue.session;
   const blocked = readOnly || !draft || blocker !== "";
@@ -111,12 +112,17 @@ export function AnimationShotsBlock({
   ];
   const scopeOptions = [
     {
-      value: "unfinished",
-      label: `Các shot chưa xong · ${shotsInScope(state, "unfinished").length}`,
+      value: "needs",
+      label: `Shot thiếu tham số hoặc lỗi · ${shotsInScope(state, "needs").length}`,
     },
-    { value: "all", label: `Tất cả shot · ${shotsInScope(state, "all").length}` },
     { value: "errors", label: `Chỉ shot lỗi · ${shotsInScope(state, "errors").length}` },
   ];
+
+  /** Starts the AI queue over the shots in scope; the notice of the last queue is cleared. */
+  function startQueue(channel: AiChannel) {
+    setSaved([]);
+    queue.start(inScope, channel);
+  }
 
   /** Stops the shot's run on the server and ends the queue; the shots already applied stay. */
   async function cancelQueue() {
@@ -174,12 +180,12 @@ export function AnimationShotsBlock({
             </>
           ) : (
             <>
-              {/* Timeline first, render second: a shot renders only once its timeline is filled. */}
+              {/* Timeline first, render second: applying an AI run only saves the timeline. */}
               <ChannelButton
                 channel={ai.defaultChannel}
                 variant={rebuilt.length > 0 ? "impact" : "run"}
-                label={`${anyTimeline ? "Dựng lại" : "Tạo timeline AI theo shot"} · ${inScope.length}`}
-                onRun={(c) => (rebuilt.length > 0 ? setRebuildOn(c) : queue.start(inScope, c))}
+                label={`AI cho shot thiếu tham số / lỗi · ${inScope.length}`}
+                onRun={(c) => (rebuilt.length > 0 ? setRebuildOn(c) : startQueue(c))}
                 disabled={blocked || inScope.length === 0}
                 unavailable={
                   ai.queue.available
@@ -205,6 +211,19 @@ export function AnimationShotsBlock({
       {draft && blocker && (
         <p className={researchStyles.hint} data-testid="an-shots-blocker">
           {blocker}.
+        </p>
+      )}
+      {draft && !session && inScope.length === 0 && (
+        <p className={researchStyles.hint} data-testid="an-ai-none">
+          Không shot nào cần AI: mọi action đã có tham số và không còn lỗi.
+        </p>
+      )}
+      {saved.length > 0 && (
+        <p className={storyboardStyles.notice} role="status" data-testid="an-saved">
+          Đã lưu timeline {saved.join(", ")}. Chưa render:{" "}
+          {ready.length > 0
+            ? `bấm «Render ${ready.length} shot» để dựng.`
+            : "shot chưa đủ điều kiện render, xem cột Lỗi."}
         </p>
       )}
       {actionError && (
@@ -259,6 +278,9 @@ export function AnimationShotsBlock({
                 fixNote={fix?.shotId === s.shot_id ? fix.note : null}
                 fixOpened={fixOpened}
                 onFixOpened={onFixOpened}
+                onSaved={(shotId) =>
+                  setSaved((ids) => [...ids.filter((id) => id !== shotId), shotId])
+                }
               />
             ))}
           </tbody>
@@ -300,7 +322,7 @@ export function AnimationShotsBlock({
         confirmLabel="Dựng lại"
         confirmVariant="impact"
         onConfirm={async () => {
-          if (rebuildOn) queue.start(inScope, rebuildOn);
+          if (rebuildOn) startQueue(rebuildOn);
         }}
         hasInput={false}
         size="md"
@@ -312,10 +334,11 @@ export function AnimationShotsBlock({
             dụng.
           </li>
           <li>
-            Áp dụng xong thì shot render lại và tăng phiên bản:{" "}
-            {rebuilt.map((s) => s.shot_id).join(", ")} đã có bản render.
+            Áp dụng xong chỉ lưu timeline, shot chưa render.{" "}
+            {rebuilt.map((s) => s.shot_id).join(", ")} đã có bản render: bản đó giữ nguyên đến khi
+            bạn render lại.
           </li>
-          <li>Tham số bạn đã sửa tay và các shot ngoài phạm vi giữ nguyên.</li>
+          <li>Tham số bạn đã sửa tay, tham số từ bước 13 và các shot ngoài phạm vi giữ nguyên.</li>
         </ul>
       </FormDialog>
     </>
@@ -340,6 +363,8 @@ interface ShotRowProps {
   fixNote: string | null;
   fixOpened: boolean;
   onFixOpened: () => void;
+  /** Called once the AI run of the shot was applied and its timeline saved. */
+  onSaved: (shotId: string) => void;
 }
 
 /** One shot: its last frame, version, status, assets, errors, actions and its AI run dialog. */
@@ -358,6 +383,7 @@ function ShotRow({
   fixNote,
   fixOpened,
   onFixOpened,
+  onSaved,
 }: ShotRowProps) {
   const queue = useShotRunQueue();
   const [aiOpen, setAiOpen] = useState(false);
@@ -381,7 +407,8 @@ function ShotRow({
     animation.errorFor(`confirm:${id}`);
   const build = shot.build;
   const arriving = fixNote !== null && !fixOpened;
-  const canOpenFix = draft && !blocked && fillable(shot);
+  const askAi = needsAi(shot);
+  const canOpenFix = draft && !blocked && askAi;
 
   // Arriving from step 17 shows the shot and, when it can run, its dialog with the note filled in.
   useEffect(() => {
@@ -519,7 +546,7 @@ function ShotRow({
               Vẫn hợp
             </Button>
           )}
-          {draft && fillable(shot) && (
+          {draft && askAi && (
             <Button
               variant={shot.version > 0 ? "impact" : "run"}
               onClick={() => setAiOpen(true)}
@@ -570,15 +597,21 @@ function ShotRow({
           renderPreview={(p) => <ShotRunPreview preview={p} />}
           impact={
             <ul className={storyboardStyles.noticeList} data-testid={`${testId}-ai-impact`}>
-              <li>AI chỉ điền tham số timeline của {id}; tham số bạn đã sửa tay được giữ.</li>
               <li>
-                Áp dụng xong thì shot được render
-                {shot.version > 0 ? `; bản v${shot.version} được thay bằng bản mới` : ""}. Các shot
-                khác giữ nguyên.
+                AI chỉ điền tham số còn thiếu hoặc lỗi của {id}; tham số bạn đã sửa tay và tham số
+                từ bước 13 được giữ.
+              </li>
+              <li>
+                Áp dụng xong chỉ lưu timeline, shot chưa render. Bấm «Render» để dựng
+                {shot.version > 0 ? `; bản v${shot.version} giữ nguyên đến khi render lại` : ""}.
+                Các shot khác giữ nguyên.
               </li>
             </ul>
           }
-          onApplied={animation.reload}
+          onApplied={() => {
+            onSaved(id);
+            return animation.reload();
+          }}
           testId={`${testId}-ai-dialog`}
         />
         <FormDialog

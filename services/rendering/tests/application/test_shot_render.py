@@ -12,7 +12,7 @@ import pytest
 from adapters.storage.shot_render_files import ShotRenderFiles
 from application.shot_render import ShotRender, ShotRenderRejectedError
 from domain.shot_timeline import InvalidShotRequestError, ShotBuildFailedError, ShotRenderCancelledError
-from tests.shot_timeline_fakes import PROJECT, FakeFiles, FakeRecords, body, track
+from tests.shot_timeline_fakes import PROJECT, FakeFiles, FakeRecords, body, storyboard_asset, track
 
 OUT_DIR = f"/shared/{PROJECT}/animation/v1/shots"
 
@@ -116,6 +116,14 @@ async def test_a_malformed_body_is_rejected_by_the_timeline_check_parser(tmp_pat
         await use_case.render(PROJECT, payload(duration_seconds=-1))
     assert builder.calls == []
 
+
+
+async def test_an_asset_without_a_locked_file_is_rejected_even_when_its_storyboard_code_exists(tmp_path):
+    use_case, builder = make(tmp_path)
+    assets = [storyboard_asset("AST-ROBOT-001", "Robot")] + body()["assets"][1:]
+    with pytest.raises(InvalidShotRequestError, match="file_path"):
+        await use_case.render(PROJECT, payload(assets=assets))
+    assert builder.calls == []
 
 async def test_a_failed_build_leaves_no_file_behind(tmp_path):
     use_case, _ = make(tmp_path, FakeVideoBuilder(fail="Part arm_left không vẽ ra"))

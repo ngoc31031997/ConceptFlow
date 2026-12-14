@@ -138,6 +138,7 @@ func TestAnimationErrorCodes(t *testing.T) {
 		{domain.ErrAnimationBuildRunning, 409, "build_running"},
 		{domain.ErrAnimationInputsOutdated, 409, "inputs_outdated"},
 		{domain.ErrAnimationShotChangedSincePreview, 409, "shot_changed_since_preview"},
+		{domain.ErrAnimationShotHasNoErrors, 409, "shot_has_no_errors"},
 		{&domain.UnitRunningError{Scope: application.RunScopeAnimation, Key: "SH-001"}, 409, "unit_running"},
 		{context.Canceled, 409, "run_cancelled"},
 		{domain.ErrUnreadableReply, 502, ""},
@@ -229,6 +230,14 @@ func TestAnimationGenerateAndModelRoutes(t *testing.T) {
 		t.Fatalf("generate: %d %q %q", w.Code, f.shot, f.note)
 	}
 	w = httptest.NewRecorder()
+	animationRouter(&fakeAnimation{err: domain.ErrAnimationShotHasNoErrors}).Handler().ServeHTTP(w,
+		httptest.NewRequest("POST", "/v1/projects/p1/animation-production/shots/SH-002/generate", strings.NewReader(`{"note":""}`)))
+	var refused codedError
+	_ = json.Unmarshal(w.Body.Bytes(), &refused)
+	if w.Code != 409 || refused.Code != "shot_has_no_errors" {
+		t.Errorf("a shot with every parameter and no error: %d %+v", w.Code, refused)
+	}
+	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("PUT", "/v1/projects/p1/animation-production/model", strings.NewReader(`{"model":"ollama"}`)))
 	if w.Code != 200 || f.model != "ollama" {
 		t.Fatalf("model: %d %q", w.Code, f.model)
@@ -306,5 +315,27 @@ func TestAnimationUnknownProjectAnswers404(t *testing.T) {
 	writeAnimation(w, nil, application.ErrProjectNotFound)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status %d, want 404: %s", w.Code, w.Body)
+	}
+}
+
+func TestAnimationShotViewNamesWhereTheTimelineComesFrom(t *testing.T) {
+	v := application.AnimationShotView{AnimationShot: domain.AnimationShot{ShotID: "SH-001"},
+		ParamSources:          map[string]string{"ACT-001": application.TimelineSourceMotionSpec, "ACT-002": application.TimelineSourceCreator},
+		ExtraPlacementsSource: application.TimelineSourceAI}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		ShotID                string            `json:"shot_id"`
+		ParamSources          map[string]string `json:"param_sources"`
+		ExtraPlacementsSource *string           `json:"extra_placements_source"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.ShotID != "SH-001" || body.ParamSources["ACT-001"] != "motion_spec" || body.ParamSources["ACT-002"] != "creator" ||
+		body.ExtraPlacementsSource == nil || *body.ExtraPlacementsSource != "ai" {
+		t.Errorf("shot view JSON %s", raw)
 	}
 }
