@@ -139,14 +139,17 @@ def _clip_chain(plan: PictureLockPlan, piece: Piece, clip: PictureLockClip, inde
     past its source_out the last one; the tail is padded by one spare frame
     more than the piece needs, so a clip file up to one frame short still fills
     it. The only setpts comes before fps: one after it would mark the stream
-    variable-rate, which xfade refuses.
+    variable-rate, which xfade refuses. Every clip is scaled to the limited
+    (tv) range before format: format alone keeps a full-range (pc) clip's
+    range, and libx264 then writes a full-range stream (yuvj420p) that
+    final QC refuses and many players show with crushed blacks.
     """
     offset = piece.start_frame - _frame(clip.record_in_seconds, plan.fps)
     first = _frame(clip.source_in_seconds, plan.fps) + max(0, offset)
     last = _frame(clip.source_out_seconds, plan.fps)
     return (
         f"[{index}:v]trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS,"
-        f"fps={plan.fps},setsar=1,format=yuv420p,"
+        f"fps={plan.fps},setsar=1,scale=out_range=tv,format=yuv420p,"
         f"tpad=start={max(0, -offset)}:start_mode=clone:stop={piece.frames + 1}:stop_mode=clone"
     )
 

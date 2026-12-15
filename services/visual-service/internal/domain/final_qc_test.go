@@ -405,6 +405,38 @@ func TestFinalQCTechnicalRules(t *testing.T) {
 		fqHas(t, []string{fqMachineIssue(t, EvaluateFinalQC(in), "T-03").Issue}, "Hình mã hevc, cần h264.", "pix_fmt yuv444p, cần yuv420p",
 			"Tiếng mã opus 48000 Hz, cần aac 48000 Hz.", "File thiếu +faststart")
 	})
+	t.Run("a video stream failure is fixed at step 18, which encodes it", func(t *testing.T) {
+		in := fqInput(t)
+		in.Measures[0].Measurements.Video.PixFmt = fqS("yuvj420p")
+		is := fqMachineIssue(t, EvaluateFinalQC(in), "T-03")
+		if *is.FixStep != 18 || is.Action != "Sửa ở bước 18 rồi chốt lại tới bước 19." {
+			t.Errorf("a pix_fmt failure sends the Creator to step 18, got step %d, action %q", *is.FixStep, is.Action)
+		}
+	})
+	t.Run("an audio or file failure is fixed at step 19", func(t *testing.T) {
+		in := fqInput(t)
+		in.Measures[0].Measurements.Format.Faststart = fqB(false)
+		is := fqMachineIssue(t, EvaluateFinalQC(in), "T-03")
+		if *is.FixStep != 19 || is.Action != "Sửa ở bước 19 rồi chốt lại tới bước 19." {
+			t.Errorf("a faststart failure sends the Creator to step 19, got step %d, action %q", *is.FixStep, is.Action)
+		}
+	})
+	t.Run("an open machine issue follows the step its failure now points to", func(t *testing.T) {
+		in := fqInput(t)
+		in.Measures[0].Measurements.Video.PixFmt = fqS("yuvj420p")
+		ev := EvaluateFinalQC(in)
+		for i, is := range ev.Draft.Issues {
+			if is.ItemIs("T-03") {
+				ev.Draft.Issues[i].FixStep, ev.Draft.Issues[i].Action = fqI(19), "Sửa ở bước 19 rồi chốt lại tới bước 19."
+			}
+		}
+		in.Draft = ev.Draft
+		again := EvaluateFinalQC(in)
+		is := fqMachineIssue(t, again, "T-03")
+		if !again.Changed || *is.FixStep != 18 || is.Action != "Sửa ở bước 18 rồi chốt lại tới bước 19." {
+			t.Errorf("the issue moves to step 18 and the draft changes, got step %d, action %q, changed %v", *is.FixStep, is.Action, again.Changed)
+		}
+	})
 	t.Run("length outside the format only warns", func(t *testing.T) {
 		in := fqInput(t)
 		in.Measures[0].Measurements.Format.DurationSeconds = fqF(26)
