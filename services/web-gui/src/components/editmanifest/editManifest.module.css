@@ -67,3 +67,63 @@
 .download {
   text-decoration: none;
 }
+
+/*
+ * Narration timeline: a fixed number of pixels per second, scrolled sideways when the video is
+ * longer than the block. The scrollbar is styled so it stays visible on macOS, where an overlay
+ * scrollbar would hide that more of the timeline lies to the right.
+ */
+.voiceScroll {
+  overflow-x: auto;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.voiceScroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.voiceScroll::-webkit-scrollbar-thumb {
+  border-radius: 5px;
+  background: var(--border-color);
+}
+
+.voiceTrack {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-width: 100%;
+  padding: 6px 6px 20px;
+}
+
+.voiceAxis {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  left: 6px;
+  height: 14px;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.voiceTick {
+  position: absolute;
+  bottom: 0;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.voiceTick:first-child {
+  transform: none;
+}
+
+.voiceTick:last-child {
+  transform: translateX(-100%);
+}
+
+.hint {
+  align-self: center;
+  font-size: 13px;
+  color: var(--ink-soft);
+}

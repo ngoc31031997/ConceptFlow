@@ -6,7 +6,7 @@ import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog } from "../ui";
-import { buildRunning } from "./editModel";
+import { buildRunning, NARRATION_PX_PER_SECOND, narrationAxisTicks } from "./editModel";
 import styles from "./editManifest.module.css";
 
 /**
@@ -68,25 +68,39 @@ export function EditNarrationBlock({
         </dd>
       </dl>
       {total > 0 && (
-        <div className={motionStyles.timeline} data-testid="ed-voice-timeline">
-          <div className={motionStyles.lane}>
-            {lines.map((l) => (
-              <div key={l.line_id} className={motionStyles.act} style={place(l.start_seconds, l.duration_seconds)} title={`${l.line_id} · ${seconds(l.start_seconds)}`}>
-                {l.line_id}
-              </div>
-            ))}
-          </div>
-          <div className={motionStyles.lane}>
-            {state.clips.map((c) => (
-              <div key={c.shot_id} className={motionStyles.act} style={place(c.record_in_seconds, c.duration_seconds)}>
-                {c.shot_id}
-              </div>
-            ))}
-          </div>
-          <div className={motionStyles.axis}>
-            <span>0 s</span>
-            <span>{seconds(total / 2)}</span>
-            <span>{seconds(total)}</span>
+        <div className={styles.voiceScroll} data-testid="ed-voice-timeline">
+          <div className={styles.voiceTrack} style={{ width: total * NARRATION_PX_PER_SECOND }}>
+            <div className={motionStyles.lane}>
+              {lines.map((l) => (
+                <div
+                  key={l.line_id}
+                  className={motionStyles.act}
+                  style={place(l.start_seconds, l.duration_seconds)}
+                  title={`${l.line_id} · ${seconds(l.start_seconds)}`}
+                >
+                  {l.line_id}
+                </div>
+              ))}
+            </div>
+            <div className={motionStyles.lane}>
+              {state.clips.map((c) => (
+                <div
+                  key={c.shot_id}
+                  className={motionStyles.act}
+                  style={place(c.record_in_seconds, c.duration_seconds)}
+                  title={`${c.shot_id} · ${seconds(c.record_in_seconds)}`}
+                >
+                  {c.shot_id}
+                </div>
+              ))}
+            </div>
+            <div className={styles.voiceAxis}>
+              {narrationAxisTicks(total).map((t) => (
+                <span key={t} className={styles.voiceTick} style={{ left: `${(t / total) * 100}%` }}>
+                  {seconds(t)}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -94,6 +108,11 @@ export function EditNarrationBlock({
         <Button variant="ghost" disabled={!voicePath} onClick={() => setPlaying(true)} data-testid="ed-voice-play">
           ▶ Nghe lời dẫn
         </Button>
+        {!voicePath && (
+          <span className={styles.hint} data-testid="ed-voice-play-hint">
+            File lời dẫn được ghép khi dựng picture lock; nghe được sau khi dựng.
+          </span>
+        )}
         {narration.state === "missing" && state.status === "draft" && (
           <Button
             variant="run"

@@ -35,3 +35,32 @@ export function clock(totalSeconds: number): string {
   const whole = Math.round(totalSeconds);
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+/**
+ * Pixels per second of the narration timeline. At this scale a line or shot id ("b12.3", "SH-025")
+ * of about three seconds still fits its box, so a long video scrolls sideways instead of
+ * squeezing every box down to an ellipsis.
+ */
+export const NARRATION_PX_PER_SECOND = 20;
+
+/** Round steps the timeline axis may mark, shortest first. */
+const AXIS_STEPS_SECONDS = [5, 10, 15, 30, 60, 120, 300];
+
+/** Least room between two axis marks, so their labels never touch. */
+const AXIS_MIN_GAP_PX = 120;
+
+/**
+ * Seconds the narration timeline axis marks: 0, every round step that leaves room for its label,
+ * and the end of the timeline. A step mark closer than half a step to the end is left out so the
+ * end label does not overlap it.
+ */
+export function narrationAxisTicks(totalSeconds: number): number[] {
+  if (totalSeconds <= 0) return [];
+  const step =
+    AXIS_STEPS_SECONDS.find((s) => s * NARRATION_PX_PER_SECOND >= AXIS_MIN_GAP_PX) ??
+    AXIS_STEPS_SECONDS[AXIS_STEPS_SECONDS.length - 1];
+  const ticks: number[] = [];
+  for (let t = 0; totalSeconds - t >= step / 2; t += step) ticks.push(t);
+  ticks.push(totalSeconds);
+  return ticks;
+}
