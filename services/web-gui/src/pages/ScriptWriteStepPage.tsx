@@ -6,7 +6,7 @@ import { AppShell } from "../components/AppShell";
 import researchStyles from "../components/research/research.module.css";
 import { ScriptBeatCard } from "../components/script/ScriptBeatCard";
 import { ScriptOverviewCard } from "../components/script/ScriptOverviewCard";
-import { ScriptWriteCard } from "../components/script/ScriptWriteCard";
+import { ScriptPolishCard, ScriptWriteCard } from "../components/script/ScriptWriteCard";
 import type { StepStripProps } from "../components/StepStrip";
 import { Button } from "../components/ui";
 import { WizardNav } from "../components/WizardNav";
@@ -99,6 +99,9 @@ export function ScriptWriteStepPage() {
             aiAvailable={aiAvailable}
             locked={locked}
           />
+        )}
+        {s.beatsApproved && s.stats.written > 0 && (
+          <ScriptPolishCard projectId={projectId} state={s} script={script} locked={locked} />
         )}
         {s.beatsApproved && s.stats.written > 0 && (
           <ScriptOverviewCard

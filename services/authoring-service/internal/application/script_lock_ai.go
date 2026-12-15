@@ -125,6 +125,17 @@ func previousFindingsText(r domain.ScriptReview) string {
 	return strings.Join(rows, "\n")
 }
 
+// machineCheckedText lists what the machine checks of the step already cover,
+// so the review does not report it again.
+const machineCheckedText = `- dữ kiện bắt buộc có trong lời thoại
+- dữ kiện không khớp nguồn
+- tổng thời lượng so với khung mục tiêu
+- câu dài
+- câu khó nghe
+- chỗ nối trùng từ giữa hai beat
+- con số hay mốc thời gian chưa gắn dữ kiện
+- câu lặp gần nguyên văn giữa hai beat (máy kiểm)`
+
 // Review has the AI read the whole script in one call and report what the
 // Creator should deal with. On a second run it compares the script as it
 // stands with the findings it made before. A reply that cannot be read stores
@@ -152,6 +163,7 @@ func (uc *ScriptLockDeskUseCase) Review(ctx context.Context, projectID string) e
 		"topic": lc.topic, "brief_language": briefLanguageName(lc.language), "target": lc.targetLabel,
 		"brief": lc.brief, "story": lc.story, "facts": factsText(lc.facts),
 		"outline": currentBeatsText(lc.beats), "script": lc.scriptText(), "previous_findings": previousFindingsText(prev),
+		"machine_checked": machineCheckedText,
 	})
 	earlier := map[string]bool{}
 	for _, f := range prev.Findings {

@@ -36,12 +36,14 @@ var ErrScriptReplyUnusable = errors.New("câu trả lời của AI không dùng 
 // inside its beat, so a voice file and a suggestion can keep pointing at it.
 // Text is what the screen shows (subtitles, review); Spoken, when set, is what
 // the voice reads instead, for a line the voice would misread as written, such
-// as a formula.
+// as a formula. Mine marks a line the Creator wrote or edited by hand; the
+// AI's read-through of the whole script never changes it.
 type ScriptLine struct {
 	ID     string   `json:"id"`
 	Text   string   `json:"text"`
 	Spoken string   `json:"spoken,omitempty"`
 	Facts  []string `json:"facts"`
+	Mine   bool     `json:"mine,omitempty"`
 }
 
 // SpokenText is the wording the voice reads: Spoken when the line has one, else Text.
@@ -57,6 +59,38 @@ type ScriptBeat struct {
 	Lines []ScriptLine `json:"lines"`
 	// NextSeq is the number the next line of the beat takes.
 	NextSeq int `json:"next_seq"`
+}
+
+// CreatorLines returns the ids of the lines the Creator wrote. handEdited says
+// the beat holds a hand edit (its unit names "lines" among the Creator's
+// fields): when none of its lines is marked Mine, the edit was made before
+// lines were marked one by one, so every line of the beat counts as the
+// Creator's.
+func (s ScriptBeat) CreatorLines(handEdited bool) map[string]bool {
+	out := map[string]bool{}
+	for _, l := range s.Lines {
+		if l.Mine {
+			out[l.ID] = true
+		}
+	}
+	if handEdited && len(out) == 0 {
+		for _, l := range s.Lines {
+			out[l.ID] = true
+		}
+	}
+	return out
+}
+
+// ClaimUnmarkedLines marks Mine every line CreatorLines counts as the
+// Creator's. A hand edit calls it before marking its own line, so the lines of
+// an earlier, unmarked hand edit stay the Creator's.
+func (s *ScriptBeat) ClaimUnmarkedLines(handEdited bool) {
+	creator := s.CreatorLines(handEdited)
+	for i := range s.Lines {
+		if creator[s.Lines[i].ID] {
+			s.Lines[i].Mine = true
+		}
+	}
 }
 
 var scriptLineIDPattern = regexp.MustCompile(`^(b[1-9][0-9]*)\.([1-9][0-9]*)$`)

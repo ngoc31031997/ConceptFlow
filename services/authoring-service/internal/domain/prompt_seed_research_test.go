@@ -39,7 +39,7 @@ func TestResearchQuestionsPromptTakesItsValues(t *testing.T) {
 
 func TestResearchPromptTakesItsValuesAndCarriesTheTemplate(t *testing.T) {
 	out := RenderPromptTemplate(seededText(t, RoleResearchPrompt), map[string]string{
-		"topic": "ĐỀ-TÀI", "central_question": "CÂU-HỎI-TRUNG-TÂM", "audience": "KHÁN-GIẢ", "target_duration": "4–5 phút",
+		"brief_language": "tiếng Việt", "topic": "ĐỀ-TÀI", "central_question": "CÂU-HỎI-TRUNG-TÂM", "audience": "KHÁN-GIẢ", "target_duration": "4–5 phút",
 		"questions_heading": "CÂU HỎI CẦN TRA", "questions": "Q1. Hỏi gì?", "extra": "", "answer_note": ". Đánh mã tiếp từ F13",
 	})
 	if strings.Contains(out, "{{") {

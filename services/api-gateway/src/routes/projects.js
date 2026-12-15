@@ -155,6 +155,9 @@ function projectsRouter(orchestratorClient, sharedDir, orchestratorAiClient, aut
   // Chỉ lượt AI viết gọi model nên dùng client timeout dài.
   router.get('/v1/projects/:id/story', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/story/generate', proxyHandler(authoringAi, 'authoring-service'));
+  // Chọn góc kể: lượt AI đề xuất 2–3 góc; lưu góc Creator chọn hoặc sửa là việc ghi thường.
+  router.post('/v1/projects/:id/story/angles', proxyHandler(authoringAi, 'authoring-service'));
+  router.post('/v1/projects/:id/story/angle', proxyHandler(authoring, 'authoring-service'));
   router.put('/v1/projects/:id/story', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/story/approve', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/story/unapprove', proxyHandler(authoring, 'authoring-service'));
@@ -176,6 +179,9 @@ function projectsRouter(orchestratorClient, sharedDir, orchestratorAiClient, aut
   // orchestrator và tts nên lời gọi chỉ xếp câu vào hàng chờ.
   router.get('/v1/projects/:id/script', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/script/generate', proxyHandler(authoringAi, 'authoring-service'));
+  // Đọc lại cả bài: lượt AI trả đề xuất sửa từng câu để Creator xem trước; áp dụng là việc ghi thường.
+  router.post('/v1/projects/:id/script/polish', proxyHandler(authoringAi, 'authoring-service'));
+  router.post('/v1/projects/:id/script/polish/apply', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/script/suggest/:kind/:line', proxyHandler(authoringAi, 'authoring-service'));
   router.post('/v1/projects/:id/script/speak', proxyHandler(authoring, 'authoring-service'));
   router.post('/v1/projects/:id/script/replace', proxyHandler(authoring, 'authoring-service'));

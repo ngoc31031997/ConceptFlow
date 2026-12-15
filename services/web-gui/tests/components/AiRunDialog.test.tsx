@@ -49,7 +49,13 @@ function setup(
 }
 
 function dialog(
-  extra: { autoChannel?: AiChannel; onSettled?: () => void; keepUnreadable?: boolean; onKeptUnreadable?: () => void } = {},
+  extra: {
+    autoChannel?: AiChannel;
+    onSettled?: () => void;
+    keepUnreadable?: boolean;
+    onKeptUnreadable?: () => void;
+    applyOverride?: { label: string; disabled?: boolean; onApply: (run: AiRun) => Promise<void> };
+  } = {},
 ) {
   const props = {
     open: true, onClose: vi.fn(), title: "T", runPath: PATH,
@@ -177,6 +183,46 @@ describe("AiRunDialog auto channel and settling", () => {
     const p = dialog();
     fireEvent.click(screen.getByTestId("d-apply"));
     await waitFor(() => expect(p.onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("AiRunDialog custom apply", () => {
+  beforeEach(() => {
+    h.apply.mockReset();
+  });
+
+  it("replaces the apply button and never applies through the generic route", async () => {
+    setup({ [PATH]: runWith("ready") });
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const p = dialog({ applyOverride: { label: "Áp dụng 2 thay đổi", onApply } });
+    expect(screen.getByTestId("d-apply")).toHaveTextContent("Áp dụng 2 thay đổi");
+    fireEvent.click(screen.getByTestId("d-apply"));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" })));
+    await waitFor(() => expect(p.onClose).toHaveBeenCalledTimes(1));
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it("disables the button when the override says nothing is chosen", () => {
+    setup({ [PATH]: runWith("ready") });
+    dialog({ applyOverride: { label: "Áp dụng 0 thay đổi", disabled: true, onApply: vi.fn() } });
+    expect(screen.getByTestId("d-apply")).toBeDisabled();
+  });
+
+  it("keeps the dialog open and shows the reason when the custom apply fails", async () => {
+    setup({ [PATH]: runWith("ready") });
+    const p = dialog({ applyOverride: { label: "Áp dụng", onApply: vi.fn().mockRejectedValue(new ApiError("Lượt đã áp dụng", "conflict")) } });
+    fireEvent.click(screen.getByTestId("d-apply"));
+    expect(await screen.findByTestId("d-error")).toHaveTextContent("Lượt đã áp dụng");
+    expect(p.onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not apply a ready run on its own under auto-apply", async () => {
+    setup({ [PATH]: runWith("ready") }, {}, { items: {}, autoApply: true });
+    const onApply = vi.fn();
+    dialog({ applyOverride: { label: "Áp dụng", onApply } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(h.apply).not.toHaveBeenCalled();
   });
 });
 

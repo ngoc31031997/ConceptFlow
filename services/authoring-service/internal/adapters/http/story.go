@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -20,6 +21,8 @@ type storyUseCase interface {
 	State(ctx context.Context, projectID string) (application.StoryState, error)
 	Generate(ctx context.Context, projectID, note string) (domain.StoredStory, error)
 	Edit(ctx context.Context, projectID string, patch application.StoryPatch) (domain.StoredStory, error)
+	ProposeAngles(ctx context.Context, projectID, note string) (domain.StoredStory, error)
+	ChooseAngle(ctx context.Context, projectID string, choice application.AngleChoice) (domain.StoredStory, error)
 	Approve(ctx context.Context, projectID string) (domain.StoredStory, error)
 	Unapprove(ctx context.Context, projectID string) (domain.StoredStory, error)
 }
@@ -35,6 +38,8 @@ func (rt *Router) storyRoutes(r chi.Router) {
 	r.Get(base, rt.handleGetStory)
 	r.Post(base+"/generate", rt.handleGenerateStory)
 	r.Put(base, rt.handleEditStory)
+	r.Post(base+"/angles", rt.handleProposeStoryAngles)
+	r.Post(base+"/angle", rt.handleChooseStoryAngle)
 	r.Post(base+"/approve", rt.handleApproveStory)
 	r.Post(base+"/unapprove", rt.handleUnapproveStory)
 }
@@ -50,12 +55,20 @@ func (rt *Router) storyEnabled(w http.ResponseWriter) bool {
 
 // storyDTO is a story as the screen reads it.
 type storyDTO struct {
-	CentralQuestion string             `json:"central_question"`
-	CoreAnswer      string             `json:"core_answer"`
-	NarrativeArc    []domain.ArcBeat   `json:"narrative_arc"`
-	CreatorFields   []string           `json:"creator_fields"`
-	Status          domain.StoryStatus `json:"status"`
-	UpdatedAt       time.Time          `json:"updated_at"`
+	CentralQuestion string               `json:"central_question"`
+	CoreAnswer      string               `json:"core_answer"`
+	NarrativeArc    []domain.ArcBeat     `json:"narrative_arc"`
+	Angle           string               `json:"angle"`
+	AngleHook       string               `json:"angle_hook"`
+	AngleTurn       string               `json:"angle_turn"`
+	Promise         string               `json:"promise"`
+	ThroughLine     string               `json:"through_line"`
+	AngleOptions    []domain.AngleOption `json:"angle_options"`
+	// ArcBeforeAngle is true when the arc was written before the angle was last chosen or edited.
+	ArcBeforeAngle bool               `json:"arc_before_angle"`
+	CreatorFields  []string           `json:"creator_fields"`
+	Status         domain.StoryStatus `json:"status"`
+	UpdatedAt      time.Time          `json:"updated_at"`
 }
 
 func toStoryDTO(s domain.StoredStory) storyDTO {
@@ -64,8 +77,17 @@ func toStoryDTO(s domain.StoredStory) storyDTO {
 	if creator == nil {
 		creator = []string{}
 	}
+	options := make([]domain.AngleOption, 0, len(s.AngleOptions))
+	for _, o := range s.AngleOptions {
+		if o.Facts == nil {
+			o.Facts = []string{}
+		}
+		options = append(options, o)
+	}
 	return storyDTO{
 		CentralQuestion: story.CentralQuestion, CoreAnswer: story.CoreAnswer, NarrativeArc: story.NarrativeArc,
+		Angle: story.Angle, AngleHook: story.AngleHook, AngleTurn: story.AngleTurn, Promise: story.Promise, ThroughLine: story.ThroughLine,
+		AngleOptions: options, ArcBeforeAngle: s.ArcBeforeAngle(),
 		CreatorFields: creator, Status: s.Status, UpdatedAt: s.UpdatedAt,
 	}
 }
@@ -74,7 +96,12 @@ func (rt *Router) handleGetStory(w http.ResponseWriter, r *http.Request) {
 	if !rt.storyEnabled(w) {
 		return
 	}
-	state, err := rt.story.State(r.Context(), chi.URLParam(r, "project_id"))
+	rt.writeStoryState(r.Context(), w, chi.URLParam(r, "project_id"))
+}
+
+// writeStoryState answers with the whole story screen, as GET /story does.
+func (rt *Router) writeStoryState(ctx context.Context, w http.ResponseWriter, projectID string) {
+	state, err := rt.story.State(ctx, projectID)
 	if err != nil {
 		writeUnitError(w, err)
 		return
@@ -143,6 +170,69 @@ func (rt *Router) handleEditStory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toStoryDTO(story))
+}
+
+// handleProposeStoryAngles has the AI propose angles; it answers with the
+// whole story screen.
+func (rt *Router) handleProposeStoryAngles(w http.ResponseWriter, r *http.Request) {
+	if !rt.storyEnabled(w) {
+		return
+	}
+	note, err := readNote(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	projectID := chi.URLParam(r, "project_id")
+	ctx, finish := rt.trackOperation(r, operationStory)
+	_, err = rt.story.ProposeAngles(ctx, projectID, note)
+	finish(err)
+	if errors.Is(err, domain.ErrStoryAnglesReplyUnusable) {
+		writeError(w, http.StatusBadGateway, err.Error()+". Thử làm lại, hoặc tự viết góc.")
+		return
+	}
+	if err != nil {
+		writeUnitRunError(w, err)
+		return
+	}
+	rt.writeStoryState(r.Context(), w, projectID)
+}
+
+// chooseStoryAngleRequest is POST /v1/projects/{id}/story/angle: either the id
+// of a proposed option, or the angle fields to store (an absent one is left alone).
+type chooseStoryAngleRequest struct {
+	Option      string  `json:"option"`
+	Angle       *string `json:"angle"`
+	Hook        *string `json:"hook"`
+	ThroughLine *string `json:"through_line"`
+	Promise     *string `json:"promise"`
+	Turn        *string `json:"turn"`
+}
+
+// handleChooseStoryAngle stores the chosen or hand-written angle; it answers
+// with the whole story screen.
+func (rt *Router) handleChooseStoryAngle(w http.ResponseWriter, r *http.Request) {
+	if !rt.storyEnabled(w) {
+		return
+	}
+	var req chooseStoryAngleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	projectID := chi.URLParam(r, "project_id")
+	_, err := rt.story.ChooseAngle(r.Context(), projectID, application.AngleChoice{
+		Option: req.Option, Angle: req.Angle, Hook: req.Hook, ThroughLine: req.ThroughLine, Promise: req.Promise, Turn: req.Turn,
+	})
+	if errors.Is(err, application.ErrAngleOptionNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		writeUnitError(w, err)
+		return
+	}
+	rt.writeStoryState(r.Context(), w, projectID)
 }
 
 func (rt *Router) handleApproveStory(w http.ResponseWriter, r *http.Request) {

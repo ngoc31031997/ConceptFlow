@@ -11,10 +11,13 @@ import (
 
 // beatContext is what every AI call of the step reads.
 type beatContext struct {
-	topic       string
-	brief       string
-	language    string
+	topic    string
+	brief    string
+	language string
+	// story is the approved story as the beat sheet and the review read it;
+	// storyData is the same story, from which a script call takes its summary.
 	story       string
+	storyData   domain.StoryStructure
 	facts       []storyFact
 	targetLabel string
 	// loSeconds and hiSeconds bound the total length of the sheet.
@@ -56,11 +59,10 @@ func (uc *BeatDeskUseCase) context(ctx context.Context, projectID string) (beatC
 	if bc.facts, err = loadKeptFacts(ctx, uc.units, projectID); err != nil {
 		return bc, err
 	}
-	fields, err := uc.storyFields(ctx, projectID)
-	if err != nil {
+	if bc.storyData, err = uc.approvedStory(ctx, projectID); err != nil {
 		return bc, err
 	}
-	bc.story = storyFieldsText(fields)
+	bc.story = bc.storyData.Section()
 	models, err := uc.units.GetAuthoringModels(ctx, projectID)
 	if err != nil {
 		return bc, fmt.Errorf("load authoring models: %w", err)
@@ -83,62 +85,72 @@ func (uc *BeatDeskUseCase) input(ctx context.Context, projectID string) (BeatInp
 	if ok {
 		in.Brief, in.BriefApproved = brief.Section(), true
 	}
-	fields, err := uc.storyFields(ctx, projectID)
+	story, err := uc.approvedStory(ctx, projectID)
 	if err != nil {
 		return in, err
 	}
-	in.Story = storyFieldsText(fields)
+	in.Story = story.Section()
 	return in, nil
+}
+
+// approvedStory reads the approved story, or says the step is not open yet.
+func (uc *BeatDeskUseCase) approvedStory(ctx context.Context, projectID string) (domain.StoryStructure, error) {
+	story, _, ok, err := uc.stories.ApprovedStory(ctx, projectID)
+	if err != nil {
+		return domain.StoryStructure{}, err
+	}
+	if !ok {
+		return domain.StoryStructure{}, fmt.Errorf("%w: %w", domain.ErrInvalidStatus, ErrBeatsNeedStory)
+	}
+	return story, nil
 }
 
 // storyFields reads the approved story in the fields the beat sheet is built from.
 func (uc *BeatDeskUseCase) storyFields(ctx context.Context, projectID string) (map[string]domain.StoryField, error) {
-	story, _, ok, err := uc.stories.ApprovedStory(ctx, projectID)
+	story, err := uc.approvedStory(ctx, projectID)
 	if err != nil {
 		return nil, err
-	}
-	if !ok {
-		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidStatus, ErrBeatsNeedStory)
 	}
 	return story.BeatFields(), nil
 }
 
-// storyFieldsText shows the story to the model, one labelled block per field.
-func storyFieldsText(fields map[string]domain.StoryField) string {
-	labels := []struct{ key, name string }{
-		{domain.BeatFieldQuestion, "Câu hỏi trung tâm"},
-		{domain.BeatFieldChain, "Mạch kể, một nhịp một dòng"},
-		{domain.BeatFieldPayoff, "Câu trả lời cốt lõi"},
-	}
-	var sb strings.Builder
-	for _, l := range labels {
-		f, ok := fields[l.key]
-		if !ok {
-			continue
-		}
-		sb.WriteString(l.key + " (" + l.name + "):\n" + f.Text + "\n")
-	}
-	return strings.TrimRight(sb.String(), "\n")
-}
-
-// currentBeatsText lists the stored beats for a prompt, in order, with their keys.
-func currentBeatsText(beats []storedBeat) string { return beatsTextRewriting(beats, "") }
+// currentBeatsText lists the stored beats for a prompt, in order, with their
+// keys, the facts each cites and the question each leaves the viewer with.
+func currentBeatsText(beats []storedBeat) string { return beatsText(beats, "", true) }
 
 // beatsTextRewriting is currentBeatsText for the beat with key rewriting being
 // written again: it is listed as not yet written, because the model copies
 // whatever wording it is shown for the beat it must write.
 func beatsTextRewriting(beats []storedBeat, rewriting string) string {
+	return beatsText(beats, rewriting, true)
+}
+
+// beatsText lists the beats in order with their keys; the beat with key
+// rewriting and the beats without content show as not yet written. withFacts
+// adds the codes of the facts each beat cites: a prompt that is given only one
+// beat's facts leaves the other beats' codes out, so it cannot cite them.
+func beatsText(beats []storedBeat, rewriting string, withFacts bool) string {
 	if len(beats) == 0 {
 		return "(chưa có beat nào)"
+	}
+	cites := func(b storedBeat) string {
+		if !withFacts {
+			return ""
+		}
+		return " · dữ kiện " + strings.Join(b.Facts, ", ")
 	}
 	lines := make([]string, 0, len(beats))
 	for i, b := range beats {
 		if !b.Written() || b.unit.Key == rewriting {
-			lines = append(lines, fmt.Sprintf("%s (B%d) · %s · dữ kiện %s · CHƯA VIẾT\n  bước câu chuyện: %s", b.unit.Key, i+1, b.Fn, strings.Join(b.Facts, ", "), b.Step))
+			lines = append(lines, fmt.Sprintf("%s (B%d) · %s%s · CHƯA VIẾT\n  bước câu chuyện: %s", b.unit.Key, i+1, b.Fn, cites(b), b.Step))
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s (B%d) · %s · %s · %d s · dữ kiện %s\n  mục tiêu: %s\n  nội dung: %s\n  nối sang beat sau: %s",
-			b.unit.Key, i+1, b.Fn, b.Title, b.Dur, strings.Join(b.Facts, ", "), b.Goal, b.Content, b.Next))
+		line := fmt.Sprintf("%s (B%d) · %s · %s · %d s%s\n  mục tiêu: %s\n  nội dung: %s\n  nối sang beat sau: %s",
+			b.unit.Key, i+1, b.Fn, b.Title, b.Dur, cites(b), b.Goal, b.Content, b.Next)
+		if b.ViewerQuestion != "" {
+			line += "\n  câu hỏi người xem: " + b.ViewerQuestion
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -200,6 +212,8 @@ func creatorFieldsOf(dst *domain.Beat, src domain.Beat, fields []string) {
 			dst.Dur = src.Dur
 		case domain.BeatFieldNext:
 			dst.Next = src.Next
+		case domain.BeatFieldViewerQuestion:
+			dst.ViewerQuestion = src.ViewerQuestion
 		}
 	}
 }
@@ -457,7 +471,7 @@ func (uc *BeatDeskUseCase) Generate(ctx context.Context, projectID, note string,
 			continue
 		}
 		rewritten[i] = true
-		work[i].Title, work[i].Goal, work[i].Content, work[i].Next = "", "", "", ""
+		work[i].Title, work[i].Goal, work[i].Content, work[i].Next, work[i].ViewerQuestion = "", "", "", "", ""
 		creatorFieldsOf(&work[i].Beat, b.Beat, b.unit.CreatorFields)
 	}
 	for i := range current {

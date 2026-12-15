@@ -113,3 +113,45 @@ func TestBeatContentHashDrivesTheStaleFlagOfDialogue(t *testing.T) {
 		t.Errorf("err = %v, want the sheet removed with the project", err)
 	}
 }
+
+// A beat without a viewer question hashes exactly as the eight content fields
+// alone did, so dialogue written before the field existed stays current; the
+// question reads back and, once set, counts in the hash.
+func TestBeatViewerQuestionKeepsOldHashesAndCountsOnceSet(t *testing.T) {
+	const pid = "beat-sheet-viewer-question-test"
+	r, ctx := researchRepo(t, pid)
+	sheet := sampleSheet(pid)
+	if err := r.SaveBeatSheet(ctx, sheet); err != nil {
+		t.Fatal(err)
+	}
+	var eightFields string
+	if err := r.pool.QueryRow(ctx, `SELECT md5(jsonb_build_object('fn', pb.fn, 'title', pb.title, 'goal', pb.goal, 'content', pb.content,
+        'facts', to_jsonb(pb.facts), 'dur', pb.dur, 'next', pb.next, 'step', pb.step)::text)
+        FROM project_beat pb WHERE pb.project_id = $1 AND pb.beat_key = 'b2'`, pid).Scan(&eightFields); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := r.UnitSHA(ctx, pid, domain.UnitKindBeat, "b2")
+	if err != nil || sha != eightFields {
+		t.Fatalf("UnitSHA = %q, %v, want the hash of the eight fields %q", sha, err, eightFields)
+	}
+	if _, err := r.SaveUnit(ctx, domain.ReviewUnit{
+		ProjectID: pid, Kind: domain.UnitKindScriptBeat, Key: "b2", Status: domain.UnitPending, Content: []byte(`{}`),
+		InputRef: domain.UnitKindBeat + ":b2", InputSHA: sha,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sheet.Beats[0].Beat.ViewerQuestion = "Vậy ai nuôi ai?"
+	if err := r.SaveBeatSheet(ctx, sheet); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.GetBeatSheet(ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Beats[0].Beat.ViewerQuestion != "Vậy ai nuôi ai?" || got.Beats[1].Beat.ViewerQuestion != "" {
+		t.Errorf("viewer questions = %q / %q, want the set one back and the other empty", got.Beats[0].Beat.ViewerQuestion, got.Beats[1].Beat.ViewerQuestion)
+	}
+	if u, _ := r.GetUnit(ctx, pid, domain.UnitKindScriptBeat, "b2"); !u.Stale {
+		t.Error("dialogue written before the beat's viewer question changed must read as stale")
+	}
+}

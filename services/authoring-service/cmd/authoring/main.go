@@ -148,6 +148,7 @@ func main() {
 		logger.Info("marked interrupted AI runs as failed", "count", n)
 	}
 	router.WithAIRuns(application.NewAIRuns(router, aiRunRepo))
+	script.WithPolishRuns(aiRunRepo)
 
 	server := &http.Server{Addr: ":" + cfg.HTTPPort, Handler: router.Handler()}
 	go func() {

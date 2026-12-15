@@ -50,7 +50,7 @@ func beatPosition(beats []storedBeat, key string) (int, error) {
 }
 
 // Edit stores the Creator's hand edit of a beat: any of title, goal, content,
-// next (text), fn (a function of domain.BeatFns), dur (seconds) and facts
+// next, viewer_question (text), fn (a function of domain.BeatFns), dur (seconds) and facts
 // ("F01, F02"). A field whose value changes becomes the Creator's; a text
 // field emptied goes back to the AI. Editing sends the beat back to review.
 func (uc *BeatDeskUseCase) Edit(ctx context.Context, projectID, key string, fields map[string]string) error {
@@ -90,8 +90,11 @@ func (uc *BeatDeskUseCase) Edit(ctx context.Context, projectID, key string, fiel
 		case domain.BeatFieldTitle:
 			mark(field, value != beat.Title)
 			beat.Title = value
-		case domain.BeatFieldGoal, domain.BeatFieldContent, domain.BeatFieldNext:
-			target := map[string]*string{domain.BeatFieldGoal: &beat.Goal, domain.BeatFieldContent: &beat.Content, domain.BeatFieldNext: &beat.Next}[field]
+		case domain.BeatFieldGoal, domain.BeatFieldContent, domain.BeatFieldNext, domain.BeatFieldViewerQuestion:
+			target := map[string]*string{
+				domain.BeatFieldGoal: &beat.Goal, domain.BeatFieldContent: &beat.Content, domain.BeatFieldNext: &beat.Next,
+				domain.BeatFieldViewerQuestion: &beat.ViewerQuestion,
+			}[field]
 			if value == "" {
 				slot.CreatorFields = withoutField(slot.CreatorFields, field)
 			} else {

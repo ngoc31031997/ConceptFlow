@@ -94,3 +94,73 @@ func TestUnitBuiltFromTheStoryGoesStaleWhenTheStoryChanges(t *testing.T) {
 		t.Errorf("sha = %q err = %v, want \"\" for a project with no story", sha, err)
 	}
 }
+
+// The angle fields, the proposed options and the arc's angle hash survive a
+// round trip; a row written without them reads as a story without an angle.
+func TestProjectStoryAngleRoundTripInPostgres(t *testing.T) {
+	const pid = "project-story-angle-test"
+	r, ctx := researchRepo(t, pid)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if _, err := r.pool.Exec(ctx, `INSERT INTO project_story (project_id, central_question, core_answer, narrative_arc) VALUES ($1, 'Q', 'A', '[]')`, pid); err != nil {
+		t.Fatal(err)
+	}
+	old, err := r.GetProjectStory(ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Story.Angle != "" || old.Story.ThroughLine != "" || old.AngleOptions == nil || len(old.AngleOptions) != 0 || old.ArcAngleHash != "" {
+		t.Fatalf("story = %+v, want an old row read with no angle and an empty list of options", old)
+	}
+	want := domain.StoredStory{
+		ProjectID: pid, Status: domain.StoryPending, CreatedAt: now, UpdatedAt: now, ArcAngleHash: "ah",
+		CreatorFields: []string{domain.StoryFieldAngle},
+		Story: domain.StoryStructure{
+			CentralQuestion: "Q", CoreAnswer: "A", NarrativeArc: []domain.ArcBeat{{Beat: "H", Text: "t"}},
+			Angle: "Góc", AngleHook: "Mở", AngleTurn: "Rẽ", Promise: "Hứa", ThroughLine: "Dây",
+		},
+		AngleOptions: []domain.AngleOption{{ID: "a1", Angle: "Góc", Hook: "Mở", ThroughLine: "Dây", Promise: "Hứa", Turn: "Rẽ"}},
+	}
+	if err := r.SaveProjectStory(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.GetProjectStory(ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Story.Angle != "Góc" || got.Story.AngleHook != "Mở" || got.Story.AngleTurn != "Rẽ" || got.Story.Promise != "Hứa" || got.Story.ThroughLine != "Dây" ||
+		got.ArcAngleHash != "ah" || len(got.AngleOptions) != 1 || got.AngleOptions[0].Turn != "Rẽ" || got.AngleOptions[0].Facts == nil {
+		t.Errorf("story = %+v, want the angle, the options and the arc's angle hash saved", got)
+	}
+}
+
+// Setting an angle turns a unit written from the story stale; a story without
+// one keeps the hash it had before the angle columns existed.
+func TestStoryHashCountsTheAngleOnlyWhenSet(t *testing.T) {
+	const pid = "story-angle-hash-test"
+	r, ctx := researchRepo(t, pid)
+	story := domain.StoredStory{
+		ProjectID: pid, Status: domain.StoryApproved, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		Story: domain.StoryStructure{CentralQuestion: "Q", CoreAnswer: "A", NarrativeArc: []domain.ArcBeat{{Beat: "H", Text: "t"}}},
+	}
+	if err := r.SaveProjectStory(ctx, story); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := r.UnitSHA(ctx, pid, domain.StoryInputKind, domain.StoryInputKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old string
+	if err := r.pool.QueryRow(ctx, `SELECT md5(central_question || E'\n' || core_answer || E'\n' || narrative_arc::text) FROM project_story WHERE project_id = $1`, pid).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if sha != old {
+		t.Errorf("sha = %s, want the three-field hash %s for a story without an angle", sha, old)
+	}
+	story.Story.Promise = "Hứa"
+	if err := r.SaveProjectStory(ctx, story); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := r.UnitSHA(ctx, pid, domain.StoryInputKind, domain.StoryInputKey); next == sha {
+		t.Error("setting an angle field must change the story's hash")
+	}
+}

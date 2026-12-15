@@ -295,6 +295,48 @@
 .facts td:nth-child(3) select {
   width: 100%;
 }
+.badge {
+  margin-left: 6px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.flash td {
+  animation: factFlash 2s ease-out;
+}
+@keyframes factFlash {
+  from {
+    background: var(--warn-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+.mergeChoice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 3px;
+  font-size: 13px;
+}
+.mergeChoice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mergeSide {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 8px 10px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 3px;
+}
+.mergeKeep {
+  background: var(--ok-soft);
+}
 .dropped td {
   opacity: 0.5;
 }

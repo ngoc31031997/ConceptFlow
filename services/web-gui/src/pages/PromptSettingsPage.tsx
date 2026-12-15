@@ -20,8 +20,10 @@ const ROLES: { value: PromptRole; label: string }[] = [
   { value: "research_questions", label: "0b. Câu hỏi nghiên cứu — AI đặt câu hỏi từ brief (bước Nghiên cứu)" },
   { value: "research_prompt", label: "0c. Prompt nghiên cứu — chép sang công cụ nghiên cứu bên ngoài (bước Nghiên cứu)" },
   { value: "story_frame", label: "0d. Câu chuyện — AI viết câu hỏi trung tâm, câu trả lời cốt lõi và mạch kể (bước Câu chuyện)" },
+  { value: "story_angles", label: "0d2. Góc kể — AI đề xuất 2-3 góc để kể câu chuyện, bạn chọn một (bước Câu chuyện)" },
   { value: "beat_sheet", label: "0e. Beat sheet — AI chia câu chuyện thành các beat (bước Beat sheet)" },
   { value: "script_writer", label: "0f. Viết kịch bản — AI viết lời thoại từng beat và gợi ý sửa câu (bước Viết kịch bản)" },
+  { value: "script_polish", label: "0f2. Đọc lại cả bài — AI sửa câu cho cả kịch bản đỡ lặp và đỡ như đọc bài giảng (bước Viết kịch bản)" },
   { value: "script_review", label: "0g. Rà soát kịch bản — AI đọc cả kịch bản và nêu các mục cần xử lý (bước Rà soát và chốt)" },
   { value: "script_handoff", label: "0h. Ghi chú bàn giao — AI viết năm mục bàn giao của một beat (bước Rà soát và chốt)" },
   // Bước Ngôn ngữ hình ảnh (visual-service) và prompt chép sang AI ngoài của Thư viện tham chiếu.

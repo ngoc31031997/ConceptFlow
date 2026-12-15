@@ -200,3 +200,16 @@ func TestBeatEditAndApproveMapTheirErrors(t *testing.T) {
 		}
 	}
 }
+
+// The viewer question is edited like the other text fields and every beat of
+// the state carries the key, empty for a beat without one.
+func TestBeatViewerQuestionIsEditedAndServed(t *testing.T) {
+	f := &fakeBeats{}
+	rec := serveBeats(f, http.MethodPut, "/v1/projects/p1/beats/b1", `{"fields":{"viewer_question":"Rồi sao nữa?"}}`)
+	if rec.Code != http.StatusOK || f.fields["viewer_question"] != "Rồi sao nữa?" {
+		t.Errorf("edit: status %d fields %v", rec.Code, f.fields)
+	}
+	if !strings.Contains(rec.Body.String(), `"viewer_question":""`) {
+		t.Errorf("body %s, want the key on a beat without a question", rec.Body)
+	}
+}

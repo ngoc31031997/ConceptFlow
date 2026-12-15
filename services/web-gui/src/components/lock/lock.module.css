@@ -254,3 +254,28 @@
   gap: 8px;
   align-items: center;
 }
+
+.groupChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.groupChip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  background: var(--card);
+  color: var(--ink);
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.groupChipOn {
+  background: var(--accent);
+}
+.groupChipEmpty {
+  opacity: 0.5;
+}

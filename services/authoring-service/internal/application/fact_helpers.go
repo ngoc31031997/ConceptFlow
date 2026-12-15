@@ -44,8 +44,8 @@ func toSet(ids []string) map[string]bool {
 	return set
 }
 
-// factsText lists the kept facts for a prompt: code, kind, whether it must be
-// stated, whether it has a source, and the claim.
+// factsText lists the kept facts for a prompt: code, kind, use in the story,
+// whether it must be stated, whether it has a source, and the claim.
 func factsText(facts []storyFact) string {
 	if len(facts) == 0 {
 		return "(chưa có dữ kiện nào)"
@@ -55,7 +55,11 @@ func factsText(facts []storyFact) string {
 		if i > 0 {
 			sb.WriteString("\n")
 		}
-		tags := []string{string(f.Type)}
+		use := f.Use
+		if use == "" {
+			use = domain.FactUseExplain
+		}
+		tags := []string{string(f.Type), string(use)}
 		if f.Must {
 			tags = append(tags, "bắt buộc nói")
 		}

@@ -62,6 +62,37 @@ func ValidFactType(t FactType) bool {
 	return false
 }
 
+// FactUse says what a fact does in the story, apart from how settled it is.
+type FactUse string
+
+// The jobs a fact may have in the story.
+const (
+	// FactUseExplain explains a mechanism, definition or cause; the reading of
+	// every fact that does not say otherwise.
+	FactUseExplain FactUse = "explain"
+	// FactUseCase is a real incident or story.
+	FactUseCase FactUse = "case"
+	// FactUseEveryday is an example from the viewer's everyday life.
+	FactUseEveryday FactUse = "everyday"
+	// FactUseSurprisingNumber is a sourced figure that shows a scale the viewer does not expect.
+	FactUseSurprisingNumber FactUse = "surprising_number"
+	// FactUseAnalogy is a comparison a source uses to explain a concept.
+	FactUseAnalogy FactUse = "analogy"
+)
+
+// FactUses lists every FactUse in the order the screen offers them.
+var FactUses = []FactUse{FactUseExplain, FactUseCase, FactUseEveryday, FactUseSurprisingNumber, FactUseAnalogy}
+
+// ValidFactUse reports whether u is one of FactUses.
+func ValidFactUse(u FactUse) bool {
+	for _, v := range FactUses {
+		if v == u {
+			return true
+		}
+	}
+	return false
+}
+
 // LinkState is where the check of a fact's source link stands.
 type LinkState string
 
@@ -93,16 +124,19 @@ type FactLink struct {
 // where it comes from.
 type Fact struct {
 	// Question is the code of the research question this fact answers (Q1).
-	Question    string   `json:"question"`
-	ClaimVI     string   `json:"claim_vi"`
-	Type        FactType `json:"type"`
-	SourceTitle string   `json:"source_title"`
-	Publisher   string   `json:"publisher"`
-	Year        string   `json:"year"`
-	URL         string   `json:"url"`
-	Quote       string   `json:"quote"`
-	Confidence  string   `json:"confidence"`
-	Note        string   `json:"note"`
+	Question string   `json:"question"`
+	ClaimVI  string   `json:"claim_vi"`
+	Type     FactType `json:"type"`
+	// Use is what the fact does in the story; a fact stored without one is an
+	// explanation.
+	Use         FactUse `json:"use"`
+	SourceTitle string  `json:"source_title"`
+	Publisher   string  `json:"publisher"`
+	Year        string  `json:"year"`
+	URL         string  `json:"url"`
+	Quote       string  `json:"quote"`
+	Confidence  string  `json:"confidence"`
+	Note        string  `json:"note"`
 	// Must marks a fact the script has to state.
 	Must bool `json:"must"`
 	// Keep is false for a fact the Creator dropped.
@@ -259,6 +293,9 @@ type PasteRejected struct {
 type PastedClaim struct {
 	ID   string
 	Fact Fact
+	// Warning says what was changed to read the row ("" when nothing was); the
+	// row is kept.
+	Warning string
 }
 
 // PasteParse is what a pasted answer holds: the rows read, in order, and the
@@ -273,6 +310,7 @@ type researchClaimWire struct {
 	Question    string          `json:"question"`
 	ClaimVI     string          `json:"claim_vi"`
 	Type        string          `json:"type"`
+	Use         string          `json:"use"`
 	SourceTitle string          `json:"source_title"`
 	Publisher   string          `json:"publisher"`
 	Year        json.RawMessage `json:"year"`
@@ -315,6 +353,9 @@ func ParseResearchPaste(raw string, validQuestion func(id string) bool) (PastePa
 			if reason != "" {
 				out.Rejected = append(out.Rejected, PasteRejected{Row: row, Reason: reason})
 				continue
+			}
+			if claim.Warning != "" {
+				out.Rejected = append(out.Rejected, PasteRejected{Row: row, Reason: claim.Warning})
 			}
 			if prev, dup := indexOf[claim.ID]; dup {
 				out.Rejected = append(out.Rejected, PasteRejected{Row: prev + 1, Reason: fmt.Sprintf("trùng mã %s, lấy dòng sau", claim.ID)})
@@ -384,6 +425,14 @@ func readClaim(item json.RawMessage, validQuestion func(string) bool) (PastedCla
 	if !ValidFactType(t) {
 		return PastedClaim{}, fmt.Sprintf("dữ kiện %s có type %q ngoài fact, hypothesis, unknown, misconception", id, w.Type)
 	}
+	use, warning := FactUseExplain, ""
+	if u := FactUse(strings.TrimSpace(w.Use)); u != "" {
+		if ValidFactUse(u) {
+			use = u
+		} else {
+			warning = fmt.Sprintf("dữ kiện %s có use %q ngoài explain, case, everyday, surprising_number, analogy, đã đọc là explain", id, w.Use)
+		}
+	}
 	question := strings.TrimSpace(w.Question)
 	if validQuestion != nil && !validQuestion(question) {
 		return PastedClaim{}, fmt.Sprintf("dữ kiện %s thuộc câu hỏi %q không có", id, question)
@@ -396,6 +445,7 @@ func readClaim(item json.RawMessage, validQuestion func(string) bool) (PastedCla
 		Question:    question,
 		ClaimVI:     strings.TrimSpace(w.ClaimVI),
 		Type:        t,
+		Use:         use,
 		SourceTitle: strings.TrimSpace(w.SourceTitle),
 		Publisher:   strings.TrimSpace(w.Publisher),
 		Year:        yearText(w.Year),
@@ -405,7 +455,7 @@ func readClaim(item json.RawMessage, validQuestion func(string) bool) (PastedCla
 		Note:        strings.TrimSpace(w.Note),
 		Keep:        true,
 	}
-	return PastedClaim{ID: id, Fact: fact}, ""
+	return PastedClaim{ID: id, Fact: fact, Warning: warning}, ""
 }
 
 // yearText reads a year written as a number or a string.

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // UnitKindBeat names one beat of the video, keyed b1, b2... The key stays with
@@ -24,10 +25,12 @@ const (
 	BeatFieldFacts   = "facts"
 	BeatFieldDur     = "dur"
 	BeatFieldNext    = "next"
+	// BeatFieldViewerQuestion is the question the viewer carries into the next beat.
+	BeatFieldViewerQuestion = "viewer_question"
 )
 
 // BeatTextFields are the beat fields a hand edit through the unit API sets.
-var BeatTextFields = []string{BeatFieldTitle, BeatFieldGoal, BeatFieldContent, BeatFieldNext}
+var BeatTextFields = []string{BeatFieldTitle, BeatFieldGoal, BeatFieldContent, BeatFieldNext, BeatFieldViewerQuestion}
 
 // BeatFns are the functions a beat can have, in the order a video usually runs them.
 var BeatFns = []string{"Hook", "Đặt vấn đề", "Giải thích cơ chế", "Cao trào", "Mở rộng hệ quả", "Payoff"}
@@ -48,6 +51,8 @@ const (
 	BeatDurationStep = 5
 	// MaxHookSeconds is the longest a hook should be.
 	MaxHookSeconds = 20
+	// MaxViewerQuestionRunes is the longest a beat's viewer question may be.
+	MaxViewerQuestionRunes = 300
 )
 
 // ErrBeatReplyUnusable marks a model reply the beats cannot be read from.
@@ -80,6 +85,11 @@ type Beat struct {
 	// Step is the story line the beat was built from; empty for a beat the
 	// Creator added by hand.
 	Step string `json:"step"`
+	// ViewerQuestion is the question the viewer is left with at the end of the
+	// beat, which the next beat answers; empty for the closing payoff. It is
+	// left out of the JSON when empty, so a beat without one hashes and locks
+	// as it did before the field existed.
+	ViewerQuestion string `json:"viewer_question,omitempty"`
 }
 
 // Written reports whether the AI or the Creator has written the beat's goal
@@ -125,6 +135,9 @@ func (b Beat) Validate(known func(id string) bool) error {
 	if b.Dur < MinBeatSeconds || b.Dur > MaxBeatSeconds {
 		return fmt.Errorf("thời lượng beat phải từ %d đến %d giây", MinBeatSeconds, MaxBeatSeconds)
 	}
+	if utf8.RuneCountInString(b.ViewerQuestion) > MaxViewerQuestionRunes {
+		return fmt.Errorf("câu hỏi người xem dài quá %d ký tự", MaxViewerQuestionRunes)
+	}
 	for _, id := range b.Facts {
 		if known != nil && !known(id) {
 			return fmt.Errorf("dữ kiện %s không có trong bảng dữ kiện", id)
@@ -137,7 +150,7 @@ func (b Beat) Validate(known func(id string) bool) error {
 // Hangul, or "" when none is. The content language is Vietnamese or English,
 // so those scripts mean the model left the language it was asked for.
 func (b Beat) foreignScriptField() string {
-	for _, f := range []struct{ name, text string }{{"title", b.Title}, {"goal", b.Goal}, {"content", b.Content}, {"next", b.Next}} {
+	for _, f := range []struct{ name, text string }{{"title", b.Title}, {"goal", b.Goal}, {"content", b.Content}, {"next", b.Next}, {"viewer_question", b.ViewerQuestion}} {
 		for _, r := range f.text {
 			if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
 				return f.name
@@ -163,6 +176,8 @@ type beatWire struct {
 	Facts   []string `json:"facts"`
 	Dur     int      `json:"dur"`
 	Next    string   `json:"next"`
+	// ViewerQuestion may be missing from a reply; the beat then has none.
+	ViewerQuestion string `json:"viewer_question"`
 }
 
 // ParseBeatsReply reads the beats out of a model reply {"beats":[...]}. Every
@@ -188,6 +203,7 @@ func ParseBeatsReply(reply string, known func(id string) bool) ([]BeatDraft, err
 		d := BeatDraft{Key: strings.TrimSpace(w.Key), Beat: Beat{
 			Fn: strings.TrimSpace(w.Fn), Title: strings.TrimSpace(w.Title), Goal: strings.TrimSpace(w.Goal),
 			Content: strings.TrimSpace(w.Content), Dur: w.Dur, Next: strings.TrimSpace(w.Next), Facts: []string{},
+			ViewerQuestion: strings.TrimSpace(w.ViewerQuestion),
 		}}
 		if d.Key != "" {
 			if !IsBeatKey(d.Key) || seen[d.Key] {
@@ -262,5 +278,101 @@ func CheckBeatSheet(beats []Beat, mustFacts []string, lo, hi int, targetLabel st
 		{OK: len(missing) == 0, Text: mustLine},
 		{OK: allGoals, Text: "Beat nào cũng có mục tiêu"},
 		{OK: last == beatFnPayoff, Text: "Beat cuối là payoff"},
+	}
+}
+
+// The thresholds from which two texts of the sheet read as saying the same
+// thing, on the word sets of WordSet: the Jaccard share, or the share of the
+// shorter text found in the other.
+const (
+	BeatEchoJaccard     = 0.70
+	BeatEchoContainment = 0.85
+)
+
+// MaxPlainExplainRun is the most "Giải thích cơ chế" beats in a row that may
+// stand without a fact used as a case, an everyday example, a surprising
+// number or an analogy.
+const MaxPlainExplainRun = 2
+
+const (
+	beatFnMechanism = "Giải thích cơ chế"
+	beatFnClimax    = "Cao trào"
+)
+
+// beatWordSet is the word set of what a beat says: its goal and its content.
+func beatWordSet(b Beat) map[string]struct{} { return WordSet(b.Goal + " " + b.Content) }
+
+func echoes(a, b map[string]struct{}) bool {
+	jaccard, contain := WordSimilarity(a, b)
+	return jaccard >= BeatEchoJaccard || contain >= BeatEchoContainment
+}
+
+// CheckBeatStory runs the storytelling checks over written beats in the order
+// they run: no more than MaxPlainExplainRun mechanism beats in a row whose
+// facts are all explanations (uses gives each fact's use; a fact missing from
+// it counts as an explanation), a climax that does not repeat the payoff, and
+// only one beat stating the core answer. coreAnswer is the answer without its
+// fact codes; an empty one passes the last check. The checks only warn.
+func CheckBeatStory(beats []Beat, uses map[string]FactUse, coreAnswer string) []BeatCheck {
+	plain := func(b Beat) bool {
+		for _, id := range b.Facts {
+			if u := uses[id]; u != "" && u != FactUseExplain {
+				return false
+			}
+		}
+		return true
+	}
+	var runs []string
+	for i := 0; i < len(beats); {
+		j := i
+		for j < len(beats) && beats[j].Fn == beatFnMechanism && plain(beats[j]) {
+			j++
+		}
+		if j-i > MaxPlainExplainRun {
+			runs = append(runs, fmt.Sprintf("B%d–B%d", i+1, j))
+		}
+		i = max(j, i+1)
+	}
+	runLine := fmt.Sprintf("Không quá %d beat Giải thích cơ chế liền nhau mà thiếu ví dụ, chuyện có thật hay phép ví", MaxPlainExplainRun)
+	if len(runs) > 0 {
+		runLine += " · " + strings.Join(runs, ", ") + " chỉ giải thích"
+	}
+
+	var echoed []string
+	payoff := -1
+	for i := len(beats) - 1; i >= 0 && payoff < 0; i-- {
+		if beats[i].Fn == beatFnPayoff {
+			payoff = i
+		}
+	}
+	if payoff >= 0 {
+		payoffWords := beatWordSet(beats[payoff])
+		for i, b := range beats {
+			if b.Fn == beatFnClimax && echoes(beatWordSet(b), payoffWords) {
+				echoed = append(echoed, fmt.Sprintf("B%d giống B%d", i+1, payoff+1))
+			}
+		}
+	}
+	climaxLine := "Cao trào không lặp lại Payoff"
+	if len(echoed) > 0 {
+		climaxLine += " · " + strings.Join(echoed, ", ")
+	}
+
+	var stating []string
+	if answer := WordSet(coreAnswer); len(answer) > 0 {
+		for i, b := range beats {
+			if echoes(answer, beatWordSet(b)) {
+				stating = append(stating, fmt.Sprintf("B%d", i+1))
+			}
+		}
+	}
+	answerLine := "Chỉ một beat nói câu trả lời cốt lõi"
+	if len(stating) > 1 {
+		answerLine += " · " + strings.Join(stating, ", ") + " cùng nói"
+	}
+	return []BeatCheck{
+		{OK: len(runs) == 0, Text: runLine},
+		{OK: len(echoed) == 0, Text: climaxLine},
+		{OK: len(stating) <= 1, Text: answerLine},
 	}
 }

@@ -5,7 +5,7 @@ Bước Nghiên cứu (authoring-service) đọc câu trả lời của một c�
 ## Nơi lưu và nguồn đầu vào
 
 - Cổng của bước (đơn vị `research`, khoá `main`) lưu trong bảng `project_research_gate`, một dòng một dự án: `skipped` (Creator bỏ qua bước), `next_question` (số mã câu hỏi kế tiếp), `status`, `creator_fields`, `redo_count`.
-- Dữ kiện lưu trong bảng `project_research` của authoring-service, một dòng một dữ kiện, khoá `(project_id, fact_id)`. Các bước sau đọc bảng này. Cột: `question_id`, `claim_vi`, `type`, `source_title`, `publisher`, `year`, `url`, `quote`, `confidence`, `note`, `must`, `keep`, `link_state`, `link_why`, `link_nearest`, `link_checked_at`, `creator_fields` (các ô Creator tự viết, lần dán sau không ghi đè), `created_at`, `updated_at`. Bước đọc dữ kiện đang giữ lọc `keep = true` và dùng `type`, `link_state` để biết dữ kiện đã được xác minh chưa.
+- Dữ kiện lưu trong bảng `project_research` của authoring-service, một dòng một dữ kiện, khoá `(project_id, fact_id)`. Các bước sau đọc bảng này. Cột: `question_id`, `claim_vi`, `type`, `source_title`, `publisher`, `year`, `url`, `quote`, `confidence`, `note`, `must`, `keep`, `link_state`, `link_why`, `link_nearest`, `link_checked_at`, `use`, `creator_fields` (các ô Creator tự viết, lần dán sau không ghi đè), `created_at`, `updated_at`. Bước đọc dữ kiện đang giữ lọc `keep = true` và dùng `type`, `link_state` để biết dữ kiện đã được xác minh chưa.
 - Câu hỏi nghiên cứu (`research_question`) và cổng duyệt/bỏ qua của bước (`research`) vẫn được đọc, ghi qua API review unit, nhưng lưu ở bảng riêng `project_research_question` và `project_research_gate`, không còn nằm trong `review_units`.
 - Đầu vào của bước: idea đã duyệt đọc từ `project_idea` (`{{idea}}`) và brief đã duyệt đọc từ `project_brief` (`{{brief}}`). Chưa duyệt một trong hai thì sinh câu hỏi và lấy prompt trả `409`.
 - Duyệt bảng chỉ cần có một dữ kiện đang giữ; nguồn chưa xác minh không chặn duyệt. Bước vẫn có thể bỏ qua.
@@ -23,6 +23,7 @@ Prompt nghiên cứu (vai `research_prompt`, sửa được ở Cài đặt prom
 | `id` | chuỗi | Mã dữ kiện `F01`, `F02`…; `F1`, `f01`, `F001` đều đọc thành `F01`. Bắt buộc |
 | `question` | chuỗi | Mã câu hỏi nghiên cứu mà dữ kiện trả lời (`Q1`…); phải là câu hỏi đang có. Bắt buộc |
 | `claim_vi` | chuỗi | Dữ kiện bằng tiếng Việt, một câu một ý. Bắt buộc |
+| `use` | chuỗi, tuỳ chọn | Dữ kiện làm việc gì trong câu chuyện: `explain` (giải thích, mặc định khi thiếu), `case` (sự cố hay chuyện có thật), `everyday` (ví dụ đời thường), `surprising_number` (con số gây bất ngờ), `analogy` (phép ví). Giá trị lạ làm dòng bị bỏ kèm lý do. Khác `type`: `type` là mức chắc chắn, `use` là công dụng kể chuyện |
 | `type` | chuỗi | `fact` (đã xác nhận), `hypothesis` (giả thuyết còn tranh luận), `unknown` (chưa ai biết hoặc không tìm được), `misconception` (ngộ nhận phổ biến). Bắt buộc |
 | `source_title`, `publisher` | chuỗi | Tên nguồn, nơi đăng |
 | `year` | số hoặc chuỗi | Năm |
@@ -42,12 +43,12 @@ Prompt nghiên cứu (vai `research_prompt`, sửa được ở Cài đặt prom
 
 | Route | Việc |
 |---|---|
-| `GET /research` | Cả màn: `gate`, `questions`, `facts` (có `link`), `pastes`, `coverage`, `brief_approved`, `questions_stale` |
+| `GET /research` | Cả màn: `gate`, `questions`, `facts` (có `link`, `use` và `duplicate_of`: mã dữ kiện đứng trước mà dữ kiện này có thể trùng, rỗng khi không; máy tính lại mỗi lần tải, không lưu), `pastes`, `coverage` (thêm đếm theo `use`), `brief_approved`, `questions_stale` |
 | `POST /research/questions/generate` `{replace_edited, note}` | AI sinh câu hỏi từ brief (theo dõi bằng `X-Operation-Id`); `502` khi trả lời không đọc được, `503` khi chưa có AI |
 | `POST /research/questions` `{text}`, `DELETE /research/questions/{qid}` | Thêm, xoá câu hỏi. Sửa chữ qua `PUT /units/research_question/{qid}` `{fields:{text}}` |
 | `GET /research/prompt`, `GET /research/follow-up-prompt` | `{prompt}`; prompt bổ sung `409` khi mọi câu hỏi đã đủ nguồn |
 | `POST /research/paste` `{raw}` | `{added, updated, rejected:[{row, reason}], log}` |
-| `POST /research/facts`, `PUT /research/facts/{fid}` `{type?, must?, keep?}` | Thêm tay; đổi loại, "bắt buộc nói", bỏ hoặc giữ lại. Sửa chữ, link, đoạn trích qua `PUT /units/fact/{fid}` |
+| `POST /research/facts`, `PUT /research/facts/{fid}` `{type?, use?, must?, keep?}` | Thêm tay (`use` tuỳ chọn); đổi loại, công dụng, "bắt buộc nói", bỏ hoặc giữ lại. Sửa chữ, link, đoạn trích qua `PUT /units/fact/{fid}` |
 | `POST /research/verify` `{fact_ids}` | Kiểm lại link, `202` (chạy nền); danh sách rỗng là mọi dữ kiện đang giữ có link |
 | `PUT /research/skip` `{skipped}` | Bỏ qua bước hoặc quay lại làm |
 | `POST /units/research/main/approve` | Duyệt bảng dữ kiện; `400` khi không có dữ kiện nào đang giữ, `409` khi bước đang bỏ qua |
@@ -83,3 +84,9 @@ authoring-service là service duy nhất tải trang web do người ngoài đư
 So đoạn trích: cả trang và đoạn trích được chuẩn hoá (bỏ thẻ và script, giải mã thực thể, Unicode NFKC, chữ thường, nháy và gạch thống nhất, bỏ dấu chú thích như `[1]`, gộp khoảng trắng). Đoạn trích có `…` hoặc `...` là danh sách các đoạn phải có đủ theo thứ tự; đoạn ngắn hơn 20 ký tự bị bỏ qua, đoạn trích không còn đoạn nào đủ dài thì không kiểm được. Không thấy thì tìm câu của trang có từ trùng nhiều nhất (từ 50% trở lên) làm `nearest`.
 
 Cổng `ResearchSource` (tên nguồn tra cứu; bản duy nhất hiện nay là `paste`) để sau này cắm API tìm kiếm mà không đổi bảng dữ kiện.
+
+## Công dụng của dữ kiện và dữ kiện có thể trùng
+
+`use` là trường thêm (cột `use`, `NOT NULL DEFAULT 'explain'`): dữ kiện đã có và dòng dán không nêu `use` đọc thành `explain`; khoá `use` vào `creator_fields` khi Creator sửa tay. Bên đọc cũ bỏ qua trường lạ. Các bước đọc dữ kiện (Câu chuyện, Beat sheet, Kịch bản) đưa `use` cho AI trong khối dữ kiện.
+
+Dữ kiện có thể trùng là việc của máy, không gọi AI: hai dữ kiện đang giữ, cùng `question_id`, mỗi bên từ 6 tiếng (sau khi chuẩn hoá NFKC, chữ thường, bỏ ký tự không phải chữ hay số), có `jaccard ≥ 0,55` hoặc `contain ≥ 0,80` trên tập tiếng. Mã đứng sau mang `duplicate_of`. Creator gộp bằng cờ `keep` đã có. Luật đầy đủ: [design mục 2](../../aidlc-docs/construction/plans/cr-151-script-quality-design.md); quyết định: [ADR-0072](../../aidlc-docs/decisions/ADR-0072-script-quality-story-material-and-polish.md).

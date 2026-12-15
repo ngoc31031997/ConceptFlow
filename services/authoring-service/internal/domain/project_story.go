@@ -65,11 +65,23 @@ type ArcBeat struct {
 }
 
 // StoryStructure is the output of the story step: the question the video asks,
-// the answer it gives, and the arc that leads from one to the other.
+// the answer it gives, the arc that leads from one to the other, and the angle
+// the arc is told from. The angle fields are optional and left out of the JSON
+// when empty, so a story without an angle hashes as it did before they existed.
 type StoryStructure struct {
 	CentralQuestion string    `json:"central_question"`
 	CoreAnswer      string    `json:"core_answer"`
 	NarrativeArc    []ArcBeat `json:"narrative_arc"`
+	// Angle is the chosen way into the topic, in a sentence or two.
+	Angle string `json:"angle,omitempty"`
+	// AngleHook is the opening situation of the chosen angle.
+	AngleHook string `json:"angle_hook,omitempty"`
+	// AngleTurn is where the chosen angle turns.
+	AngleTurn string `json:"angle_turn,omitempty"`
+	// Promise is what the hook promises the viewer will understand or be able to do.
+	Promise string `json:"promise,omitempty"`
+	// ThroughLine is the image, analogy or situation every beat comes back to.
+	ThroughLine string `json:"through_line,omitempty"`
 }
 
 // Normalized trims the texts, drops a beat with neither a name nor a text, and
@@ -80,6 +92,11 @@ func (s StoryStructure) Normalized() StoryStructure {
 		CentralQuestion: strings.TrimSpace(s.CentralQuestion),
 		CoreAnswer:      strings.TrimSpace(s.CoreAnswer),
 		NarrativeArc:    []ArcBeat{},
+		Angle:           strings.TrimSpace(s.Angle),
+		AngleHook:       strings.TrimSpace(s.AngleHook),
+		AngleTurn:       strings.TrimSpace(s.AngleTurn),
+		Promise:         strings.TrimSpace(s.Promise),
+		ThroughLine:     strings.TrimSpace(s.ThroughLine),
 	}
 	for _, b := range s.NarrativeArc {
 		beat := ArcBeat{Beat: strings.TrimSpace(b.Beat), Text: strings.TrimSpace(b.Text), Facts: uniqueFacts(b.Facts)}
@@ -143,7 +160,8 @@ func ArcEqual(a, b []ArcBeat) bool {
 }
 
 // Hash identifies the story's content, so that a later step can tell whether
-// the story it was written from has changed.
+// the story it was written from has changed. The angle fields count only when
+// set, so the hash of a story without an angle is the one it always had.
 func (s StoryStructure) Hash() string {
 	// Marshalling a struct of strings cannot fail.
 	raw, _ := json.Marshal(s.Normalized())
@@ -170,12 +188,23 @@ func (s StoryStructure) ArcText() string {
 	return strings.Join(lines, "\n")
 }
 
-// Section is the story as a later prompt reads it.
+// Section is the story as a later prompt reads it: the question, the answer,
+// the angle lines that are set, then the arc.
 func (s StoryStructure) Section() string {
 	n := s.Normalized()
-	return StoryFieldLabel(StoryFieldCentralQuestion) + ": " + n.CentralQuestion + "\n" +
-		StoryFieldLabel(StoryFieldCoreAnswer) + ": " + n.CoreAnswer + "\n" +
-		StoryFieldLabel(StoryFieldNarrativeArc) + ":\n" + n.ArcText()
+	var sb strings.Builder
+	sb.WriteString(StoryFieldLabel(StoryFieldCentralQuestion) + ": " + n.CentralQuestion + "\n")
+	sb.WriteString(StoryFieldLabel(StoryFieldCoreAnswer) + ": " + n.CoreAnswer + "\n")
+	for _, line := range []struct{ label, text string }{
+		{"Góc kể", n.Angle}, {"Tình huống mở", n.AngleHook}, {"Bước ngoặt", n.AngleTurn},
+		{"Đường dây", n.ThroughLine}, {"Lời hứa", n.Promise},
+	} {
+		if line.text != "" {
+			sb.WriteString(line.label + ": " + line.text + "\n")
+		}
+	}
+	sb.WriteString(StoryFieldLabel(StoryFieldNarrativeArc) + ":\n" + n.ArcText())
+	return sb.String()
 }
 
 // StoryStatus is where a story stands in review.
@@ -199,8 +228,20 @@ type StoredStory struct {
 	// either changed since.
 	BriefHash    string
 	ResearchHash string
+	// AngleOptions are the angles the AI last proposed; they do not count in
+	// the story's hash.
+	AngleOptions []AngleOption
+	// ArcAngleHash is the AngleHash of the story when its arc was last written,
+	// so the screen can tell an arc written before the angle changed.
+	ArcAngleHash string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+// ArcBeforeAngle reports whether the story has an arc that was written before
+// its angle was last chosen or edited.
+func (s StoredStory) ArcBeforeAngle() bool {
+	return len(s.Story.Normalized().NarrativeArc) > 0 && s.Story.AngleHash() != s.ArcAngleHash
 }
 
 // HasCreatorField reports whether the Creator owns the named field.
@@ -320,18 +361,28 @@ const (
 // MaxStoryChain is the most steps the beat sheet reads from a story's chain.
 const MaxStoryChain = 12
 
-// BeatFields presents the story in the three fields the beat sheet is built
-// from: the question, the chain (one arc beat per line, with its facts as a
-// trailing "[F01, F02]") and the payoff.
+// BeatFields presents the story in the fields the beat sheet is built from and
+// the locked script version stores: the question, the chain (one arc beat per
+// line, with its facts as a trailing "[F01, F02]") and the payoff, plus the
+// angle, the promise and the through-line when they are set. Leaving the unset
+// ones out keeps the stored part of a story without an angle unchanged.
 func (s StoryStructure) BeatFields() map[string]StoryField {
 	n := s.Normalized()
 	lines := make([]string, 0, len(n.NarrativeArc))
 	for _, b := range n.NarrativeArc {
 		lines = append(lines, FormatRefLine(b.Text, b.Facts))
 	}
-	return map[string]StoryField{
+	fields := map[string]StoryField{
 		BeatFieldQuestion: {Text: n.CentralQuestion, Facts: []string{}},
 		BeatFieldChain:    {Text: strings.Join(lines, "\n"), Facts: n.CitedFacts()},
 		BeatFieldPayoff:   {Text: n.CoreAnswer, Facts: []string{}},
 	}
+	for key, text := range map[string]string{
+		StoryFieldAngle: n.Angle, StoryFieldPromise: n.Promise, StoryFieldThroughLine: n.ThroughLine,
+	} {
+		if text != "" {
+			fields[key] = StoryField{Text: text, Facts: []string{}}
+		}
+	}
+	return fields
 }

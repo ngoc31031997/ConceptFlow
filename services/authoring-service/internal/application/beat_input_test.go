@@ -25,7 +25,7 @@ func TestStateShowsTheInputTheAIGets(t *testing.T) {
 			t.Errorf("brief %q lacks %q", in.Brief, want)
 		}
 	}
-	for _, want := range []string{"question (", "Vì sao ong chết trong quả sung?", "chain (", "payoff (", "Hai loài dựa nhau."} {
+	for _, want := range []string{"Câu hỏi trung tâm: Vì sao ong chết trong quả sung?", "Câu trả lời cốt lõi: Hai loài dựa nhau.", "Mạch kể:", "Ong chui qua cửa hẹp."} {
 		if !strings.Contains(in.Story, want) {
 			t.Errorf("story %q lacks %q", in.Story, want)
 		}

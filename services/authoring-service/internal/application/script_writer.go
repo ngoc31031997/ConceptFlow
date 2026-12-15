@@ -65,7 +65,19 @@ func (uc *ScriptDeskUseCase) chat(ctx context.Context, projectID, model, system 
 	return string(result.JSON), nil
 }
 
-// beatText describes one beat to the model.
+// beatHeader describes one beat to the model: its place, function, length,
+// goal, content and how it joins the next one.
+func beatHeader(b storedBeat, number int) string {
+	next := b.Next
+	if next == "" {
+		next = "(beat cuối của video)"
+	}
+	return fmt.Sprintf("%s (B%d) · %s · %s · %d giây (lời dẫn cần khoảng %d từ)\nmục tiêu: %s\ný chính (dàn ý, không phải lời dẫn): %s\nnối sang beat sau: %s",
+		b.unit.Key, number, b.Fn, b.Title, b.Dur, beatWords(b.Dur), b.Goal, b.Content, next)
+}
+
+// beatText describes one beat to the model with the claims of its facts, for a
+// prompt that is given the whole fact table.
 func beatText(b storedBeat, number int, facts []storyFact) string {
 	claims := map[string]string{}
 	for _, f := range facts {
@@ -78,12 +90,70 @@ func beatText(b storedBeat, number int, facts []storyFact) string {
 	if len(used) == 0 {
 		used = []string{"(không có)"}
 	}
-	next := b.Next
-	if next == "" {
-		next = "(beat cuối của video)"
+	return beatHeader(b, number) + "\ndữ kiện của beat:\n- " + strings.Join(used, "\n- ")
+}
+
+// writerBeatText describes the beat being written to the script writer: the
+// beat with the question it leaves the viewer with. Its facts are not listed
+// here because the prompt's fact block holds exactly them.
+func writerBeatText(b storedBeat, number int) string {
+	text := beatHeader(b, number)
+	if b.ViewerQuestion != "" {
+		text += "\ncâu hỏi người xem: " + b.ViewerQuestion
 	}
-	return fmt.Sprintf("%s (B%d) · %s · %s · %d giây (lời dẫn cần khoảng %d từ)\nmục tiêu: %s\ný chính (dàn ý, không phải lời dẫn): %s\nnối sang beat sau: %s\ndữ kiện của beat:\n- %s",
-		b.unit.Key, number, b.Fn, b.Title, b.Dur, beatWords(b.Dur), b.Goal, b.Content, next, strings.Join(used, "\n- "))
+	return text
+}
+
+// beatFacts returns the kept facts the beat cites, in the order it cites them.
+func beatFacts(b storedBeat, facts []storyFact) []storyFact {
+	byID := make(map[string]storyFact, len(facts))
+	for _, f := range facts {
+		byID[f.ID] = f
+	}
+	out := make([]storyFact, 0, len(b.Facts))
+	for _, id := range b.Facts {
+		if f, ok := byID[id]; ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// beatFactsText is the fact block of a script call: only the facts of the beat
+// being written, with their use in the story.
+func beatFactsText(b storedBeat, facts []storyFact) string {
+	own := beatFacts(b, facts)
+	if len(own) == 0 {
+		return "(beat này không dùng dữ kiện nào)"
+	}
+	return factsText(own)
+}
+
+// storySummaryText is the story as a script call reads it: the central
+// question, the core answer, the angle, the through-line and the promise, each
+// on its own line when set. The arc is left out, since the beat outline already
+// carries where the story goes, and so are the fact codes of the answer: a
+// script call cites only the facts of its own beat.
+func storySummaryText(s domain.StoryStructure) (string, error) {
+	n := s.Normalized()
+	answer, _, err := domain.ParseRefLine(n.CoreAnswer, nil)
+	if err != nil {
+		return "", fmt.Errorf("read core answer: %w", err)
+	}
+	lines := make([]string, 0, 5)
+	for _, l := range []struct{ label, text string }{
+		{domain.StoryFieldLabel(domain.StoryFieldCentralQuestion), n.CentralQuestion},
+		{domain.StoryFieldLabel(domain.StoryFieldCoreAnswer), answer},
+		{"Góc kể", n.Angle}, {"Đường dây", n.ThroughLine}, {"Lời hứa", n.Promise},
+	} {
+		if l.text != "" {
+			lines = append(lines, l.label+": "+l.text)
+		}
+	}
+	if len(lines) == 0 {
+		return "(chưa có câu chuyện)", nil
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 // beatWords is how many spoken words fit a beat of dur seconds, at about 2.3 words a second.
@@ -103,32 +173,48 @@ func neighbourText(sc scriptContext, at int) string {
 	return linesText(s.Lines)
 }
 
+// writerValues are the values of the script prompt for one task about the
+// beat at index at. The context is kept to what that beat needs: its own
+// facts, a summary of the story, the outline of every beat without their fact
+// codes, and the dialogue of the two beats beside it.
+func writerValues(sc scriptContext, at int, task, note string) (map[string]string, error) {
+	story, err := storySummaryText(sc.storyData)
+	if err != nil {
+		return nil, err
+	}
+	b := sc.beats[at]
+	current := "(chưa có)"
+	if s, ok := sc.scripts[b.unit.Key]; ok {
+		current = linesText(s.Lines)
+	}
+	return map[string]string{
+		"topic":          sc.topic,
+		"brief_language": briefLanguageName(sc.language),
+		"target":         sc.targetLabel,
+		"brief":          sc.brief,
+		"story":          story,
+		"facts":          beatFactsText(b, sc.facts),
+		"outline":        beatsText(sc.beats, "", false),
+		"beat":           writerBeatText(b, at+1),
+		"previous":       neighbourText(sc, at-1),
+		"following":      neighbourText(sc, at+1),
+		"current_lines":  current,
+		"redo_note":      noteText(note),
+		"task":           task,
+	}, nil
+}
+
 // run renders the script prompt for one task about the beat at index at and returns the model's reply.
 func (uc *ScriptDeskUseCase) run(ctx context.Context, projectID string, sc scriptContext, at int, task, note string) (string, error) {
 	prompt, err := uc.prompts.GetActive(ctx, domain.RoleScriptWriter)
 	if err != nil {
 		return "", fmt.Errorf("load script writer prompt: %w", err)
 	}
-	key := sc.beats[at].unit.Key
-	current := "(chưa có)"
-	if s, ok := sc.scripts[key]; ok {
-		current = linesText(s.Lines)
+	values, err := writerValues(sc, at, task, note)
+	if err != nil {
+		return "", err
 	}
-	system := domain.RenderPromptTemplate(prompt.TemplateText, map[string]string{
-		"topic":          sc.topic,
-		"brief_language": briefLanguageName(sc.language),
-		"target":         sc.targetLabel,
-		"brief":          sc.brief,
-		"story":          sc.story,
-		"facts":          factsText(sc.facts),
-		"outline":        currentBeatsText(sc.beats),
-		"beat":           beatText(sc.beats[at], at+1, sc.facts),
-		"previous":       neighbourText(sc, at-1),
-		"following":      neighbourText(sc, at+1),
-		"current_lines":  current,
-		"redo_note":      noteText(note),
-		"task":           task,
-	})
+	system := domain.RenderPromptTemplate(prompt.TemplateText, values)
 	return uc.chat(ctx, projectID, sc.model, system)
 }
 

@@ -226,6 +226,7 @@ func (rt *Router) handleAddFact(w http.ResponseWriter, r *http.Request) {
 		Question    string          `json:"question"`
 		ClaimVI     string          `json:"claim_vi"`
 		Type        domain.FactType `json:"type"`
+		Use         domain.FactUse  `json:"use"`
 		SourceTitle string          `json:"source_title"`
 		Publisher   string          `json:"publisher"`
 		Year        string          `json:"year"`
@@ -237,7 +238,7 @@ func (rt *Router) handleAddFact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fact, err := rt.research.AddFact(r.Context(), chi.URLParam(r, "project_id"), application.FactInput{
-		Question: body.Question, ClaimVI: body.ClaimVI, Type: body.Type, SourceTitle: body.SourceTitle,
+		Question: body.Question, ClaimVI: body.ClaimVI, Type: body.Type, Use: body.Use, SourceTitle: body.SourceTitle,
 		Publisher: body.Publisher, Year: body.Year, URL: body.URL, Quote: body.Quote,
 	})
 	if err != nil {
@@ -253,6 +254,7 @@ func (rt *Router) handleSetFactFlags(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Type *domain.FactType `json:"type"`
+		Use  *domain.FactUse  `json:"use"`
 		Must *bool            `json:"must"`
 		Keep *bool            `json:"keep"`
 	}
@@ -261,7 +263,7 @@ func (rt *Router) handleSetFactFlags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fact, err := rt.research.SetFactFlags(r.Context(), chi.URLParam(r, "project_id"), chi.URLParam(r, "fact_id"),
-		application.FactFlags{Type: body.Type, Must: body.Must, Keep: body.Keep})
+		application.FactFlags{Type: body.Type, Use: body.Use, Must: body.Must, Keep: body.Keep})
 	if err != nil {
 		writeUnitError(w, err)
 		return

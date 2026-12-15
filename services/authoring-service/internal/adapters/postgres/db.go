@@ -250,6 +250,9 @@ CREATE TABLE IF NOT EXISTS project_research (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, fact_id)
 );
+-- What a fact does in the story (explain, case, everyday, surprising_number,
+-- analogy), apart from how settled it is; facts stored before it are explanations.
+ALTER TABLE project_research ADD COLUMN IF NOT EXISTS use TEXT NOT NULL DEFAULT 'explain';
 -- The story step's structure, one row per project, which the later steps read.
 -- narrative_arc is the ordered list of beats; creator_fields lists the fields
 -- the Creator wrote, which a redo keeps; brief_hash and research_hash identify
@@ -266,6 +269,18 @@ CREATE TABLE IF NOT EXISTS project_story (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The angle the story is told from: the chosen angle with its opening
+-- situation and turn, the promise to the viewer and the through-line, empty for
+-- a story without one; angle_options holds the angles the AI last proposed;
+-- arc_angle_hash identifies the angle the arc was last written with, so an arc
+-- written before the angle changed can be told.
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS angle TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS angle_hook TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS angle_turn TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS promise TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS through_line TEXT NOT NULL DEFAULT '';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS angle_options JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE project_story ADD COLUMN IF NOT EXISTS arc_angle_hash TEXT NOT NULL DEFAULT '';
 -- The beat sheet step, which the script step reads. project_beat_sheet holds
 -- what concerns the whole sheet (the gate of the step); project_beat holds the
 -- beats, one row each, position giving the order the video runs them.
@@ -316,6 +331,9 @@ BEGIN
         ALTER TABLE project_beat_sheet DROP COLUMN beats;
     END IF;
 END $$;
+-- The question the viewer carries out of a beat into the next one; empty for
+-- the closing payoff and for beats written before it existed.
+ALTER TABLE project_beat ADD COLUMN IF NOT EXISTS viewer_question TEXT NOT NULL DEFAULT '';
 -- The dialogue of the script step, one row per beat (beat_key is the key of the
 -- beat in project_beat). lines is the ordered list of spoken lines; input_ref
 -- and input_sha name the beat the dialogue was written from and its content

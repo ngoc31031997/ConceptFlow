@@ -72,6 +72,9 @@ func (k scriptKind) Edit(ctx context.Context, projectID, key string, fields map[
 	if err != nil {
 		return domain.ReviewUnit{}, err
 	}
+	// A line whose wording the Creator writes becomes the Creator's (Mine);
+	// editing only its fact codes leaves the wording, and the mark, as they are.
+	script.ClaimUnmarkedLines(unit.HasCreatorField(scriptCreatorField))
 	for _, field := range sortedKeys(fields) {
 		value := strings.TrimSpace(fields[field])
 		switch {
@@ -83,14 +86,14 @@ func (k scriptKind) Edit(ctx context.Context, projectID, key string, fields map[
 			if value == "" {
 				script.Lines = append(script.Lines[:at:at], script.Lines[at+1:]...)
 			} else {
-				script.Lines[at].Text = value
+				script.Lines[at].Text, script.Lines[at].Mine = value, true
 			}
 		case strings.HasPrefix(field, scriptFieldSpoken):
 			at := lineIndex(script.Lines, strings.TrimPrefix(field, scriptFieldSpoken))
 			if at < 0 {
 				return domain.ReviewUnit{}, fmt.Errorf("%w: không có câu %s", domain.ErrInvalidUnitEdit, strings.TrimPrefix(field, scriptFieldSpoken))
 			}
-			script.Lines[at].Spoken = value
+			script.Lines[at].Spoken, script.Lines[at].Mine = value, true
 		case strings.HasPrefix(field, scriptFieldFacts):
 			at := lineIndex(script.Lines, strings.TrimPrefix(field, scriptFieldFacts))
 			if at < 0 {
@@ -109,7 +112,7 @@ func (k scriptKind) Edit(ctx context.Context, projectID, key string, fields map[
 					return domain.ReviewUnit{}, fmt.Errorf("%w: không có câu %s", domain.ErrInvalidUnitEdit, after)
 				}
 			}
-			line := domain.ScriptLine{ID: domain.ScriptLineID(key, script.NextSeq), Text: value, Facts: []string{}}
+			line := domain.ScriptLine{ID: domain.ScriptLineID(key, script.NextSeq), Text: value, Facts: []string{}, Mine: true}
 			script.NextSeq++
 			script.Lines = append(script.Lines[:at:at], append([]domain.ScriptLine{line}, script.Lines[at:]...)...)
 		default:

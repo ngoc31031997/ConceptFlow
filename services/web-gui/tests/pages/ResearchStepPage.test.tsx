@@ -668,6 +668,130 @@ describe("ResearchStepPage", () => {
       expect(await screen.findByTestId("fact-edit-impact")).toHaveTextContent("Beat B5 dùng F08");
     });
 
+    it("shows each fact's use, and Giải thích for a fact saved before the field existed", async () => {
+      state = baseState({ facts: [fact("F01", { use: "case" }), fact("F02", { use: undefined }), fact("F03", { use: "surprising_number" })] });
+      await ready();
+      expect(screen.getByTestId("fact-use-F01")).toHaveTextContent("Chuyện có thật");
+      expect(screen.getByTestId("fact-use-F02")).toHaveTextContent("Giải thích");
+      expect(screen.getByTestId("fact-use-F03")).toHaveTextContent("Con số bất ngờ");
+    });
+
+    it("filters the table by use and by probable duplicates without calling the server", async () => {
+      state = baseState({
+        facts: [fact("F01", { use: "case" }), fact("F02"), fact("F03", { duplicateOf: "F02" })],
+      });
+      const flags = vi.spyOn(apiClient, "setFactFlags");
+      await ready();
+      expect(screen.getByTestId("fact-use-filter-case")).toHaveTextContent("Chuyện có thật · 1");
+      fireEvent.click(screen.getByTestId("fact-use-filter-case"));
+      expect(screen.getByTestId("fact-row-F01")).toBeInTheDocument();
+      expect(screen.queryByTestId("fact-row-F02")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("fact-use-filter-dup"));
+      expect(screen.getByTestId("fact-row-F03")).toBeInTheDocument();
+      expect(screen.queryByTestId("fact-row-F01")).not.toBeInTheDocument();
+      expect(flags).not.toHaveBeenCalled();
+    });
+
+    it("sends a changed use from the edit dialog and nothing else", async () => {
+      const edit = vi.spyOn(apiClient, "editFact").mockResolvedValue(undefined);
+      await ready();
+      fireEvent.click(screen.getByTestId("fact-edit-F08"));
+      await waitFor(() => expect(screen.getByTestId("fact-edit-save")).not.toBeDisabled());
+      expect(screen.getByTestId("fact-edit-use")).toHaveValue("explain");
+      fireEvent.change(screen.getByTestId("fact-edit-use"), { target: { value: "analogy" } });
+      fireEvent.click(screen.getByTestId("fact-edit-save"));
+      await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "F08", { use: "analogy" }));
+    });
+
+    it("sends a changed use through the flags route and the text through the unit edit", async () => {
+      const calls: { url: string; method: string; body: string }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        calls.push({ url: String(input), method: init?.method ?? "GET", body: String(init?.body ?? "") });
+        const body = String(input).includes("/facts/") && !String(input).includes("/units/") ? { id: "F08", link: { state: "ok" } } : {};
+        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      });
+      await apiClient.editFact("p1", "F08", { quote: "mới", use: "everyday" });
+      expect(calls).toHaveLength(2);
+      expect(JSON.parse(calls[0].body)).toEqual({ fields: { quote: "mới" } });
+      expect(calls[1].url).toContain("/v1/projects/p1/research/facts/F08");
+      expect(calls[1].method).toBe("PUT");
+      expect(JSON.parse(calls[1].body)).toEqual({ use: "everyday" });
+    });
+
+    describe("probable duplicates", () => {
+      beforeEach(() => {
+        state = baseState({
+          facts: [fact("F01"), fact("F02", { sourceTitle: "" , url: "", quote: "" }), fact("F03", { duplicateOf: "F01" })],
+        });
+      });
+
+      it("marks the fact with the one it repeats and merges after a confirmation that lists the impact", async () => {
+        impacts = { F03: ["Beat B5 dùng F03"] };
+        let release: (v: boolean) => void = () => undefined;
+        const flags = vi.spyOn(apiClient, "setFactFlags").mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              release = () => {
+                state = baseState({ facts: [fact("F01"), fact("F02"), fact("F03", { keep: false, duplicateOf: "F01" })] });
+                resolve(fact("F03"));
+              };
+            }),
+        );
+        await ready();
+        expect(screen.getByTestId("fact-dup-F03")).toHaveTextContent("Có thể trùng F01");
+        expect(screen.queryByTestId("fact-merge-F01")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId("fact-merge-F03"));
+        const dialog = await screen.findByTestId("fact-merge");
+        expect(dialog).toHaveTextContent("Gộp F03 vào F01?");
+        expect(await screen.findByTestId("fact-merge-impact")).toHaveTextContent("Beat B5 dùng F03");
+        expect(screen.getByTestId("merge-keep-F01")).toBeChecked();
+        expect(screen.getByTestId("fact-merge-confirm")).toHaveClass(/impact/);
+
+        fireEvent.click(screen.getByTestId("fact-merge-confirm"));
+        await waitFor(() => expect(screen.getByTestId("fact-merge-confirm")).toBeDisabled());
+        expect(screen.getByTestId("fact-merge-confirm")).toHaveTextContent("Đang gộp");
+        expect(flags).toHaveBeenCalledWith("p1", "F03", { keep: false });
+        release(true);
+        await waitFor(() => expect(screen.queryByTestId("fact-merge")).not.toBeInTheDocument());
+        expect(screen.getByTestId("fact-merge-result")).toHaveTextContent("Đã gộp F03 vào F01");
+        expect(screen.queryByTestId("fact-row-F03")).not.toBeInTheDocument();
+        expect(screen.getByTestId("fact-filter-drop")).toHaveTextContent("Đã bỏ · 1");
+      });
+
+      it("drops the earlier fact when the Creator picks the later one to keep, and warns about a lost source", async () => {
+        state = baseState({ facts: [fact("F01"), fact("F02", { url: "", quote: "", sourceTitle: "", duplicateOf: "F01" })] });
+        const flags = vi.spyOn(apiClient, "setFactFlags").mockResolvedValue(fact("F01"));
+        await ready();
+        fireEvent.click(screen.getByTestId("fact-merge-F02"));
+        await screen.findByTestId("fact-merge");
+        fireEvent.click(screen.getByTestId("merge-keep-F02"));
+        expect(screen.getByTestId("merge-source-warning")).toHaveTextContent("F01 có nguồn mà F02 chưa có");
+        await waitFor(() => expect(screen.getByTestId("fact-merge-confirm")).not.toBeDisabled());
+        fireEvent.click(screen.getByTestId("fact-merge-confirm"));
+        await waitFor(() => expect(flags).toHaveBeenCalledWith("p1", "F01", { keep: false }));
+      });
+
+      it("changes nothing when the merge is cancelled", async () => {
+        const flags = vi.spyOn(apiClient, "setFactFlags");
+        await ready();
+        fireEvent.click(screen.getByTestId("fact-merge-F03"));
+        fireEvent.click(await screen.findByTestId("fact-merge-cancel"));
+        await waitFor(() => expect(screen.queryByTestId("fact-merge")).not.toBeInTheDocument());
+        expect(flags).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("fact-merge-result")).not.toBeInTheDocument();
+      });
+
+      it("stays open and says so when the server refuses", async () => {
+        vi.spyOn(apiClient, "setFactFlags").mockRejectedValue(new apiClient.ApiError("lỗi", undefined, undefined, 500));
+        await ready();
+        fireEvent.click(screen.getByTestId("fact-merge-F03"));
+        await waitFor(() => expect(screen.getByTestId("fact-merge-confirm")).not.toBeDisabled());
+        fireEvent.click(screen.getByTestId("fact-merge-confirm"));
+        expect(await screen.findByTestId("fact-merge-error")).toHaveTextContent("Không gộp được");
+        expect(screen.getByTestId("fact-merge")).toBeInTheDocument();
+      });
+    });
+
     it("adds a fact by hand", async () => {
       const add = vi.spyOn(apiClient, "addFact").mockResolvedValue(fact("F13"));
       await ready();
@@ -677,6 +801,7 @@ describe("ResearchStepPage", () => {
       fireEvent.change(screen.getByTestId("fact-add-claim"), { target: { value: "Một dữ kiện tay" } });
       fireEvent.change(screen.getByTestId("fact-add-question"), { target: { value: "Q2" } });
       fireEvent.change(screen.getByTestId("fact-add-type"), { target: { value: "misconception" } });
+      fireEvent.change(screen.getByTestId("fact-add-use"), { target: { value: "case" } });
       fireEvent.change(screen.getByTestId("fact-add-url"), { target: { value: "https://example.org/x" } });
       fireEvent.click(screen.getByTestId("fact-add-save"));
       await waitFor(() =>
@@ -684,6 +809,7 @@ describe("ResearchStepPage", () => {
           question: "Q2",
           claimVi: "Một dữ kiện tay",
           type: "misconception",
+          use: "case",
           sourceTitle: "",
           url: "https://example.org/x",
           quote: "",

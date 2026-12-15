@@ -163,6 +163,19 @@ export function ChannelButton({ channel, label, onRun, disabled, unavailable = {
   );
 }
 
+/** An apply of the Creator's own choice among the preview's items, in place of "Áp dụng kết quả". */
+export interface ApplyOverride {
+  /** The button's text ("Áp dụng 7 thay đổi"). */
+  label: string;
+  /** The button cannot be pressed (nothing is chosen). */
+  disabled?: boolean;
+  /**
+   * Applies what the Creator chose on the ready run; a thrown error stays in the dialog. The run is
+   * not applied through the generic route, and the run is never applied on its own under auto-apply.
+   */
+  onApply: (run: AiRun) => Promise<void>;
+}
+
 interface AiRunDialogProps {
   open: boolean;
   onClose: () => void;
@@ -217,6 +230,8 @@ interface AiRunDialogProps {
    * it is. A reply that is then not `ready` stops the apply and its reason is shown.
    */
   replyBeforeApply?: (run: AiRun) => string | null;
+  /** Replaces the apply button and the generic apply with the Creator's chosen subset of the preview. */
+  applyOverride?: ApplyOverride;
   testId: string;
 }
 
@@ -255,6 +270,7 @@ export function AiRunDialog({
   keepUnreadable = false,
   onKeptUnreadable,
   replyBeforeApply,
+  applyOverride,
   testId,
 }: AiRunDialogProps) {
   const ai = useAiRuns();
@@ -327,7 +343,7 @@ export function AiRunDialog({
   // or cannot be applied is dropped without storing anything. Either way the dialog moves on. With
   // keepUnreadable, a run that cannot be read stays open: a queue moves on, a lone dialog shows it.
   useEffect(() => {
-    if (!open || !ai.queue.autoApply || composing || busy || !current || current.channel === "manual") return;
+    if (!open || !ai.queue.autoApply || applyOverride || composing || busy || !current || current.channel === "manual") return;
     if (autoHandled.current.has(current.id)) return;
     if (current.status === "ready") {
       autoHandled.current.add(current.id);
@@ -388,6 +404,12 @@ export function AiRunDialog({
     setBusy(true);
     setError(null);
     try {
+      if (applyOverride) {
+        await applyOverride.onApply(current);
+        await ai.refresh().catch(() => undefined);
+        settle();
+        return;
+      }
       const edited = replyBeforeApply?.(current) ?? null;
       if (edited !== null) {
         const reread = await replyAiRun(ai.service, ai.projectId, current.id, edited);
@@ -516,10 +538,10 @@ export function AiRunDialog({
         <Button
           variant="primary"
           onClick={() => void apply()}
-          disabled={busy || current.status !== "ready"}
+          disabled={busy || current.status !== "ready" || applyOverride?.disabled === true}
           data-testid={`${testId}-apply`}
         >
-          {busy ? "Đang áp dụng…" : "Áp dụng kết quả"}
+          {busy ? "Đang áp dụng…" : (applyOverride?.label ?? "Áp dụng kết quả")}
         </Button>
       )}
     </>

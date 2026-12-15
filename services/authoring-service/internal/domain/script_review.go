@@ -28,6 +28,9 @@ const (
 	ReviewGroupTiming     = "timing"
 	ReviewGroupLogic      = "logic"
 	ReviewGroupClarity    = "clarity"
+	ReviewGroupEngagement = "engagement"
+	ReviewGroupRepetition = "repetition"
+	ReviewGroupJargon     = "jargon"
 	ReviewGroupProduction = "production"
 	// ReviewGroupFinal holds the one finding that says the AI has not reviewed
 	// the script as it stands now.
@@ -35,7 +38,7 @@ const (
 )
 
 // ReviewGroups are the groups the AI may use, in the order the screen lists them.
-var ReviewGroups = []string{ReviewGroupAccuracy, ReviewGroupResearch, ReviewGroupTiming, ReviewGroupLogic, ReviewGroupClarity, ReviewGroupProduction}
+var ReviewGroups = []string{ReviewGroupAccuracy, ReviewGroupResearch, ReviewGroupTiming, ReviewGroupLogic, ReviewGroupClarity, ReviewGroupEngagement, ReviewGroupRepetition, ReviewGroupJargon, ReviewGroupProduction}
 
 var reviewGroupLabels = map[string]string{
 	ReviewGroupAccuracy:   "Độ chính xác",
@@ -43,6 +46,9 @@ var reviewGroupLabels = map[string]string{
 	ReviewGroupTiming:     "Thời lượng",
 	ReviewGroupLogic:      "Logic và nhịp",
 	ReviewGroupClarity:    "Dễ hiểu sai",
+	ReviewGroupEngagement: "Sức hút",
+	ReviewGroupRepetition: "Lặp ý",
+	ReviewGroupJargon:     "Thuật ngữ khó",
 	ReviewGroupProduction: "Khả năng sản xuất",
 	ReviewGroupFinal:      "Nhất quán cuối",
 }
@@ -99,6 +105,9 @@ type ReviewFinding struct {
 	Detail string `json:"detail"`
 	// Line is the id of the line the finding is about, if any.
 	Line string `json:"line,omitempty"`
+	// Lines are the ids of the lines a finding compares (the two lines of a
+	// repeated sentence); empty for any other finding.
+	Lines []string `json:"lines"`
 	// Fix is a replacement for Line the Creator can apply.
 	Fix string `json:"fix,omitempty"`
 	// Handoff is a line the Creator can add to a beat's handoff note.
@@ -224,7 +233,8 @@ type ReviewInput struct {
 // MachineFindings works out the findings that need no model: the facts the
 // script must state, lines resting on a fact whose quote was not found on its
 // page, the length against the target, figures and time spans no fact backs,
-// the lines and joins the script step flags, and whether the AI has reviewed
+// the lines and joins the script step flags, sentences said again in another
+// beat, and whether the AI has reviewed
 // the script as it stands. A skipped research step gives one warning instead
 // of the link findings.
 func MachineFindings(in ReviewInput) []ReviewFinding {
@@ -353,6 +363,7 @@ func MachineFindings(in ReviewInput) []ReviewFinding {
 		}
 		prevLast = b.Lines[len(b.Lines)-1].SpokenText()
 	}
+	out = append(out, RepeatFindings(in.Beats)...)
 	return out
 }
 

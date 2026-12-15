@@ -20,6 +20,7 @@ type fakeScript struct {
 	lineID  string
 	lineIDs []string
 	runs    int
+	runID   string
 	replace application.ScriptReplaceRequest
 }
 
@@ -43,6 +44,17 @@ func (f *fakeScript) Speak(_ context.Context, _ string, ids []string) error {
 func (f *fakeScript) Replace(_ context.Context, _ string, req application.ScriptReplaceRequest) (application.ScriptReplaceResult, error) {
 	f.replace = req
 	return application.ScriptReplaceResult{Matches: []application.ScriptReplaceMatch{{Beat: "b1", Line: "b1.1", Before: "TRNG", After: "X"}}, Applied: req.Apply}, f.err
+}
+
+func (f *fakeScript) Polish(_ context.Context, _, note string) (application.ScriptPolishPreview, error) {
+	f.note = note
+	f.runs++
+	return application.ScriptPolishPreview{Changes: []domain.PolishChange{{LineID: "b1.1", Beat: "b1", Before: "Cũ.", After: "Mới.", Why: "lặp", Action: domain.PolishActionEdit}}}, f.err
+}
+
+func (f *fakeScript) ApplyPolish(_ context.Context, _, runID string, lineIDs []string) (application.ScriptPolishResult, error) {
+	f.runID, f.lineIDs = runID, lineIDs
+	return application.ScriptPolishResult{Applied: len(lineIDs), Skipped: []application.ScriptPolishSkip{}}, f.err
 }
 
 type fakeVoiceLines struct {
@@ -166,5 +178,52 @@ func TestReplaceRouteRefusesABadRequestWith400(t *testing.T) {
 	rt.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestPolishRouteAnswersWithTheProposedChanges(t *testing.T) {
+	f := &fakeScript{}
+	rec := serveScript(f, nil, http.MethodPost, "/v1/projects/p1/script/polish", `{"note":"bớt lặp"}`)
+	if rec.Code != http.StatusOK || f.note != "bớt lặp" || f.runs != 1 {
+		t.Fatalf("polish: status %d note %q runs %d", rec.Code, f.note, f.runs)
+	}
+	for _, want := range []string{`"line_id":"b1.1"`, `"before":"Cũ."`, `"after":"Mới."`, `"action":"edit"`, `"dropped":false`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("polish body %s lacks %s", rec.Body, want)
+		}
+	}
+	if rec := serveScript(&fakeScript{}, nil, http.MethodPost, "/v1/projects/p1/script/polish", ""); rec.Code != http.StatusOK {
+		t.Errorf("polish without a body: status %d, want 200", rec.Code)
+	}
+}
+
+func TestPolishApplyRoutePassesTheChosenLinesOn(t *testing.T) {
+	f := &fakeScript{}
+	rec := serveScript(f, nil, http.MethodPost, "/v1/projects/p1/script/polish/apply", `{"run_id":"r1","line_ids":["b1.1","b2.3"]}`)
+	if rec.Code != http.StatusOK || f.runID != "r1" || len(f.lineIDs) != 2 || !strings.Contains(rec.Body.String(), `"applied":2`) {
+		t.Fatalf("apply: status %d run %q ids %v body %s", rec.Code, f.runID, f.lineIDs, rec.Body)
+	}
+	if rec := serveScript(&fakeScript{}, nil, http.MethodPost, "/v1/projects/p1/script/polish/apply", `{"line_ids":["b1.1"]}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("apply without a run id: status %d, want 400", rec.Code)
+	}
+}
+
+func TestPolishErrorsKeepTheirMeaning(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		path string
+		want int
+	}{
+		"beat without lines":      {domain.ErrInvalidStatus, "/script/polish", http.StatusConflict},
+		"script too long":         {domain.ErrInvalidUnitEdit, "/script/polish", http.StatusBadRequest},
+		"reply unusable":          {domain.ErrScriptReplyUnusable, "/script/polish", http.StatusBadGateway},
+		"no model":                {application.ErrLLMNotConfigured, "/script/polish", http.StatusServiceUnavailable},
+		"unknown or spent run":    {domain.ErrInvalidStatus, "/script/polish/apply", http.StatusConflict},
+		"line not in the preview": {domain.ErrInvalidUnitEdit, "/script/polish/apply", http.StatusBadRequest},
+	} {
+		rec := serveScript(&fakeScript{err: c.err}, nil, http.MethodPost, "/v1/projects/p1"+c.path, `{"run_id":"r1","line_ids":["b1.1"]}`)
+		if rec.Code != c.want {
+			t.Errorf("%s: status %d, want %d (%s)", name, rec.Code, c.want, rec.Body)
+		}
 	}
 }

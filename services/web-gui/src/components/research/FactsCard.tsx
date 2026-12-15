@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { FACT_TYPES, getFactImpact, type FactType, type LinkState, type ResearchFact, type UnitStatus } from "../../api/client";
-import { Button, Card, Select } from "../ui";
+import { useEffect, useRef, useState } from "react";
+import { FACT_TYPES, FACT_USES, getFactImpact, type FactType, type FactUse, type LinkState, type ResearchFact, type UnitStatus } from "../../api/client";
+import { reachesLaterSteps, useUnitImpact } from "../../hooks/useUnitImpact";
+import { Button, Card, Dialog, Select } from "../ui";
+import { ImpactList } from "../units/ImpactList";
 import { UnitStatusChip } from "../units/UnitStatusChip";
-import { FACT_TYPE_NAMES } from "./factTypes";
+import { FACT_TYPE_NAMES, FACT_USE_NAMES, usageOf } from "./factTypes";
 import { ImpactConfirm } from "./ImpactConfirm";
 import styles from "./research.module.css";
 
@@ -16,6 +18,20 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "none", label: "Không có nguồn" },
   { id: "drop", label: "Đã bỏ" },
 ];
+
+type UseFilter = "all" | FactUse | "dup";
+
+const USE_FILTERS: { id: UseFilter; label: string }[] = [
+  { id: "all", label: "Mọi công dụng" },
+  ...FACT_USES.map((u) => ({ id: u, label: FACT_USE_NAMES[u] })),
+  { id: "dup", label: "Có thể trùng" },
+];
+
+function matchesUse(fact: ResearchFact, filter: UseFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "dup") return (fact.duplicateOf ?? "") !== "";
+  return usageOf(fact) === filter;
+}
 
 /** How many facts each filter shows. */
 function countOf(facts: ResearchFact[], filter: Filter): number {
@@ -74,6 +90,129 @@ function SourceCell({ fact }: { fact: ResearchFact }) {
   );
 }
 
+function MergeSide({ fact, keeps }: { fact: ResearchFact; keeps: boolean }) {
+  return (
+    <div className={`${styles.mergeSide} ${keeps ? styles.mergeKeep : ""}`} data-testid={`merge-side-${fact.id}`}>
+      <span className={styles.code}>{fact.id}</span>
+      <span className={`${styles.chip} ${styles.chipInfo}`}>{FACT_USE_NAMES[usageOf(fact)]}</span>
+      <p className={styles.lead}>{fact.claimVi}</p>
+      <span className={styles.sub}>{fact.url ? fact.sourceTitle || fact.url : "không có nguồn"}</span>
+    </div>
+  );
+}
+
+interface MergeDialogProps {
+  projectId: string;
+  /** The earlier fact and the later one that probably repeats it, or null while closed. */
+  pair: { earlier: ResearchFact; later: ResearchFact } | null;
+  onClose: () => void;
+  /** Sets the fact to not kept; false when the server refused. */
+  onDrop: (id: string) => Promise<boolean>;
+  onDone: (message: string) => void;
+}
+
+/**
+ * "Gộp": keeps one of two facts and drops the other through the kept flag, after
+ * listing what already uses the fact that goes (docs/ux-ui-design-rules.md, rules 5 and 6).
+ */
+function MergeDialog({ projectId, pair, onClose, onDrop, onDone }: MergeDialogProps) {
+  const open = pair !== null;
+  const [keepId, setKeepId] = useState("");
+  const [merging, setMerging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const earlierId = pair?.earlier.id ?? "";
+  const laterId = pair?.later.id ?? "";
+  useEffect(() => {
+    if (!open) return;
+    setKeepId(earlierId);
+    setError(null);
+  }, [open, earlierId, laterId]);
+  const keep = pair && keepId === pair.later.id ? pair.later : pair?.earlier;
+  const drop = pair && keep ? (keep.id === pair.earlier.id ? pair.later : pair.earlier) : undefined;
+  const impact = useUnitImpact(projectId, { kind: "fact", key: drop?.id ?? "" }, open && drop !== undefined);
+
+  async function merge() {
+    if (!keep || !drop) return;
+    setMerging(true);
+    setError(null);
+    const ok = await onDrop(drop.id);
+    setMerging(false);
+    if (!ok) {
+      setError(`Không gộp được: ${drop.id} chưa chuyển sang mục Đã bỏ. Thử lại.`);
+      return;
+    }
+    onDone(`Đã gộp ${drop.id} vào ${keep.id}: 1 dữ kiện (${drop.id}) chuyển sang mục Đã bỏ, có thể giữ lại sau.`);
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={merging ? () => undefined : onClose}
+      role="alertdialog"
+      size="lg"
+      title={pair && keep && drop ? `Gộp ${drop.id} vào ${keep.id}?` : ""}
+      testId="fact-merge"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={merging} data-testid="fact-merge-cancel">
+            Huỷ
+          </Button>
+          <Button
+            variant={reachesLaterSteps(impact) ? "impact" : "primary"}
+            onClick={() => void merge()}
+            loading={merging}
+            disabled={impact.items === null}
+            data-testid="fact-merge-confirm"
+          >
+            {merging ? "Đang gộp…" : "Gộp"}
+          </Button>
+        </>
+      }
+    >
+      {pair && keep && drop && (
+        <>
+          <fieldset className={styles.mergeChoice}>
+            <legend>Giữ dữ kiện nào</legend>
+            {[pair.earlier, pair.later].map((f) => (
+              <label key={f.id}>
+                <input
+                  type="radio"
+                  name="merge-keep"
+                  checked={keepId === f.id}
+                  onChange={() => setKeepId(f.id)}
+                  disabled={merging}
+                  data-testid={`merge-keep-${f.id}`}
+                />
+                {f.id}
+                {f.id === pair.earlier.id ? " (đứng trước)" : ""}
+              </label>
+            ))}
+          </fieldset>
+          <div className={styles.grid2}>
+            <MergeSide fact={pair.earlier} keeps={keep.id === pair.earlier.id} />
+            <MergeSide fact={pair.later} keeps={keep.id === pair.later.id} />
+          </div>
+          {drop.url && !keep.url && (
+            <p className={styles.error} role="alert" data-testid="merge-source-warning">
+              {drop.id} có nguồn mà {keep.id} chưa có. Gộp không tự chép nguồn sang; nguồn đi theo dữ kiện bị bỏ.
+            </p>
+          )}
+          <ImpactList head={`${drop.id} đang được dùng ở:`} impact={impact} testId="fact-merge-impact" />
+          <p className={styles.undo}>
+            {drop.id} chuyển sang mục Đã bỏ, có thể giữ lại sau bằng nút “Giữ lại”; chỗ đã làm lại ở các bước sau thì không tự khôi phục.
+          </p>
+          {error && (
+            <p className={styles.error} role="alert" data-testid="fact-merge-error">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 interface PendingChange {
   title: string;
   lead: string;
@@ -109,8 +248,34 @@ interface FactsCardProps {
  */
 export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, onFlags, onRecheck, status, busy, onApprove, onUnapprove }: FactsCardProps) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [useFilter, setUseFilter] = useState<UseFilter>("all");
   const [pending, setPending] = useState<PendingChange | null>(null);
-  const shown = facts.filter((f) => matches(f, filter));
+  const [merging, setMerging] = useState<{ earlier: ResearchFact; later: ResearchFact } | null>(null);
+  const [mergedMessage, setMergedMessage] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const rows = useRef(new Map<string, HTMLTableRowElement>());
+  const inFilter = facts.filter((f) => matches(f, filter));
+  const shown = inFilter.filter((f) => matchesUse(f, useFilter));
+
+  // The row a "Có thể trùng" badge points to glows for a moment.
+  useEffect(() => {
+    if (flash === null) return;
+    const timer = window.setTimeout(() => setFlash(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
+
+  function showEarlier(id: string) {
+    setFilter("all");
+    setUseFilter("all");
+    setFlash(id);
+    // The row may only be drawn after the filters reset, so scroll once it exists.
+    window.setTimeout(() => rows.current.get(id)?.scrollIntoView?.({ block: "center", behavior: "smooth" }), 0);
+  }
+
+  // The kept fact a probable duplicate points to, when it is still in the table.
+  function earlierOf(fact: ResearchFact): ResearchFact | undefined {
+    return fact.duplicateOf ? facts.find((f) => f.id === fact.duplicateOf && f.keep) : undefined;
+  }
 
   // Runs the change at once when nothing uses the fact; otherwise asks first.
   async function guarded(fact: ResearchFact, title: string, label: string, run: () => void) {
@@ -138,7 +303,7 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
             + Thêm dữ kiện tay
           </Button>
         </div>
-        <span className={styles.hint}>Loại và “bắt buộc nói” sửa ngay trong bảng; chữ, link và đoạn trích sửa ở nút Sửa.</span>
+        <span className={styles.hint}>Loại và “bắt buộc nói” sửa ngay trong bảng; chữ, công dụng, link và đoạn trích sửa ở nút Sửa.</span>
         {checking.size > 0 && (
           <p className={styles.checking} role="status" data-testid="facts-checking">
             <span className={styles.spinner} aria-hidden="true" />
@@ -159,6 +324,25 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
             </button>
           ))}
         </div>
+        <div className={styles.filters} data-testid="fact-use-filters">
+          {USE_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={useFilter === f.id ? `${styles.filter} ${styles.filterOn}` : styles.filter}
+              aria-pressed={useFilter === f.id}
+              onClick={() => setUseFilter(f.id)}
+              data-testid={`fact-use-filter-${f.id}`}
+            >
+              {f.label} · {inFilter.filter((x) => matchesUse(x, f.id)).length}
+            </button>
+          ))}
+        </div>
+        {mergedMessage && (
+          <p className={styles.checking} role="status" data-testid="fact-merge-result">
+            {mergedMessage}
+          </p>
+        )}
         <div className={styles.scroll}>
           <table className={`${styles.table} ${styles.facts}`} data-testid="research-facts-table">
             <thead>
@@ -166,6 +350,7 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
                 <th>Mã</th>
                 <th>Dữ kiện</th>
                 <th>Loại</th>
+                <th>Công dụng</th>
                 <th>Nguồn và đoạn trích</th>
                 <th>Kiểm link</th>
                 <th>Bắt buộc nói</th>
@@ -175,15 +360,33 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
             <tbody>
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={7} className={styles.hint} data-testid="research-facts-empty">
+                  <td colSpan={8} className={styles.hint} data-testid="research-facts-empty">
                     {facts.length === 0 ? "Chưa có dữ kiện. Lấy dữ kiện ở ② hoặc thêm tay." : "Không có dữ kiện ở bộ lọc này."}
                   </td>
                 </tr>
               )}
               {shown.map((fact) => (
-                <tr key={fact.id} className={fact.keep ? undefined : styles.dropped} data-testid={`fact-row-${fact.id}`}>
+                <tr
+                  key={fact.id}
+                  ref={(el) => {
+                    if (el) rows.current.set(fact.id, el);
+                    else rows.current.delete(fact.id);
+                  }}
+                  className={[fact.keep ? "" : styles.dropped, flash === fact.id ? styles.flash : ""].filter(Boolean).join(" ") || undefined}
+                  data-testid={`fact-row-${fact.id}`}
+                >
                   <td>
                     <span className={styles.code}>{fact.id}</span>
+                    {fact.keep && earlierOf(fact) && (
+                      <button
+                        type="button"
+                        className={`${styles.chip} ${styles.chipWait} ${styles.badge}`}
+                        onClick={() => showEarlier(fact.duplicateOf ?? "")}
+                        data-testid={`fact-dup-${fact.id}`}
+                      >
+                        Có thể trùng {fact.duplicateOf}
+                      </button>
+                    )}
                     <span className={styles.sub}>{fact.question}</span>
                   </td>
                   <td>
@@ -207,6 +410,9 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
                         </option>
                       ))}
                     </Select>
+                  </td>
+                  <td data-testid={`fact-use-${fact.id}`}>
+                    <span className={`${styles.chip} ${styles.chipInfo}`}>{FACT_USE_NAMES[usageOf(fact)]}</span>
                   </td>
                   <td>
                     <SourceCell fact={fact} />
@@ -241,6 +447,20 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
                           data-testid={`fact-recheck-${fact.id}`}
                         >
                           Kiểm lại
+                        </Button>
+                      )}
+                      {fact.keep && earlierOf(fact) && (
+                        <Button
+                          variant="ghost"
+                          className={styles.sm}
+                          onClick={() => {
+                            const earlier = earlierOf(fact);
+                            if (earlier) setMerging({ earlier, later: fact });
+                          }}
+                          disabled={locked}
+                          data-testid={`fact-merge-${fact.id}`}
+                        >
+                          Gộp
                         </Button>
                       )}
                       {fact.keep ? (
@@ -285,6 +505,13 @@ export function FactsCard({ projectId, facts, checking, locked, onAdd, onEdit, o
         </div>
       </div>
 
+      <MergeDialog
+        projectId={projectId}
+        pair={merging}
+        onClose={() => setMerging(null)}
+        onDrop={(id) => onFlags(id, { keep: false })}
+        onDone={setMergedMessage}
+      />
       <ImpactConfirm
         open={pending !== null}
         onClose={() => setPending(null)}

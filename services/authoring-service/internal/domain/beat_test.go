@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -101,5 +102,90 @@ func TestBeatSheetRoleIsShippedAndTakesItsValues(t *testing.T) {
 	}
 	if !strings.Contains(BeatTaskAdd("b3", ""), "cuối sau beat b3") || !strings.Contains(BeatTaskRedo("b2"), "khoá b2") {
 		t.Error("the add-last and redo tasks must name their beats")
+	}
+}
+
+func TestParseBeatsReplyReadsTheViewerQuestionWhenGiven(t *testing.T) {
+	reply := strings.Replace(beatsReply, `"next":"Zoom vào"`, `"next":"Zoom vào","viewer_question":"  Con ong vào đó làm gì? "`, 1)
+	drafts, err := ParseBeatsReply(reply, knownFacts("F01", "F02"))
+	if err != nil {
+		t.Fatalf("ParseBeatsReply: %v", err)
+	}
+	if drafts[0].ViewerQuestion != "Con ong vào đó làm gì?" || drafts[1].ViewerQuestion != "" {
+		t.Errorf("viewer questions = %q / %q, want the trimmed one and an empty one for the beat without it", drafts[0].ViewerQuestion, drafts[1].ViewerQuestion)
+	}
+	long := strings.Replace(beatsReply, `"next":"Zoom vào"`, `"next":"Zoom vào","viewer_question":"`+strings.Repeat("ô", MaxViewerQuestionRunes+1)+`"`, 1)
+	if _, err := ParseBeatsReply(long, knownFacts("F01", "F02")); !errors.Is(err, ErrBeatReplyUnusable) {
+		t.Errorf("err = %v, want a viewer question over %d characters refused", err, MaxViewerQuestionRunes)
+	}
+	foreign := strings.Replace(beatsReply, `"next":"Zoom vào"`, `"next":"Zoom vào","viewer_question":"蜜蜂?"`, 1)
+	if _, err := ParseBeatsReply(foreign, knownFacts("F01", "F02")); !errors.Is(err, ErrBeatReplyUnusable) {
+		t.Errorf("err = %v, want a viewer question in Han refused", err)
+	}
+}
+
+// A beat without a viewer question marshals as it did before the field
+// existed, so a locked version's beat part keeps its hash.
+func TestBeatWithoutViewerQuestionMarshalsAsBefore(t *testing.T) {
+	b := Beat{Fn: "Hook", Title: "T", Goal: "G", Content: "C", Facts: []string{}, Dur: 15, Next: "N", Step: "S"}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "viewer_question") {
+		t.Errorf("json = %s, want no viewer_question key for an empty one", raw)
+	}
+	b.ViewerQuestion = "Rồi sao?"
+	if raw, _ = json.Marshal(b); !strings.Contains(string(raw), `"viewer_question":"Rồi sao?"`) {
+		t.Errorf("json = %s, want the viewer question once set", raw)
+	}
+}
+
+func TestCheckBeatStoryFlagsPlainExplainRunsEchoesAndARepeatedAnswer(t *testing.T) {
+	mech := func(facts ...string) Beat {
+		return Beat{Fn: "Giải thích cơ chế", Goal: "Giải thích", Content: "Một bước của cơ chế " + strings.Join(facts, " "), Facts: facts, Dur: 20}
+	}
+	answer := "Hai loài sống nhờ nhau suốt hàng triệu năm tiến hoá"
+	beats := []Beat{
+		{Fn: "Hook", Goal: "Gây tò mò", Content: "Một quả sung trên bàn", Dur: 15},
+		mech("F01"), mech("F02"), mech("F03"),
+		{Fn: "Cao trào", Goal: "Trả lời", Content: answer, Dur: 30},
+		{Fn: "Payoff", Goal: "Trả lời", Content: answer, Dur: 30},
+	}
+	uses := map[string]FactUse{"F01": FactUseExplain, "F02": FactUseExplain}
+	checks := CheckBeatStory(beats, uses, answer)
+	if len(checks) != 3 {
+		t.Fatalf("checks = %+v, want three", checks)
+	}
+	for i, c := range checks {
+		if c.OK {
+			t.Errorf("check %d (%q) passed, want it flagged", i, c.Text)
+		}
+	}
+	if !strings.Contains(checks[0].Text, "B2–B4") || !strings.Contains(checks[1].Text, "B5 giống B6") || !strings.Contains(checks[2].Text, "B5, B6") {
+		t.Errorf("texts = %q / %q / %q, want the beats named", checks[0].Text, checks[1].Text, checks[2].Text)
+	}
+
+	uses["F02"] = FactUseCase
+	beats[4] = Beat{Fn: "Cao trào", Goal: "Đổi cách nhìn", Content: "Hoá ra con ong không phải nạn nhân mà là người làm vườn", Dur: 30}
+	for _, c := range CheckBeatStory(beats, uses, answer) {
+		if !c.OK {
+			t.Errorf("check %q failed once a case breaks the run, the climax turns and only the payoff answers", c.Text)
+		}
+	}
+	for _, c := range CheckBeatStory(beats[:1], nil, "") {
+		if !c.OK {
+			t.Errorf("check %q failed on a sheet with nothing to flag", c.Text)
+		}
+	}
+}
+
+func TestBeatSheetPromptAsksForTheViewerQuestion(t *testing.T) {
+	task := BeatTaskWrite("b2", 2, 3, Beat{Fn: "Hook", Facts: []string{"F01"}, Step: "S"}, 240, 300, 15, 2)
+	out := RenderPromptTemplate(seededText(t, RoleBeatSheet), map[string]string{"task": task})
+	for _, want := range []string{`"viewer_question":"..."`, "LUẬT VỀ MẠCH BEAT", `"next", "viewer_question"`, "trả lời câu hỏi người xem của beat liền trước"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("beat prompt lacks %q", want)
+		}
 	}
 }

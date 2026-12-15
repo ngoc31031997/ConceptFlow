@@ -576,3 +576,82 @@ func TestReplaceRefusesAnEmptyWordAndAnUnknownField(t *testing.T) {
 		}
 	}
 }
+
+// The writing call for one beat reads only that beat's facts, the story's
+// summary and the outline without other beats' fact codes, so it cannot cite
+// another beat's fact and is shorter than a call given the whole fact table,
+// the whole story and the outline with every beat's codes.
+func TestWriterPromptCarriesOnlyThisBeatsFactsAndIsShorter(t *testing.T) {
+	f := newScriptFixture(t)
+	extra := map[string]string{
+		"F05": "Mỗi quả sung có một lỗ nhỏ ở đáy gọi là lỗ mắt, rộng chưa tới hai milimét.",
+		"F06": "Ong cái mất cánh và râu khi chui qua lỗ mắt và không ra được nữa.",
+		"F07": "Mỗi loài sung có một loài ong thụ phấn riêng, gắn bó suốt hàng chục triệu năm.",
+		"F08": "Enzyme trong quả phân giải xác ong thành protein mà cây hấp thụ được.",
+		"F09": "Sung bán ngoài chợ thường là giống không cần ong để đậu quả.",
+		"F10": "Quan hệ này là ví dụ kinh điển về cộng sinh bắt buộc trong sinh học.",
+	}
+	for id, claim := range extra {
+		f.beat.saveFact(t, id, domain.Fact{ClaimVI: claim, Type: domain.FactTypeFact, Use: domain.FactUseCase, Keep: true})
+	}
+	f.beat.patchBeat(t, "b1", func(sb *domain.StoredBeat) { sb.Beat.Facts = []string{"F01", "F05", "F06", "F07"} })
+	f.beat.patchBeat(t, "b2", func(sb *domain.StoredBeat) { sb.Beat.ViewerQuestion = "Vậy con ong vào đó để làm gì?" })
+	f.beat.patchBeat(t, "b3", func(sb *domain.StoredBeat) { sb.Beat.Facts = []string{"F03", "F08", "F09", "F10"} })
+	f.beat.stories.story.Angle = "Kể qua một quả sung bổ đôi trên bàn ăn"
+	f.beat.stories.story.ThroughLine = "Quả sung như một căn phòng khoá kín"
+	f.beat.stories.story.Promise = "Xem xong bạn sẽ biết trong quả sung ai nuôi ai"
+
+	ctx := context.Background()
+	sc, err := f.uc.context(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := briefPrompts{}.GetActive(ctx, domain.RoleScriptWriter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = 1
+	task := domain.ScriptTaskWrite()
+	values, err := writerValues(sc, at, task, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact := domain.RenderPromptTemplate(prompt.TemplateText, values)
+
+	full := map[string]string{}
+	for k, v := range values {
+		full[k] = v
+	}
+	full["story"], full["facts"] = sc.story, factsText(sc.facts)
+	full["outline"], full["beat"] = currentBeatsText(sc.beats), beatText(sc.beats[at], at+1, sc.facts)
+	wide := domain.RenderPromptTemplate(prompt.TemplateText, full)
+
+	// The task's reply template names F01 as an example; the check reads the
+	// prompt without it.
+	rest := strings.ReplaceAll(compact, task, "")
+	own := toSet(sc.beats[at].Facts)
+	for _, fact := range sc.facts {
+		if own[fact.ID] {
+			if !strings.Contains(compact, fact.ID+" [") || !strings.Contains(compact, fact.ClaimVI) {
+				t.Errorf("the prompt lacks the beat's own fact %s", fact.ID)
+			}
+			continue
+		}
+		if strings.Contains(rest, fact.ID) || strings.Contains(compact, fact.ClaimVI) {
+			t.Errorf("the prompt for %s carries %s, a fact of another beat", sc.beats[at].unit.Key, fact.ID)
+		}
+	}
+	for _, want := range []string{"Câu hỏi trung tâm:", "Câu trả lời cốt lõi: Hai loài dựa nhau.", "Góc kể:", "Đường dây: Quả sung như một căn phòng khoá kín", "Lời hứa:", "câu hỏi người xem: Vậy con ong vào đó để làm gì?"} {
+		if !strings.Contains(compact, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(compact, "Mạch kể:") {
+		t.Error("the story summary must leave the arc out")
+	}
+	if len(compact) >= len(wide) {
+		t.Fatalf("compact prompt %d bytes, full-context prompt %d bytes: want it shorter", len(compact), len(wide))
+	}
+	t.Logf("prompt for %s: %d characters with the compact context, %d with the whole fact table and story (%.0f%% shorter)",
+		sc.beats[at].unit.Key, len([]rune(compact)), len([]rune(wide)), 100*(1-float64(len([]rune(compact)))/float64(len([]rune(wide)))))
+}

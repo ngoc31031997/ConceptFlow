@@ -18,6 +18,7 @@ const (
 	factFieldQuestion    = "question"
 	factFieldClaim       = "claim_vi"
 	factFieldType        = "type"
+	factFieldUse         = "use"
 	factFieldSourceTitle = "source_title"
 	factFieldPublisher   = "publisher"
 	factFieldYear        = "year"
@@ -30,7 +31,7 @@ const (
 // factTextFields are the fields a hand edit and a pasted answer both set,
 // in the order a fact is written out.
 var factTextFields = []string{
-	factFieldQuestion, factFieldClaim, factFieldType, factFieldSourceTitle, factFieldPublisher,
+	factFieldQuestion, factFieldClaim, factFieldType, factFieldUse, factFieldSourceTitle, factFieldPublisher,
 	factFieldYear, factFieldURL, factFieldQuote, factFieldConfidence, factFieldNote,
 }
 
@@ -43,6 +44,8 @@ func factField(f domain.Fact, name string) string {
 		return f.ClaimVI
 	case factFieldType:
 		return string(f.Type)
+	case factFieldUse:
+		return string(f.Use)
 	case factFieldSourceTitle:
 		return f.SourceTitle
 	case factFieldPublisher:
@@ -70,6 +73,8 @@ func withFactField(f domain.Fact, name, value string) domain.Fact {
 		f.ClaimVI = value
 	case factFieldType:
 		f.Type = domain.FactType(value)
+	case factFieldUse:
+		f.Use = domain.FactUse(value)
 	case factFieldSourceTitle:
 		f.SourceTitle = value
 	case factFieldPublisher:
@@ -90,9 +95,12 @@ func withFactField(f domain.Fact, name, value string) domain.Fact {
 
 // FactInput is a fact the Creator adds by hand.
 type FactInput struct {
-	Question    string
-	ClaimVI     string
-	Type        domain.FactType
+	Question string
+	ClaimVI  string
+	Type     domain.FactType
+	// Use is empty for the default (an explanation); the Creator owns it only
+	// when they chose one.
+	Use         domain.FactUse
 	SourceTitle string
 	Publisher   string
 	Year        string
@@ -104,6 +112,7 @@ type FactInput struct {
 // field is left as it is.
 type FactFlags struct {
 	Type *domain.FactType
+	Use  *domain.FactUse
 	Must *bool
 	Keep *bool
 }
@@ -114,6 +123,22 @@ type PasteResult struct {
 	Updated  []string
 	Rejected []domain.PasteRejected
 	Log      PasteLog
+}
+
+// markDuplicates sets DuplicateOf on every fact the machine finds probably
+// repeats an earlier one; it is worked out from the text at each read, never
+// stored.
+func markDuplicates(facts []FactView) {
+	ids := make([]string, 0, len(facts))
+	byID := make(map[string]domain.Fact, len(facts))
+	for _, f := range facts {
+		ids = append(ids, f.ID)
+		byID[f.ID] = f.Fact
+	}
+	marks := domain.ProbableDuplicates(ids, byID)
+	for i := range facts {
+		facts[i].DuplicateOf = marks[facts[i].ID]
+	}
 }
 
 // loadFact reads one stored fact.
@@ -258,6 +283,9 @@ func (uc *ResearchDeskUseCase) AddFact(ctx context.Context, projectID string, in
 	if !domain.ValidFactType(in.Type) {
 		return FactView{}, fmt.Errorf("%w: loại dữ kiện %q không có", domain.ErrInvalidUnitEdit, in.Type)
 	}
+	if in.Use != "" && !domain.ValidFactUse(in.Use) {
+		return FactView{}, fmt.Errorf("%w: công dụng dữ kiện %q không có", domain.ErrInvalidUnitEdit, in.Use)
+	}
 	if in.URL != "" && !domain.ValidSourceURL(in.URL) {
 		return FactView{}, fmt.Errorf("%w: link không dùng được (cần http hoặc https, không kèm tài khoản)", domain.ErrInvalidUnitEdit)
 	}
@@ -273,12 +301,19 @@ func (uc *ResearchDeskUseCase) AddFact(ctx context.Context, projectID string, in
 		ids = append(ids, f.ID)
 	}
 	id := domain.NextFactID(ids)
+	use := in.Use
+	if use == "" {
+		use = domain.FactUseExplain
+	}
 	fact := domain.Fact{
-		Question: in.Question, ClaimVI: in.ClaimVI, Type: in.Type,
+		Question: in.Question, ClaimVI: in.ClaimVI, Type: in.Type, Use: use,
 		SourceTitle: strings.TrimSpace(in.SourceTitle), Publisher: strings.TrimSpace(in.Publisher), Year: strings.TrimSpace(in.Year),
 		URL: in.URL, Quote: strings.TrimSpace(in.Quote), Keep: true,
 	}
 	mine := []string{factFieldQuestion, factFieldClaim, factFieldType}
+	if in.Use != "" {
+		mine = append(mine, factFieldUse)
+	}
 	for _, name := range []string{factFieldSourceTitle, factFieldPublisher, factFieldYear, factFieldURL, factFieldQuote} {
 		if factField(fact, name) != "" {
 			mine = append(mine, name)
@@ -317,9 +352,9 @@ func (uc *ResearchDeskUseCase) factView(ctx context.Context, projectID, id strin
 	return FactView{ID: id, Fact: stored.Fact, Mine: mine}, nil
 }
 
-// SetFactFlags changes a fact's type, must-say mark or kept/dropped state in
-// the table. A type the Creator set is theirs. The approved table goes back to
-// review.
+// SetFactFlags changes a fact's type, use, must-say mark or kept/dropped state
+// in the table. A type or use the Creator set is theirs. The approved table
+// goes back to review.
 func (uc *ResearchDeskUseCase) SetFactFlags(ctx context.Context, projectID, id string, flags FactFlags) (FactView, error) {
 	if err := checkAuthoringUnlocked(ctx, uc.locks, projectID); err != nil {
 		return FactView{}, err
@@ -327,12 +362,22 @@ func (uc *ResearchDeskUseCase) SetFactFlags(ctx context.Context, projectID, id s
 	if flags.Type != nil && !domain.ValidFactType(*flags.Type) {
 		return FactView{}, fmt.Errorf("%w: loại dữ kiện %q không có", domain.ErrInvalidUnitEdit, *flags.Type)
 	}
+	if flags.Use != nil && !domain.ValidFactUse(*flags.Use) {
+		return FactView{}, fmt.Errorf("%w: công dụng dữ kiện %q không có", domain.ErrInvalidUnitEdit, *flags.Use)
+	}
 	stored, err := uc.loadFact(ctx, projectID, id)
 	if err != nil {
 		return FactView{}, err
 	}
 	fact := &stored.Fact
 	changed := false
+	if flags.Use != nil && *flags.Use != fact.Use {
+		fact.Use = *flags.Use
+		if !stored.HasCreatorField(factFieldUse) {
+			stored.CreatorFields = append(stored.CreatorFields, factFieldUse)
+		}
+		changed = true
+	}
 	if flags.Type != nil && *flags.Type != fact.Type {
 		fact.Type = *flags.Type
 		if !stored.HasCreatorField(factFieldType) {
@@ -406,7 +451,7 @@ func (k factKind) Edit(ctx context.Context, projectID, key string, fields map[st
 		return domain.ReviewUnit{}, fmt.Errorf("%w: không có ô nào để lưu", domain.ErrInvalidUnitEdit)
 	}
 	for name := range fields {
-		if name == factFieldType || !isFactTextField(name) {
+		if name == factFieldType || name == factFieldUse || !isFactTextField(name) {
 			return domain.ReviewUnit{}, fmt.Errorf("%w: dữ kiện không sửa được ô %q ở đây", domain.ErrInvalidUnitEdit, name)
 		}
 	}

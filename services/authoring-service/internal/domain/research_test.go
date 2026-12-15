@@ -219,3 +219,36 @@ func TestStripMarkdownEscapesLeavesValidJSONUnchanged(t *testing.T) {
 		t.Errorf("valid escapes changed: %q", got)
 	}
 }
+
+func claimWithUse(id, use string) string {
+	return strings.Replace(claimJSON(id, "Q1", "fact"), `"type":"fact",`, `"type":"fact","use":`+fmt.Sprintf("%q", use)+",", 1)
+}
+
+func TestParseResearchPasteReadsTheUseOfAFact(t *testing.T) {
+	got, err := ParseResearchPaste(answerWith(claimWithUse("F01", "case"), claimJSON("F02", "Q1", "fact"), claimWithUse("F03", "rumor")), anyQuestion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Claims) != 3 {
+		t.Fatalf("claims = %d, want 3: an unknown use does not drop the row", len(got.Claims))
+	}
+	for i, want := range []FactUse{FactUseCase, FactUseExplain, FactUseExplain} {
+		if got.Claims[i].Fact.Use != want {
+			t.Errorf("claim %d use = %q, want %q", i, got.Claims[i].Fact.Use, want)
+		}
+	}
+	if len(got.Rejected) != 1 || got.Rejected[0].Row != 3 || !strings.Contains(got.Rejected[0].Reason, "rumor") {
+		t.Fatalf("warnings = %+v, want one for row 3 naming the unknown use", got.Rejected)
+	}
+}
+
+func TestValidFactUse(t *testing.T) {
+	for _, u := range FactUses {
+		if !ValidFactUse(u) {
+			t.Errorf("%q is listed but not valid", u)
+		}
+	}
+	if ValidFactUse("") || ValidFactUse("story") {
+		t.Error("an empty or unknown use is valid")
+	}
+}

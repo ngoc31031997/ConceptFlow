@@ -212,3 +212,15 @@ func TestDecisionDoesNotCarryToReworkedFinding(t *testing.T) {
 		t.Error("a finding worded differently must be open again")
 	}
 }
+
+func TestParseReviewReplyAcceptsEngagementRepetitionAndJargon(t *testing.T) {
+	for _, g := range []string{ReviewGroupEngagement, ReviewGroupRepetition, ReviewGroupJargon} {
+		r := parse(t, "{\"findings\":[{\"group\":\""+g+"\",\"title\":\"x\",\"line\":\"b1.1\"}]}")
+		if len(r.Findings) != 1 || r.Findings[0].Group != g || ReviewGroupLabel(g) == "" {
+			t.Errorf("group %s: reply %+v label %q", g, r, ReviewGroupLabel(g))
+		}
+	}
+	if _, err := ParseReviewReply("{\"findings\":[{\"group\":\"humour\",\"title\":\"x\"}]}", always, always, never); err == nil {
+		t.Error("an unknown group must still be rejected")
+	}
+}

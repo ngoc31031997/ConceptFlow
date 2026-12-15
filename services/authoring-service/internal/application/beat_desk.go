@@ -28,6 +28,7 @@ type BeatFactView struct {
 	ID      string           `json:"id"`
 	ClaimVI string           `json:"claim_vi"`
 	Type    domain.FactType  `json:"type"`
+	Use     domain.FactUse   `json:"use"`
 	Must    bool             `json:"must"`
 	Link    domain.LinkState `json:"link"`
 }
@@ -36,7 +37,10 @@ type BeatFactView struct {
 type BeatView struct {
 	Key string `json:"key"`
 	domain.Beat
-	Status domain.UnitStatus `json:"status"`
+	// ViewerQuestion repeats the beat's question so the screen always gets the
+	// key, empty for a beat without one.
+	ViewerQuestion string            `json:"viewer_question"`
+	Status         domain.UnitStatus `json:"status"`
 	// Mine lists the fields the Creator wrote; an AI run keeps them.
 	Mine []string `json:"mine"`
 	// Stale is true for a beat the AI wrote from a story that has changed since.
@@ -180,6 +184,25 @@ func (uc *BeatDeskUseCase) storyApproved(ctx context.Context, projectID string) 
 	return ok, err
 }
 
+// coreAnswer is the approved story's core answer without its fact codes, or
+// "" when no story is approved.
+func (uc *BeatDeskUseCase) coreAnswer(ctx context.Context, projectID string) (string, error) {
+	story, _, ok, err := uc.stories.ApprovedStory(ctx, projectID)
+	if err != nil || !ok {
+		return "", err
+	}
+	answer, _, err := domain.ParseRefLine(story.CoreAnswer, nil)
+	return answer, err
+}
+
+// factUse is the use of a fact in the story, an explanation when it has none.
+func factUse(f domain.Fact) domain.FactUse {
+	if f.Use == "" {
+		return domain.FactUseExplain
+	}
+	return f.Use
+}
+
 // State returns the whole beat sheet screen.
 func (uc *BeatDeskUseCase) State(ctx context.Context, projectID string) (BeatState, error) {
 	state := BeatState{Status: domain.UnitPending, Beats: []BeatView{}, Facts: []BeatFactView{}}
@@ -210,8 +233,10 @@ func (uc *BeatDeskUseCase) State(ctx context.Context, projectID string) (BeatSta
 		return BeatState{}, err
 	}
 	var must []string
+	uses := map[string]domain.FactUse{}
 	for _, f := range facts {
-		state.Facts = append(state.Facts, BeatFactView{ID: f.ID, ClaimVI: f.ClaimVI, Type: f.Type, Must: f.Must, Link: f.Link.State})
+		state.Facts = append(state.Facts, BeatFactView{ID: f.ID, ClaimVI: f.ClaimVI, Type: f.Type, Use: factUse(f.Fact), Must: f.Must, Link: f.Link.State})
+		uses[f.ID] = factUse(f.Fact)
 		if f.Must {
 			must = append(must, f.ID)
 		}
@@ -239,7 +264,7 @@ func (uc *BeatDeskUseCase) State(ctx context.Context, projectID string) (BeatSta
 	}
 	mustSet := toSet(must)
 	for _, b := range stored {
-		view := BeatView{Key: b.unit.Key, Beat: b.Beat, Status: b.unit.Status, Mine: append([]string{}, b.unit.CreatorFields...), Stale: b.stale, OnlyMust: []string{}, NoFact: b.Fn != domain.BeatFns[0] && len(b.Facts) == 0}
+		view := BeatView{Key: b.unit.Key, Beat: b.Beat, ViewerQuestion: b.ViewerQuestion, Status: b.unit.Status, Mine: append([]string{}, b.unit.CreatorFields...), Stale: b.stale, OnlyMust: []string{}, NoFact: b.Fn != domain.BeatFns[0] && len(b.Facts) == 0}
 		for _, id := range b.Facts {
 			if mustSet[id] && holders[id] == 1 {
 				view.OnlyMust = append(view.OnlyMust, id)
@@ -261,6 +286,11 @@ func (uc *BeatDeskUseCase) State(ctx context.Context, projectID string) (BeatSta
 	state.TargetLabel = target.Label("vi")
 	if state.Phase == BeatPhaseContent {
 		state.Checks = domain.CheckBeatSheet(beats, must, target.Lo, target.Hi, state.TargetLabel)
+		answer, err := uc.coreAnswer(ctx, projectID)
+		if err != nil {
+			return BeatState{}, err
+		}
+		state.Checks = append(state.Checks, domain.CheckBeatStory(beats, uses, answer)...)
 	} else {
 		state.Checks = domain.CheckSkeleton(beats, must)
 	}

@@ -110,7 +110,11 @@ type ScriptDeskUseCase struct {
 	beats           *BeatDeskUseCase
 	voices          VoiceLinePort
 	dispatcher      VoiceDispatcherPort
-	now             func() time.Time
+	// polishRuns holds the runs a read-through's chosen changes are applied from.
+	polishRuns AIRunStorePort
+	// polishPromptLimit is the longest read-through prompt sent, in runes.
+	polishPromptLimit int
+	now               func() time.Time
 }
 
 // NewScriptDeskUseCase wires the use case. provider may be nil when no
@@ -122,7 +126,7 @@ func NewScriptDeskUseCase(
 ) *ScriptDeskUseCase {
 	return &ScriptDeskUseCase{
 		units: units, projects: projects, locks: locks, prompts: prompts, provider: provider,
-		maxOutputTokens: maxOutputTokens, beats: beats, now: time.Now,
+		maxOutputTokens: maxOutputTokens, beats: beats, polishPromptLimit: MaxPolishPromptRunes, now: time.Now,
 	}
 }
 
@@ -130,6 +134,13 @@ func NewScriptDeskUseCase(
 // dispatcher asks the orchestrator to have waiting lines read.
 func (uc *ScriptDeskUseCase) WithVoices(voices VoiceLinePort, dispatcher VoiceDispatcherPort) *ScriptDeskUseCase {
 	uc.voices, uc.dispatcher = voices, dispatcher
+	return uc
+}
+
+// WithPolishRuns lets ApplyPolish read the preview of a read-through run from
+// runs and mark the run applied.
+func (uc *ScriptDeskUseCase) WithPolishRuns(runs AIRunStorePort) *ScriptDeskUseCase {
+	uc.polishRuns = runs
 	return uc
 }
 
@@ -267,7 +278,9 @@ func (uc *ScriptDeskUseCase) State(ctx context.Context, projectID string) (Scrip
 			}
 		}
 		secs := make([]float64, 0, len(sc.Lines))
+		creator := sc.CreatorLines(sc.unit.HasCreatorField(scriptCreatorField))
 		for _, l := range sc.Lines {
+			l.Mine = creator[l.ID]
 			lv := ScriptLineView{ScriptLine: l, Flag: domain.FlagLine(l.SpokenText())}
 			row, ok := voiceRows[l.ID]
 			lv.Audio = audioOf(row, ok, l.SpokenText(), voiceID)

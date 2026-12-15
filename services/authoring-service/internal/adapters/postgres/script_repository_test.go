@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"authoring/internal/domain"
@@ -53,6 +54,49 @@ func TestScriptUnitRoundTripInPostgres(t *testing.T) {
 	}
 	if _, err := r.GetUnit(ctx, pid, domain.UnitKindScriptBeat, "b2"); err != domain.ErrUnitNotFound {
 		t.Errorf("err = %v, want the deleted dialogue not found", err)
+	}
+}
+
+// The Creator mark of a line is kept with the line; an unmarked line is stored
+// without the key, so dialogue written before the mark existed hashes the same.
+func TestScriptLineCreatorMarkRoundTripsInPostgres(t *testing.T) {
+	const pid = "script-mine-test"
+	r, ctx := researchRepo(t, pid)
+	plain := scriptUnit(pid, "b1", "Một.", "Hai.")
+	if _, err := r.SaveUnit(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	shaBefore, _ := r.UnitSHA(ctx, pid, domain.UnitKindScriptBeat, "b1")
+	got, err := r.GetUnit(ctx, pid, domain.UnitKindScriptBeat, "b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got.Content), `"mine"`) {
+		t.Errorf("an unmarked line stored the mark: %s", got.Content)
+	}
+	var s domain.ScriptBeat
+	if err := json.Unmarshal(got.Content, &s); err != nil {
+		t.Fatal(err)
+	}
+	s.Lines[1].Mine = true
+	raw, _ := json.Marshal(s)
+	plain.Content = raw
+	if _, err := r.SaveUnit(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.GetUnit(ctx, pid, domain.UnitKindScriptBeat, "b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back domain.ScriptBeat
+	if err := json.Unmarshal(got.Content, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Lines[0].Mine || !back.Lines[1].Mine {
+		t.Errorf("lines = %+v, want only b1.2 marked", back.Lines)
+	}
+	if sha, _ := r.UnitSHA(ctx, pid, domain.UnitKindScriptBeat, "b1"); sha == shaBefore {
+		t.Error("marking a line must change the dialogue's hash")
 	}
 }
 

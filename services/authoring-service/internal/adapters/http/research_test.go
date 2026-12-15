@@ -103,9 +103,9 @@ func TestGetResearchReturnsTheWholeScreen(t *testing.T) {
 		Gate:      application.GateView{Status: domain.UnitPending},
 		Questions: []application.QuestionView{{ID: "Q1", Text: "Một?", Mine: true, Stale: true}},
 		Facts: []application.FactView{{
-			ID: "F01", Mine: []string{"claim_vi"},
+			ID: "F01", Mine: []string{"claim_vi"}, DuplicateOf: "F00",
 			Fact: domain.Fact{
-				Question: "Q1", ClaimVI: "Dữ kiện", Type: domain.FactTypeFact, URL: "https://a.org/", Keep: true,
+				Question: "Q1", ClaimVI: "Dữ kiện", Type: domain.FactTypeFact, Use: domain.FactUseCase, URL: "https://a.org/", Keep: true,
 				Link: domain.FactLink{State: domain.LinkBad, Why: "không có đoạn trích", Nearest: "câu gần nhất"},
 			},
 		}},
@@ -125,7 +125,7 @@ func TestGetResearchReturnsTheWholeScreen(t *testing.T) {
 		}
 	}
 	fact := body["facts"].([]any)[0].(map[string]any)
-	for key, want := range map[string]any{"id": "F01", "claim_vi": "Dữ kiện", "type": "fact", "url": "https://a.org/", "keep": true} {
+	for key, want := range map[string]any{"id": "F01", "claim_vi": "Dữ kiện", "type": "fact", "use": "case", "duplicate_of": "F00", "url": "https://a.org/", "keep": true} {
 		if fact[key] != want {
 			t.Errorf("fact[%q] = %v, want %v", key, fact[key], want)
 		}
@@ -170,14 +170,14 @@ func TestResearchRoutesPassTheirInputs(t *testing.T) {
 		{"follow-up prompt", http.MethodGet, "/v1/projects/p1/research/follow-up-prompt", "", 200, func() bool { return true }},
 		{"paste", http.MethodPost, "/v1/projects/p1/research/paste", `{"raw":"nội dung dán"}`, 200, func() bool { return f.raw == "nội dung dán" }},
 		{"add fact", http.MethodPost, "/v1/projects/p1/research/facts",
-			`{"question":"Q1","claim_vi":"Tay","type":"hypothesis","url":"https://a.org/","quote":"q","year":"2020","source_title":"S","publisher":"P"}`, 201,
+			`{"question":"Q1","claim_vi":"Tay","type":"hypothesis","use":"everyday","url":"https://a.org/","quote":"q","year":"2020","source_title":"S","publisher":"P"}`, 201,
 			func() bool {
-				return f.fact.Question == "Q1" && f.fact.ClaimVI == "Tay" && f.fact.Type == domain.FactTypeHypothesis &&
+				return f.fact.Question == "Q1" && f.fact.ClaimVI == "Tay" && f.fact.Type == domain.FactTypeHypothesis && f.fact.Use == domain.FactUseEveryday &&
 					f.fact.URL == "https://a.org/" && f.fact.Year == "2020" && f.fact.SourceTitle == "S" && f.fact.Publisher == "P"
 			}},
-		{"set fact flags", http.MethodPut, "/v1/projects/p1/research/facts/F04", `{"type":"misconception","must":true}`, 200,
+		{"set fact flags", http.MethodPut, "/v1/projects/p1/research/facts/F04", `{"type":"misconception","use":"analogy","must":true}`, 200,
 			func() bool {
-				return f.factID == "F04" && *f.flags.Type == domain.FactTypeMisconception && *f.flags.Must && f.flags.Keep == nil
+				return f.factID == "F04" && *f.flags.Type == domain.FactTypeMisconception && *f.flags.Use == domain.FactUseAnalogy && *f.flags.Must && f.flags.Keep == nil
 			}},
 		{"verify", http.MethodPost, "/v1/projects/p1/research/verify", `{"fact_ids":["F01","F02"]}`, 202,
 			func() bool { return strings.Join(f.verifyIDs, ",") == "F01,F02" }},

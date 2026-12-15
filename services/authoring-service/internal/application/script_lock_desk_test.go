@@ -614,3 +614,50 @@ func TestHandoffRedoInPreviewModeStopsBeforeStoring(t *testing.T) {
 		t.Errorf("redo count changed in preview")
 	}
 }
+
+func TestRepeatedSentenceAcrossBeatsIsAnOpenMachineFindingAndReachesThePrompt(t *testing.T) {
+	f := newLockFixture(t)
+	ctx := context.Background()
+	const sentence = "Muốn ngẫu nhiên thật thì phải lấy từ nhiễu vật lý, hoặc từ hiệu ứng lượng tử."
+	for _, key := range []string{"b1", "b3"} {
+		s := f.script(t, key)
+		s.Lines[0].Text = sentence
+		f.beat.save(t, domain.UnitKindScriptBeat, key, domain.UnitApproved, s)
+	}
+	st, err := f.uc2.State(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep []FindingView
+	for _, fv := range st.Findings {
+		if fv.Group == domain.ReviewGroupRepetition {
+			rep = append(rep, fv)
+		}
+		if fv.Lines == nil {
+			t.Errorf("finding %s has nil lines; the screen needs an empty array", fv.ID)
+		}
+	}
+	if len(rep) != 1 || rep[0].State != domain.FindingOpen || rep[0].Source != domain.FindingByMachine || rep[0].Line != "b3.1" ||
+		len(rep[0].Lines) != 2 || rep[0].Lines[0] != "b1.1" || rep[0].GroupLabel != "Lặp ý" {
+		t.Fatalf("repetition findings = %+v", rep)
+	}
+
+	f.llm.replies[reviewMarker] = f.reviewReply(`{"group":"engagement","title":"Hook thiếu tình huống","detail":"d","line":"b1.1"}`)
+	if err := f.uc2.Review(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := f.llm.systems[len(f.llm.systems)-1]
+	if strings.Contains(prompt, "{{machine_checked}}") || !strings.Contains(prompt, "câu lặp gần nguyên văn giữa hai beat (máy kiểm)") {
+		t.Error("the review prompt must carry the list of machine checks, including repeated sentences")
+	}
+	st, _ = f.uc2.State(ctx, "p1")
+	found := false
+	for _, fv := range st.Findings {
+		if fv.Group == domain.ReviewGroupEngagement && fv.Source == domain.FindingByAI {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("an engagement finding from the AI must be stored")
+	}
+}
