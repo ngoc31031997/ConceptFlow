@@ -5,14 +5,15 @@ import { seconds, when } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button, TextArea } from "../ui";
+import { Button, Dialog, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { buildCurrent, buildRunning, clock } from "./editModel";
 import styles from "./editManifest.module.css";
 
 /**
- * Block 4 of step 18: the build button below what it builds from, then the picture lock and the
- * Creator's approval of that build. The previous video stays until a new build is ready.
+ * Block 4 of step 18: the build button below what it builds from, then the picture lock, the
+ * voice-over the build joined from the narration lines, and the Creator's approval of that build.
+ * The previous video stays until a new build is ready.
  */
 export function EditPictureBlock({
   edit,
@@ -31,6 +32,7 @@ export function EditPictureBlock({
 }) {
   const [building, setBuilding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const running = buildRunning(state);
   const doc = state.document;
   const built = doc?.build ?? null;
@@ -41,6 +43,7 @@ export function EditPictureBlock({
   const total = doc?.timeline.total_seconds ?? 0;
   const file = (path: string) => editFileUrl(`/v1/projects/${projectId}/${path}`);
   const approvalError = edit.errorFor("approval");
+  const voicePath = doc?.narration.voiceover_path ?? "";
 
   return (
     <>
@@ -93,6 +96,17 @@ export function EditPictureBlock({
             </dd>
             <dt>File</dt>
             <dd className={storyboardStyles.mono}>{doc.picture_lock_path}</dd>
+            {voicePath && (
+              <>
+                <dt>Lời dẫn</dt>
+                <dd className={motionStyles.row}>
+                  <span className={storyboardStyles.mono}>{voicePath}</span>
+                  <Button variant="ghost" onClick={() => setPlaying(true)} data-testid="ed-voice-play">
+                    ▶ Nghe lời dẫn
+                  </Button>
+                </dd>
+              </>
+            )}
             <dt>Dự án dựng</dt>
             <dd className={storyboardStyles.mono}>
               <a href={file(`${doc.edit_project_path}timeline.json`)} target="_blank" rel="noreferrer">
@@ -170,6 +184,21 @@ export function EditPictureBlock({
           <li>video-assembly có thể vẫn chạy nốt.</li>
         </ul>
       </FormDialog>
+      <Dialog
+        open={playing}
+        onClose={() => setPlaying(false)}
+        title="Nghe lời dẫn"
+        testId="ed-voice-dialog"
+        footer={
+          <Button variant="ghost" onClick={() => setPlaying(false)}>
+            Đóng
+          </Button>
+        }
+      >
+        {/* The audio is the narration of the script itself; no caption file exists at this step. */}
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <audio className={styles.audio} controls autoPlay src={file(voicePath)} />
+      </Dialog>
     </>
   );
 }

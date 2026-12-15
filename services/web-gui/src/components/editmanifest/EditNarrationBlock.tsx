@@ -1,36 +1,32 @@
-import { useState } from "react";
-import { editFileUrl, type EditManifestState } from "../../api/client";
+import type { EditManifestState } from "../../api/client";
 import type { EditManifestControls } from "../../hooks/useEditManifest";
 import { seconds } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button, Dialog } from "../ui";
+import { Button } from "../ui";
 import { buildRunning, NARRATION_PX_PER_SECOND, narrationAxisTicks } from "./editModel";
 import styles from "./editManifest.module.css";
 
 /**
  * Block 2 of step 18: the narration, which is the per-line voice of the script. It shows where each
- * line and shot sit on the timeline, reads missing lines and plays the voice-over of the build.
+ * line and shot sit on the timeline and reads missing lines. The voice-over file is joined by the
+ * picture lock build, so it is played in block 4.
  */
 export function EditNarrationBlock({
   edit,
   state,
-  projectId,
   readOnly,
 }: {
   edit: EditManifestControls;
   state: EditManifestState;
-  projectId: string;
   readOnly: boolean;
 }) {
-  const [playing, setPlaying] = useState(false);
   const narration = state.narration_state;
   const doc = state.document;
   const total = doc?.timeline.total_seconds ?? 0;
   const lines = doc?.narration.lines ?? [];
   const missing = narration.lines_total - narration.lines_ready;
-  const voicePath = doc?.narration.voiceover_path ?? "";
   const failed = narration.lines.filter((l) => l.error);
   const error = edit.errorFor("narration");
   const place = (start: number, length: number) => ({
@@ -56,8 +52,6 @@ export function EditNarrationBlock({
         </p>
       )}
       <dl className={storyboardStyles.kv}>
-        <dt>File</dt>
-        <dd className={storyboardStyles.mono}>{voicePath || "có sau khi dựng picture lock"}</dd>
         <dt>Timeline</dt>
         <dd>{seconds(total)}</dd>
         <dt>Giọng</dt>
@@ -104,16 +98,8 @@ export function EditNarrationBlock({
           </div>
         </div>
       )}
-      <div className={motionStyles.row}>
-        <Button variant="ghost" disabled={!voicePath} onClick={() => setPlaying(true)} data-testid="ed-voice-play">
-          ▶ Nghe lời dẫn
-        </Button>
-        {!voicePath && (
-          <span className={styles.hint} data-testid="ed-voice-play-hint">
-            File lời dẫn được ghép khi dựng picture lock; nghe được sau khi dựng.
-          </span>
-        )}
-        {narration.state === "missing" && state.status === "draft" && (
+      {narration.state === "missing" && state.status === "draft" && (
+        <div className={motionStyles.row}>
           <Button
             variant="run"
             disabled={readOnly || buildRunning(state) || edit.isPending("narration")}
@@ -122,28 +108,13 @@ export function EditNarrationBlock({
           >
             {edit.isPending("narration") ? "Đang gửi…" : "Đọc câu còn thiếu"}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {error && (
         <p className={researchStyles.error} role="alert" data-testid="ed-voice-error">
           {error}
         </p>
       )}
-      <Dialog
-        open={playing}
-        onClose={() => setPlaying(false)}
-        title="Nghe lời dẫn"
-        testId="ed-voice-dialog"
-        footer={
-          <Button variant="ghost" onClick={() => setPlaying(false)}>
-            Đóng
-          </Button>
-        }
-      >
-        {/* The audio is the narration of the script itself; no caption file exists at this step. */}
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <audio className={styles.audio} controls autoPlay src={editFileUrl(`/v1/projects/${projectId}/${voicePath}`)} />
-      </Dialog>
     </>
   );
 }

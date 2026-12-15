@@ -161,7 +161,7 @@ export function EditManifestStepPage() {
               )}
               testId="ed-section-narration"
             >
-              <EditNarrationBlock edit={edit} state={state} projectId={projectId} readOnly={readOnly} />
+              <EditNarrationBlock edit={edit} state={state} readOnly={readOnly} />
             </StoryboardSection>
             <StoryboardSection
               {...section(TIMELINE_BLOCK)}
