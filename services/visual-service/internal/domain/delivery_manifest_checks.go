@@ -36,6 +36,7 @@ const (
 	DLMasterIdentical  = "DL-MASTER-IDENTICAL"
 	DLThumbSize        = "DL-THUMB-SIZE"
 	DLReleaseNotes     = "DL-RELEASE-NOTES"
+	DLQCOverridden     = "DL-QC-OVERRIDDEN"
 	DLLicenseSoon      = "DL-LICENSE-SOON"
 	DLSRTEdited        = "DL-SRT-EDITED"
 	DLSRTCPS           = "DL-SRT-CPS"
@@ -662,9 +663,15 @@ func viBytes(n int64) string {
 func deliveryWarnings(in DeliveryCheckInput, d DeliveryDraft, cues []DeliveryCue) []DeliveryCheck {
 	out := []DeliveryCheck{}
 	qc := in.Pinned.FinalQC
+	if qc.Decision.Overridden() {
+		out = append(out, deliveryQCOverrideWarning(qc))
+	}
 	if qc.Decision.Gate == FQGatePassWithNotes {
-		out = append(out, DeliveryCheck{Code: DLReleaseNotes, Level: DLLevelWarn,
-			Text: fmt.Sprintf("QC cuối đạt kèm ghi chú: %s. Ghi chú đi vào Release status.", strings.Join(acceptedIssueIDs(qc), fqJoin))})
+		text := "QC cuối đạt kèm ghi chú."
+		if ids := acceptedIssueIDs(qc); len(ids) > 0 {
+			text = fmt.Sprintf("QC cuối đạt kèm ghi chú: %s. Ghi chú đi vào Release status.", strings.Join(ids, fqJoin))
+		}
+		out = append(out, DeliveryCheck{Code: DLReleaseNotes, Level: DLLevelWarn, Text: text})
 	}
 	if len(d.CaptionEdits) > 0 {
 		ids := make([]string, 0, len(d.CaptionEdits))
@@ -711,6 +718,25 @@ func DeliveryPublishedWarning(pubs []DeliveryPublication) *DeliveryCheck {
 	}
 	return &DeliveryCheck{Code: DLPublished, Level: DLLevelWarn,
 		Text: fmt.Sprintf("Bản bàn giao v%d đã đăng: %s. Đăng lại sẽ tạo video mới trên kênh.", p.ManifestVersion, p.YoutubeVideoURL)}
+}
+
+// fqGateWords are the gates as the screen of step 20 names them.
+var fqGateWords = map[string]string{FQGatePass: "Đạt", FQGatePassWithNotes: "Đạt kèm ghi chú", FQGateFail: "Không đạt", FQGateHold: "Chờ"}
+
+// deliveryQCOverrideWarning says the final QC was locked against the
+// machine's suggestion, naming the issues it left open.
+func deliveryQCOverrideWarning(qc FinalQC) DeliveryCheck {
+	text := fmt.Sprintf("QC cuối do Creator chốt “%s”, khác đề xuất của máy (“%s”).", fqGateWords[qc.Decision.Gate], fqGateWords[qc.Decision.MachineGate])
+	open := []string{}
+	for _, is := range qc.Issues {
+		if is.Status == FQIssueOpen {
+			open = append(open, is.IssueID)
+		}
+	}
+	if len(open) > 0 {
+		text += fmt.Sprintf(" Lỗi còn mở: %s.", strings.Join(open, fqJoin))
+	}
+	return DeliveryCheck{Code: DLQCOverridden, Level: DLLevelWarn, Text: text}
 }
 
 func acceptedIssueIDs(qc FinalQC) []string {

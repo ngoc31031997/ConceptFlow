@@ -496,6 +496,20 @@ func TestDeliveryWarnings(t *testing.T) {
 	if got := LockDelivery(ev.Doc, dlNow).ReleaseStatus.Text; got != "Approved after final QC with notes: QC-ISSUE-002." {
 		t.Errorf("release text %q", got)
 	}
+	for _, c := range ev.Checks {
+		if c.Code == DLQCOverridden {
+			t.Errorf("a QC locked on the machine's gate raises no override warning: %+v", c)
+		}
+	}
+}
+
+func TestDeliveryWarnsWhenTheCreatorOverrodeTheQC(t *testing.T) {
+	in := dlFixture(t)
+	in.Pinned.FinalQC.Decision.Gate, in.Pinned.FinalQC.Decision.MachineGate = FQGatePassWithNotes, FQGateFail
+	in.Pinned.FinalQC.Issues = []FinalQCIssue{{IssueID: "QC-ISSUE-001", Severity: FQSeverityMajor, Status: FQIssueOpen, Issue: "pix_fmt"}}
+	ev := EvaluateDelivery(in)
+	dlHas(t, ev, DLQCOverridden, "QC cuối do Creator chốt “Đạt kèm ghi chú”, khác đề xuất của máy (“Không đạt”). Lỗi còn mở: QC-ISSUE-001.")
+	dlHas(t, ev, DLReleaseNotes, "QC cuối đạt kèm ghi chú.")
 }
 
 func TestDeliveryRefreshAndReopenKeepCreatorWork(t *testing.T) {

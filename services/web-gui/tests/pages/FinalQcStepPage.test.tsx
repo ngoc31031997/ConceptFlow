@@ -148,7 +148,7 @@ function screenState(over: Partial<FinalQcState> = {}): FinalQcState {
         ],
       },
       issues: [],
-      decision: { gate: "hold", text: "HOLD cho đến khi hoàn tất các mục chưa đánh dấu.", note: "", decided_by: null, decided_at: null },
+      decision: { gate: "hold", machine_gate: "hold", text: "HOLD cho đến khi hoàn tất các mục chưa đánh dấu.", note: "", decided_by: null, decided_at: null },
       content_review: null,
     },
     measure: { measure_no: 1, status: "ready", error: "", requested_at: "2026-12-06T08:00:00Z", finished_at: "2026-12-06T08:01:00Z" },
@@ -160,9 +160,10 @@ function screenState(over: Partial<FinalQcState> = {}): FinalQcState {
     error_count: 1,
     pending_count: 1,
     warning_count: 0,
-    blockers: ["A-02 chưa đạt."],
+    blockers: [],
     gate: "hold",
-    can_lock: false,
+    unchanged_gate: "",
+    can_lock: true,
     can_continue: false,
     continue_blocker: "not_locked",
     locked_version: 0,
@@ -249,7 +250,7 @@ describe("step 20 screen", () => {
     current = screenState({ status: "empty", document: null, measure: null, platform_spec: null, checks: [], gate: "" });
     const start = vi.spyOn(apiClient, "refreshFinalQcInputs").mockImplementation(async () => (current = screenState()));
     renderPage();
-    expect(await screen.findByTestId("fq-chip-gate")).toHaveTextContent("chưa quyết định");
+    expect(await screen.findByTestId("fq-chip-gate")).toHaveTextContent("chưa chọn");
     fireEvent.click(await screen.findByTestId("fq-start"));
     await waitFor(() => expect(start).toHaveBeenCalledWith("p1"));
     expect(await screen.findByTestId("fq-item-C-01")).toBeInTheDocument();
@@ -446,20 +447,85 @@ describe("step 20 screen", () => {
     );
   });
 
-  it("keeps the lock closed with the blockers listed, then locks with the gate the machine derived", async () => {
+  it("waits for the Creator's decision when the machine cannot suggest one, then locks it after a confirmation listing what it skips", async () => {
+    const lock = vi.spyOn(apiClient, "lockFinalQc").mockImplementation(async () => (current = screenState({ status: "locked", locked_version: 1, locked_gate: "pass", can_continue: true, gate: "pass", continue_blocker: "" })));
     renderPage();
-    expect(await screen.findByTestId("fq-blockers")).toHaveTextContent("A-02 chưa đạt.");
+    expect(await screen.findByTestId("fq-gate-chip")).toHaveTextContent("Máy đề xuất: chưa quyết định");
+    expect(screen.getByTestId("fq-blockers")).toHaveTextContent("Chọn quyết định QC ở khối 5.");
     expect(screen.getByTestId("fq-lock")).toBeDisabled();
     expect(screen.getByTestId("fq-gate-next")).toBeDisabled();
     expect(screen.getByTestId("fq-step21-reason")).toHaveTextContent("Cần final-qc đã chốt");
 
-    current = passingMachine({ gate: "pass", can_lock: true, blockers: [], error_count: 0, pending_count: 0 });
-    const lock = vi.spyOn(apiClient, "lockFinalQc").mockImplementation(async () => (current = screenState({ status: "locked", locked_version: 1, locked_gate: "pass", can_continue: true, gate: "pass", continue_blocker: "" })));
-    cleanupAndRender();
-    fireEvent.click(await screen.findByTestId("fq-lock"));
+    fireEvent.click(screen.getByTestId("fq-gate-pick-pass"));
+    expect(screen.getByTestId("fq-gate-hint")).toHaveTextContent("khác đề xuất của máy");
+    expect(screen.queryByTestId("fq-blockers")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("fq-lock"));
+    expect(screen.getByTestId("fq-lock-override")).toHaveTextContent("Máy đề xuất “chưa quyết định”; bạn chốt “Đạt”");
+    expect(screen.getByTestId("fq-lock-skipped")).toHaveTextContent("FQ-TRUE-PEAK · True peak 0,2 dBTP vượt trần.");
+    expect(screen.getByTestId("fq-lock-skipped")).toHaveTextContent("C-01 chưa tick.");
+    expect(screen.getByTestId("fq-lock-dialog")).toHaveTextContent("Bước 21 · Xuất & bàn giao được mở.");
     fireEvent.change(screen.getByTestId("fq-lock-note"), { target: { value: "ok" } });
     fireEvent.click(screen.getByTestId("fq-lock-dialog-confirm"));
     await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", "pass", "ok"));
+  });
+
+  it("picks the machine's suggestion by default and locks it with no override warning", async () => {
+    current = passingMachine({ gate: "pass", error_count: 0, pending_count: 0 });
+    const lock = vi.spyOn(apiClient, "lockFinalQc").mockImplementation(async () => (current = screenState({ status: "locked", locked_version: 1, locked_gate: "pass", can_continue: true, gate: "pass", continue_blocker: "" })));
+    renderPage();
+    expect(await screen.findByTestId("fq-gate-pick-pass")).toBeChecked();
+    fireEvent.click(screen.getByTestId("fq-lock"));
+    expect(screen.queryByTestId("fq-lock-override")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("fq-lock-dialog-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", "pass", ""));
+  });
+
+  it("lets the Creator lock fail over the machine's pass, keeping step 21 closed", async () => {
+    current = passingMachine({ gate: "pass", error_count: 0, pending_count: 0 });
+    const lock = vi.spyOn(apiClient, "lockFinalQc").mockImplementation(async () => current);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("fq-gate-pick-fail"));
+    fireEvent.click(screen.getByTestId("fq-lock"));
+    expect(screen.getByTestId("fq-lock-override")).toHaveTextContent("Máy đề xuất “Đạt”; bạn chốt “Không đạt”");
+    expect(screen.queryByTestId("fq-lock-skipped")).not.toBeInTheDocument();
+    expect(screen.getByTestId("fq-lock-dialog")).toHaveTextContent("vẫn khoá vì quyết định là “Không đạt”");
+    fireEvent.click(screen.getByTestId("fq-lock-dialog-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", "fail", ""));
+  });
+
+  it("keeps the lock closed while a measurement runs and when the decision equals the locked version", async () => {
+    current = screenState({ can_lock: false, blockers: ["Đang đo video cuối."], gate: "pass" });
+    renderPage();
+    expect(await screen.findByTestId("fq-blockers")).toHaveTextContent("Đang đo video cuối.");
+    expect(screen.getByTestId("fq-lock")).toBeDisabled();
+
+    current = passingMachine({ version: 2, gate: "pass", unchanged_gate: "pass", locked_version: 1, locked_gate: "pass" });
+    cleanupAndRender();
+    expect(await screen.findByTestId("fq-blockers")).toHaveTextContent("Không có thay đổi so với v1");
+    expect(screen.getByTestId("fq-lock")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("fq-gate-pick-pass_with_notes"));
+    expect(screen.getByTestId("fq-lock")).toBeEnabled();
+  });
+
+  it("shows the Creator's locked decision beside the machine's suggestion it overrode", async () => {
+    const base = screenState();
+    if (!base.document) throw new Error("the base state has a document");
+    current = screenState({
+      status: "locked",
+      locked_version: 1,
+      locked_gate: "pass",
+      can_continue: true,
+      continue_blocker: "",
+      gate: "pass",
+      document: { ...base.document, status: "locked", decision: { ...base.document.decision, gate: "pass", machine_gate: "fail" } },
+      versions: [{ version: 1, gate: "pass", machine_gate: "fail", note: "", locked_at: "2026-12-06T09:00:00Z" }],
+    });
+    renderPage();
+    expect(await screen.findByTestId("fq-gate-decided")).toHaveTextContent("Creator chốt: Đạt");
+    expect(screen.getByTestId("fq-gate-chip")).toHaveTextContent("Máy đề xuất: Không đạt");
+    expect(screen.getByTestId("fq-locked")).toHaveTextContent("Đã chốt v1 · Đạt (máy đề xuất Không đạt)");
+    expect(screen.getByTestId("fq-gate-pick-pass")).toBeChecked();
+    expect(screen.getByTestId("fq-gate-pick-fail")).toBeDisabled();
   });
 
   it("offers step 21 and the unlock once a passing version is locked", async () => {

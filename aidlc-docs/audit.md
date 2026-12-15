@@ -3850,3 +3850,9 @@ mà theo sơ đồ này tôi không biết ở bước mỹ thuật lượt 1 ha
 **User Input**: "bỏ t2 ko cần làm mockup nauwx" / "ok theo đề xuất hết, chạy tiếp đi"
 **AI Response**: Bỏ T2 (mockup). T1 (cr-149-prompt-draft.md) và T3 (cr-149-motion-params-design.md, ADR-0071, motion-spec-v1.md, animation-production-v1.md) xong; Creator duyệt cùng các đề xuất: O1 = A (thêm task rendering T10), O2 = cảnh báo, Q1–Q6 của nháp theo đề xuất. ADR-0071 Accepted. Chạy tiếp T4.
 **Context**: Construction CR-149, chưa commit.
+
+## CR-152 · bước 20: Creator quyết định cuối QC
+**Timestamp**: 2026-12-15
+**User Input**: "chỗ này user vẫn là người quyết định cuối" (ảnh khối 5 · Quyết định QC bị khoá ở "Không đạt"); chọn: Creator chọn tự do cả 3 mức, chỉ hộp xác nhận (không bắt ghi lý do), không chặn cả khi máy để hold; "ok làm đi" cho thiết kế (giữ chờ khi đang đo hay AI đang chạy; giữ luật bước 21 khoá khi bước 19/chuỗi chốt bản mới hơn).
+**AI Response**: ADR-0073 (thay mục 4 của ADR-0067). visual-service: `decision.machine_gate`, `POST /lock` nhận pass/pass_with_notes/fail, chỉ chặn khi không có nháp hay đang đo/AI chạy, "không có thay đổi" tính cả gate (`unchanged_gate`), bước 21 cảnh báo `DL-QC-OVERRIDDEN`. web-gui: khối 5 chọn được quyết định, hộp chốt liệt kê những gì bị bỏ qua khi khác đề xuất. Contract final-qc-v1, delivery-manifest-v1 cập nhật. Test Go và vitest qua. Chưa commit.
+**Context**: Construction CR-152, chờ Creator kiểm trên màn và /deliver.

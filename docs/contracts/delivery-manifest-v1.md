@@ -205,7 +205,8 @@ Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, i
 | `DL-CHECKSUM` | lỗi | — | `verified = true`; `checksums.sha256` liệt kê đúng tập `files[]` (trừ chính nó và zip) | "Băm đọc lại không khớp ở {path}; file có thể hỏng khi ghi. Xuất lại." / "checksums.sha256 thiếu {paths}." |
 | `DL-MASTER-IDENTICAL` | lỗi | — | `sha256` của `final-video.mp4` = `source_sha256` của video QC mà video-assembly băm trong cùng lượt | "final-video.mp4 khác byte với video đã qua QC ({path}); không phát hành bản chưa QC. Xuất lại." |
 | `DL-THUMB-SIZE` | lỗi | — | thumbnail đã xuất `width × height` = 1280 × 720 và `size_bytes ≤ DELIVERY_THUMBNAIL_MAX_BYTES` | "Thumbnail {w}×{h}, {s}; cần 1280×720, tối đa {max}." |
-| `DL-RELEASE-NOTES` | cảnh báo | — | — (final-qc `pass_with_notes`) | "QC cuối đạt kèm ghi chú: {ids}. Ghi chú đi vào Release status." |
+| `DL-QC-OVERRIDDEN` | cảnh báo | — | — (final-qc chốt có `decision.gate` khác `decision.machine_gate`, ADR-0073) | "QC cuối do Creator chốt “{quyết định}”, khác đề xuất của máy (“{đề xuất}”)." + " Lỗi còn mở: {ids}." khi còn issue `open` |
+| `DL-RELEASE-NOTES` | cảnh báo | — | — (final-qc `pass_with_notes`) | "QC cuối đạt kèm ghi chú: {ids}. Ghi chú đi vào Release status."; không có issue `accepted` thì "QC cuối đạt kèm ghi chú." |
 | `DL-LICENSE-SOON` | cảnh báo | — | — (`expires_on` trong `DELIVERY_LICENSE_WARN_DAYS` ngày tới, đề xuất 30) | "{track} · giấy phép {license_ref} hết hạn {dd/mm/yyyy}; đăng sau ngày này sẽ bị chặn." |
 | `DL-SRT-EDITED` | cảnh báo | — | — (có `edited_line_ids`) | "{k} câu phụ đề đã sửa chữ khác lời đọc: {ids}." |
 | `DL-SRT-CPS` | cảnh báo | — | — (cue có số ký tự / giây > `DELIVERY_SRT_MAX_CPS`, đề xuất 20, chưa đo) | "Phụ đề {line}: {c} ký tự/giây, khó đọc kịp (khuyến nghị ≤ {max})." |

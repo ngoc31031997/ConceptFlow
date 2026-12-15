@@ -722,13 +722,34 @@ func (c FinalQCChecklist) All() []FinalQCItem {
 	return out
 }
 
-// FinalQCDecision is the Decision line of the template.
+// FinalQCDecision is the Decision line of the template. In a draft Gate and
+// MachineGate are both the gate the machine derives from the items and the
+// issues, a suggestion; once locked Gate is the Creator's decision. A locked
+// document without MachineGate carries the machine's gate in Gate.
+// See ADR-0073.
 type FinalQCDecision struct {
-	Gate      string     `json:"gate"`
-	Text      string     `json:"text"`
-	Note      string     `json:"note"`
-	DecidedBy *string    `json:"decided_by"`
-	DecidedAt *time.Time `json:"decided_at"`
+	Gate        string     `json:"gate"`
+	MachineGate string     `json:"machine_gate"`
+	Text        string     `json:"text"`
+	Note        string     `json:"note"`
+	DecidedBy   *string    `json:"decided_by"`
+	DecidedAt   *time.Time `json:"decided_at"`
+}
+
+// Overridden reports whether the Creator locked a gate other than the
+// machine's suggestion.
+func (d FinalQCDecision) Overridden() bool { return d.MachineGate != "" && d.MachineGate != d.Gate }
+
+// fqGateLabels are the gates the Creator may lock, as the Decision line writes them.
+var fqGateLabels = map[string]string{FQGatePass: "PASS", FQGatePassWithNotes: "PASS WITH NOTES", FQGateFail: "FAIL"}
+
+// ValidFinalQCDecision checks a gate the Creator locks: pass, pass_with_notes
+// or fail; anything else is ErrInvalidEdit.
+func ValidFinalQCDecision(gate string) error {
+	if _, ok := fqGateLabels[gate]; !ok {
+		return shapeError("gate phải là pass, pass_with_notes hoặc fail")
+	}
+	return nil
 }
 
 // FinalQC is the final-qc.json document.
@@ -753,18 +774,27 @@ type FinalQC struct {
 func FinalQCDocumentID(version int) string { return fmt.Sprintf("final-qc-v%d", version) }
 
 // LockFinalQC turns a draft's document into the locked one with the Creator's
-// decision note, at at.
-func LockFinalQC(doc FinalQC, note string, at time.Time) FinalQC {
+// gate and decision note, at at. The machine's gate stays in MachineGate; when
+// the Creator's gate differs, the Decision line names both.
+func LockFinalQC(doc FinalQC, gate, note string, at time.Time) FinalQC {
 	out := doc
 	out.Status = FinalQCLocked
 	t := at
 	out.LockedAt = &t
 	by := FinalQCApprover
+	if out.Decision.MachineGate == "" {
+		out.Decision.MachineGate = out.Decision.Gate
+	}
+	if gate != out.Decision.MachineGate {
+		out.Decision.Text = fmt.Sprintf("%s — Creator chốt khác đề xuất của máy. Máy: %s", fqGateLabels[gate], out.Decision.Text)
+	}
+	out.Decision.Gate = gate
 	out.Decision.Note, out.Decision.DecidedBy, out.Decision.DecidedAt = note, &by, &t
 	return out
 }
 
-// finalQCLockKey is what the lock compares with the previous locked version.
+// finalQCLockKey is what the lock compares with the previous locked version,
+// the gate left out: SameFinalQC compares it on its own.
 func finalQCLockKey(doc FinalQC) string {
 	type item struct {
 		ItemID string `json:"item_id"`
@@ -798,9 +828,18 @@ func finalQCLockKey(doc FinalQC) string {
 	}{doc.VideoPath, doc.SourceVersions, items, issues})
 }
 
-// SameFinalQC reports whether a draft's document equals a locked version on
-// what the lock compares: the video, the pins, the items' results and the issues.
-func SameFinalQC(draft, locked FinalQC) bool { return finalQCLockKey(draft) == finalQCLockKey(locked) }
+// SameFinalQCContent reports whether a draft's document equals a locked
+// version on everything the lock compares but the gate: the video, the pins,
+// the items' results and the issues.
+func SameFinalQCContent(draft, locked FinalQC) bool {
+	return finalQCLockKey(draft) == finalQCLockKey(locked)
+}
+
+// SameFinalQC reports whether a document about to be locked equals a locked
+// version on its content and the Creator's gate.
+func SameFinalQC(doc, locked FinalQC) bool {
+	return doc.Decision.Gate == locked.Decision.Gate && SameFinalQCContent(doc, locked)
+}
 
 // --- the gate of step 21 -----------------------------------------------------------------------
 
@@ -819,8 +858,8 @@ type FinalQCGateResult struct {
 	Reason string `json:"reason"`
 }
 
-// FinalQCGate decides whether step 21 may run: the latest locked final-qc
-// passed (pass or pass_with_notes), no draft reopened it, and neither the
+// FinalQCGate decides whether step 21 may run: the Creator locked the latest
+// final-qc as pass or pass_with_notes, no draft reopened it, and neither the
 // sound-mix it checked nor that sound-mix's chain has a newer locked version.
 // The screen of step 20 (can_continue) and the entry of step 21 both use it.
 // See ADR-0067.
@@ -1125,14 +1164,3 @@ func (e *FinalQCLockError) Error() string {
 
 // Is makes errors.Is(err, ErrFinalQCChecksFailed) hold.
 func (e *FinalQCLockError) Is(target error) bool { return target == ErrFinalQCChecksFailed }
-
-// FinalQCGateMismatchError refuses a lock whose gate is not the one the
-// machine derived; Gate is the derived one.
-type FinalQCGateMismatchError struct {
-	Asked string
-	Gate  string
-}
-
-func (e *FinalQCGateMismatchError) Error() string {
-	return fmt.Sprintf("gate %q không khớp gate máy tính từ các mục và vấn đề (%q); tải lại rồi chốt", e.Asked, e.Gate)
-}

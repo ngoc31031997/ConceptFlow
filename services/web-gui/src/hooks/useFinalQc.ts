@@ -12,7 +12,7 @@ import {
   setFinalQcItem,
   setFinalQcModel,
   unlockFinalQc,
-  type FinalQcGate,
+  type FinalQcDecisionGate,
   type FinalQcGroup,
   type FinalQcIssueFields,
   type FinalQcState,
@@ -50,7 +50,7 @@ export interface FinalQcControls {
   ) => Promise<void>;
   acceptIssue: (issueId: string, note: string) => Promise<void>;
   deleteIssue: (issueId: string) => Promise<void>;
-  lock: (gate: FinalQcGate, note: string) => Promise<void>;
+  lock: (gate: FinalQcDecisionGate, note: string) => Promise<void>;
   unlock: () => Promise<void>;
 }
 

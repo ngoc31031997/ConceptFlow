@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { finalQcDocumentUrl, type FinalQcState } from "../../api/client";
+import { finalQcDocumentUrl, type FinalQcDecisionGate, type FinalQcState } from "../../api/client";
 import type { FinalQcControls } from "../../hooks/useFinalQc";
 import glass from "../../styles/glass.module.css";
 import { seconds, when } from "../animationproduction/animationModel";
@@ -9,48 +9,84 @@ import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { CONTINUE_BLOCKER, GATES, LEVELS, gateOf, seekFinalVideo } from "./finalQcModel";
+import {
+  CONTINUE_BLOCKER,
+  DECISION_CHOICES,
+  GATES,
+  LEVELS,
+  gateOf,
+  overridesMachine,
+  seekFinalVideo,
+  skippedByDecision,
+} from "./finalQcModel";
 import styles from "./finalQc.module.css";
 
-const GATE_CHOICES = [
-  { value: "pass", text: "pass · Đạt" },
-  { value: "pass_with_notes", text: "pass_with_notes · Đạt kèm ghi chú" },
-  { value: "fail", text: "fail · Không đạt" },
-] as const;
-
 /**
- * Block 5 of step 20: the decision the rules derive, the machine's findings and whether step 21 is
- * open. The gate is never picked by hand: it follows the items and the issues.
+ * Block 5 of step 20: the machine's suggested gate with its findings, the Creator's decision and whether step 21
+ * is open. The machine only suggests: on a draft the Creator picks any decision, which block 6 locks.
  */
 export function FinalQcGateBlock({
   state,
+  gate,
+  readOnly,
+  onPick,
   onReveal,
   onNext,
 }: {
   state: FinalQcState;
+  /** The decision a lock of the draft writes; null when none is chosen. */
+  gate: FinalQcDecisionGate | null;
+  readOnly: boolean;
+  /** Records the Creator's pick of a decision on the draft. */
+  onPick: (gate: FinalQcDecisionGate) => void;
   /** Scrolls to the checklist item a finding is about. */
   onReveal: (itemId: string) => void;
   /** Opens step 21. */
   onNext: () => void;
 }) {
-  const gate = gateOf(state.gate);
+  const isDraft = state.status === "draft";
   const decision = state.document?.decision;
+  const machine = gateOf(isDraft ? state.gate : decision?.machine_gate || state.gate);
+  const checked = isDraft ? gate : state.gate;
   const open = state.can_continue;
 
   return (
     <>
       <div className={motionStyles.row} data-testid="fq-gate">
-        <span className={chip(gate.tone)} data-testid="fq-gate-chip">
-          {gate.text}
+        <span className={chip(machine.tone)} data-testid="fq-gate-chip">
+          Máy đề xuất: {machine.text}
         </span>
+        {state.status === "locked" && (
+          <span className={chip(gateOf(state.gate).tone)} data-testid="fq-gate-decided">
+            Creator chốt: {gateOf(state.gate).text}
+          </span>
+        )}
         <div role="radiogroup" aria-label="Quyết định QC" className={motionStyles.row}>
-          {GATE_CHOICES.map((c) => (
+          {DECISION_CHOICES.map((c) => (
             <label key={c.value} className={motionStyles.row}>
-              <input type="radio" name="fq-gate" checked={state.gate === c.value} disabled readOnly /> {c.text}
+              <input
+                type="radio"
+                name="fq-gate"
+                value={c.value}
+                checked={checked === c.value}
+                disabled={readOnly || !isDraft}
+                onChange={() => onPick(c.value)}
+                data-testid={`fq-gate-pick-${c.value}`}
+              />{" "}
+              {c.text}
             </label>
           ))}
         </div>
       </div>
+      {isDraft && (
+        <p className={researchStyles.hint} data-testid="fq-gate-hint">
+          {gate === null
+            ? "Máy chưa đề xuất được. Bạn chọn quyết định cuối rồi chốt ở khối 6."
+            : overridesMachine(state, gate)
+              ? `Bạn chọn “${GATES[gate].text}”, khác đề xuất của máy. Khi chốt sẽ hỏi xác nhận.`
+              : "Máy chỉ đề xuất; bạn là người quyết định cuối, kể cả chọn khác đề xuất, rồi chốt ở khối 6."}
+        </p>
+      )}
       {decision?.text && (
         <p className={`${storyboardStyles.notice} ${state.gate === "fail" ? storyboardStyles.noticeBad : ""}`} data-testid="fq-decision-text">
           {decision.text}
@@ -113,12 +149,15 @@ export function FinalQcGateBlock({
 export function FinalQcLockBlock({
   qc,
   state,
+  gate,
   projectId,
   readOnly,
   onLockChanged,
 }: {
   qc: FinalQcControls;
   state: FinalQcState;
+  /** The decision the Creator chose in block 5; null when none is chosen. */
+  gate: FinalQcDecisionGate | null;
   projectId: string;
   readOnly: boolean;
   /** Runs after a lock or an unlock lands, so the step menu reads the gate again. */
@@ -128,19 +167,32 @@ export function FinalQcLockBlock({
   const [unlocking, setUnlocking] = useState(false);
   const [note, setNote] = useState("");
   const isDraft = state.status === "draft";
-  const tag = state.locked_gate ? GATES[state.locked_gate].text : "";
+  const lockedMachine = state.versions.at(-1)?.machine_gate ?? "";
+  const tag = state.locked_gate
+    ? GATES[state.locked_gate].text +
+      (lockedMachine && lockedMachine !== state.locked_gate ? ` (máy đề xuất ${GATES[lockedMachine].text})` : "")
+    : "";
+  const unchanged = gate !== null && gate === state.unchanged_gate;
+  const waits = [
+    ...state.blockers,
+    ...(isDraft && gate === null ? ["Chọn quyết định QC ở khối 5."] : []),
+    ...(isDraft && unchanged ? [`Không có thay đổi so với v${state.locked_version}: đổi quyết định hoặc sửa mục, vấn đề.`] : []),
+  ];
+  const overrides = overridesMachine(state, gate);
+  const skipped = gate ? skippedByDecision(state, gate) : [];
 
   return (
     <>
       <p className={researchStyles.hint}>
-        Chốt tạo bản cố định của final-qc.json (danh mục, số đo, vấn đề, quyết định, ghi chú) và final-qc-report.md, rồi mở bước
-        21. Mở khoá để sửa thì bước 21 bị khoá lại và phải xuất lại nếu đã chạy.
+        Chốt tạo bản cố định của final-qc.json (danh mục, số đo, vấn đề, quyết định của bạn, ghi chú) và final-qc-report.md;
+        quyết định “Đạt” hoặc “Đạt kèm ghi chú” mở bước 21. Mở khoá để sửa thì bước 21 bị khoá lại và phải xuất lại nếu đã
+        chạy.
       </p>
-      {isDraft && state.blockers.length > 0 && (
+      {isDraft && waits.length > 0 && (
         <div className={storyboardStyles.notice} data-testid="fq-blockers">
           <strong>Chưa chốt được:</strong>
           <ul className={storyboardStyles.noticeList}>
-            {state.blockers.map((b) => (
+            {waits.map((b) => (
               <li key={b}>{b}</li>
             ))}
           </ul>
@@ -182,7 +234,7 @@ export function FinalQcLockBlock({
         ) : (
           <Button
             variant={state.locked_version > 0 ? "impact" : "primary"}
-            disabled={readOnly || !isDraft || !state.can_lock}
+            disabled={readOnly || !isDraft || !state.can_lock || gate === null || unchanged}
             onClick={() => {
               setNote("");
               setLocking(true);
@@ -200,15 +252,33 @@ export function FinalQcLockBlock({
         confirmLabel={`Chốt v${state.version}`}
         confirmVariant={state.locked_version > 0 ? "impact" : "primary"}
         onConfirm={async () => {
-          if (!state.gate) throw new Error("Chưa có quyết định QC để chốt: tạo bản nháp từ input trước.");
-          await qc.lock(state.gate, note.trim());
+          if (!gate) throw new Error("Chưa chọn quyết định QC: chọn ở khối 5 rồi chốt.");
+          await qc.lock(gate, note.trim());
           onLockChanged();
         }}
         testId="fq-lock-dialog"
       >
         <p>
-          Tạo bản cố định v{state.version} của final-qc.json, quyết định “{gateOf(state.gate).text}”.
+          Tạo bản cố định v{state.version} của final-qc.json, quyết định “{gate ? GATES[gate].text : ""}”.
         </p>
+        {gate && overrides && (
+          <div className={`${storyboardStyles.notice} ${storyboardStyles.noticeBad}`} data-testid="fq-lock-override">
+            <strong>
+              Máy đề xuất “{gateOf(state.gate).text}”; bạn chốt “{GATES[gate].text}”, khác đề xuất của máy.
+            </strong>
+            {skipped.length > 0 && (
+              <>
+                <p>Chốt như vậy bỏ qua:</p>
+                <ul className={storyboardStyles.noticeList} data-testid="fq-lock-skipped">
+                  {skipped.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p>Bản chốt và final-qc-report.md ghi cả đề xuất của máy lẫn quyết định của bạn; bước 21 cũng báo điều này.</p>
+          </div>
+        )}
         <TextArea
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -218,7 +288,11 @@ export function FinalQcLockBlock({
           data-testid="fq-lock-note"
         />
         <ul className={storyboardStyles.noticeList}>
-          <li>Bước 21 · Xuất & bàn giao được mở.</li>
+          <li>
+            {gate === "fail"
+              ? "Bước 21 · Xuất & bàn giao vẫn khoá vì quyết định là “Không đạt”."
+              : "Bước 21 · Xuất & bàn giao được mở."}
+          </li>
           <li>Muốn sửa phải mở khoá; khi đó tạo bản nháp mới và bước 21 khoá lại cho tới lần chốt sau.</li>
         </ul>
       </FormDialog>

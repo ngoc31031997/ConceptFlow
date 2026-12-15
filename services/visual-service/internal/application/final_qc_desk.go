@@ -19,7 +19,7 @@ const (
 
 // FinalQCRecord is one row of final_qc_versions. A draft row carries Draft; a
 // locked row carries Doc, the whole final-qc.json. The version listing fills
-// only Version, Note, LockedAt and Doc.Decision.Gate.
+// only Version, Note, LockedAt, Doc.Decision.Gate and Doc.Decision.MachineGate.
 type FinalQCRecord struct {
 	ProjectID string
 	Version   int
@@ -292,41 +292,48 @@ type FinalQCMeasureView struct {
 	FinishedAt  *time.Time `json:"finished_at"`
 }
 
-// FinalQCVersionView is one locked version in the history.
+// FinalQCVersionView is one locked version in the history: the Creator's gate
+// and the machine's suggestion ("" on a version locked without one).
 type FinalQCVersionView struct {
-	Version  int        `json:"version"`
-	Gate     string     `json:"gate"`
-	Note     string     `json:"note"`
-	LockedAt *time.Time `json:"locked_at"`
+	Version     int        `json:"version"`
+	Gate        string     `json:"gate"`
+	MachineGate string     `json:"machine_gate"`
+	Note        string     `json:"note"`
+	LockedAt    *time.Time `json:"locked_at"`
 }
 
 // FinalQCState is the whole screen of step 20.
 type FinalQCState struct {
-	Inputs          []FinalQCInputView          `json:"inputs"`
-	CanRun          bool                        `json:"can_run"`
-	RunBlocker      string                      `json:"run_blocker"`
-	Status          string                      `json:"status"`
-	Version         int                         `json:"version"`
-	Revision        int                         `json:"revision"`
-	Video           *FinalQCVideoView           `json:"video"`
-	PlatformSpec    *domain.FinalQCPlatformSpec `json:"platform_spec"`
-	Document        *domain.FinalQC             `json:"document"`
-	Measure         *FinalQCMeasureView         `json:"measure"`
-	ContentRunning  bool                        `json:"content_running"`
-	Checks          []domain.FinalQCCheck       `json:"checks"`
-	ErrorCount      int                         `json:"error_count"`
-	PendingCount    int                         `json:"pending_count"`
-	WarningCount    int                         `json:"warning_count"`
-	Blockers        []string                    `json:"blockers"`
-	Gate            string                      `json:"gate"`
-	CanLock         bool                        `json:"can_lock"`
-	CanContinue     bool                        `json:"can_continue"`
-	ContinueBlocker string                      `json:"continue_blocker"`
-	LockedVersion   int                         `json:"locked_version"`
-	LockedAt        *time.Time                  `json:"locked_at"`
-	LockedGate      string                      `json:"locked_gate"`
-	Versions        []FinalQCVersionView        `json:"versions"`
-	Thresholds      domain.FinalQCThresholds    `json:"thresholds"`
+	Inputs         []FinalQCInputView          `json:"inputs"`
+	CanRun         bool                        `json:"can_run"`
+	RunBlocker     string                      `json:"run_blocker"`
+	Status         string                      `json:"status"`
+	Version        int                         `json:"version"`
+	Revision       int                         `json:"revision"`
+	Video          *FinalQCVideoView           `json:"video"`
+	PlatformSpec   *domain.FinalQCPlatformSpec `json:"platform_spec"`
+	Document       *domain.FinalQC             `json:"document"`
+	Measure        *FinalQCMeasureView         `json:"measure"`
+	ContentRunning bool                        `json:"content_running"`
+	Checks         []domain.FinalQCCheck       `json:"checks"`
+	ErrorCount     int                         `json:"error_count"`
+	PendingCount   int                         `json:"pending_count"`
+	WarningCount   int                         `json:"warning_count"`
+	Blockers       []string                    `json:"blockers"`
+	// Gate is the machine's suggestion on a draft and the Creator's decision
+	// on a locked version. UnchangedGate is, when the draft equals the latest
+	// locked version on everything but the gate, that version's gate: locking
+	// it again changes nothing.
+	Gate            string                   `json:"gate"`
+	UnchangedGate   string                   `json:"unchanged_gate"`
+	CanLock         bool                     `json:"can_lock"`
+	CanContinue     bool                     `json:"can_continue"`
+	ContinueBlocker string                   `json:"continue_blocker"`
+	LockedVersion   int                      `json:"locked_version"`
+	LockedAt        *time.Time               `json:"locked_at"`
+	LockedGate      string                   `json:"locked_gate"`
+	Versions        []FinalQCVersionView     `json:"versions"`
+	Thresholds      domain.FinalQCThresholds `json:"thresholds"`
 	// Model is the video's model of the AI content review ("" is
 	// DefaultModel); Channel is how the step's AI turn runs.
 	Model        string        `json:"model"`
@@ -340,7 +347,7 @@ type FinalQCState struct {
 	manifest       domain.EditManifest
 	eval           *domain.FinalQCEvaluation
 	measureRunning bool
-	nothing        bool
+	previous       *FinalQCRecord
 }
 
 // State returns the screen. The machine issues of the draft are brought in
@@ -392,7 +399,8 @@ func (d *FinalQCDesk) screen(ctx context.Context, projectID string) (*FinalQCSta
 	}
 	var previous *FinalQCRecord
 	for i, v := range versions {
-		st.Versions = append(st.Versions, FinalQCVersionView{Version: v.Version, Gate: v.Doc.Decision.Gate, Note: v.Note, LockedAt: v.LockedAt})
+		st.Versions = append(st.Versions, FinalQCVersionView{Version: v.Version, Gate: v.Doc.Decision.Gate, MachineGate: v.Doc.Decision.MachineGate,
+			Note: v.Note, LockedAt: v.LockedAt})
 		if i == len(versions)-1 {
 			rec, err := d.store.FinalQCVersion(ctx, projectID, v.Version)
 			if err != nil {
@@ -436,7 +444,7 @@ func (d *FinalQCDesk) screen(ctx context.Context, projectID string) (*FinalQCSta
 	st.Inputs = finalQCInputViews(shown, l.chain, spec.Hash())
 
 	if !hasDraft {
-		st.Blockers, _ = domain.FinalQCLockBlockers(domain.FinalQCLockState{})
+		st.Blockers = domain.FinalQCLockBlockers(domain.FinalQCLockState{})
 		if previous == nil {
 			return st, nil
 		}
@@ -468,13 +476,14 @@ func (d *FinalQCDesk) screen(ctx context.Context, projectID string) (*FinalQCSta
 		DurationSeconds: manifest.Timeline.TotalSeconds}
 	st.Checks = ev.Checks
 	st.ErrorCount, st.PendingCount, st.WarningCount = domain.FinalQCCounts(st.Checks)
-	lockState := domain.FinalQCLockState{Doc: &doc, RunBlocker: st.RunBlocker, Checks: st.Checks, MeasureRunning: ev.MeasureRunning,
-		ContentRunning: st.ContentRunning}
-	if previous != nil {
-		lockState.Previous = &previous.Doc
-	}
-	st.Blockers, st.nothing = domain.FinalQCLockBlockers(lockState)
+	st.Blockers = domain.FinalQCLockBlockers(domain.FinalQCLockState{Doc: &doc, MeasureRunning: ev.MeasureRunning, ContentRunning: st.ContentRunning})
 	st.CanLock = len(st.Blockers) == 0
+	if previous != nil {
+		st.previous = previous
+		if domain.SameFinalQCContent(doc, previous.Doc) {
+			st.UnchangedGate = previous.Doc.Decision.Gate
+		}
+	}
 	return st, nil
 }
 
@@ -812,29 +821,30 @@ func (d *FinalQCDesk) DeleteIssue(ctx context.Context, projectID, issueID string
 	return d.save(ctx, projectID, rec)
 }
 
-// Lock checks the draft on a fresh read (licence expiry included, as of now)
-// and writes the locked document with the derived gate. Blockers are a
-// *domain.FinalQCLockError, domain.ErrNothingToLock when the only one is that
-// nothing changed; a gate other than the derived one is a
-// *domain.FinalQCGateMismatchError.
+// Lock writes the draft, read afresh (licence expiry included, as of now), as
+// the locked document with the Creator's gate, whatever the machine
+// suggests: pass, pass_with_notes or fail, else domain.ErrInvalidEdit. A
+// measure or AI review still running is a *domain.FinalQCLockError; the same
+// content and gate as the latest locked version is domain.ErrNothingToLock.
+// See ADR-0073.
 func (d *FinalQCDesk) Lock(ctx context.Context, projectID, gate, note string) (*FinalQCState, error) {
+	if err := domain.ValidFinalQCDecision(gate); err != nil {
+		return nil, err
+	}
 	st, err := d.draftScreen(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	if !st.CanLock {
-		if st.nothing {
-			return nil, domain.ErrNothingToLock
-		}
 		return nil, &domain.FinalQCLockError{Blockers: st.Blockers}
-	}
-	if gate != st.Gate {
-		return nil, &domain.FinalQCGateMismatchError{Asked: gate, Gate: st.Gate}
 	}
 	at := d.now().UTC()
 	rec := *st.draft
 	rec.Note, rec.LockedAt = clipNote(note), &at
-	doc := domain.LockFinalQC(*st.Document, rec.Note, at)
+	doc := domain.LockFinalQC(*st.Document, gate, rec.Note, at)
+	if st.previous != nil && domain.SameFinalQC(doc, st.previous.Doc) {
+		return nil, domain.ErrNothingToLock
+	}
 	if err := d.store.LockFinalQCDraft(ctx, rec, doc); err != nil {
 		return nil, err
 	}

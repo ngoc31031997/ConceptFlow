@@ -67,9 +67,11 @@ func (r *FinalQCRepository) FinalQCDraft(ctx context.Context, projectID string) 
 	return rec, nil
 }
 
-// FinalQCVersions lists the locked versions with their decision gate, oldest first.
+// FinalQCVersions lists the locked versions with the Creator's gate and the
+// machine's suggested gate, oldest first.
 func (r *FinalQCRepository) FinalQCVersions(ctx context.Context, projectID string) ([]application.FinalQCRecord, error) {
-	rows, err := r.pool.Query(ctx, `SELECT version, note, locked_at, COALESCE(doc->'decision'->>'gate', '')
+	rows, err := r.pool.Query(ctx, `SELECT version, note, locked_at, COALESCE(doc->'decision'->>'gate', ''),
+		COALESCE(doc->'decision'->>'machine_gate', '')
 		FROM final_qc_versions WHERE project_id = $1 AND status = 'locked' ORDER BY version`, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list final-qc versions: %w", err)
@@ -78,7 +80,7 @@ func (r *FinalQCRepository) FinalQCVersions(ctx context.Context, projectID strin
 	var out []application.FinalQCRecord
 	for rows.Next() {
 		rec := application.FinalQCRecord{ProjectID: projectID, Status: domain.FinalQCRowLocked}
-		if err := rows.Scan(&rec.Version, &rec.Note, &rec.LockedAt, &rec.Doc.Decision.Gate); err != nil {
+		if err := rows.Scan(&rec.Version, &rec.Note, &rec.LockedAt, &rec.Doc.Decision.Gate, &rec.Doc.Decision.MachineGate); err != nil {
 			return nil, fmt.Errorf("scan final-qc version: %w", err)
 		}
 		out = append(out, rec)

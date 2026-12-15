@@ -9,7 +9,15 @@ import { FinalQcContentBlock } from "../components/finalqc/FinalQcContentBlock";
 import { FinalQcGateBlock, FinalQcLockBlock } from "../components/finalqc/FinalQcGateLockBlocks";
 import { FinalQcInputsBlock } from "../components/finalqc/FinalQcInputsBlock";
 import { FinalQcIssuesBlock } from "../components/finalqc/FinalQcIssuesBlock";
-import { gateOf, inputsFine, issuesOf, itemElementId, sectionStates } from "../components/finalqc/finalQcModel";
+import {
+  chosenGate,
+  gateOf,
+  inputsFine,
+  issuesOf,
+  itemElementId,
+  sectionStates,
+  type DecisionPick,
+} from "../components/finalqc/finalQcModel";
 import researchStyles from "../components/research/research.module.css";
 import type { StepStripProps } from "../components/StepStrip";
 import { StoryboardSection } from "../components/storyboard/StoryboardSection";
@@ -46,12 +54,12 @@ function stripOf(s: FinalQcState): StepStripProps {
     return { tone: "wait", label: "Input đã đổi", message: "Dùng bản mới rồi kiểm lại." };
   }
   if (s.error_count > 0) {
-    return { tone: "wait", label: "Có lỗi kiểm", message: `${s.error_count} lỗi phải sửa trước khi chốt.` };
+    return { tone: "wait", label: "Có lỗi kiểm", message: `${s.error_count} lỗi máy kiểm; xem rồi quyết định ở khối 5.` };
   }
   return {
     tone: "wait",
     label: `Bản nháp v${s.version}`,
-    message: s.can_lock ? "Sẵn sàng chốt." : `Quyết định: ${gateOf(s.gate).text}.`,
+    message: `Máy đề xuất: ${gateOf(s.gate).text}. Bạn quyết định và chốt.`,
   };
 }
 
@@ -68,6 +76,7 @@ export function FinalQcStepPage() {
   const projectId = params.id ?? draft.projectId;
   const qc = useFinalQc(projectId);
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  const [pick, setPick] = useState<DecisionPick | null>(null);
 
   const toggle = useCallback((i: number) => {
     setToggled((prev) => {
@@ -83,6 +92,8 @@ export function FinalQcStepPage() {
   const state = qc.state;
   const readOnly = !flow.editable;
   const states = state ? sectionStates(state) : [];
+  const gate = state ? chosenGate(state, pick) : null;
+  const decided = state?.status === "locked" ? state.gate : gate;
 
   /** A done block starts folded and an open one starts open; the Creator's click flips it. */
   const section = (i: number) => {
@@ -188,7 +199,7 @@ export function FinalQcStepPage() {
               <StoryboardSection
                 {...section(3)}
                 title="Vấn đề"
-                intro="Mỗi vấn đề có mức, cách sửa và nút mở đúng bước cần sửa. Lỗi critical hay major còn mở thì QC không đạt; lỗi minor chấp nhận được kèm ghi chú."
+                intro="Mỗi vấn đề có mức, cách sửa và nút mở đúng bước cần sửa. Lỗi critical hay major còn mở thì máy đề xuất không đạt; lỗi minor chấp nhận được kèm ghi chú."
                 chip={countChip(openIssues === 0, openIssues === 0 ? "không còn mở" : `${openIssues} còn mở`, "fq-chip-issues")}
                 testId="fq-section-issues"
               >
@@ -197,11 +208,22 @@ export function FinalQcStepPage() {
               <StoryboardSection
                 {...section(4)}
                 title="Quyết định QC"
-                intro="“Đạt” khi mọi mục bắt buộc đạt và không còn lỗi mở; “Đạt kèm ghi chú” khi chỉ còn lỗi minor được chấp nhận; còn lại là “Không đạt”."
-                chip={countChip(state.gate === "pass" || state.gate === "pass_with_notes", gateOf(state.gate).text, "fq-chip-gate")}
+                intro="Máy đề xuất “Đạt” khi mọi mục bắt buộc đạt và không còn lỗi mở, “Đạt kèm ghi chú” khi chỉ còn lỗi minor được chấp nhận, còn lại “Không đạt”. Bạn là người quyết định cuối và có thể chọn khác đề xuất."
+                chip={countChip(
+                  decided === "pass" || decided === "pass_with_notes",
+                  decided ? gateOf(decided).text : "chưa chọn",
+                  "fq-chip-gate",
+                )}
                 testId="fq-section-gate"
               >
-                <FinalQcGateBlock state={state} onReveal={reveal} onNext={next} />
+                <FinalQcGateBlock
+                  state={state}
+                  gate={gate}
+                  readOnly={readOnly}
+                  onPick={(g) => setPick({ version: state.version, gate: g })}
+                  onReveal={reveal}
+                  onNext={next}
+                />
               </StoryboardSection>
               <StoryboardSection
                 {...section(5)}
@@ -221,6 +243,7 @@ export function FinalQcStepPage() {
                 <FinalQcLockBlock
                   qc={qc}
                   state={state}
+                  gate={gate}
                   projectId={projectId}
                   readOnly={readOnly}
                   onLockChanged={flow.refetch}

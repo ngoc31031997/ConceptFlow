@@ -64,13 +64,6 @@ func (rt *Router) mountFinalQC(r chi.Router) {
 	})
 }
 
-// gateMismatchBody is the 409 answer of a lock whose gate is not the derived one.
-type gateMismatchBody struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-	Gate  string `json:"gate"`
-}
-
 // writeFinalQC answers a step 20 call; errors of other kinds go through writeConceptError.
 func writeFinalQC(w http.ResponseWriter, body any, err error) {
 	if err == nil {
@@ -80,11 +73,6 @@ func writeFinalQC(w http.ResponseWriter, body any, err error) {
 	var refusedLock *domain.FinalQCLockError
 	if errors.As(err, &refusedLock) {
 		writeJSON(w, http.StatusConflict, lockBlockersBody{Error: err.Error(), Code: "checks_failed", Blockers: refusedLock.Blockers})
-		return
-	}
-	var mismatch *domain.FinalQCGateMismatchError
-	if errors.As(err, &mismatch) {
-		writeJSON(w, http.StatusConflict, gateMismatchBody{Error: err.Error(), Code: "gate_mismatch", Gate: mismatch.Gate})
 		return
 	}
 	codes := []struct {

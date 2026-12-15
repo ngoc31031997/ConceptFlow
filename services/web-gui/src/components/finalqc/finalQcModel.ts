@@ -1,4 +1,5 @@
 import type {
+  FinalQcDecisionGate,
   FinalQcGate,
   FinalQcGroup,
   FinalQcInputName,
@@ -27,7 +28,7 @@ export const GROUP_TITLE: Record<FinalQcGroup, string> = {
 
 type Tone = "ok" | "wait" | "bad" | "run" | "todo";
 
-/** The name and tone of the gate the machine derived. */
+/** The name and tone of a gate, the machine's suggestion or the Creator's decision. */
 export const GATES: Record<FinalQcGate, { text: string; tone: Tone }> = {
   hold: { text: "chưa quyết định", tone: "todo" },
   pass: { text: "Đạt", tone: "ok" },
@@ -38,6 +39,48 @@ export const GATES: Record<FinalQcGate, { text: string; tone: Tone }> = {
 /** The name and tone of a gate; with no draft yet there is no gate, which reads as undecided. */
 export function gateOf(gate: FinalQcGate | ""): { text: string; tone: Tone } {
   return gate ? GATES[gate] : GATES.hold;
+}
+
+/** The gates the Creator chooses from in block 5, in the order they are shown. */
+export const DECISION_CHOICES: { value: FinalQcDecisionGate; text: string }[] = [
+  { value: "pass", text: "pass · Đạt" },
+  { value: "pass_with_notes", text: "pass_with_notes · Đạt kèm ghi chú" },
+  { value: "fail", text: "fail · Không đạt" },
+];
+
+/** The Creator's pick of a decision, tied to the draft version it was made on. */
+export interface DecisionPick {
+  version: number;
+  gate: FinalQcDecisionGate;
+}
+
+/**
+ * The gate a lock of the draft writes: the Creator's pick on this draft version, else the machine's suggestion
+ * when it is a decision (not hold); null when nothing is chosen or no draft is open.
+ */
+export function chosenGate(state: FinalQcState, pick: DecisionPick | null): FinalQcDecisionGate | null {
+  if (state.status !== "draft") return null;
+  if (pick && pick.version === state.version) return pick.gate;
+  return state.gate && state.gate !== "hold" ? state.gate : null;
+}
+
+/** Whether the Creator's gate is not the machine's suggestion. */
+export const overridesMachine = (state: FinalQcState, gate: FinalQcDecisionGate | null): boolean =>
+  gate !== null && state.gate !== "" && gate !== state.gate;
+
+/**
+ * What a lock with a passing gate leaves unresolved against the machine: the open issues, then the machine's
+ * errors and unfinished items not already named by one of those issues. Empty for "fail", which skips nothing.
+ */
+export function skippedByDecision(state: FinalQcState, gate: FinalQcDecisionGate): string[] {
+  if (gate === "fail") return [];
+  const open = issuesOf(state).filter((i) => i.status === "open");
+  const named = new Set(open.map((i) => i.issue_id));
+  const checks = state.checks.filter((c) => (c.level === "error" || c.level === "pending") && !named.has(c.issue_id));
+  return [
+    ...open.map((i) => `${i.issue_id} (${i.severity}) · ${i.issue}`),
+    ...checks.map((c) => `${LEVELS[c.level].text} · ${c.code} · ${c.text}`),
+  ];
 }
 
 export const SEVERITIES: FinalQcSeverity[] = ["critical", "major", "minor"];

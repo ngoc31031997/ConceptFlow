@@ -604,7 +604,7 @@ func TestFinalQCAISuggestionWarnings(t *testing.T) {
 }
 
 func TestFinalQCGate(t *testing.T) {
-	locked := LockFinalQC(EvaluateFinalQC(fqInput(t)).Doc, "", fqNow)
+	locked := LockFinalQC(EvaluateFinalQC(fqInput(t)).Doc, FQGatePass, "", fqNow)
 	chain := FinalQCChain{LatestSoundMix: 1, LatestEditManifest: 1, LatestShotReview: 1, LatestAnimation: 1, LatestMotion: 2, LatestScript: 2}
 	for name, c := range map[string]struct {
 		in   FinalQCGateInput
@@ -630,17 +630,26 @@ func TestFinalQCGate(t *testing.T) {
 func TestFinalQCLockBlockersAndReport(t *testing.T) {
 	ev := EvaluateFinalQC(fqInput(t))
 	doc := ev.Doc
-	if b, _ := FinalQCLockBlockers(FinalQCLockState{Doc: &doc, Checks: ev.Checks}); len(b) != 0 {
+	if b := FinalQCLockBlockers(FinalQCLockState{Doc: &doc}); len(b) != 0 {
 		t.Fatalf("a passing draft locks: %v", b)
 	}
-	prev := LockFinalQC(doc, "", fqNow)
-	if b, nothing := FinalQCLockBlockers(FinalQCLockState{Doc: &doc, Checks: ev.Checks, Previous: &prev}); !nothing || len(b) != 1 {
-		t.Errorf("the same document again: %v %v", b, nothing)
-	}
 	fail := doc
-	fail.Decision.Gate = FQGateFail
-	if b, _ := FinalQCLockBlockers(FinalQCLockState{Doc: &fail, Checks: ev.Checks, MeasureRunning: true, ContentRunning: true}); len(b) != 3 {
-		t.Errorf("a failed gate and running work block: %v", b)
+	fail.Decision.Gate, fail.Decision.MachineGate = FQGateFail, FQGateFail
+	if b := FinalQCLockBlockers(FinalQCLockState{Doc: &fail}); len(b) != 0 {
+		t.Errorf("the machine's fail never blocks the Creator's lock: %v", b)
+	}
+	if b := FinalQCLockBlockers(FinalQCLockState{Doc: &fail, MeasureRunning: true, ContentRunning: true}); len(b) != 2 {
+		t.Errorf("a measure and an AI review still running block: %v", b)
+	}
+	if b := FinalQCLockBlockers(FinalQCLockState{}); len(b) != 1 {
+		t.Errorf("no draft blocks: %v", b)
+	}
+	prev := LockFinalQC(doc, FQGatePass, "", fqNow)
+	if !SameFinalQC(LockFinalQC(doc, FQGatePass, "khác ghi chú", fqNow), prev) {
+		t.Error("the same content and gate again changes nothing")
+	}
+	if again := LockFinalQC(doc, FQGateFail, "", fqNow); SameFinalQC(again, prev) || !SameFinalQCContent(again, prev) {
+		t.Error("another gate on the same content is a change")
 	}
 
 	report := FinalQCReport(prev)
@@ -653,6 +662,47 @@ func TestFinalQCLockBlockersAndReport(t *testing.T) {
 	prev.Issues = []FinalQCIssue{{IssueID: "QC-ISSUE-002", Severity: FQSeverityMinor, Issue: "SH-005 giật\nnhẹ.", Note: "Chấp nhận.", Status: FQIssueAccepted}}
 	if r := FinalQCReport(prev); !strings.HasSuffix(r, "\nNotes:\n- QC-ISSUE-002 (minor): SH-005 giật nhẹ. — Chấp nhận.\n") {
 		t.Errorf("notes block:\n%s", r)
+	}
+}
+
+func TestFinalQCCreatorDecidesTheGate(t *testing.T) {
+	doc := EvaluateFinalQC(fqInput(t)).Doc
+	doc.Decision.Gate, doc.Decision.MachineGate = FQGateFail, FQGateFail
+	doc.Decision.Text = "FAIL — 1 lỗi còn mở: QC-ISSUE-001."
+
+	same := LockFinalQC(doc, FQGateFail, "", fqNow)
+	if same.Decision.Overridden() || same.Decision.Text != doc.Decision.Text {
+		t.Errorf("locking the machine's gate keeps its line: %+v", same.Decision)
+	}
+	over := LockFinalQC(doc, FQGatePass, "Chấp nhận pix_fmt.", fqNow)
+	if over.Decision.Gate != FQGatePass || over.Decision.MachineGate != FQGateFail || !over.Decision.Overridden() {
+		t.Errorf("the Creator's gate is kept beside the machine's: %+v", over.Decision)
+	}
+	if want := "PASS — Creator chốt khác đề xuất của máy. Máy: FAIL — 1 lỗi còn mở: QC-ISSUE-001."; over.Decision.Text != want {
+		t.Errorf("decision line %q, want %q", over.Decision.Text, want)
+	}
+	if !strings.Contains(FinalQCReport(over), "\nDecision: "+over.Decision.Text+"\n") {
+		t.Error("the report carries the overriding decision line")
+	}
+	if got := FinalQCGate(FinalQCGateInput{Latest: &over, Chain: FinalQCChain{LatestSoundMix: 1}}); !got.Open {
+		t.Errorf("the Creator's pass opens step 21 over the machine's fail: %+v", got)
+	}
+
+	legacy := doc
+	legacy.Decision.MachineGate = ""
+	if l := LockFinalQC(legacy, FQGateFail, "", fqNow); l.Decision.MachineGate != FQGateFail || l.Decision.Overridden() {
+		t.Errorf("a document without machine_gate takes the gate as the machine's: %+v", l.Decision)
+	}
+
+	for _, g := range []string{FQGatePass, FQGatePassWithNotes, FQGateFail} {
+		if err := ValidFinalQCDecision(g); err != nil {
+			t.Errorf("%s is a decision: %v", g, err)
+		}
+	}
+	for _, g := range []string{FQGateHold, "", "ok"} {
+		if err := ValidFinalQCDecision(g); !errors.Is(err, ErrInvalidEdit) {
+			t.Errorf("%q is not a decision: %v", g, err)
+		}
 	}
 }
 

@@ -7333,6 +7333,8 @@ export interface FinalQcInputView {
 
 export type FinalQcGroup = "content" | "picture" | "audio" | "technical";
 export type FinalQcGate = "hold" | "pass" | "pass_with_notes" | "fail";
+/** A gate the Creator may lock: every gate but hold. */
+export type FinalQcDecisionGate = Exclude<FinalQcGate, "hold">;
 export type FinalQcResult = "pending" | "pass" | "fail" | "accepted";
 export type FinalQcSeverity = "critical" | "major" | "minor";
 export type FinalQcIssueStatus = "open" | "resolved" | "accepted";
@@ -7437,7 +7439,18 @@ export interface FinalQcDocument {
   video_path: string;
   checklist: Record<FinalQcGroup, FinalQcItem[] | null>;
   issues: FinalQcIssue[] | null;
-  decision: { gate: FinalQcGate; text: string; note: string; decided_by: string | null; decided_at: string | null };
+  /**
+   * In a draft `gate` and `machine_gate` are the machine's suggestion; once locked `gate` is the Creator's
+   * decision and `machine_gate` what the machine suggested ("" on a version locked without one).
+   */
+  decision: {
+    gate: FinalQcGate;
+    machine_gate: FinalQcGate | "";
+    text: string;
+    note: string;
+    decided_by: string | null;
+    decided_at: string | null;
+  };
   content_review: FinalQcContentReview | null;
 }
 
@@ -7474,15 +7487,20 @@ export interface FinalQcState {
   pending_count: number;
   warning_count: number;
   blockers: string[];
-  /** The gate the machine derived from the draft or the shown locked version; empty while there is no draft. */
+  /**
+   * On a draft the gate the machine suggests; on a locked version the Creator's decision. Empty while there is
+   * no draft.
+   */
   gate: FinalQcGate | "";
+  /** The latest locked version's gate when the draft equals it on everything else: locking it again changes nothing. */
+  unchanged_gate: FinalQcGate | "";
   can_lock: boolean;
   can_continue: boolean;
   continue_blocker: string;
   locked_version: number;
   locked_at: string | null;
   locked_gate: FinalQcGate | "";
-  versions: { version: number; gate: FinalQcGate; note: string; locked_at: string | null }[];
+  versions: { version: number; gate: FinalQcGate; machine_gate: FinalQcGate | ""; note: string; locked_at: string | null }[];
   model: string;
   default_model: string;
   models: { id: string; label: string; local: boolean }[];
@@ -7602,8 +7620,8 @@ export function reviewFinalQcContent(projectId: string, note: string, call?: AiC
   return sendFinalQc(finalQcContentPath(projectId), "POST", { note }, call);
 }
 
-/** Locks the draft; `gate` must be the one the machine derived. */
-export function lockFinalQc(projectId: string, gate: FinalQcGate, note: string): Promise<FinalQcState> {
+/** Locks the draft with the Creator's decision, whatever the machine suggests. */
+export function lockFinalQc(projectId: string, gate: FinalQcDecisionGate, note: string): Promise<FinalQcState> {
   return sendFinalQc(`${finalQcPath(projectId)}/lock`, "POST", { gate, note });
 }
 

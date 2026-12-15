@@ -206,7 +206,7 @@ func EvaluateFinalQC(in FinalQCCheckInput) FinalQCEvaluation {
 
 	doc := FinalQC{SchemaVersion: FinalQCSchemaVersion, ProjectID: in.ProjectID, DocumentID: FinalQCDocumentID(in.Version),
 		Status: FinalQCInProgress, VideoPath: in.SoundMix.VideoWithFinalAudioPath, Checklist: checklist, Issues: draft.Issues,
-		Decision: FinalQCDecision{Gate: ev.Gate, Text: finalQCDecisionText(ev.Gate, draft.Issues)}, ContentReview: draft.ContentReview,
+		Decision: FinalQCDecision{Gate: ev.Gate, MachineGate: ev.Gate, Text: finalQCDecisionText(ev.Gate, draft.Issues)}, ContentReview: draft.ContentReview,
 		PlatformSpec: draft.PlatformSpec, Version: in.Version, SourceVersions: in.Refs}
 	if ms.usable != nil {
 		doc.Measurements = &FinalQCMeasured{MeasureNo: ms.usable.MeasureNo, MeasuredAt: *measuredAt, FinalQCMeasurements: *m}
@@ -1044,7 +1044,8 @@ func finalQCWarnings(in FinalQCCheckInput, d FinalQCDraft, c FinalQCChecklist, s
 // fqHoldCodes are the step findings that leave the inputs undecidable.
 var fqHoldCodes = map[string]bool{FQInputStale: true, FQChain: true, FQSpecStale: true, FQMeasureFailed: true, FQMeasureStale: true, FQNoMeasure: true}
 
-// finalQCGateOf derives the gate, the first rule that holds: inputs or
+// finalQCGateOf derives the machine's suggested gate, which the Creator may
+// lock or overrule, from the first rule that holds: inputs or
 // measurement not valid → hold; an open issue, a failed item with no issue
 // or an invalid issue → fail; a required item pending or to look at again →
 // hold; an accepted issue → pass_with_notes; otherwise pass.
@@ -1125,40 +1126,23 @@ func FinalQCCounts(checks []FinalQCCheck) (errs, pending, warnings int) {
 	return
 }
 
-// FinalQCLockState is what decides whether the draft can be locked.
-// RunBlocker is why the step cannot run ("" when it can); Previous is the
-// latest locked document, nil when none.
+// FinalQCLockState is what decides whether the draft can be locked: its
+// document (nil with no draft) and the runs whose result would land on it.
 type FinalQCLockState struct {
 	Doc            *FinalQC
-	RunBlocker     string
-	Checks         []FinalQCCheck
 	MeasureRunning bool
 	ContentRunning bool
-	Previous       *FinalQC
 }
 
-// FinalQCLockBlockers lists every reason the draft cannot be locked; empty
-// means it can. The second value is true when the only reason is that nothing
-// changed since the previous lock.
-func FinalQCLockBlockers(s FinalQCLockState) ([]string, bool) {
+// FinalQCLockBlockers lists every reason the draft cannot be locked now;
+// empty means it can. The Creator decides the gate, so the checks, the
+// issues and the machine's gate never block: only a missing draft and a
+// measure or AI review still running, whose result would find no draft.
+// See ADR-0073.
+func FinalQCLockBlockers(s FinalQCLockState) []string {
 	out := []string{}
 	if s.Doc == nil {
-		return append(out, "Chưa có bản nháp final-qc."), false
-	}
-	if s.RunBlocker != "" {
-		out = append(out, s.RunBlocker)
-	}
-	if g := s.Doc.Decision.Gate; g != FQGatePass && g != FQGatePassWithNotes {
-		out = append(out, fmt.Sprintf("Gate đang là %s; chỉ chốt được pass hoặc pass_with_notes.", g))
-	}
-	errs, _, _ := FinalQCCounts(s.Checks)
-	if errs > 0 {
-		out = append(out, fmt.Sprintf("Còn %s lỗi máy kiểm.", viCount(errs)))
-	}
-	for _, c := range s.Checks {
-		if c.Level == FQLevelPending {
-			out = append(out, c.Text)
-		}
+		return append(out, "Chưa có bản nháp final-qc.")
 	}
 	if s.MeasureRunning {
 		out = append(out, "Đang đo video cuối.")
@@ -1166,11 +1150,7 @@ func FinalQCLockBlockers(s FinalQCLockState) ([]string, bool) {
 	if s.ContentRunning {
 		out = append(out, "AI đang đối chiếu nội dung.")
 	}
-	if s.Previous != nil && SameFinalQC(*s.Doc, *s.Previous) {
-		out = append(out, fmt.Sprintf("Không có thay đổi so với v%d.", s.Previous.Version))
-		return out, len(out) == 1
-	}
-	return out, false
+	return out
 }
 
 func uniqueStrings(in []string) []string {

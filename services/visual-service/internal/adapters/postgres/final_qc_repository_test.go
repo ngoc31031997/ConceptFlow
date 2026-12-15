@@ -97,17 +97,18 @@ func TestFinalQCRepositoryDraftMeasuresAndLock(t *testing.T) {
 		t.Fatalf("measurements newest first, absent stays absent: %+v %v", ms, err)
 	}
 
-	// Lock: a locked row is never written again; the listing carries the gate.
+	// Lock: a locked row is never written again; the listing carries the
+	// Creator's gate and the machine's.
 	doc := domain.FinalQC{SchemaVersion: domain.FinalQCSchemaVersion, ProjectID: p, DocumentID: domain.FinalQCDocumentID(1), VideoPath: "sound/v1/m2/video-with-final-audio.mp4",
 		Decision: domain.FinalQCDecision{Gate: domain.FQGatePassWithNotes, Text: "PASS WITH NOTES"}, Version: 1, SourceVersions: refs, PlatformSpec: spec}
 	at := time.Now().UTC().Truncate(time.Second)
 	rec.Note, rec.LockedAt = "chốt", &at
 	stale := rec
 	stale.Revision = 0
-	if err := repo.LockFinalQCDraft(ctx, stale, domain.LockFinalQC(doc, "chốt", at)); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
+	if err := repo.LockFinalQCDraft(ctx, stale, domain.LockFinalQC(doc, domain.FQGatePass, "chốt", at)); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
 		t.Errorf("lock at an old revision: %v", err)
 	}
-	if err := repo.LockFinalQCDraft(ctx, rec, domain.LockFinalQC(doc, "chốt", at)); err != nil {
+	if err := repo.LockFinalQCDraft(ctx, rec, domain.LockFinalQC(doc, domain.FQGatePass, "chốt", at)); err != nil {
 		t.Fatal(err)
 	}
 	rec.Revision++
@@ -121,7 +122,8 @@ func TestFinalQCRepositoryDraftMeasuresAndLock(t *testing.T) {
 		t.Errorf("a measurement of a locked version: %v", err)
 	}
 	versions, err := repo.FinalQCVersions(ctx, p)
-	if err != nil || len(versions) != 1 || versions[0].Doc.Decision.Gate != domain.FQGatePassWithNotes || versions[0].Note != "chốt" {
+	if err != nil || len(versions) != 1 || versions[0].Doc.Decision.Gate != domain.FQGatePass ||
+		versions[0].Doc.Decision.MachineGate != domain.FQGatePassWithNotes || versions[0].Note != "chốt" {
 		t.Fatalf("versions %+v %v", versions, err)
 	}
 	locked, err := repo.FinalQCVersion(ctx, p, 1)

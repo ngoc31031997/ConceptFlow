@@ -217,7 +217,7 @@ func TestFinalQCErrorsMapToTheContract(t *testing.T) {
 		{domain.ErrFinalQCIssueNotMinor, http.StatusConflict, "issue_not_minor"},
 		{domain.ErrNothingToLock, http.StatusConflict, "nothing_changed"},
 		{&domain.FinalQCLockError{Blockers: []string{"b"}}, http.StatusConflict, "checks_failed"},
-		{&domain.FinalQCGateMismatchError{Asked: "pass", Gate: "pass_with_notes"}, http.StatusConflict, "gate_mismatch"},
+		{domain.ValidFinalQCDecision(domain.FQGateHold), http.StatusBadRequest, ""},
 		{domain.ErrFinalQCMachineItem, http.StatusBadRequest, ""},
 		{domain.ErrFinalQCNoteRequired, http.StatusBadRequest, ""},
 		{domain.ErrUnknownFinalQCItem, http.StatusNotFound, ""},

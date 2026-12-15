@@ -1,7 +1,7 @@
 # ADR-0067: Bước 20 QC cuối: danh mục cố định và gate tất định ở visual-service; video-assembly đo video cuối qua lệnh; AI chỉ gợi ý đối chiếu nội dung
 
 ## Status
-Proposed (chờ Creator duyệt cùng design CR-145). Hai điều đã được Creator chốt trước: AI chỉ gợi ý, không tick hộ và không đọc ảnh (chỉ chữ/JSON); sổ quyền sử dụng asset hình chưa làm ở CR này, chỉ kiểm giấy phép audio của bước 19.
+Proposed (chờ Creator duyệt cùng design CR-145). Hai điều đã được Creator chốt trước: AI chỉ gợi ý, không tick hộ và không đọc ảnh (chỉ chữ/JSON); sổ quyền sử dụng asset hình chưa làm ở CR này, chỉ kiểm giấy phép audio của bước 19. Mục 4 (gate tất định G1) được thay bởi ADR-0073: máy chỉ đề xuất, Creator quyết định gate.
 
 ## Date
 2026-12-06

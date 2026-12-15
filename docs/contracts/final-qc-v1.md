@@ -8,7 +8,7 @@ Hợp đồng của bước 20 "QC cuối". Gồm:
 - lượt AI đối chiếu nội dung, vai `final_qc_content`, bước kênh `visual_final_qc`;
 - luật mở bước 21.
 
-Thiết kế: [`cr-145-final-qc-design.md`](../../aidlc-docs/construction/plans/cr-145-final-qc-design.md). Mockup: `cr-145-final-qc-ui-mockup.html` (14 mục, 12 claim, −14 LUFS ± 1, 20–30 s, 1080p 30 fps trong mockup là minh hoạ; contract này là bản đúng). Quyết định: [ADR-0067](../../aidlc-docs/decisions/ADR-0067-final-qc-deterministic-gate-measured-by-video-assembly.md); chủ tài liệu theo [ADR-0063](../../aidlc-docs/decisions/ADR-0063-visual-service-owns-steps-16-21-and-deterministic-shot-builder.md); lưu trữ theo [ADR-0060](../../aidlc-docs/decisions/ADR-0060-versions-table-holds-draft.md); đường thực thi theo [ADR-0061](../../aidlc-docs/decisions/ADR-0061-animatic-video-built-by-video-assembly.md), [ADR-0065](../../aidlc-docs/decisions/ADR-0065-picture-lock-from-approved-shots-built-by-video-assembly.md), [ADR-0066](../../aidlc-docs/decisions/ADR-0066-sound-mix-from-picture-lock-and-licensed-audio-library.md); số đo thô và luật ở visual-service theo [ADR-0064](../../aidlc-docs/decisions/ADR-0064-shot-review-measured-evidence-and-fix-via-step-16.md).
+Thiết kế: [`cr-145-final-qc-design.md`](../../aidlc-docs/construction/plans/cr-145-final-qc-design.md). Mockup: `cr-145-final-qc-ui-mockup.html` (14 mục, 12 claim, −14 LUFS ± 1, 20–30 s, 1080p 30 fps trong mockup là minh hoạ; contract này là bản đúng). Quyết định: [ADR-0067](../../aidlc-docs/decisions/ADR-0067-final-qc-deterministic-gate-measured-by-video-assembly.md), Creator quyết định gate theo [ADR-0073](../../aidlc-docs/decisions/ADR-0073-final-qc-creator-decides-the-gate.md); chủ tài liệu theo [ADR-0063](../../aidlc-docs/decisions/ADR-0063-visual-service-owns-steps-16-21-and-deterministic-shot-builder.md); lưu trữ theo [ADR-0060](../../aidlc-docs/decisions/ADR-0060-versions-table-holds-draft.md); đường thực thi theo [ADR-0061](../../aidlc-docs/decisions/ADR-0061-animatic-video-built-by-video-assembly.md), [ADR-0065](../../aidlc-docs/decisions/ADR-0065-picture-lock-from-approved-shots-built-by-video-assembly.md), [ADR-0066](../../aidlc-docs/decisions/ADR-0066-sound-mix-from-picture-lock-and-licensed-audio-library.md); số đo thô và luật ở visual-service theo [ADR-0064](../../aidlc-docs/decisions/ADR-0064-shot-review-measured-evidence-and-fix-via-step-16.md).
 
 AI **chỉ gợi ý** (claim khoa học so với research-dossier, câu hỏi trung tâm có được trả lời); AI **không tick** mục nào và **không đọc ảnh/video** (chỉ chữ/JSON). Quyền sử dụng asset hình (sổ quyền) **chưa làm**; chỉ giấy phép audio đã chụp trong bản chốt sound-mix được kiểm. Thân và trả về là JSON; lỗi `{"error":"<thông báo tiếng Việt>","code":"<mã>"}`, `code` có thể vắng. Không có event hay outbox của tài liệu (ADR-0060); chỉ lệnh/sự kiện thực thi `measure_final_video` đi qua RabbitMQ.
 
@@ -120,8 +120,9 @@ Mỗi phần tử `issues[]`:
 
 | Trường | Ý nghĩa |
 |---|---|
-| `gate` | `hold` (chỉ ở bản nháp: dòng "HOLD" của mẫu, còn mục chưa xong), `pass`, `pass_with_notes`, `fail`; máy tính theo §Luật gate; bản chốt chỉ có `pass` hoặc `pass_with_notes` |
-| `text` | câu `Decision:` của mẫu, máy viết: `"HOLD cho đến khi hoàn tất các mục chưa đánh dấu."` / `"PASS — mọi mục bắt buộc đạt, không còn lỗi mở."` / `"PASS WITH NOTES — đạt, kèm {k} lỗi minor được chấp nhận: {ids}."` / `"FAIL — {k} lỗi còn mở: {ids}."` |
+| `gate` | ở bản nháp: đề xuất của máy theo §Luật gate, `hold` (dòng "HOLD" của mẫu, còn mục chưa xong), `pass`, `pass_with_notes` hoặc `fail`; ở bản chốt: **quyết định của Creator**, `pass`, `pass_with_notes` hoặc `fail` (ADR-0073) |
+| `machine_gate` | đề xuất của máy (§Luật gate), giữ nguyên lúc chốt; ở bản nháp bằng `gate`. Bản chốt trước ADR-0073 không có trường này: khi đó `gate` chính là đề xuất của máy |
+| `text` | câu `Decision:` của mẫu, máy viết: `"HOLD cho đến khi hoàn tất các mục chưa đánh dấu."` / `"PASS — mọi mục bắt buộc đạt, không còn lỗi mở."` / `"PASS WITH NOTES — đạt, kèm {k} lỗi minor được chấp nhận: {ids}."` / `"FAIL — {k} lỗi còn mở: {ids}."`. Creator chốt khác đề xuất thì thành `"{PASS\|PASS WITH NOTES\|FAIL} — Creator chốt khác đề xuất của máy. Máy: {câu của máy}"` |
 | `note` | ghi chú của Creator lúc chốt |
 | `decided_by`, `decided_at` | `"creator"`, lúc chốt; `null` ở bản nháp |
 
@@ -155,7 +156,7 @@ Ví dụ (dữ liệu minh hoạ, rút gọn):
   {"issue_id":"QC-ISSUE-002","group":"picture","item_id":"P-03","severity":"minor","issue":"SH-005 giật nhẹ khi chuyển cảnh ở 00:19.","action":"Kéo dài dissolve ở bước 18.",
    "fix_step":18,"at_seconds":19.0,"shot_id":"SH-005","source":"creator","rule_code":null,"status":"accepted",
    "note":"Chuyển cảnh còn giật nhẹ, chấp nhận cho bản đầu; sửa ở lần cập nhật sau.","created_at":"2026-12-06T09:04:00Z","updated_at":"2026-12-06T09:06:00Z"}],
- "decision":{"gate":"pass_with_notes","text":"PASS WITH NOTES — đạt, kèm 1 lỗi minor được chấp nhận: QC-ISSUE-002.","note":"","decided_by":"creator","decided_at":"2026-12-06T09:10:00Z"},
+ "decision":{"gate":"pass_with_notes","machine_gate":"pass_with_notes","text":"PASS WITH NOTES — đạt, kèm 1 lỗi minor được chấp nhận: QC-ISSUE-002.","note":"","decided_by":"creator","decided_at":"2026-12-06T09:10:00Z"},
  "content_review":{"run_id":"…","script_version":4,"input_hash":"a1c3…","applied_at":"2026-12-05T15:48:00Z",
    "central_question":{"question":"Chuyện gì xảy ra nếu ta rơi vào hố đen?","verdict":"answered","line_ids":["b5.2","b6.1"],"reason":"…"},
    "claims":[{"claim_id":"CL-04","line_ids":["b2.3"],"text":"Hố đen khối lượng sao nặng khoảng 10 lần Mặt Trời.","fact_ids":[],"verdict":"check","reason":"Không dữ kiện nào nêu “10 lần”; F02 nêu “5 đến 15 lần”."}],
@@ -237,9 +238,9 @@ Mục máy `fail` sinh (hoặc giữ) một issue `source: machine` theo khoá `
 | `FQ-ATTRIBUTION` | cảnh báo | — (mỗi track `requires_attribution`) | "{track} cần ghi công: “{attribution_text}”. Bước 21 đưa vào credits." |
 | `FQ-RIGHTS-NOT-COVERED` | cảnh báo | — (luôn báo ở v1) | "Quyền sử dụng tài nguyên hình (sổ quyền) chưa được kiểm ở bước này; chỉ giấy phép audio của bước 19 được kiểm." |
 
-### Luật gate (tất định)
+### Luật gate (tất định): đề xuất của máy
 
-Tính theo thứ tự, dừng ở dòng đầu tiên đúng:
+Máy chỉ đề xuất (`machine_gate`); Creator là người quyết định cuối và chốt được bất kỳ `pass`, `pass_with_notes`, `fail` nào, kể cả khác đề xuất (ADR-0073). Đề xuất tính theo thứ tự, dừng ở dòng đầu tiên đúng:
 
 1. Có lỗi ở `FQ-INPUT-STALE`, `FQ-CHAIN`, `FQ-SPEC-STALE`, `FQ-MEASURE-FAILED`, `FQ-MEASURE-STALE`, hoặc chưa có lượt đo `ready` → `hold` (chưa quyết định được trên input này).
 2. Có issue `open` (mọi mức), hoặc `FQ-ITEM-NO-ISSUE`, hoặc `FQ-ISSUE-INVALID` → `fail`.
@@ -247,15 +248,15 @@ Tính theo thứ tự, dừng ở dòng đầu tiên đúng:
 4. Có issue `accepted` → `pass_with_notes`.
 5. Còn lại → `pass`.
 
-Mục không bắt buộc (T-04) không vào gate. "Đạt kèm ghi chú" chỉ có khi mọi lỗi còn lại là `minor` đã được Creator chấp nhận kèm ghi chú; `critical`, `major` không chấp nhận được.
+Mục không bắt buộc (T-04) không vào gate. Máy chỉ đề xuất "Đạt kèm ghi chú" khi mọi lỗi còn lại là `minor` đã được Creator chấp nhận kèm ghi chú; issue `critical`, `major` không chấp nhận được, nhưng Creator vẫn chốt "Đạt" hay "Đạt kèm ghi chú" khi chúng còn mở.
 
-Điều kiện chốt (`blockers[]`): có bản nháp; qua cổng vào; `gate` ∈ `pass`, `pass_with_notes`; không mục `error` hay `pending`; không lượt đo hay lượt AI đang chạy; `gate` trong thân `POST /lock` bằng gate máy tính; khác bản chốt trước (so `video_path`, `input_refs`, kết quả mục, `issues`). Ngày hết hạn giấy phép kiểm lại **lúc chốt**. Không chốt được bản `fail` hay `hold`.
+Điều kiện chốt (`blockers[]`): có bản nháp; không lượt đo hay lượt AI đang chạy (kết quả của chúng sẽ không còn bản nháp để ghi). Lỗi máy kiểm, mục `pending`, issue còn mở, input cũ, đo hỏng và đề xuất `hold`/`fail` **không** chặn chốt. `gate` trong thân `POST /lock` ∈ `pass`, `pass_with_notes`, `fail` (khác → `400`). Bản sắp chốt giống bản chốt trước ở cả nội dung (`video_path`, `input_refs`, kết quả mục, `issues`) lẫn `gate` → `409 nothing_changed`; màn cho biết trước bằng `unchanged_gate`. Ngày hết hạn giấy phép kiểm lại **lúc chốt**. Web-gui hỏi xác nhận khi `gate` khác đề xuất của máy, liệt kê issue mở, lỗi và mục chưa xong bị bỏ qua.
 
 ### Mở bước 21
 
 Bước 21 mở khi (`FinalQCGate` trong domain visual-service, dùng chung cho màn bước 20, cổng vào của CR-146 và `can_continue`):
 
-- có bản chốt `final-qc`, bản chốt mới nhất có `decision.gate` ∈ `pass`, `pass_with_notes`;
+- có bản chốt `final-qc`, bản chốt mới nhất có `decision.gate` (quyết định của Creator) ∈ `pass`, `pass_with_notes`; Creator chốt `fail` thì bước 21 vẫn khoá;
 - không có bản nháp `final-qc` (mở khoá để sửa thì bước 21 khoá lại tới lần chốt sau);
 - `source_versions.sound_mix` của bản chốt = bản chốt sound-mix mới nhất, và chuỗi của nó không có bản chốt mới hơn.
 
@@ -332,11 +333,11 @@ Mọi route ghi trả toàn màn như `GET /`. Route ghi bản nháp nhận `rev
 | DELETE | `/issues/{issue_id}` | `{revision}` | `200`; bỏ khỏi `issue_ids` của mục | `400` issue máy; `404`; `409` như trên |
 | POST | `/content/review` | `{note}` | lượt AI (qua `/visual/ai-runs`, xem trước rồi áp dụng) | `409 inputs_outdated`, `final_qc_locked`, `final_qc_no_draft`, `unit_running`, `draft_changed_since_preview`, `run_cancelled`; `502` |
 | PUT | `/model` | `{model}` | `200`; `''` = mặc định | `400` |
-| POST | `/lock` | `{gate, note}` | `200`; dựng tài liệu đầy đủ, `decision` ghi `decided_by`, `decided_at` | `409 checks_failed` (kèm `blockers[]`), `gate_mismatch` (kèm `gate` máy tính), `nothing_changed`, `final_qc_no_draft` |
+| POST | `/lock` | `{gate, note}`; `gate` ∈ `pass`, `pass_with_notes`, `fail` là quyết định của Creator | `200`; dựng tài liệu đầy đủ, `decision.gate` = quyết định, `decision.machine_gate` = đề xuất của máy, ghi `decided_by`, `decided_at` | `400` gate khác ba giá trị trên; `409 checks_failed` (kèm `blockers[]`: lượt đo hay AI đang chạy), `nothing_changed`, `final_qc_no_draft` |
 | POST | `/unlock` | — | `200`; bản nháp `version + 1`, chép kết quả mục, issue, `content_review`; bước 21 khoá lại | `409 final_qc_draft_exists`, `final_qc_not_locked` |
 | GET | `/versions/{n}` | — | `200 {version, status, note, locked_at, input_refs, document}` | `400`; `404` |
 
-Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, state}`; `input` ∈ `sound_mix`, `edit_manifest`, `shot_review`, `animation_production`, `motion_spec`, `script`, `platform_spec`; `state` ∈ `locked`, `missing`, `stale`), `can_run`, `run_blocker`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `video` (`{path, url, duration_seconds}`; `url` là route phát file của bước 19), `platform_spec`, `document` (tài liệu dựng từ bản nháp như lúc chốt, kể cả `decision.gate` máy tính), `measure` (`{measure_no, status, error, requested_at, finished_at}` của lượt đo mới nhất, hoặc `null`; quá `FINAL_QC_MEASURE_TIMEOUT` (đề xuất 15 phút) chưa có kết quả thì hiện `failed`), `content_running` (bool), `checks[]`, `error_count`, `pending_count`, `warning_count`, `blockers[]`, `gate` (chuỗi rỗng `""` khi `status` là `empty`), `can_lock`, `can_continue` (bước 21 mở, §Mở bước 21), `continue_blocker` (`reason` khi không mở), `locked_version`, `locked_at`, `locked_gate`, `versions[]` (`{version, gate, note, locked_at}`), `model`, `default_model`, `models[]`, `channel`.
+Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, state}`; `input` ∈ `sound_mix`, `edit_manifest`, `shot_review`, `animation_production`, `motion_spec`, `script`, `platform_spec`; `state` ∈ `locked`, `missing`, `stale`), `can_run`, `run_blocker`, `status` (`empty`, `draft`, `locked`), `version`, `revision`, `video` (`{path, url, duration_seconds}`; `url` là route phát file của bước 19), `platform_spec`, `document` (tài liệu dựng từ bản nháp như lúc chốt, kể cả đề xuất của máy ở `decision.gate` và `decision.machine_gate`), `measure` (`{measure_no, status, error, requested_at, finished_at}` của lượt đo mới nhất, hoặc `null`; quá `FINAL_QC_MEASURE_TIMEOUT` (đề xuất 15 phút) chưa có kết quả thì hiện `failed`), `content_running` (bool), `checks[]`, `error_count`, `pending_count`, `warning_count`, `blockers[]`, `gate` (đề xuất của máy ở bản nháp, quyết định của Creator ở bản chốt; chuỗi rỗng `""` khi `status` là `empty`), `unchanged_gate` (gate của bản chốt mới nhất khi bản nháp giống nó ở mọi thứ trừ gate, chốt lại gate này là `nothing_changed`; `""` khi khác), `can_lock`, `can_continue` (bước 21 mở, §Mở bước 21), `continue_blocker` (`reason` khi không mở), `locked_version`, `locked_at`, `locked_gate`, `versions[]` (`{version, gate, machine_gate, note, locked_at}`), `model`, `default_model`, `models[]`, `channel`.
 
 ### Xuất file
 
@@ -364,6 +365,6 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 | `409` | `issue_not_minor` | chấp nhận kèm ghi chú một lỗi `critical`/`major` |
 | `409` | `draft_changed`, `draft_changed_since_preview` | bản nháp vừa được ghi ở request khác |
 | `409` | `unit_running`, `run_cancelled` | lượt AI |
-| `409` | `checks_failed`, `gate_mismatch`, `nothing_changed` | chốt |
+| `409` | `checks_failed`, `nothing_changed` | chốt |
 | `409` | `final_qc_not_passed` | (CR-146) bước 21 khi `FinalQCGate` đóng |
 | `502` | — | AI trả lời không dùng được; orchestrator, authoring hay llm-service không trả lời; orchestrator trả cài đặt dự án lạ |

@@ -93,7 +93,7 @@ func (s *fqStore) FinalQCVersions(context.Context, string) ([]FinalQCRecord, err
 	for _, r := range s.rows {
 		if r.Status == domain.FinalQCRowLocked {
 			rec := FinalQCRecord{Version: r.Version, Note: r.Note, LockedAt: r.LockedAt, Status: r.Status}
-			rec.Doc.Decision.Gate = r.Doc.Decision.Gate
+			rec.Doc.Decision.Gate, rec.Doc.Decision.MachineGate = r.Doc.Decision.Gate, r.Doc.Decision.MachineGate
 			out = append(out, rec)
 		}
 	}
@@ -379,9 +379,8 @@ func TestFinalQCDeskLockUnlockAndGate(t *testing.T) {
 	if st.Gate != domain.FQGatePass || !st.CanLock {
 		t.Fatalf("gate %s blockers %v checks %+v", st.Gate, st.Blockers, st.Checks)
 	}
-	var mismatch *domain.FinalQCGateMismatchError
-	if _, err := d.Lock(ctx, "p1", domain.FQGatePassWithNotes, ""); !errors.As(err, &mismatch) || mismatch.Gate != domain.FQGatePass {
-		t.Fatalf("a gate other than the derived one: %v", err)
+	if _, err := d.Lock(ctx, "p1", domain.FQGateHold, ""); !errors.Is(err, domain.ErrInvalidEdit) {
+		t.Fatalf("hold is no decision to lock: %v", err)
 	}
 	st, err := d.Lock(ctx, "p1", domain.FQGatePass, "ok")
 	if err != nil {
@@ -426,6 +425,42 @@ func TestFinalQCDeskLockUnlockAndGate(t *testing.T) {
 	}
 }
 
+func TestFinalQCDeskCreatorOverridesTheMachine(t *testing.T) {
+	d, store, _, _ := fqDesk(t)
+	ctx := context.Background()
+	st := fqReady(t, d, store)
+	step := 18
+	st, err := d.SetItem(ctx, "p1", "P-03", domain.FQResultFail, "giật", &domain.FinalQCIssueInput{Severity: domain.FQSeverityMajor,
+		Issue: "SH-001 giật.", FixStep: &step}, st.Revision)
+	if err != nil || st.Gate != domain.FQGateFail || !st.CanLock {
+		t.Fatalf("an open major issue: the machine says fail, the Creator may still lock: %v gate %s blockers %v", err, st.Gate, st.Blockers)
+	}
+
+	st, err = d.Lock(ctx, "p1", domain.FQGatePass, "")
+	if err != nil {
+		t.Fatalf("the Creator locks pass over the machine's fail: %v", err)
+	}
+	if st.LockedGate != domain.FQGatePass || !st.CanContinue || len(st.Versions) != 1 || st.Versions[0].MachineGate != domain.FQGateFail {
+		t.Fatalf("locked screen %+v versions %+v", st, st.Versions)
+	}
+	doc, err := d.Document(ctx, "p1", 0, false)
+	if err != nil || doc.Decision.Gate != domain.FQGatePass || doc.Decision.MachineGate != domain.FQGateFail || !doc.Decision.Overridden() {
+		t.Fatalf("locked decision %+v %v", doc.Decision, err)
+	}
+
+	st, err = d.Unlock(ctx, "p1")
+	if err != nil || st.Gate != domain.FQGateFail || st.UnchangedGate != domain.FQGatePass {
+		t.Fatalf("reopened: the machine's suggestion and the gate that changes nothing: %+v %v", st, err)
+	}
+	if _, err := d.Lock(ctx, "p1", domain.FQGatePass, ""); !errors.Is(err, domain.ErrNothingToLock) {
+		t.Errorf("the same gate on the same content: %v", err)
+	}
+	st, err = d.Lock(ctx, "p1", domain.FQGateFail, "")
+	if err != nil || st.LockedGate != domain.FQGateFail || st.CanContinue || st.ContinueBlocker != domain.FQClosedNotLocked {
+		t.Fatalf("only the decision changed, to fail: step 21 stays closed: %+v %v", st, err)
+	}
+}
+
 func TestFinalQCDeskIssuesAndRefusals(t *testing.T) {
 	d, store, _, _ := fqDesk(t)
 	ctx := context.Background()
@@ -450,8 +485,8 @@ func TestFinalQCDeskIssuesAndRefusals(t *testing.T) {
 	if err != nil || st.Gate != domain.FQGatePassWithNotes {
 		t.Fatalf("accepted: %v gate %s", err, st.Gate)
 	}
-	if _, err := d.Lock(ctx, "p1", domain.FQGatePass, ""); err == nil {
-		t.Error("pass asked while the gate is pass_with_notes")
+	if _, err := d.Lock(ctx, "p1", "ok", ""); !errors.Is(err, domain.ErrInvalidEdit) {
+		t.Errorf("an unknown gate: %v", err)
 	}
 	if _, err := d.SetItem(ctx, "p1", "T-01", domain.FQResultPass, "", nil, st.Revision); !errors.Is(err, domain.ErrFinalQCMachineItem) {
 		t.Errorf("tick a machine item: %v", err)
