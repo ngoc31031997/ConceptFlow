@@ -49,6 +49,8 @@ const (
 	// for the Creator to watch; a cut is not listed.
 	fqTransitionFade     = "fade"
 	fqTransitionDissolve = "dissolve"
+	// fqPictureLockStep builds the film's video stream; step 19 copies it.
+	fqPictureLockStep = 18
 )
 
 // Levels of a step 20 check: an error and a pending item (work not done yet)
@@ -104,11 +106,13 @@ type FinalQCEvaluation struct {
 	MeasureRunning bool
 }
 
-// fqOutcome is what one machine rule made of the inputs.
+// fqOutcome is what one machine rule made of the inputs. A non-zero fixStep
+// replaces the item's FixStep when the failure comes from another step.
 type fqOutcome struct {
 	result   string
 	messages []string
 	severity string
+	fixStep  int
 	at       *float64
 	measured map[string]any
 	expected map[string]any
@@ -592,7 +596,9 @@ func fqResolution(in FinalQCCheckInput, m *FinalQCMeasurements) fqOutcome {
 }
 
 // fqCodec checks the encoding steps 18 and 19 build: h264 yuv420p video, aac
-// 48 kHz audio, an mp4 with +faststart.
+// 48 kHz audio, an mp4 with +faststart. Step 19 copies the video stream of
+// step 18, so a video codec or pix_fmt failure sends the Creator to step 18;
+// audio and file failures keep the item's step 19.
 func fqCodec(m *FinalQCMeasurements) fqOutcome {
 	missing := []string{}
 	str := func(name string, v *string) string {
@@ -640,6 +646,9 @@ func fqCodec(m *FinalQCMeasurements) fqOutcome {
 	}
 	if pf != FinalQCPixFmt {
 		o.messages = append(o.messages, fmt.Sprintf("pix_fmt %s, cần yuv420p; nhiều nền tảng không phát được.", pf))
+	}
+	if len(o.messages) > 0 {
+		o.fixStep = fqPictureLockStep
 	}
 	if *hasAudio {
 		o.measured["audio_codec"], o.measured["audio_sample_rate"] = ac, *rate
@@ -703,8 +712,9 @@ func NextFinalQCIssueID(d *FinalQCDraft) string {
 // by item and rule): a new failure raises one, a failure that went away
 // resolves it, a resolved one that fails again opens again, and an accepted
 // one opens again when its text or its severity changed: the Creator accepted
-// what the machine said then.
-// An item that could not be checked leaves its issue as it is.
+// what the machine said then. The issue's fix step and action follow the
+// rule's latest failure. An item that could not be checked leaves its issue
+// as it is.
 func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[string]fqOutcome) {
 	for _, s := range FinalQCCatalog {
 		if s.Kind != FQKindMachine || s.Severity == "" {
@@ -722,6 +732,10 @@ func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[strin
 			if o.severity != "" {
 				severity = o.severity
 			}
+			step := s.FixStep
+			if o.fixStep != 0 {
+				step = o.fixStep
+			}
 			text := strings.Join(o.messages, " ")
 			var shot *string
 			if o.at != nil {
@@ -730,14 +744,14 @@ func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[strin
 				}
 			}
 			if i < 0 {
-				item, rule, step := s.ItemID, s.RuleCode, s.FixStep
+				item, rule := s.ItemID, s.RuleCode
 				d.Issues = append(d.Issues, FinalQCIssue{IssueID: NextFinalQCIssueID(d), Group: s.Group, ItemID: &item, Severity: severity,
-					Issue: text, Action: fmt.Sprintf("Sửa ở bước %d rồi chốt lại tới bước 19.", step), FixStep: &step, AtSeconds: o.at, ShotID: shot,
+					Issue: text, Action: fqMachineAction(step), FixStep: &step, AtSeconds: o.at, ShotID: shot,
 					Source: FQSourceMachine, RuleCode: &rule, Status: FQIssueOpen, CreatedAt: in.Now, UpdatedAt: in.Now})
 				continue
 			}
 			is := d.Issues[i]
-			changed := is.Issue != text || is.Severity != severity || !sameFloat(is.AtSeconds, o.at)
+			changed := is.Issue != text || is.Severity != severity || !sameFloat(is.AtSeconds, o.at) || is.FixStep == nil || *is.FixStep != step
 			switch {
 			case is.Status == FQIssueResolved:
 				is.Status = FQIssueOpen
@@ -747,9 +761,16 @@ func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[strin
 				continue
 			}
 			is.Issue, is.Severity, is.AtSeconds, is.ShotID, is.UpdatedAt = text, severity, o.at, shot, in.Now
+			is.FixStep, is.Action = &step, fqMachineAction(step)
 			d.Issues[i] = is
 		}
 	}
+}
+
+// fqMachineAction is the action of a machine issue: fix at step, then lock
+// again through step 19, the input of final QC.
+func fqMachineAction(step int) string {
+	return fmt.Sprintf("Sửa ở bước %d rồi chốt lại tới bước 19.", step)
 }
 
 func sameFloat(a, b *float64) bool {

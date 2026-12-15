@@ -133,7 +133,7 @@ def test_every_piece_run_opens_at_most_two_clips(project):
         assert args[args.index("-frames:v") + 1] == str(piece.frames)
 
 
-def _video(path, colour, seconds, size=(WIDTH, HEIGHT), fps=FPS):
+def _video(path, colour, seconds, size=(WIDTH, HEIGHT), fps=FPS, colour_range="tv"):
     subprocess.run(
         [
             "ffmpeg",
@@ -144,14 +144,41 @@ def _video(path, colour, seconds, size=(WIDTH, HEIGHT), fps=FPS):
             "lavfi",
             "-i",
             f"color=c={colour}:s={size[0]}x{size[1]}:r={fps}:d={seconds}",
+            "-vf",
+            f"scale=out_range={colour_range},format=yuv420p",
             "-c:v",
             "libx264",
             "-pix_fmt",
             "yuv420p",
+            "-color_range",
+            colour_range,
             path,
         ],
         check=True,
     )
+
+
+def _video_format(path):
+    """The (pix_fmt, color_range) ffprobe reports for the first video stream."""
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=pix_fmt,color_range",
+            "-of",
+            "csv=p=0",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    pix_fmt, colour_range = out.split(",")
+    return pix_fmt, colour_range
 
 
 def _tone(path, seconds):
@@ -270,6 +297,28 @@ def test_builds_a_picture_lock_as_long_as_the_timeline_with_its_voiceover(projec
         "picture-lock-v1.mp4",
         "voiceover-v1.wav",
     ], "the pieces are not left in the output folder"
+
+
+@needs_ffmpeg
+def test_full_range_clips_give_a_limited_range_yuv420p_picture_lock(project):
+    clips = [
+        _clip_payload(project, "SH-001", 1.0, 0, {"type": "fade", "duration_seconds": 0.5}),
+        _clip_payload(project, "SH-002", 1.0, 1.0, None),
+    ]
+    _video(clips[0]["video_path"], "red", 1.0, colour_range="pc")
+    _video(clips[1]["video_path"], "blue", 1.0, colour_range="pc")
+    assert _video_format(clips[0]["video_path"]) == ("yuvj420p", "pc"), "the test clips are full range"
+    plan = parse_picture_lock_plan(_payload(project, clips), "p1")
+
+    FfmpegPictureLockBuilder(timeout_seconds=120).build(plan)
+
+    # An h264 stream with no range flag is limited range; ffprobe says unknown.
+    pix_fmt, colour_range = _video_format(plan.video_path)
+    assert pix_fmt == "yuv420p", f"the picture lock is yuv420p, got {pix_fmt}"
+    assert colour_range in ("tv", "unknown"), f"the picture lock is limited range, got {colour_range}"
+    red, blue = (_pixel(plan.video_path, t) for t in (0.4, 1.6))
+    assert red[0] > 200 and red[1] < 50 and red[2] < 50, f"the red clip keeps its colour, got {red}"
+    assert blue[2] > 200 and blue[0] < 50 and blue[1] < 50, f"the blue clip keeps its colour, got {blue}"
 
 
 @needs_ffmpeg
