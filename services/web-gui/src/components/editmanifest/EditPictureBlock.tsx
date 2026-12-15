@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { editFileUrl, type EditManifestState } from "../../api/client";
 import type { EditManifestControls } from "../../hooks/useEditManifest";
+import { usePictureLockProgress } from "../../hooks/usePictureLockProgress";
 import { seconds, when } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { buildCurrent, buildRunning, clock } from "./editModel";
+import { buildCurrent, buildRunning, buildStageText, clock } from "./editModel";
 import styles from "./editManifest.module.css";
 
 /**
@@ -32,6 +33,7 @@ export function EditPictureBlock({
   const [building, setBuilding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const running = buildRunning(state);
+  const progress = usePictureLockProgress(projectId, running ? (state.build?.build_no ?? null) : null);
   const doc = state.document;
   const built = doc?.build ?? null;
   const draft = state.status === "draft";
@@ -47,10 +49,22 @@ export function EditPictureBlock({
       {running ? (
         <div className={motionStyles.bar} data-testid="ed-building">
           <span className={`${researchStyles.chip} ${researchStyles.chipRun}`}>Đang dựng b{state.build?.build_no}</span>
-          <span className={researchStyles.hint} role="status">
-            Màn tự cập nhật khi dựng xong.
-          </span>
-          <span className={motionStyles.grow} />
+          <div className={styles.progress}>
+            <span className={researchStyles.hint} role="status" data-testid="ed-build-stage">
+              {buildStageText(state.build?.status, progress)} Màn tự cập nhật khi dựng xong.
+            </span>
+            <div
+              className={styles.progressBar}
+              role="progressbar"
+              aria-label={`Tiến độ dựng b${state.build?.build_no}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress?.percent}
+              data-testid="ed-build-progress"
+            >
+              <div className={styles.progressFill} style={{ width: `${progress?.percent ?? 0}%` }} />
+            </div>
+          </div>
           <Button variant="danger" disabled={readOnly} onClick={() => setCancelling(true)} data-testid="ed-cancel">
             Huỷ dựng
           </Button>

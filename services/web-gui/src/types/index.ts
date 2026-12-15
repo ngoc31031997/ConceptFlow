@@ -137,13 +137,19 @@ export interface ProgressMessage {
    */
   elapsed_seconds?: number;
   animation_index?: number;
-  /** 0-100, renderMedia's own frame progress. */
+  /**
+   * 0-100, renderMedia's own frame progress; picture_lock: the whole build's percent, kept below 100
+   * until the build has succeeded.
+   */
   render_percent?: number;
   /** 0-100, assemble_video: ffmpeg's own -progress position over the target length. */
   merge_percent?: number;
   /** render_shot: the shot and the render of step 16 the percent belongs to. */
   shot_id?: string;
+  /** render_shot and picture_lock: the build of step 16 or 18 the percent belongs to. */
   build_no?: number;
+  /** picture_lock: the ffmpeg pass that runs, "voice" (narration track) or "video" (the picture). */
+  phase?: string;
   error_message?: string;
 }
 

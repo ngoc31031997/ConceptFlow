@@ -1,4 +1,4 @@
-"""Progress publisher for assemble_video.
+"""Progress publisher for assemble_video and the picture lock of step 18.
 
 Mirrors services/rendering/adapters/messaging/progress.py and
 services/tts/adapters/messaging/progress.py: assembly runs one or more
@@ -11,8 +11,8 @@ NOT routed through the Outbox — progress is UX-only, never part of the
 durable, exactly-once state Outbox/Inbox exist to protect
 (messaging-design.md).
 
-publish_merge_progress is called from a worker thread (the assembler runs
-via asyncio.to_thread), so it schedules the
+Both publish methods are called from a worker thread (the builders run
+via asyncio.to_thread), so they schedule the
 actual publish onto the event loop with run_coroutine_threadsafe rather than
 awaiting directly — there is no running loop in that thread to await on.
 """
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 PROGRESS_EXCHANGE = "progress.fanout"
 ASSEMBLE_VIDEO_STEP = "assemble_video"
+PICTURE_LOCK_STEP = "picture_lock"
 
 
 class ProgressPublisher:
@@ -45,6 +46,24 @@ class ProgressPublisher:
                 "step": ASSEMBLE_VIDEO_STEP,
                 "status": "in_progress",
                 "merge_percent": percent,
+            }
+        )
+
+    def publish_picture_lock_progress(self, project_id: str, build_no: int, phase: str, percent: int) -> None:
+        """One event per whole-percent a picture lock build of step 18 advances.
+
+        `phase` names the ffmpeg pass that runs ("voice" lays the narration
+        track, "video" encodes the picture with it); `render_percent` is the
+        whole build's 0-100. `build_no` lets the screen tell this build from
+        an older one still finishing after a cancel."""
+        self._schedule(
+            {
+                "project_id": project_id,
+                "step": PICTURE_LOCK_STEP,
+                "status": "in_progress",
+                "build_no": build_no,
+                "phase": phase,
+                "render_percent": percent,
             }
         )
 

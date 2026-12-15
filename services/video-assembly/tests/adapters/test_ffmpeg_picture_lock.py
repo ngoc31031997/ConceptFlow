@@ -225,6 +225,37 @@ def test_builds_a_picture_lock_as_long_as_the_timeline_with_its_voiceover(projec
 
 
 @needs_ffmpeg
+def test_a_build_reports_its_passes_and_a_rising_percent_below_done(project):
+    clips = _two_clips_with_a_fade(project)
+    plan = parse_picture_lock_plan(_payload(project, clips), "p1")
+    seen = []
+    voice_share = ffmpeg_picture_lock.VOICE_SHARE
+
+    FfmpegPictureLockBuilder(timeout_seconds=120).build(plan, lambda phase, pct: seen.append((phase, pct)))
+
+    assert seen[0] == ("voice", 0), f"the voice pass is reported first, got {seen[:2]}"
+    assert seen[1] == ("video", voice_share), f"then the picture pass starts, got {seen[:2]}"
+    percents = [p for _, p in seen]
+    assert percents == sorted(set(percents)), f"each percent is reported once and only rises: {percents}"
+    assert percents[-1] > voice_share, f"the picture pass reports its encoding: {percents}"
+    assert percents[-1] < 100, "100 is never reported: the answer event marks the end"
+    assert all(phase == "video" for phase, _ in seen[1:])
+
+
+@needs_ffmpeg
+def test_a_failing_progress_callback_does_not_stop_the_build(project):
+    clips = _two_clips_with_a_fade(project)
+    plan = parse_picture_lock_plan(_payload(project, clips), "p1")
+
+    def broken(phase, percent):
+        raise RuntimeError("progress stream is down")
+
+    duration = FfmpegPictureLockBuilder(timeout_seconds=120).build(plan, broken)
+
+    assert duration > 0 and os.path.exists(plan.video_path), "the build finishes although progress failed"
+
+
+@needs_ffmpeg
 def test_a_clip_of_another_size_is_refused_without_writing(project):
     clips = _two_clips_with_a_fade(project)
     _video(clips[1]["video_path"], "blue", 1.0, size=(640, 360))
