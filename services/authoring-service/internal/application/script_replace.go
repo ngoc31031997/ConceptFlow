@@ -88,6 +88,7 @@ func (uc *ScriptDeskUseCase) Replace(ctx context.Context, projectID string, req 
 		}
 		next := stored
 		next.Lines = append([]domain.ScriptLine(nil), stored.Lines...)
+		next.ClaimUnmarkedLines(stored.unit.HasCreatorField(scriptCreatorField))
 		var matches []ScriptReplaceMatch
 		for i, line := range next.Lines {
 			before := replaceBase(line, req.Field)
@@ -154,8 +155,10 @@ func replaceBase(line domain.ScriptLine, field string) string {
 	return line.Text
 }
 
-// setReplaced stores the replaced wording in the field the replacement targets.
+// setReplaced stores the replaced wording in the field the replacement
+// targets. The Creator asked for the wording, so the line becomes the Creator's.
 func setReplaced(line *domain.ScriptLine, field, value string) {
+	line.Mine = true
 	if field == ScriptReplaceSpoken {
 		line.Spoken = value
 		return

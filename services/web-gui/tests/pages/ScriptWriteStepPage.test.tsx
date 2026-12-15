@@ -15,7 +15,7 @@ function Where() {
 }
 
 function line(id: string, text: string, over: Partial<ScriptLine> = {}): ScriptLine {
-  return { id, text, facts: [], seconds: 3, estimated: true, flag: null, audio: { state: "none" }, ...over };
+  return { id, text, facts: [], mine: false, seconds: 3, estimated: true, flag: null, audio: { state: "none" }, ...over };
 }
 
 function beat(key: string, number: number, over: Partial<ScriptBeat> = {}): ScriptBeat {
@@ -401,6 +401,117 @@ describe("ScriptWriteStepPage", () => {
     fireEvent.click(screen.getByTestId("script-review-b1-approve"));
     expect(await screen.findByTestId("script-error")).toHaveTextContent("beat chưa có lời thoại");
   });
+  it("marks the lines the Creator wrote", async () => {
+    state = baseState({ beats: [beat("b1", 1, { lines: [line("b1.1", "Của Creator.", { mine: true }), line("b1.2", "Của AI.")] })] });
+    await ready();
+    expect(screen.getByTestId("script-line-mine-b1.1")).toHaveTextContent("Do Creator");
+    expect(screen.queryByTestId("script-line-mine-b1.2")).not.toBeInTheDocument();
+  });
+
+  describe("read through the whole script", () => {
+    const POLISH = "/v1/projects/p1/script/polish";
+
+    function change(lineId: string, over: Record<string, unknown> = {}) {
+      const beatKey = lineId.split(".")[0];
+      return { line_id: lineId, beat: beatKey, before: `Cũ ${lineId}`, after: `Mới ${lineId}`, spoken: "", why: `Vì ${lineId}`, action: "edit", dropped: false, drop_reason: "", ...over };
+    }
+
+    function readyRun(changes: unknown[]) {
+      return aiRun({ path: POLISH, body: '{"note":""}', status: "ready", preview: { changes } });
+    }
+
+    it("stays off while a beat has no dialogue and names the beats missing", async () => {
+      state = baseState({ beats: [beat("b1", 1), beat("b2", 2, { written: false, lines: [], seconds: 0 }), beat("b3", 3, { written: false, lines: [], seconds: 0 })], stats: { ...baseState().stats, written: 1, lines: 2 } });
+      renderPage();
+      expect(await screen.findByTestId("script-polish")).toBeDisabled();
+      expect(screen.getByTestId("script-polish-reason")).toHaveTextContent("Còn B2, B3 chưa có lời thoại");
+    });
+
+    it("is on when every beat has dialogue", async () => {
+      await ready();
+      expect(screen.getByTestId("script-polish")).toBeEnabled();
+      expect(screen.queryByTestId("script-polish-reason")).not.toBeInTheDocument();
+    });
+
+    it("lists each change with its reason, greys the dropped one without a tick, and ticks the others", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([
+        readyRun([change("b1.1"), change("b2.1", { action: "remove", after: "" }), change("b3.1", { dropped: true, drop_reason: "câu của Creator, không đổi" })]),
+      ]);
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      expect(await screen.findByTestId("polish-summary")).toHaveTextContent("AI đề xuất 2 thay đổi ở 2 beat; 1 bị bỏ");
+      expect(screen.getByTestId("polish-change-b1.1")).toHaveTextContent("Cũ b1.1");
+      expect(screen.getByTestId("polish-change-b1.1")).toHaveTextContent("Mới b1.1");
+      expect(screen.getByTestId("polish-change-b1.1")).toHaveTextContent("Vì b1.1");
+      expect(screen.getByTestId("polish-change-b2.1")).toHaveTextContent("Bỏ câu này");
+      expect(screen.getByTestId("polish-check-b1.1")).toBeChecked();
+      expect(screen.getByTestId("polish-check-b2.1")).toBeChecked();
+      expect(screen.getByTestId("polish-dropped-b3.1")).toHaveTextContent("câu của Creator, không đổi");
+      expect(screen.queryByTestId("polish-check-b3.1")).not.toBeInTheDocument();
+      expect(screen.getByTestId("script-polish-dialog-apply")).toHaveTextContent("Áp dụng 2 thay đổi");
+      expect(screen.getByTestId("polish-impact")).toHaveTextContent("2 beat sẽ về chờ duyệt");
+    });
+
+    it("applies only the ticked changes through its own route, shows loading, then reports the count and reloads", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([readyRun([change("b1.1"), change("b2.1"), change("b3.1")])]);
+      let finish: (r: apiClient.ScriptPolishResult) => void = () => {};
+      const apply = vi.spyOn(apiClient, "applyScriptPolish").mockReturnValue(new Promise((res) => (finish = res)));
+      const generic = vi.spyOn(apiClient, "applyAiRun");
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      fireEvent.click(await screen.findByTestId("polish-check-b2.1"));
+      expect(screen.getByTestId("script-polish-dialog-apply")).toHaveTextContent("Áp dụng 2 thay đổi");
+      fireEvent.click(screen.getByTestId("script-polish-dialog-apply"));
+      await waitFor(() => expect(apply).toHaveBeenCalledWith("p1", "r1", ["b1.1", "b3.1"]));
+      expect(screen.getByTestId("script-polish-dialog-apply")).toHaveTextContent("Đang áp dụng…");
+      expect(screen.getByTestId("script-polish-dialog-apply")).toBeDisabled();
+      state = baseState({ beats: [beat("b1", 1, { lines: [line("b1.1", "Mới b1.1")] }), beat("b2", 2), beat("b3", 3, { lines: [line("b3.1", "Mới b3.1")] })] });
+      finish({ applied: 2, skipped: [], state });
+      expect(await screen.findByTestId("script-polish-outcome")).toHaveTextContent("Đã đổi 2 câu trong 2 beat");
+      expect(await screen.findByTestId("script-line-text-b1.1")).toHaveTextContent("Mới b1.1");
+      expect(generic).not.toHaveBeenCalled();
+    });
+
+    it("does not apply when nothing is ticked", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([readyRun([change("b1.1")])]);
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      fireEvent.click(await screen.findByTestId("polish-select-none"));
+      expect(screen.getByTestId("script-polish-dialog-apply")).toBeDisabled();
+      expect(screen.getByTestId("script-polish-dialog-apply")).toHaveTextContent("Áp dụng 0 thay đổi");
+      fireEvent.click(screen.getByTestId("polish-select-all"));
+      expect(screen.getByTestId("script-polish-dialog-apply")).toBeEnabled();
+    });
+
+    it("says which lines were skipped when the server skipped some", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([readyRun([change("b1.1"), change("b2.1")])]);
+      vi.spyOn(apiClient, "applyScriptPolish").mockResolvedValue({ applied: 1, skipped: [{ lineId: "b2.1", reason: "câu đã đổi sau khi AI đọc" }], state });
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      fireEvent.click(await screen.findByTestId("script-polish-dialog-apply"));
+      expect(await screen.findByTestId("script-polish-outcome")).toHaveTextContent("Đã đổi 1 câu trong 1 beat; 1 câu bỏ qua (b2.1: câu đã đổi sau khi AI đọc)");
+    });
+
+    it("keeps the server's reason in the dialog when applying fails", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([readyRun([change("b1.1")])]);
+      vi.spyOn(apiClient, "applyScriptPolish").mockRejectedValue(new apiClient.ApiError("Lượt này đã được áp dụng", "conflict"));
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      fireEvent.click(await screen.findByTestId("script-polish-dialog-apply"));
+      expect(await screen.findByTestId("script-polish-dialog-error")).toHaveTextContent("Lượt này đã được áp dụng");
+      expect(screen.getByTestId("script-polish-dialog")).toBeInTheDocument();
+      expect(screen.queryByTestId("script-polish-outcome")).not.toBeInTheDocument();
+    });
+
+    it("says nothing needs changing when the AI proposes nothing valid", async () => {
+      vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([readyRun([])]);
+      await ready();
+      fireEvent.click(await screen.findByTestId("script-polish-run"));
+      expect(await screen.findByTestId("polish-summary")).toHaveTextContent("AI không thấy chỗ nào cần đổi");
+      expect(screen.getByTestId("script-polish-dialog-apply")).toBeDisabled();
+    });
+  });
+
   it("folds an approved beat into one line until it is opened", async () => {
     state = baseState({ beats: [beat("b1", 1, { status: "approved" }), beat("b2", 2)] });
     await ready();

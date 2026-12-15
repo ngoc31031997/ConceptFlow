@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { FactTextField, ResearchFact } from "../../api/client";
+import { FACT_USES, type FactTextField, type FactUse, type ResearchFact } from "../../api/client";
 import { reachesLaterSteps, useUnitImpact } from "../../hooks/useUnitImpact";
-import { Button, Dialog, FormField, TextArea, TextInput } from "../ui";
+import { Button, Dialog, FormField, Select, TextArea, TextInput } from "../ui";
 import { ImpactList } from "../units/ImpactList";
+import { FACT_USE_HINT, FACT_USE_NAMES, usageOf } from "./factTypes";
 import styles from "./research.module.css";
 
 interface FactEditModalProps {
@@ -26,6 +27,7 @@ export function FactEditModal({ projectId, fact, onClose, onSave }: FactEditModa
   const [claim, setClaim] = useState("");
   const [url, setUrl] = useState("");
   const [quote, setQuote] = useState("");
+  const [use, setUse] = useState<FactUse>("explain");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The text to start from is read when the dialog opens, never again while it
@@ -39,6 +41,7 @@ export function FactEditModal({ projectId, fact, onClose, onSave }: FactEditModa
     setClaim(latest.current.claimVi);
     setUrl(latest.current.url);
     setQuote(latest.current.quote);
+    setUse(usageOf(latest.current));
     setError(null);
   }, [open, fact?.id]);
 
@@ -49,6 +52,7 @@ export function FactEditModal({ projectId, fact, onClose, onSave }: FactEditModa
     if (claim.trim() !== current.claimVi) changed.claim_vi = claim;
     if (url.trim() !== current.url) changed.url = url;
     if (quote.trim() !== current.quote) changed.quote = quote;
+    if (use !== usageOf(current)) changed.use = use;
     if (Object.keys(changed).length === 0) {
       onClose();
       return;
@@ -91,6 +95,16 @@ export function FactEditModal({ projectId, fact, onClose, onSave }: FactEditModa
     >
       <FormField label="Dữ kiện">
         <TextArea value={claim} onChange={(e) => setClaim(e.target.value)} rows={2} data-testid="fact-edit-claim" />
+      </FormField>
+      <FormField label="Công dụng">
+        <Select value={use} onChange={(e) => setUse(e.target.value as FactUse)} data-testid="fact-edit-use">
+          {FACT_USES.map((u) => (
+            <option key={u} value={u}>
+              {FACT_USE_NAMES[u]}
+            </option>
+          ))}
+        </Select>
+        <span className={styles.hint}>{FACT_USE_HINT}</span>
       </FormField>
       <div className={styles.grid2}>
         <FormField label="Link nguồn">

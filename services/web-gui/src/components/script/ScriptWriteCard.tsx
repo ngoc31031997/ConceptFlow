@@ -1,7 +1,9 @@
 import { useState } from "react";
 import {
   ExternalRequestDescribed,
+  describeAiRequest,
   generateScript,
+  polishScript,
   type ExternalRequest,
   type ScriptBeat,
   type ScriptState,
@@ -9,10 +11,12 @@ import {
 import { useAiQueue } from "../../hooks/useAiQueue";
 import type { ScriptControls } from "../../hooks/useScript";
 import { AiModelSelect } from "../AiModelSelect";
-import { ChannelButton } from "../airun/AiRunDialog";
+import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
 import researchStyles from "../research/research.module.css";
-import { Card } from "../ui";
+import { Button, Card } from "../ui";
+import { ScriptPolishPreview, chosenPolishChanges } from "./ScriptPolishPreview";
+import styles from "./script.module.css";
 
 /** The request that has the AI write one beat, described and not sent, so the extension can make it later. */
 async function describeWrite(projectId: string, beat: ScriptBeat): Promise<ExternalRequest> {
@@ -152,6 +156,119 @@ export function ScriptWriteCard({
           </p>
         )}
       </div>
+    </Card>
+  );
+}
+
+interface ScriptPolishCardProps {
+  projectId: string;
+  state: ScriptState;
+  script: ScriptControls;
+  /** The step cannot be changed now. */
+  locked: boolean;
+}
+
+/** What the last apply of a read-through did, in the Creator's words. */
+function polishOutcome(applied: number, beats: number, skipped: { lineId: string; reason: string }[]): string {
+  const head = applied === 0 ? "Không có câu nào đổi" : `Đã đổi ${applied} câu trong ${beats} beat`;
+  if (skipped.length === 0) return `${head}.`;
+  return `${head}; ${skipped.length} câu bỏ qua (${skipped.map((k) => `${k.lineId}: ${k.reason}`).join("; ")}).`;
+}
+
+/**
+ * "Đọc lại cả bài": one AI pass over the whole script that proposes line changes with reasons.
+ * The dialog previews them; the Creator ticks the ones to keep and only those are applied. Open
+ * only when every beat has dialogue; otherwise the button is off and says which beats are missing.
+ */
+export function ScriptPolishCard({ projectId, state, script, locked }: ScriptPolishCardProps) {
+  const ai = useAiRuns();
+  const [open, setOpen] = useState(false);
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const runPath = `/v1/projects/${projectId}/script/polish`;
+  const missing = state.beats.filter((b) => !b.written);
+  const busy = locked || script.busy || script.running !== null;
+  const run = ai.runs[runPath];
+  const chosen = chosenPolishChanges(run?.preview ?? null, unchecked);
+
+  function openDialog() {
+    setUnchecked(new Set());
+    setOpen(true);
+  }
+
+  function toggle(lineId: string) {
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(lineId)) next.add(lineId);
+      return next;
+    });
+  }
+
+  function setAll(checked: boolean) {
+    const all = chosenPolishChanges(run?.preview ?? null, new Set()).map((c) => c.lineId);
+    setUnchecked(checked ? new Set() : new Set(all));
+  }
+
+  async function apply(runId: string) {
+    const picked = chosen;
+    const result = await script.applyPolish(
+      runId,
+      picked.map((c) => c.lineId),
+    );
+    const skipped = new Set(result.skipped.map((k) => k.lineId));
+    const beats = new Set(picked.filter((c) => !skipped.has(c.lineId)).map((c) => c.beat));
+    setOutcome(polishOutcome(result.applied, beats.size, result.skipped));
+  }
+
+  return (
+    <Card data-testid="script-polish-card">
+      <div className={researchStyles.body}>
+        <p className={researchStyles.hint}>
+          Đọc lại cả bài: AI đọc toàn bộ kịch bản, đề xuất đổi từng câu kèm lý do. Chưa đổi gì cho
+          tới khi bạn chọn và áp dụng; câu bạn đã viết không bị đổi.
+        </p>
+        <div className={researchStyles.actions} style={{ justifyContent: "flex-start" }}>
+          <Button
+            variant="impact"
+            onClick={openDialog}
+            disabled={busy || missing.length > 0}
+            data-testid="script-polish"
+          >
+            Đọc lại cả bài
+          </Button>
+          <AiRunPill runPath={runPath} onOpen={() => setOpen(true)} testId="script-polish-run" />
+        </div>
+        {missing.length > 0 && (
+          <p className={researchStyles.hint} data-testid="script-polish-reason">
+            Còn {missing.map((b) => `B${b.number}`).join(", ")} chưa có lời thoại.
+          </p>
+        )}
+        {outcome && (
+          <p className={styles.polishResult} role="status" data-testid="script-polish-outcome">
+            {outcome}
+          </p>
+        )}
+      </div>
+      <AiRunDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Đọc lại cả bài"
+        runPath={runPath}
+        describe={(note) => describeAiRequest((external) => polishScript(projectId, note, { external }))}
+        impact={
+          <p className={researchStyles.hint} data-testid="script-polish-impact">
+            Chưa đổi gì cho tới khi bạn chọn và áp dụng. Câu bạn đã viết không bị đổi.
+          </p>
+        }
+        renderPreview={(p) => <ScriptPolishPreview preview={p} unchecked={unchecked} onToggle={toggle} onSetAll={setAll} />}
+        applyOverride={{
+          label: `Áp dụng ${chosen.length} thay đổi`,
+          disabled: chosen.length === 0,
+          onApply: (r) => apply(r.id),
+        }}
+        onApplied={() => undefined}
+        testId="script-polish-dialog"
+      />
     </Card>
   );
 }

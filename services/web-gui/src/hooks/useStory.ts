@@ -3,11 +3,13 @@ import {
   ApiError,
   GENERIC_CONNECTION_ERROR,
   approveStory,
+  chooseStoryAngle,
   editStory,
   generateStory,
   getStory,
   isRequestCancelled,
   unapproveStory,
+  type StoryAngleChoice,
   type StoryPatch,
   type StoryState,
 } from "../api/client";
@@ -33,6 +35,13 @@ export interface StoryControls {
   generate: (note: string) => Promise<boolean>;
   /** Saves a hand edit; throws so the edit dialog can show why it failed. */
   edit: (patch: StoryPatch) => Promise<void>;
+  /** An angle is being stored (chosen or written by hand). */
+  angleBusy: boolean;
+  /**
+   * Chooses a proposed angle or stores a hand-written one, then reads the state again; throws so
+   * the card or the edit dialog can show why it failed.
+   */
+  chooseAngle: (choice: StoryAngleChoice) => Promise<void>;
   approve: () => Promise<boolean>;
   unapprove: () => Promise<boolean>;
   /** Reads the state again; resolves when the new state has landed. */
@@ -53,6 +62,7 @@ export function useStory(projectId: string, enabled: boolean): StoryControls {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [angleBusy, setAngleBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [failedNote, setFailedNote] = useState("");
   // Only the newest load may land: an older answer must not overwrite a newer one.
@@ -119,6 +129,25 @@ export function useStory(projectId: string, enabled: boolean): StoryControls {
     [projectId, load],
   );
 
+  const chooseAngle = useCallback(
+    async (choice: StoryAngleChoice) => {
+      setAngleBusy(true);
+      setActionError(null);
+      try {
+        const next = await chooseStoryAngle(projectId, choice);
+        // The answer is the newest state: an older load still in flight must not overwrite it.
+        loadSeq.current += 1;
+        setState(next);
+        setLoadError(null);
+      } catch (err) {
+        throw new Error(messageOf(err));
+      } finally {
+        setAngleBusy(false);
+      }
+    },
+    [projectId],
+  );
+
   const changeApproval = useCallback(
     async (call: () => Promise<unknown>): Promise<boolean> => {
       setBusy(true);
@@ -147,6 +176,8 @@ export function useStory(projectId: string, enabled: boolean): StoryControls {
     failedNote,
     generate,
     edit,
+    angleBusy,
+    chooseAngle,
     approve: () => changeApproval(() => approveStory(projectId)),
     unapprove: () => changeApproval(() => unapproveStory(projectId)),
     reload: load,

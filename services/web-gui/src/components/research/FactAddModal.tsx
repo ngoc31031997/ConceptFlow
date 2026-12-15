@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { FACT_TYPES, type FactInput, type FactType, type ResearchQuestion } from "../../api/client";
+import { FACT_TYPES, FACT_USES, type FactInput, type FactType, type FactUse, type ResearchQuestion } from "../../api/client";
 import { Button, Dialog, FormField, Select, TextArea, TextInput } from "../ui";
-import { FACT_TYPE_NAMES } from "./factTypes";
+import { FACT_TYPE_NAMES, FACT_USE_HINT, FACT_USE_NAMES } from "./factTypes";
 import styles from "./research.module.css";
 
 interface FactAddModalProps {
@@ -21,6 +21,7 @@ export function FactAddModal({ open, onClose, questions, onAdd }: FactAddModalPr
   const [claim, setClaim] = useState("");
   const [question, setQuestion] = useState("");
   const [type, setType] = useState<FactType>("fact");
+  const [use, setUse] = useState<FactUse>("explain");
   const [sourceTitle, setSourceTitle] = useState("");
   const [url, setUrl] = useState("");
   const [quote, setQuote] = useState("");
@@ -32,6 +33,7 @@ export function FactAddModal({ open, onClose, questions, onAdd }: FactAddModalPr
     setClaim("");
     setQuestion(questions[0]?.id ?? "");
     setType("fact");
+    setUse("explain");
     setSourceTitle("");
     setUrl("");
     setQuote("");
@@ -44,7 +46,7 @@ export function FactAddModal({ open, onClose, questions, onAdd }: FactAddModalPr
     setSaving(true);
     setError(null);
     try {
-      await onAdd({ question, claimVi: claim, type, sourceTitle, url, quote });
+      await onAdd({ question, claimVi: claim, type, use, sourceTitle, url, quote });
       onClose();
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Không thêm được dữ kiện. Thử lại.");
@@ -94,6 +96,15 @@ export function FactAddModal({ open, onClose, questions, onAdd }: FactAddModalPr
             ))}
           </Select>
         </FormField>
+        <FormField label="Công dụng">
+          <Select value={use} onChange={(e) => setUse(e.target.value as FactUse)} data-testid="fact-add-use">
+            {FACT_USES.map((u) => (
+              <option key={u} value={u}>
+                {FACT_USE_NAMES[u]}
+              </option>
+            ))}
+          </Select>
+        </FormField>
         <FormField label="Tên nguồn">
           <TextInput
             value={sourceTitle}
@@ -111,6 +122,7 @@ export function FactAddModal({ open, onClose, questions, onAdd }: FactAddModalPr
           <TextArea className={styles.mono} value={quote} onChange={(e) => setQuote(e.target.value)} rows={3} data-testid="fact-add-quote" />
         </FormField>
       </div>
+      <p className={styles.hint}>{FACT_USE_HINT}</p>
       <p className={styles.hint}>Có link và đoạn trích thì hệ thống tải trang và kiểm đoạn trích như dữ kiện dán vào.</p>
       {error && (
         <p className={styles.error} role="alert" data-testid="fact-add-error">

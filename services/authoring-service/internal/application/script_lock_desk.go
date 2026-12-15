@@ -361,6 +361,9 @@ func (uc *ScriptLockDeskUseCase) findingViews(machine []domain.ReviewFinding, r 
 	out := []FindingView{}
 	open := 0
 	add := func(f domain.ReviewFinding) {
+		if f.Lines == nil {
+			f.Lines = []string{}
+		}
 		v := FindingView{ReviewFinding: f, GroupLabel: domain.ReviewGroupLabel(f.Group), State: r.StateOf(f)}
 		if d, ok := r.Decisions[f.ID]; ok && d.Fingerprint == f.Fingerprint() {
 			v.Why = d.Why

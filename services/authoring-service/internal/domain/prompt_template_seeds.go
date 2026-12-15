@@ -14,9 +14,11 @@ func DefaultPromptTemplates() []PromptTemplate {
 		{Role: RoleCreativeBrief, Language: "vi", Version: 1, TemplateText: creativeBriefVI},
 		{Role: RoleResearchQuestions, Language: "vi", Version: 1, TemplateText: researchQuestionsVI},
 		{Role: RoleResearchPrompt, Language: "vi", Version: 1, TemplateText: researchPromptVI},
+		{Role: RoleStoryAngles, Language: "vi", Version: 1, TemplateText: storyAnglesVI},
 		{Role: RoleStoryFrame, Language: "vi", Version: 1, TemplateText: storyFrameVI},
 		{Role: RoleBeatSheet, Language: "vi", Version: 1, TemplateText: beatSheetVI},
 		{Role: RoleScriptWriter, Language: "vi", Version: 1, TemplateText: scriptWriterVI},
+		{Role: RoleScriptPolish, Language: "vi", Version: 1, TemplateText: scriptPolishVI},
 		{Role: RoleScriptReview, Language: "vi", Version: 1, TemplateText: scriptReviewVI},
 		{Role: RoleScriptHandoff, Language: "vi", Version: 1, TemplateText: scriptHandoffVI},
 	}

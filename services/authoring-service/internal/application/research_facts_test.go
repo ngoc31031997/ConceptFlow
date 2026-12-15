@@ -593,3 +593,87 @@ func TestPastedFactsAreStoredForLaterSteps(t *testing.T) {
 		t.Fatalf("stored facts = %+v, %v, want F01 and F02 kept", stored, err)
 	}
 }
+
+func claimWithClaim(id, use, claim string) string {
+	row := fmt.Sprintf(`{"id":%q,"question":"Q1","claim_vi":%q,"type":"fact","source_title":"T","publisher":"P","year":2003,"url":"https://example.org/%s","quote":%q,"confidence":"high","note":""`, id, claim, id, factQuote)
+	if use != "" {
+		row += fmt.Sprintf(`,"use":%q`, use)
+	}
+	return row + "}"
+}
+
+func TestPastedUseIsStoredAndTheCreatorsChoiceStays(t *testing.T) {
+	f := newFactsFixture(t)
+	ctx := context.Background()
+	if _, err := f.uc.IngestPaste(ctx, "p1", answer(claimWithClaim("F01", "case", "Một vụ có thật"), claimWithClaim("F02", "", "Dữ kiện không ghi use"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.fact(t, "F01").Use; got != domain.FactUseCase {
+		t.Errorf("F01 use = %q, want case", got)
+	}
+	if got := f.fact(t, "F02").Use; got != domain.FactUseExplain {
+		t.Errorf("F02 use = %q, want explain when the paste has none", got)
+	}
+	everyday := domain.FactUseEveryday
+	got, err := f.uc.SetFactFlags(ctx, "p1", "F01", FactFlags{Use: &everyday})
+	if err != nil || got.Use != domain.FactUseEveryday {
+		t.Fatalf("got %+v, %v, want the use changed", got, err)
+	}
+	if _, err := f.uc.IngestPaste(ctx, "p1", answer(claimWithClaim("F01", "case", "Một vụ có thật"))); err != nil {
+		t.Fatal(err)
+	}
+	if again := f.fact(t, "F01"); again.Use != domain.FactUseEveryday {
+		t.Fatalf("use = %q, want the Creator's choice kept over a later paste", again.Use)
+	}
+	bad := domain.FactUse("story")
+	if _, err := f.uc.SetFactFlags(ctx, "p1", "F01", FactFlags{Use: &bad}); !errors.Is(err, domain.ErrInvalidUnitEdit) {
+		t.Errorf("unknown use: err = %v, want ErrInvalidUnitEdit", err)
+	}
+}
+
+func TestAddFactTakesAUseAndDefaultsToExplain(t *testing.T) {
+	f := newFactsFixture(t)
+	ctx := context.Background()
+	plain, err := f.uc.AddFact(ctx, "p1", FactInput{Question: "Q1", ClaimVI: "Một", Type: domain.FactTypeFact})
+	if err != nil || plain.Use != domain.FactUseExplain {
+		t.Fatalf("got %+v, %v, want use explain by default", plain, err)
+	}
+	withUse, err := f.uc.AddFact(ctx, "p1", FactInput{Question: "Q1", ClaimVI: "Hai", Type: domain.FactTypeFact, Use: domain.FactUseSurprisingNumber})
+	if err != nil || withUse.Use != domain.FactUseSurprisingNumber {
+		t.Fatalf("got %+v, %v, want the chosen use", withUse, err)
+	}
+	if _, err := f.uc.AddFact(ctx, "p1", FactInput{Question: "Q1", ClaimVI: "Ba", Type: domain.FactTypeFact, Use: "story"}); !errors.Is(err, domain.ErrInvalidUnitEdit) {
+		t.Errorf("unknown use: err = %v, want ErrInvalidUnitEdit", err)
+	}
+}
+
+func TestStateMarksProbableDuplicateFacts(t *testing.T) {
+	f := newFactsFixture(t)
+	ctx := context.Background()
+	first := "PRNG sinh số bằng một thuật toán xác định khởi từ seed, nên cùng seed và cùng thuật toán luôn tạo lại chính xác cùng một chuỗi số."
+	second := "Trạng thái của PRNG được cập nhật một cách xác định sau mỗi số, vì vậy khởi động lại từ cùng seed sẽ cho cùng chuỗi."
+	if _, err := f.uc.IngestPaste(ctx, "p1", answer(claimWithClaim("F01", "", first), claimWithClaim("F02", "", second), claimWithClaim("F03", "", "Một dữ kiện khác hẳn về chuyện ong và quả sung"))); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.uc.State(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[string]string{}
+	for _, fact := range state.Facts {
+		marks[fact.ID] = fact.DuplicateOf
+	}
+	if marks["F01"] != "" || marks["F02"] != "F01" || marks["F03"] != "" {
+		t.Fatalf("duplicate marks = %v, want only F02 marked against F01", marks)
+	}
+	drop := false
+	if _, err := f.uc.SetFactFlags(ctx, "p1", "F02", FactFlags{Keep: &drop}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ = f.uc.State(ctx, "p1")
+	for _, fact := range state.Facts {
+		if fact.DuplicateOf != "" {
+			t.Errorf("%s is still marked after the repeat was dropped", fact.ID)
+		}
+	}
+}

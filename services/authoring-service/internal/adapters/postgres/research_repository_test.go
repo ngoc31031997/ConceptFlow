@@ -50,7 +50,7 @@ func TestResearchFactRoundTripInPostgres(t *testing.T) {
 	const pid = "research-fact-test"
 	r, ctx := researchRepo(t, pid)
 	want := domain.Fact{
-		Question: "Q1", ClaimVI: "Dữ kiện", Type: domain.FactTypeHypothesis, SourceTitle: "Tựa", Publisher: "NXB", Year: "2020",
+		Question: "Q1", ClaimVI: "Dữ kiện", Type: domain.FactTypeHypothesis, Use: domain.FactUseCase, SourceTitle: "Tựa", Publisher: "NXB", Year: "2020",
 		URL: "https://a.org/x", Quote: "đoạn trích", Confidence: "high", Note: "ghi chú", Must: true, Keep: true,
 		Link: domain.FactLink{State: domain.LinkBad, Why: "vì sao", Nearest: "câu gần nhất", CheckedAt: "2026-10-24T10:00:00Z"},
 	}
@@ -307,5 +307,20 @@ func TestResearchQuestionLivesInItsOwnTableInPostgres(t *testing.T) {
 	}
 	if _, err := r.GetUnit(ctx, pid, domain.UnitKindResearchQuestion, "Q1"); !errors.Is(err, domain.ErrUnitNotFound) {
 		t.Errorf("deleted question: err = %v, want ErrUnitNotFound", err)
+	}
+}
+
+// A fact saved with no use reads back as an explanation, as a row stored
+// before the column existed does; a use that was saved is kept.
+func TestResearchFactWithoutUseReadsAsExplainInPostgres(t *testing.T) {
+	const pid = "research-fact-use-test"
+	r, ctx := researchRepo(t, pid)
+	saveFact(t, r, ctx, pid, "F01", domain.Fact{ClaimVI: "một", Type: domain.FactTypeFact, Keep: true, Link: domain.FactLink{State: domain.LinkNone}})
+	if got := readFact(t, r, ctx, pid, "F01"); got.Use != domain.FactUseExplain {
+		t.Fatalf("use = %q, want explain", got.Use)
+	}
+	saveFact(t, r, ctx, pid, "F01", domain.Fact{ClaimVI: "một", Type: domain.FactTypeFact, Use: domain.FactUseAnalogy, Keep: true, Link: domain.FactLink{State: domain.LinkNone}})
+	if got := readFact(t, r, ctx, pid, "F01"); got.Use != domain.FactUseAnalogy {
+		t.Fatalf("use = %q, want analogy after a save", got.Use)
 	}
 }

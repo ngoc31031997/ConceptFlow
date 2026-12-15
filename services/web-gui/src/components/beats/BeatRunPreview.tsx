@@ -32,6 +32,7 @@ export function BeatRunPreview({ kind, preview }: { kind: "add" | "write"; previ
           {text(beat.goal) && <div className={styles.previewSub}>Mục tiêu: {text(beat.goal)}</div>}
           {text(beat.content) && <div className={styles.previewSub}>Nội dung: {text(beat.content)}</div>}
           {text(beat.facts) && <div className={styles.previewSub}>Dữ kiện: {text(beat.facts)}</div>}
+          {text(beat.viewer_question) && <div className={styles.previewSub}>Câu hỏi người xem: {text(beat.viewer_question)}</div>}
           {text(beat.next) && <div className={styles.previewSub}>Nối sang beat sau: {text(beat.next)}</div>}
         </li>
       </ul>

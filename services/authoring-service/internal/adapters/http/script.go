@@ -22,6 +22,8 @@ type scriptUseCase interface {
 	Suggest(ctx context.Context, projectID, kind, lineID string) (string, error)
 	Speak(ctx context.Context, projectID string, lineIDs []string) error
 	Replace(ctx context.Context, projectID string, req application.ScriptReplaceRequest) (application.ScriptReplaceResult, error)
+	Polish(ctx context.Context, projectID, note string) (application.ScriptPolishPreview, error)
+	ApplyPolish(ctx context.Context, projectID, runID string, lineIDs []string) (application.ScriptPolishResult, error)
 }
 
 // voiceLinesUseCase is what the orchestrator calls to read lines.
@@ -44,6 +46,54 @@ func (rt *Router) scriptRoutes(r chi.Router) {
 	r.Post(base+"/suggest/{kind}/{line_id}", rt.handleSuggestScript)
 	r.Post(base+"/speak", rt.handleSpeakScript)
 	r.Post(base+"/replace", rt.handleReplaceScript)
+	r.Post(base+"/polish", rt.handlePolishScript)
+	r.Post(base+"/polish/apply", rt.handleApplyPolishScript)
+}
+
+// handlePolishScript has the AI read the whole script and answers with the
+// changes it proposes; nothing is stored.
+func (rt *Router) handlePolishScript(w http.ResponseWriter, r *http.Request) {
+	if !rt.scriptEnabled(w) {
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	ctx, finish := rt.trackOperation(r, operationScript)
+	preview, err := rt.script.Polish(ctx, chi.URLParam(r, "project_id"), body.Note)
+	finish(err)
+	if err != nil {
+		writeUnitRunError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+// handleApplyPolishScript applies the changes of a read-through run the Creator chose.
+func (rt *Router) handleApplyPolishScript(w http.ResponseWriter, r *http.Request) {
+	if !rt.scriptEnabled(w) {
+		return
+	}
+	var body struct {
+		RunID   string   `json:"run_id"`
+		LineIDs []string `json:"line_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.RunID == "" {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	result, err := rt.script.ApplyPolish(r.Context(), chi.URLParam(r, "project_id"), body.RunID, body.LineIDs)
+	if err != nil {
+		writeUnitError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (rt *Router) scriptEnabled(w http.ResponseWriter) bool {

@@ -561,9 +561,11 @@ export type PromptRole =
   | "research_prompt"
   // Câu chuyện: AI gợi ý góc tiếp cận và viết khung câu chuyện.
   | "story_frame"
+  | "story_angles"
   | "beat_sheet"
   // Viết kịch bản: AI viết lời thoại từng beat và gợi ý sửa câu.
   | "script_writer"
+  | "script_polish"
   // Rà soát và chốt: rà soát cả kịch bản, viết ghi chú bàn giao một beat.
   | "script_review"
   | "script_handoff"
@@ -1977,6 +1979,15 @@ export async function reviewProjectBrief(projectId: string, operation?: AiCall):
 export type FactType = "fact" | "hypothesis" | "unknown" | "misconception";
 export const FACT_TYPES: readonly FactType[] = ["fact", "hypothesis", "unknown", "misconception"];
 
+/** What a fact does in the story: explains, or gives a real case, an everyday example, a surprising number or an analogy. */
+export type FactUse = "explain" | "case" | "everyday" | "surprising_number" | "analogy";
+export const FACT_USES: readonly FactUse[] = ["explain", "case", "everyday", "surprising_number", "analogy"];
+
+/** Reads a use from the server; a fact saved before the field existed explains. */
+function factUseOf(raw: string | undefined): FactUse {
+  return FACT_USES.find((u) => u === raw) ?? "explain";
+}
+
 /** How the check of a fact's source link stands: found, not found, unreadable, no link, or running. */
 export type LinkState = "ok" | "bad" | "na" | "none" | "run";
 
@@ -2003,6 +2014,10 @@ export interface ResearchFact {
   question: string;
   claimVi: string;
   type: FactType;
+  /** Absent on a fact read before the field existed, which explains. */
+  use?: FactUse;
+  /** Code of the earlier fact this one probably repeats; empty when it repeats none. */
+  duplicateOf?: string;
   sourceTitle: string;
   publisher: string;
   year: string;
@@ -2076,6 +2091,8 @@ interface researchFactWire {
   question: string;
   claim_vi: string;
   type: FactType;
+  use?: string;
+  duplicate_of?: string;
   source_title: string;
   publisher: string;
   year: string;
@@ -2121,6 +2138,8 @@ function fromWireFact(w: researchFactWire): ResearchFact {
     question: w.question,
     claimVi: w.claim_vi,
     type: w.type,
+    use: factUseOf(w.use),
+    duplicateOf: w.duplicate_of ?? "",
     sourceTitle: w.source_title,
     publisher: w.publisher,
     year: w.year,
@@ -2250,6 +2269,8 @@ export interface FactInput {
   question: string;
   claimVi: string;
   type: FactType;
+  /** Defaults to "explain". */
+  use?: FactUse;
   sourceTitle?: string;
   publisher?: string;
   year?: string;
@@ -2265,6 +2286,7 @@ export async function addFact(projectId: string, input: FactInput): Promise<Rese
       question: input.question,
       claim_vi: input.claimVi,
       type: input.type,
+      use: input.use ?? "explain",
       source_title: input.sourceTitle ?? "",
       publisher: input.publisher ?? "",
       year: input.year ?? "",
@@ -2275,11 +2297,11 @@ export async function addFact(projectId: string, input: FactInput): Promise<Rese
   return fromWireFact(w);
 }
 
-/** Changes a fact's type, must-say mark or kept/dropped state straight in the table. */
+/** Changes a fact's type, use, must-say mark or kept/dropped state straight in the table. */
 export async function setFactFlags(
   projectId: string,
   id: string,
-  flags: { type?: FactType; must?: boolean; keep?: boolean },
+  flags: { type?: FactType; use?: FactUse; must?: boolean; keep?: boolean },
 ): Promise<ResearchFact> {
   const w = await apiFetch<researchFactWire>(`/v1/projects/${projectId}/research/facts/${encodeURIComponent(id)}`, {
     method: "PUT",
@@ -2289,16 +2311,21 @@ export async function setFactFlags(
   return fromWireFact(w);
 }
 
-/** The text fields of a fact the Creator can edit, by the names the server uses. */
-export type FactTextField = "claim_vi" | "source_title" | "publisher" | "year" | "url" | "quote" | "note" | "question";
+/** The fields of a fact the Creator can edit in the dialog, by the names the server uses; `use` holds a FactUse. */
+export type FactTextField = "claim_vi" | "source_title" | "publisher" | "year" | "url" | "quote" | "note" | "question" | "use";
 
 function factUnit(id: string): UnitRef<unknown> {
   return { kind: "fact", key: id, parse: (c) => c };
 }
 
-/** Saves the Creator's changes to a fact's text; a new link or quote is checked again. */
+/**
+ * Saves the Creator's changes to a fact; a new link or quote is checked again.
+ * The use is kept through the flags route, every other field through the unit edit.
+ */
 export async function editFact(projectId: string, id: string, fields: Partial<Record<FactTextField, string>>): Promise<void> {
-  await editUnit(projectId, factUnit(id), fields as Record<string, string>);
+  const { use, ...text } = fields;
+  if (Object.keys(text).length > 0) await editUnit(projectId, factUnit(id), text as Record<string, string>);
+  if (use !== undefined) await setFactFlags(projectId, id, { use: factUseOf(use) });
 }
 
 /** What changing or dropping a fact sends back in later steps. Empty while no later step uses it. */
@@ -2340,6 +2367,30 @@ export async function unapproveResearch(projectId: string): Promise<void> {
 export const STORY_FIELD_KEYS = ["central_question", "core_answer", "narrative_arc"] as const;
 export type StoryFieldKey = (typeof STORY_FIELD_KEYS)[number];
 
+/** The fields of the chosen angle the Creator can write; the AI keeps them when it writes the arc again. */
+export const STORY_ANGLE_FIELD_KEYS = ["angle", "promise", "through_line"] as const;
+export type StoryAngleFieldKey = (typeof STORY_ANGLE_FIELD_KEYS)[number];
+
+/** The most characters one field of an angle may hold. */
+export const MAX_ANGLE_FIELD_CHARS = 600;
+
+/** One angle the AI proposed, to choose from. */
+export interface AngleOption {
+  /** "a1", "a2", "a3": assigned by the server each time options are proposed. */
+  id: string;
+  angle: string;
+  /** The situation the video opens on. */
+  hook: string;
+  /** The image or thread that runs through every beat. */
+  throughLine: string;
+  /** What the viewer is promised. */
+  promise: string;
+  /** The turn of the story. */
+  turn: string;
+  /** Research facts the angle rests on. */
+  facts: string[];
+}
+
 /** The most beats the narrative arc may hold, and the fewest. */
 export const MAX_ARC_BEATS = 12;
 export const MIN_ARC_BEATS = 3;
@@ -2357,7 +2408,17 @@ export interface Story {
   coreAnswer: string;
   narrativeArc: ArcBeat[];
   /** The fields the Creator wrote or edited; an AI run keeps them. */
-  creatorFields: StoryFieldKey[];
+  creatorFields: (StoryFieldKey | StoryAngleFieldKey)[];
+  /** The chosen angle; empty strings in a story written without one. */
+  angle: string;
+  angleHook: string;
+  angleTurn: string;
+  promise: string;
+  throughLine: string;
+  /** The angles the AI proposed last. */
+  angleOptions: AngleOption[];
+  /** The arc was written before the angle was last chosen or edited. */
+  arcBeforeAngle: boolean;
   status: UnitStatus;
   updatedAt: string;
 }
@@ -2396,7 +2457,16 @@ interface storyWire {
   central_question: string;
   core_answer: string;
   narrative_arc: { beat: string; text: string; facts: string[] | null }[] | null;
-  creator_fields: StoryFieldKey[] | null;
+  creator_fields: (StoryFieldKey | StoryAngleFieldKey)[] | null;
+  angle?: string;
+  angle_hook?: string;
+  angle_turn?: string;
+  promise?: string;
+  through_line?: string;
+  angle_options?:
+    | { id: string; angle: string; hook: string; through_line: string; promise: string; turn: string; facts: string[] | null }[]
+    | null;
+  arc_before_angle?: boolean;
   status: UnitStatus;
   updated_at: string;
 }
@@ -2424,6 +2494,21 @@ function fromWireStoryBody(w: storyWire): Story {
     coreAnswer: w.core_answer,
     narrativeArc: (w.narrative_arc ?? []).map((b) => ({ beat: b.beat, text: b.text, facts: b.facts ?? [] })),
     creatorFields: w.creator_fields ?? [],
+    angle: w.angle ?? "",
+    angleHook: w.angle_hook ?? "",
+    angleTurn: w.angle_turn ?? "",
+    promise: w.promise ?? "",
+    throughLine: w.through_line ?? "",
+    angleOptions: (w.angle_options ?? []).map((o) => ({
+      id: o.id,
+      angle: o.angle,
+      hook: o.hook,
+      throughLine: o.through_line,
+      promise: o.promise,
+      turn: o.turn,
+      facts: o.facts ?? [],
+    })),
+    arcBeforeAngle: w.arc_before_angle ?? false,
     status: w.status,
     updatedAt: w.updated_at,
   };
@@ -2481,6 +2566,60 @@ export async function generateStory(projectId: string, note: string, operation?:
   );
 }
 
+/**
+ * Has the AI propose two or three angles to tell the story from (a model call: pass an operation
+ * id to follow it). Applying the run stores the options only; the chosen angle and the approval
+ * stay as they are. 409 while the brief or the research step is not done, 503 without a language
+ * model, 502 when the reply could not be read.
+ */
+export async function proposeStoryAngles(projectId: string, note: string, operation?: AiCall): Promise<StoryState> {
+  return fromWireStory(
+    await apiFetch<storyStateWire>(`/v1/projects/${projectId}/story/angles`, {
+      method: "POST",
+      headers: { ...JSON_HEADERS, ...operationInit(operation).headers },
+      signal: operationInit(operation).signal,
+      body: operationBody({ note }, operation),
+    }),
+  );
+}
+
+/** The fields of an angle the Creator wrote by hand; a blank field clears it. */
+export interface StoryAngleFields {
+  angle: string;
+  hook: string;
+  throughLine: string;
+  promise: string;
+  turn: string;
+}
+
+/** Either an option the AI proposed, or the fields of an angle written by hand. */
+export type StoryAngleChoice = { option: string } | { fields: StoryAngleFields };
+
+/**
+ * Chooses one proposed angle or stores a hand-written one, and answers with the whole story
+ * screen. A story that was approved goes back to review and the beats written from it show as
+ * out of date. 404 for an option that no longer exists.
+ */
+export async function chooseStoryAngle(projectId: string, choice: StoryAngleChoice): Promise<StoryState> {
+  const body =
+    "option" in choice
+      ? { option: choice.option }
+      : {
+          angle: choice.fields.angle,
+          hook: choice.fields.hook,
+          through_line: choice.fields.throughLine,
+          promise: choice.fields.promise,
+          turn: choice.fields.turn,
+        };
+  return fromWireStory(
+    await apiFetch<storyStateWire>(`/v1/projects/${projectId}/story/angle`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
 /** A hand edit: only the fields given change. */
 export interface StoryPatch {
   centralQuestion?: string;
@@ -2524,7 +2663,7 @@ export const BEAT_DURATION_STEP = 5;
 export const BEAT_MIN_SECONDS = 5;
 
 /** The fields of a beat the Creator edits as text in the dialog. */
-export type BeatTextField = "title" | "goal" | "content" | "next";
+export type BeatTextField = "title" | "goal" | "content" | "next" | "viewer_question";
 
 /** One beat of the sheet. `mine` names the fields the Creator wrote; an AI run keeps them. */
 export interface Beat {
@@ -2538,6 +2677,8 @@ export interface Beat {
   dur: number;
   /** How the beat joins the one after it; "" for the last beat. */
   next: string;
+  /** The question the viewer carries into the next beat; "" for a beat without one. */
+  viewer_question: string;
   status: UnitStatus;
   mine: string[];
   stale: boolean;
@@ -2610,6 +2751,7 @@ interface beatStateWire {
         facts: string[] | null;
         dur: number;
         next: string;
+        viewer_question: string | null;
         status: UnitStatus;
         mine: string[] | null;
         stale: boolean;
@@ -2633,7 +2775,7 @@ function fromWireBeats(w: beatStateWire): BeatState {
   return {
     status: w.status,
     storyApproved: w.story_approved,
-    beats: (w.beats ?? []).map((b) => ({ ...b, facts: b.facts ?? [], mine: b.mine ?? [], onlyMust: b.only_must ?? [], noFact: b.no_fact ?? false, step: b.step ?? "" })),
+    beats: (w.beats ?? []).map((b) => ({ ...b, viewer_question: b.viewer_question ?? "", facts: b.facts ?? [], mine: b.mine ?? [], onlyMust: b.only_must ?? [], noFact: b.no_fact ?? false, step: b.step ?? "" })),
     facts: (w.facts ?? []).map((f) => ({ id: f.id, claimVi: f.claim_vi, type: f.type, must: f.must, link: f.link })),
     input: { topic: w.input?.topic ?? "", brief: w.input?.brief ?? "", briefApproved: w.input?.brief_approved ?? false, story: w.input?.story ?? "" },
     checks: w.checks ?? [],
@@ -2785,6 +2927,8 @@ export interface ScriptLine {
   /** What the voice reads when it differs from `text` (a formula said in words); absent when the text is read as written. */
   spoken?: string;
   facts: string[];
+  /** The Creator wrote or edited this line by hand; a read-through never changes it. */
+  mine: boolean;
   /** Length in seconds: the voice file's when there is one for the current wording, else an estimate. */
   seconds: number;
   estimated: boolean;
@@ -2864,7 +3008,7 @@ interface scriptStateWire {
         status: UnitStatus;
         mine: string[] | null;
         stale: boolean;
-        lines: { id: string; text: string; facts: string[] | null; seconds: number; estimated: boolean; flag: ScriptLineFlag | null; audio: ScriptAudio }[] | null;
+        lines: { id: string; text: string; mine?: boolean; facts: string[] | null; seconds: number; estimated: boolean; flag: ScriptLineFlag | null; audio: ScriptAudio }[] | null;
         seconds: number;
         join: ScriptJoin | null;
       }[]
@@ -2899,7 +3043,7 @@ function fromWireScript(w: scriptStateWire): ScriptState {
       status: b.status,
       mine: b.mine ?? [],
       stale: b.stale,
-      lines: (b.lines ?? []).map((l) => ({ ...l, facts: l.facts ?? [] })),
+      lines: (b.lines ?? []).map((l) => ({ ...l, mine: l.mine ?? false, facts: l.facts ?? [] })),
       seconds: b.seconds,
       join: b.join,
     })),
@@ -2938,6 +3082,84 @@ export async function generateScript(projectId: string, beat: string, note: stri
       body: operationBody({ beat, note }, operation),
     }),
   );
+}
+
+/** One change a read-through of the whole script proposes, with the check's verdict. */
+export interface ScriptPolishChange {
+  lineId: string;
+  beat: string;
+  before: string;
+  /** The new text; "" for a line that is removed. */
+  after: string;
+  /** What the voice reads for the new text when it differs; "" otherwise. */
+  spoken: string;
+  why: string;
+  action: "edit" | "remove";
+  /** The check refused the change: it is shown with `dropReason` and cannot be applied. */
+  dropped: boolean;
+  dropReason: string;
+}
+
+/** What a read-through of the whole script would change; nothing is stored until it is applied. */
+export interface ScriptPolishPreview {
+  changes: ScriptPolishChange[];
+}
+
+/** Reads the preview a read-through run holds, tolerating a missing or malformed one. */
+export function parseScriptPolishPreview(preview: unknown): ScriptPolishPreview {
+  const raw = (preview as { changes?: unknown } | null)?.changes;
+  const rows = Array.isArray(raw) ? raw : [];
+  return {
+    changes: rows
+      .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
+      .map((c) => ({
+        lineId: String(c.line_id ?? ""),
+        beat: String(c.beat ?? ""),
+        before: String(c.before ?? ""),
+        after: String(c.after ?? ""),
+        spoken: String(c.spoken ?? ""),
+        why: String(c.why ?? ""),
+        action: c.action === "remove" ? "remove" : "edit",
+        dropped: c.dropped === true,
+        dropReason: String(c.drop_reason ?? ""),
+      })),
+  };
+}
+
+/**
+ * Has the AI read the whole script and propose line changes (a model call run through an AI run:
+ * describe it with `describeAiRequest`). Nothing is stored; the Creator applies a chosen subset
+ * with `applyScriptPolish`.
+ */
+export async function polishScript(projectId: string, note: string, operation?: AiCall): Promise<ScriptPolishPreview> {
+  return parseScriptPolishPreview(
+    await apiFetch<unknown>(`/v1/projects/${projectId}/script/polish`, {
+      method: "POST",
+      headers: { ...JSON_HEADERS, ...operationInit(operation).headers },
+      signal: operationInit(operation).signal,
+      body: operationBody({ note }, operation),
+    }),
+  );
+}
+
+/** What applying the chosen changes of a read-through did. */
+export interface ScriptPolishResult {
+  applied: number;
+  skipped: { lineId: string; reason: string }[];
+  state: ScriptState;
+}
+
+/** Applies the chosen lines of a read-through run; a line that changed since the AI read it is skipped with its reason. */
+export async function applyScriptPolish(projectId: string, runId: string, lineIds: string[]): Promise<ScriptPolishResult> {
+  const w = await apiFetch<{ applied: number; skipped: { line_id: string; reason: string }[] | null; state: scriptStateWire }>(
+    `/v1/projects/${projectId}/script/polish/apply`,
+    { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ run_id: runId, line_ids: lineIds }) },
+  );
+  return {
+    applied: w.applied,
+    skipped: (w.skipped ?? []).map((k) => ({ lineId: k.line_id, reason: k.reason })),
+    state: fromWireScript(w.state),
+  };
 }
 
 /**

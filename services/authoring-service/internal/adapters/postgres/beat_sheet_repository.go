@@ -10,11 +10,15 @@ import (
 )
 
 // beatContentJSON is the SQL text of the content of the beat row aliased a: the
-// eight fields a later step hashes, in a form that does not depend on column
-// order or on the review state beside them.
+// eight fields a later step hashes, plus the viewer question only when it is
+// set, in a form that does not depend on column order or on the review state
+// beside them. Leaving an empty viewer question out keeps the hash of a beat
+// written before the field existed, so its dialogue does not read as stale.
 func beatContentJSON(a string) string {
-	return `jsonb_build_object('fn', ` + a + `.fn, 'title', ` + a + `.title, 'goal', ` + a + `.goal, 'content', ` + a + `.content,
-        'facts', to_jsonb(` + a + `.facts), 'dur', ` + a + `.dur, 'next', ` + a + `.next, 'step', ` + a + `.step)::text`
+	return `(jsonb_build_object('fn', ` + a + `.fn, 'title', ` + a + `.title, 'goal', ` + a + `.goal, 'content', ` + a + `.content,
+        'facts', to_jsonb(` + a + `.facts), 'dur', ` + a + `.dur, 'next', ` + a + `.next, 'step', ` + a + `.step) ||
+        CASE WHEN ` + a + `.viewer_question = '' THEN '{}'::jsonb
+        ELSE jsonb_build_object('viewer_question', ` + a + `.viewer_question) END)::text`
 }
 
 // beatContentSHA hashes the content of beat $2 of project $1: the hash a later
@@ -25,7 +29,7 @@ var beatContentSHA = `(SELECT md5(` + beatContentJSON("pb") + `)
     FROM project_beat pb WHERE pb.project_id = $1 AND pb.beat_key = $2)`
 
 const beatColumns = `beat_key, status, creator_fields, redo_count, story_hash,
-    fn, title, goal, content, facts, dur, next, step`
+    fn, title, goal, content, facts, dur, next, step, viewer_question`
 
 // GetBeatSheet returns a project's beat sheet, or domain.ErrBeatSheetNotFound.
 func (r *PromptTemplateRepository) GetBeatSheet(ctx context.Context, projectID string) (domain.StoredBeatSheet, error) {
@@ -50,7 +54,7 @@ func (r *PromptTemplateRepository) GetBeatSheet(ctx context.Context, projectID s
 		var b domain.StoredBeat
 		var status string
 		if err := rows.Scan(&b.Key, &status, &b.CreatorFields, &b.RedoCount, &b.StoryHash,
-			&b.Beat.Fn, &b.Beat.Title, &b.Beat.Goal, &b.Beat.Content, &b.Beat.Facts, &b.Beat.Dur, &b.Beat.Next, &b.Beat.Step); err != nil {
+			&b.Beat.Fn, &b.Beat.Title, &b.Beat.Goal, &b.Beat.Content, &b.Beat.Facts, &b.Beat.Dur, &b.Beat.Next, &b.Beat.Step, &b.Beat.ViewerQuestion); err != nil {
 			return domain.StoredBeatSheet{}, err
 		}
 		b.Status = domain.UnitStatus(status)
@@ -96,10 +100,10 @@ func (r *PromptTemplateRepository) SaveBeatSheet(ctx context.Context, sheet doma
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO project_beat (project_id, beat_key, position, fn, title, goal, content, facts, dur, next, step,
-			                          status, creator_fields, redo_count, story_hash, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())`,
+			                          viewer_question, status, creator_fields, redo_count, story_hash, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())`,
 			sheet.ProjectID, b.Key, i+1, b.Beat.Fn, b.Beat.Title, b.Beat.Goal, b.Beat.Content, facts, b.Beat.Dur,
-			b.Beat.Next, b.Beat.Step, string(b.Status), fields, b.RedoCount, b.StoryHash); err != nil {
+			b.Beat.Next, b.Beat.Step, b.Beat.ViewerQuestion, string(b.Status), fields, b.RedoCount, b.StoryHash); err != nil {
 			return err
 		}
 	}

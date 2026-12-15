@@ -181,6 +181,30 @@ describe("LockStepPage", () => {
     expect(screen.getByTestId("lock-review-run")).toHaveTextContent("Rà soát bằng AI");
   });
 
+  it("filters the findings by group, and keeps the new groups in the chips with their labels", async () => {
+    state = baseState({
+      findings: [
+        finding("e1", { group: "engagement", groupLabel: "Sức hút", title: "Cao trào chỉ tóm tắt" }),
+        finding("p1", { group: "repetition", groupLabel: "Lặp ý", title: "Kết luận nói hai lần" }),
+        finding("r1", { line: "b2.1" }),
+      ],
+    });
+    renderPage();
+    await screen.findByTestId("finding-e1");
+    expect(screen.getByTestId("lock-group-chip-engagement")).toHaveTextContent("Sức hút · 1");
+    expect(screen.getByTestId("lock-group-chip-repetition")).toHaveTextContent("Lặp ý · 1");
+    expect(screen.getByTestId("lock-group-chip-jargon")).toHaveTextContent("Thuật ngữ khó · 0");
+    fireEvent.click(screen.getByTestId("lock-group-chip-repetition"));
+    expect(screen.getByTestId("finding-p1")).toBeInTheDocument();
+    expect(screen.queryByTestId("finding-e1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("finding-r1")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("lock-group-chip-engagement"));
+    expect(screen.getByTestId("finding-e1")).toBeInTheDocument();
+    expect(screen.queryByTestId("finding-p1")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("lock-group-chip-all"));
+    expect(screen.getByTestId("finding-r1")).toBeInTheDocument();
+  });
+
   it("says the step is closed until every beat's dialogue is approved", async () => {
     state = baseState({ scriptReady: false, findings: [] });
     renderPage();

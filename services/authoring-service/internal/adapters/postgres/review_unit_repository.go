@@ -21,8 +21,15 @@ const approvedBriefSHA = `COALESCE((
 // a unit records as input_sha when it names the story as its input (see
 // domain.StoryInputKind), so that a unit written from a story that has changed
 // since reads as stale.
-const storyContentSHA = `(SELECT md5(ps.central_question || E'\n' || ps.core_answer || E'\n' || ps.narrative_arc::text)
+const storyContentSHA = `(SELECT md5(` + storyContentText + `)
     FROM project_story ps WHERE ps.project_id = $1)`
+
+// storyContentText is the hashed text of the story row aliased ps: the
+// question, the answer and the arc, then the angle fields only when one is set,
+// so a story without an angle hashes as it did before they existed.
+const storyContentText = `ps.central_question || E'\n' || ps.core_answer || E'\n' || ps.narrative_arc::text ||
+    CASE WHEN (ps.angle || ps.angle_hook || ps.angle_turn || ps.promise || ps.through_line) = '' THEN ''
+    ELSE E'\n' || ps.angle || E'\n' || ps.angle_hook || E'\n' || ps.angle_turn || E'\n' || ps.promise || E'\n' || ps.through_line END`
 
 // reviewUnitColumns lists a unit's columns for a query that aliases the table
 // as ru. The last column is stale: the unit was built from another unit
@@ -36,7 +43,7 @@ var reviewUnitColumns = `ru.project_id, ru.kind, ru.unit_key, ru.status, ru.cont
         SELECT md5(src.content::text) FROM review_units src
         WHERE src.project_id = ru.project_id AND src.kind || ':' || src.unit_key = ru.input_ref
     ), (
-        SELECT md5(ps.central_question || E'\n' || ps.core_answer || E'\n' || ps.narrative_arc::text)
+        SELECT md5(` + storyContentText + `)
         FROM project_story ps WHERE ps.project_id = ru.project_id AND ru.input_ref = '` + domain.StoryInputKind + `:` + domain.StoryInputKey + `'
     ), (
         SELECT md5(` + beatContentJSON("pb") + `) FROM project_beat pb

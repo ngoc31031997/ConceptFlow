@@ -52,6 +52,8 @@ type StoryFactView struct {
 	// Cited is true when a beat of the arc rests on the fact.
 	Cited bool             `json:"cited"`
 	Link  domain.LinkState `json:"link"`
+	// Use is what the fact does in the story.
+	Use domain.FactUse `json:"use"`
 }
 
 // StoryState is everything the story screen shows.
@@ -156,8 +158,12 @@ func (uc *StoryDeskUseCase) State(ctx context.Context, projectID string) (StoryS
 	}
 	state.Facts = make([]StoryFactView, 0, len(facts))
 	for _, f := range facts {
+		use := f.Fact.Use
+		if use == "" {
+			use = domain.FactUseExplain
+		}
 		state.Facts = append(state.Facts, StoryFactView{
-			ID: f.ID, ClaimVI: f.Fact.ClaimVI, Type: f.Fact.Type, Must: f.Fact.Must, Cited: cited[f.ID], Link: f.Fact.Link.State,
+			ID: f.ID, ClaimVI: f.Fact.ClaimVI, Type: f.Fact.Type, Must: f.Fact.Must, Cited: cited[f.ID], Link: f.Fact.Link.State, Use: use,
 		})
 	}
 	return state, nil
@@ -220,6 +226,20 @@ func (uc *StoryDeskUseCase) current(ctx context.Context, projectID string) (doma
 		return domain.StoredStory{}, false, err
 	}
 	return stored, true, nil
+}
+
+// stampInputs records on a story created without the AI the approved brief
+// and the kept facts it stands on, so the screen does not report them changed.
+func (uc *StoryDeskUseCase) stampInputs(ctx context.Context, stored *domain.StoredStory, facts []domain.StoredFact) error {
+	brief, ok, err := uc.briefs.ApprovedBrief(ctx, stored.ProjectID)
+	if err != nil {
+		return err
+	}
+	if ok {
+		stored.BriefHash = brief.Hash()
+	}
+	stored.ResearchHash = domain.ResearchHash(facts)
+	return nil
 }
 
 // storyInputs are what the AI reads: the approved brief, the kept facts and
@@ -340,6 +360,7 @@ func (uc *StoryDeskUseCase) Generate(ctx context.Context, projectID, note string
 		"current_story":  currentText,
 		"kept_fields":    keptStoryFieldsText(current),
 		"redo_note":      noteText(note),
+		"angle":          current.Story.AngleSection(),
 	})
 
 	result, chatErr := uc.provider.Chat(ctx, ChatRequest{
@@ -368,14 +389,20 @@ func (uc *StoryDeskUseCase) Generate(ctx context.Context, projectID, note string
 	if err := domain.CheckStoryFacts(written, knownStoredFact(in.facts)); err != nil {
 		return domain.StoredStory{}, fmt.Errorf("%w: %v", domain.ErrStoryReplyUnusable, err)
 	}
-	current.Story = written
+	if err := stopForPreview(ctx, written); err != nil {
+		return domain.StoredStory{}, err
+	}
+	// The AI writes neither the angle nor, when the Creator owns it, the arc:
+	// the angle stays as chosen, and the arc counts as written from it only
+	// when the AI wrote it in this run.
+	if !current.HasCreatorField(domain.StoryFieldNarrativeArc) {
+		current.ArcAngleHash = current.Story.AngleHash()
+	}
+	current.Story = written.WithAngleOf(current.Story).Normalized()
 	current.Status = domain.StoryPending
 	current.BriefHash = in.brief.Hash()
 	current.ResearchHash = domain.ResearchHash(in.facts)
 	current.UpdatedAt = uc.now()
-	if err := stopForPreview(ctx, written); err != nil {
-		return domain.StoredStory{}, err
-	}
 	if err := uc.store.SaveProjectStory(ctx, current); err != nil {
 		return domain.StoredStory{}, err
 	}
@@ -415,12 +442,9 @@ func (uc *StoryDeskUseCase) Edit(ctx context.Context, projectID string, patch St
 		return domain.StoredStory{}, err
 	}
 	if !exists {
-		if brief, ok, err := uc.briefs.ApprovedBrief(ctx, projectID); err != nil {
+		if err := uc.stampInputs(ctx, &stored, facts); err != nil {
 			return domain.StoredStory{}, err
-		} else if ok {
-			stored.BriefHash = brief.Hash()
 		}
-		stored.ResearchHash = domain.ResearchHash(facts)
 	}
 	before := stored.Story.Hash()
 	story := stored.Story
@@ -451,6 +475,7 @@ func (uc *StoryDeskUseCase) Edit(ctx context.Context, projectID string, patch St
 		if !domain.ArcEqual(arc, story.NarrativeArc) {
 			story.NarrativeArc = arc
 			stored.CreatorFields = markCreatorField(stored.CreatorFields, domain.StoryFieldNarrativeArc, len(arc) > 0)
+			stored.ArcAngleHash = story.AngleHash()
 		}
 	}
 	stored.Story = story.Normalized()

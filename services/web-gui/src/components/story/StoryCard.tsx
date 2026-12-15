@@ -9,6 +9,7 @@ import { Button, Card } from "../ui";
 import unitStyles from "../units/units.module.css";
 import { UnitStatusChip } from "../units/UnitStatusChip";
 import { FactTags } from "./FactTags";
+import { StoryAngleCard } from "./StoryAngleCard";
 import { StoryArcEditModal } from "./StoryArcEditModal";
 import { StoryInputModal } from "./StoryInputModal";
 import { StoryRunPreview } from "./StoryRunPreview";
@@ -141,6 +142,7 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
             ↻ {state.briefStale && state.researchStale ? "Brief và bảng dữ kiện" : state.briefStale ? "Brief" : "Bảng dữ kiện"} đã đổi sau khi câu chuyện được viết. Làm lại kèm ghi chú nếu cần viết lại.
           </p>
         )}
+        {open && <StoryAngleCard projectId={projectId} story={story} state={state} aiAvailable={aiAvailable} locked={locked} />}
         <AiOperationCard run={story.run} active={story.writing} testId="story-progress" title="AI đang viết câu chuyện" />
         {s && (
           <>
@@ -151,6 +153,21 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
                 {LABELS.narrative_arc}
                 <Mine field="narrative_arc" owned={owns("narrative_arc")} />
               </span>
+              {s.angle.trim() && s.narrativeArc.length > 0 && !s.arcBeforeAngle && (
+                <p className={researchStyles.hint} data-testid="story-arc-angle">
+                  Mạch này viết từ góc: {s.angle}
+                </p>
+              )}
+              {s.arcBeforeAngle && (
+                <p className={styles.angleNotice} role="status" data-testid="story-arc-before-angle">
+                  Mạch kể viết trước khi đổi góc, nên chưa theo góc hiện tại.{" "}
+                  {!approved && (
+                    <Button variant="run" className={researchStyles.sm} onClick={() => setRunOpen(true)} disabled={busy || !aiAvailable} data-testid="story-arc-rewrite">
+                      Viết lại mạch theo góc mới
+                    </Button>
+                  )}
+                </p>
+              )}
               {s.narrativeArc.length === 0 ? (
                 <p className={`${styles.text} ${styles.empty}`}>(trống)</p>
               ) : (
@@ -188,7 +205,11 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
         )}
         <div className={styles.foot}>
           <span className={researchStyles.hint}>
-            {approved ? "Bỏ duyệt để sửa hoặc làm lại." : s ? "Duyệt khi cả câu chuyện ổn. Ô bạn tự viết được AI giữ nguyên." : "Cần có câu chuyện mới duyệt được."}
+            {approved
+              ? "Bỏ duyệt để sửa hoặc làm lại."
+              : s
+                ? `Duyệt khi cả câu chuyện ổn. Ô bạn tự viết được AI giữ nguyên.${s.angle.trim() ? "" : " Chưa chọn góc kể (không bắt buộc)."}`
+                : "Cần có câu chuyện mới duyệt được."}
           </span>
           {approved ? (
             <Button variant="ghost" onClick={() => void story.unapprove()} disabled={busy} data-testid="story-unapprove">

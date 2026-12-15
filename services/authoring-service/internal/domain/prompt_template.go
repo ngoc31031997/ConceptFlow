@@ -25,8 +25,13 @@ const (
 	RoleResearchPrompt PromptRole = "research_prompt"
 
 	// The story step's writer of the story structure. Filled by the story use
-	// case with the brief and the facts.
+	// case with the brief, the chosen angle and the facts.
 	RoleStoryFrame PromptRole = "story_frame"
+
+	// The story step's proposer of two or three angles to tell the story from;
+	// filled by the story use case with the brief, the facts and the angle
+	// already chosen.
+	RoleStoryAngles PromptRole = "story_angles"
 
 	// The beat sheet step's writer of the beats; filled by the beat use case
 	// with the story, the facts and the Creator's choices.
@@ -35,6 +40,11 @@ const (
 	// The script step's writer of a beat's dialogue; filled by the script use
 	// case with the beat, its neighbours and the Creator's choices.
 	RoleScriptWriter PromptRole = "script_writer"
+
+	// The script step's editor that reads the whole script once and proposes
+	// changes to single lines; filled by the script use case with the script,
+	// the beat outline and the open findings.
+	RoleScriptPolish PromptRole = "script_polish"
 
 	// The lock step's reviewer of the whole script and writer of a beat's
 	// handoff note; filled by the script lock use case.

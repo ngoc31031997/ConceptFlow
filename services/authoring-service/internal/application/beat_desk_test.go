@@ -353,7 +353,7 @@ func TestGenerateWritesOneBeatPerCallInOrderAndKeepsTheKeys(t *testing.T) {
 	if state.Phase != BeatPhaseContent || state.Status != domain.UnitPending || state.TotalSeconds != 268 || state.Rebalanced != 0 {
 		t.Errorf("phase=%s status=%s total=%d rebalanced=%d", state.Phase, state.Status, state.TotalSeconds, state.Rebalanced)
 	}
-	if !strings.Contains(f.llm.systems[0], "F01 [fact · bắt buộc nói]") || !strings.Contains(f.llm.systems[0], "question (Câu hỏi trung tâm)") {
+	if !strings.Contains(f.llm.systems[0], "F01 [fact · explain · bắt buộc nói]") || !strings.Contains(f.llm.systems[0], "Câu hỏi trung tâm: Vì sao ong chết trong quả sung?") {
 		t.Errorf("the prompt must carry the facts and the story, got %q", f.llm.systems[0])
 	}
 	if !strings.Contains(f.llm.systems[1], "beat thứ 2 trong 3 beat") || !strings.Contains(f.llm.systems[1], "Ong chui qua cửa hẹp.") || !strings.Contains(f.llm.systems[1], "Quả sung") {
@@ -751,5 +751,92 @@ func TestBeatSheetTargetsTheApprovedBriefsLength(t *testing.T) {
 	}
 	if state.TargetLabel != "4:30 phút (khoảng 4:03–4:57)" {
 		t.Errorf("target label = %q, want the brief's 270 seconds with a tenth either side", state.TargetLabel)
+	}
+}
+
+// The AI's viewer question is stored with the beat and shown to the next
+// writing call; the screen always gets the key.
+func TestGenerateStoresTheViewerQuestionAndShowsItToTheNextBeat(t *testing.T) {
+	f := newBeatFixture()
+	f.skeleton(t)
+	if err := f.uc.ApproveSkeleton(context.Background(), "p1"); err != nil {
+		t.Fatal(err)
+	}
+	hook := strings.Replace(beatReplyHook, `"next":"Zoom vào"`, `"next":"Zoom vào","viewer_question":"Con ong vào quả sung làm gì?"`, 1)
+	f.llm.say(hook, beatReplyMiddle, beatReplyPayoff)
+	if err := f.uc.Generate(context.Background(), "p1", "", false); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if _, b := f.beat(t, "b1"); b.ViewerQuestion != "Con ong vào quả sung làm gì?" {
+		t.Errorf("viewer question = %q, want the AI's", b.ViewerQuestion)
+	}
+	if !strings.Contains(f.llm.systems[1], "câu hỏi người xem: Con ong vào quả sung làm gì?") {
+		t.Error("the next beat's call must see the question the beat before it left")
+	}
+	state, err := f.uc.State(context.Background(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(state.Beats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(raw), `"viewer_question":`) != 3 || state.Beats[1].ViewerQuestion != "" {
+		t.Errorf("beats = %s, want the key on every beat, empty where the AI left none", raw)
+	}
+	if len(state.Facts) == 0 || state.Facts[0].Use != domain.FactUseExplain {
+		t.Errorf("facts = %+v, want each fact's use, explain for one stored without it", state.Facts)
+	}
+}
+
+// A beat written before viewer questions existed reads, edits and approves as
+// before and is not stale; the Creator's question becomes the Creator's field.
+func TestABeatWithoutViewerQuestionEditsApprovesAndTakesOne(t *testing.T) {
+	f := newBeatFixture()
+	f.generate(t)
+	state, err := f.uc.State(context.Background(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range state.Beats {
+		if b.ViewerQuestion != "" || b.Stale {
+			t.Fatalf("beat %s = %+v, want an old beat with no question and not stale", b.Key, b)
+		}
+	}
+	if err := f.uc.Edit(context.Background(), "p1", "b2", map[string]string{"title": "Cửa hẹp lắm"}); err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	if err := f.uc.Approve(context.Background(), "p1", "b2"); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	if err := f.uc.Edit(context.Background(), "p1", "b2", map[string]string{"viewer_question": " Rồi con ong ra sao? "}); err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	unit, b := f.beat(t, "b2")
+	if b.ViewerQuestion != "Rồi con ong ra sao?" || unit.Status != domain.UnitPending || !unit.HasCreatorField(domain.BeatFieldViewerQuestion) {
+		t.Errorf("beat = %+v status=%s mine=%v, want the question kept as the Creator's and the beat back to review", b, unit.Status, unit.CreatorFields)
+	}
+	if err := f.uc.Edit(context.Background(), "p1", "b2", map[string]string{"viewer_question": strings.Repeat("ô", domain.MaxViewerQuestionRunes+1)}); !errors.Is(err, domain.ErrInvalidUnitEdit) {
+		t.Errorf("err = %v, want a question over the limit refused", err)
+	}
+	if err := f.uc.Edit(context.Background(), "p1", "b2", map[string]string{"viewer_question": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if unit, b := f.beat(t, "b2"); b.ViewerQuestion != "" || unit.HasCreatorField(domain.BeatFieldViewerQuestion) {
+		t.Errorf("an emptied question must go back to the AI, got %q mine=%v", b.ViewerQuestion, unit.CreatorFields)
+	}
+}
+
+// The content phase adds the storytelling checks after the structure checks.
+func TestStateAddsTheStorytellingChecks(t *testing.T) {
+	f := newBeatFixture()
+	state := f.generate(t)
+	if len(state.Checks) != 8 {
+		t.Fatalf("checks = %+v, want the five structure checks and the three storytelling ones", state.Checks)
+	}
+	for _, c := range state.Checks[5:] {
+		if !c.OK {
+			t.Errorf("check %q failed on a sheet with one mechanism beat, no climax and the answer said once", c.Text)
+		}
 	}
 }

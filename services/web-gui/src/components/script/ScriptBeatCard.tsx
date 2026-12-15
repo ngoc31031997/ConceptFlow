@@ -369,6 +369,15 @@ export function ScriptBeatCard({
                         )}
                         <span className={styles.tags}>
                           <FactTags ids={line.facts} />
+                          {line.mine && (
+                            <span
+                              className={styles.mineMark}
+                              title="Câu bạn viết: Đọc lại cả bài không đổi câu này"
+                              data-testid={`script-line-mine-${line.id}`}
+                            >
+                              Do Creator
+                            </span>
+                          )}
                           {line.flag && (
                             <span
                               className={styles.flag}

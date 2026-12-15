@@ -177,3 +177,46 @@ describe('GET /v1/projects/:id/audio/:file', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('routes/projects: CR-151 story angles and script polish', () => {
+  function buildRoutedApp() {
+    const client = (name) => ({
+      name,
+      request: jest.fn().mockResolvedValue({ status: 200, headers: new Map(), body: {} }),
+    });
+    const clients = {
+      orchestrator: client('orchestrator'),
+      orchestratorAi: client('orchestratorAi'),
+      authoring: client('authoring'),
+      authoringAi: client('authoringAi'),
+    };
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.requestId = 'test-id';
+      next();
+    });
+    app.use(
+      projectsRouter(clients.orchestrator, '/shared', clients.orchestratorAi, clients.authoring, clients.authoringAi),
+    );
+    return { app, clients };
+  }
+
+  test.each([
+    ['POST', '/v1/projects/p1/story/angles', 'authoringAi'],
+    ['POST', '/v1/projects/p1/story/angle', 'authoring'],
+    ['POST', '/v1/projects/p1/script/polish', 'authoringAi'],
+    ['POST', '/v1/projects/p1/script/polish/apply', 'authoring'],
+  ])('%s %s goes to %s only', async (method, url, target) => {
+    const { app, clients } = buildRoutedApp();
+
+    const res = await request(app)[method.toLowerCase()](url).send({});
+
+    expect(res.status).toBe(200);
+    expect(clients[target].request).toHaveBeenCalledTimes(1);
+    expect(clients[target].request).toHaveBeenCalledWith(expect.objectContaining({ method, path: url }));
+    for (const other of Object.keys(clients).filter((k) => k !== target)) {
+      expect(clients[other].request).not.toHaveBeenCalled();
+    }
+  });
+});

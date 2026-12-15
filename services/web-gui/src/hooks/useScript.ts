@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   GENERIC_CONNECTION_ERROR,
+  applyScriptPolish,
   approveUnit,
   editUnit,
   generateScript,
@@ -11,6 +12,7 @@ import {
   speakScriptLines,
   unapproveUnit,
   type OperationCall,
+  type ScriptPolishResult,
   type ScriptState,
 } from "../api/client";
 import { useLinePlayer, type LinePlayer } from "./useLinePlayer";
@@ -42,6 +44,11 @@ export interface ScriptControls {
   edit: (beat: string, fields: Record<string, string>) => Promise<void>;
   /** Replaces the text of one line with a new sentence; the old spoken wording no longer fits it and is cleared. */
   setLine: (beat: string, lineId: string, text: string) => Promise<boolean>;
+  /**
+   * Applies the ticked changes of a read-through run and shows the script it answers with; throws
+   * so the dialog that asked can keep the server's reason.
+   */
+  applyPolish: (runId: string, lineIds: string[]) => Promise<ScriptPolishResult>;
   approve: (beat: string) => Promise<boolean>;
   unapprove: (beat: string) => Promise<boolean>;
   /** Approves every beat that has dialogue and is still waiting. */
@@ -180,6 +187,24 @@ export function useScript(projectId: string, enabled: boolean): ScriptControls {
     [projectId, load],
   );
 
+  const applyPolish = useCallback(
+    async (runId: string, lineIds: string[]) => {
+      setActionError(null);
+      try {
+        const result = await applyScriptPolish(projectId, runId, lineIds);
+        // The answer is newer than any load in flight.
+        loadSeq.current += 1;
+        setState(result.state);
+        setLoadError(null);
+        return result;
+      } catch (err) {
+        await load();
+        throw new Error(messageOf(err));
+      }
+    },
+    [projectId, load],
+  );
+
   const player = useLinePlayer(projectId, state, speak);
 
   return {
@@ -194,6 +219,7 @@ export function useScript(projectId: string, enabled: boolean): ScriptControls {
     edit,
     setLine: (beat, lineId, text) =>
       act(() => editFields(beat, { [`line:${lineId}`]: text, [`spoken:${lineId}`]: "" })),
+    applyPolish,
     approve: (beat) => act(() => approveUnit(projectId, scriptBeatUnit(beat))),
     unapprove: (beat) => act(() => unapproveUnit(projectId, scriptBeatUnit(beat))),
     approveAll: () =>

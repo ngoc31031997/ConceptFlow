@@ -41,6 +41,9 @@ type FactView struct {
 	// Mine lists the fields the Creator wrote or changed by hand; pasting a
 	// new answer keeps them.
 	Mine []string `json:"mine"`
+	// DuplicateOf is the code of the earlier fact this one probably repeats,
+	// "" when it does not; only the research screen's read fills it.
+	DuplicateOf string `json:"duplicate_of"`
 }
 
 // ResearchState is everything the research screen shows.
@@ -134,6 +137,7 @@ func (uc *ResearchDeskUseCase) State(ctx context.Context, projectID string) (Res
 	if state.Facts, err = uc.facts(ctx, projectID); err != nil {
 		return ResearchState{}, err
 	}
+	markDuplicates(state.Facts)
 	if state.Pastes, err = uc.units.ListPastes(ctx, projectID); err != nil {
 		return ResearchState{}, err
 	}

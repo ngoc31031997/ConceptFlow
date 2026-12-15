@@ -19,3 +19,27 @@ export const STEPS_READ: { step: string; reads: string }[] = [
   { step: "Code", reads: "được phép sáng tạo" },
   { step: "Validate", reads: "phải giữ chính xác: kiểm hình đã dựng theo danh sách này" },
 ];
+
+/**
+ * Labels of the review groups the step 7 check adds. The server sends the label
+ * of every finding; these also name the filter chips before a group has a finding.
+ */
+export const REVIEW_GROUP_LABELS: Record<string, string> = {
+  engagement: "Sức hút",
+  repetition: "Lặp ý",
+  jargon: "Thuật ngữ khó",
+};
+
+/** The review group keys in the order the server lists them. */
+export const REVIEW_GROUP_ORDER = [
+  "accuracy",
+  "research",
+  "timing",
+  "logic",
+  "clarity",
+  "engagement",
+  "repetition",
+  "jargon",
+  "production",
+  "final",
+] as const;

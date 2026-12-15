@@ -60,6 +60,13 @@ function story(over: Partial<Story> = {}): Story {
     coreAnswer: "Ong là cái giá của một quan hệ.",
     narrativeArc: arc(),
     creatorFields: [],
+    angle: "",
+    angleHook: "",
+    angleTurn: "",
+    promise: "",
+    throughLine: "",
+    angleOptions: [],
+    arcBeforeAngle: false,
     status: "pending",
     updatedAt: "2026-10-24T10:00:00Z",
     ...over,
@@ -386,5 +393,164 @@ describe("StoryStepPage", () => {
     expect(card).toContainElement(screen.getByTestId("story-approve"));
     expect(card).toContainElement(screen.getByTestId("story-input-open"));
     expect(screen.queryByTestId("story-approve-card")).not.toBeInTheDocument();
+  });
+
+  describe("angle", () => {
+    const ANGLES_PATH = "/v1/projects/p1/story/angles";
+
+    function option(id: string, over: Partial<apiClient.AngleOption> = {}): apiClient.AngleOption {
+      return {
+        id,
+        angle: `Góc ${id}`,
+        hook: `Mở bằng cảnh ${id}`,
+        throughLine: `Sợi chỉ ${id}`,
+        promise: `Lời hứa ${id}`,
+        turn: `Ngoặt ${id}`,
+        facts: ["F01"],
+        ...over,
+      };
+    }
+
+    function chosen(o: apiClient.AngleOption, over: Partial<Story> = {}): Partial<Story> {
+      return { angle: o.angle, angleHook: o.hook, angleTurn: o.turn, promise: o.promise, throughLine: o.throughLine, ...over };
+    }
+
+    it("shows an old story without an angle as before, with the angle block saying none is chosen", async () => {
+      await ready();
+      expect(screen.getByTestId("story-angle-none")).toHaveTextContent("Chưa chọn góc kể");
+      expect(screen.queryByTestId("story-angle-current")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("story-angle-options")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("story-arc-before-angle")).not.toBeInTheDocument();
+      expect(screen.getByTestId("story-field-central_question")).toHaveTextContent("Vì sao ong chết trong quả sung?");
+      expect(screen.getByTestId("story-approve")).toBeEnabled();
+    });
+
+    it("runs the AI for angles, previews the options and stores only the options on apply", async () => {
+      const start = vi.spyOn(apiClient, "startAiRun").mockResolvedValue(aiRun({ path: ANGLES_PATH, channel: "manual", status: "waiting" }));
+      const preview = {
+        angle_options: [
+          { id: "a1", angle: "Kể qua vụ mất tiền", hook: "Một tài khoản bị mở", through_line: "Chiếc chìa khoá", promise: "Hiểu vì sao", turn: "Mật khẩu đoán được", facts: ["F01"] },
+        ],
+      };
+      vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(aiRun({ path: ANGLES_PATH, channel: "manual", status: "ready", reply: "{...}", preview }));
+      const apply = vi.spyOn(apiClient, "applyAiRun").mockImplementation(async () => {
+        state = baseState({ story: story({ angleOptions: [option("a1", { angle: "Kể qua vụ mất tiền" })] }) });
+        return { run: aiRun({ path: ANGLES_PATH, channel: "manual", status: "applied" }), state: story() };
+      });
+      await ready();
+      fireEvent.click(screen.getByTestId("story-angle-run"));
+      expect(await screen.findByTestId("story-angle-run-dialog")).toHaveTextContent("Đề xuất không đổi gì");
+      fireEvent.click(await screen.findByTestId("story-angle-run-dialog-run-more"));
+      fireEvent.click(screen.getByTestId("story-angle-run-dialog-run-manual"));
+      await waitFor(() =>
+        expect(start).toHaveBeenCalledWith("authoring", "p1", {
+          label: expect.any(String),
+          request: expect.objectContaining({ method: "POST", path: ANGLES_PATH, body: JSON.stringify({ note: "" }) }),
+          channel: "manual",
+        }),
+      );
+      fireEvent.click(await screen.findByTestId("story-angle-run-dialog-tab-reply"));
+      fireEvent.change(screen.getByTestId("story-angle-run-dialog-reply"), { target: { value: "{...}" } });
+      fireEvent.click(screen.getByTestId("story-angle-run-dialog-read"));
+      const shown = await screen.findByTestId("ai-run-preview");
+      expect(shown).toHaveTextContent("Kể qua vụ mất tiền");
+      expect(shown).toHaveTextContent("Chiếc chìa khoá");
+      expect(apply).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("story-angle-options")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("story-angle-run-dialog-apply"));
+      await waitFor(() => expect(apply).toHaveBeenCalledWith("authoring", "p1", "r1"));
+      expect(await screen.findByTestId("story-angle-option-a1")).toHaveTextContent("Kể qua vụ mất tiền");
+      expect(screen.getByTestId("story-angle-none")).toBeInTheDocument();
+    });
+
+    it("chooses an option without asking when nothing depends on the story", async () => {
+      state = baseState({ story: story({ narrativeArc: [], angleOptions: [option("a1"), option("a2")] }) });
+      const choose = vi.spyOn(apiClient, "chooseStoryAngle").mockImplementation(async () => {
+        state = baseState({ story: story({ narrativeArc: [], angleOptions: [option("a1"), option("a2")], ...chosen(option("a2")) }) });
+        return state;
+      });
+      await ready();
+      fireEvent.click(screen.getByTestId("story-angle-choose-a2"));
+      await waitFor(() => expect(choose).toHaveBeenCalledWith("p1", { option: "a2" }));
+      expect(screen.queryByTestId("story-angle-confirm")).not.toBeInTheDocument();
+      expect(await screen.findByTestId("story-angle-current")).toHaveTextContent("Góc a2");
+      expect(screen.getByTestId("story-angle-current")).toHaveTextContent("Sợi chỉ a2");
+      expect(screen.getByTestId("story-angle-current")).toHaveTextContent("Lời hứa a2");
+      expect(screen.getByTestId("story-angle-chosen")).toHaveTextContent("a2");
+      expect(screen.getByTestId("story-angle-option-a2")).toHaveTextContent("Đang dùng");
+      expect(screen.queryByTestId("story-angle-choose-a2")).not.toBeInTheDocument();
+    });
+
+    it("asks before changing the angle of an approved story and lists what goes back", async () => {
+      state = baseState({ story: story({ status: "approved", angleOptions: [option("a1"), option("a2")], ...chosen(option("a1")) }) });
+      const choose = vi.spyOn(apiClient, "chooseStoryAngle").mockImplementation(async () => {
+        state = baseState({ story: story({ status: "pending", angleOptions: [option("a1"), option("a2")], ...chosen(option("a2")) }) });
+        return state;
+      });
+      await ready();
+      fireEvent.click(screen.getByTestId("story-angle-choose-a2"));
+      const dialog = await screen.findByTestId("story-angle-confirm");
+      expect(dialog).toHaveTextContent("Góc a1");
+      expect(dialog).toHaveTextContent("Góc a2");
+      expect(screen.getByTestId("story-angle-confirm-impact")).toHaveTextContent("về lại chờ duyệt");
+      expect(screen.getByTestId("story-angle-confirm-impact")).toHaveTextContent("hiện “cũ”");
+      expect(choose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("story-angle-confirm-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("story-angle-confirm")).not.toBeInTheDocument());
+      expect(choose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("story-angle-choose-a2"));
+      fireEvent.click(await screen.findByTestId("story-angle-confirm-ok"));
+      await waitFor(() => expect(choose).toHaveBeenCalledWith("p1", { option: "a2" }));
+      await waitFor(() => expect(screen.getByTestId("story-angle-current")).toHaveTextContent("Góc a2"));
+      expect(screen.getByTestId("step-strip")).toHaveTextContent("Chờ bạn duyệt");
+    });
+
+    it("writes the angle by hand and sends every field, a blank one clearing it", async () => {
+      const choose = vi.spyOn(apiClient, "chooseStoryAngle").mockImplementation(async () => {
+        state = baseState({ story: story({ angle: "Góc của tôi", throughLine: "Sợi chỉ của tôi", creatorFields: ["angle", "through_line"] }) });
+        return state;
+      });
+      await ready();
+      fireEvent.click(screen.getByTestId("story-angle-write"));
+      expect(await screen.findByTestId("story-angle-edit")).toBeInTheDocument();
+      fireEvent.change(screen.getByTestId("story-angle-edit-angle"), { target: { value: "Góc của tôi" } });
+      fireEvent.change(screen.getByTestId("story-angle-edit-throughLine"), { target: { value: "Sợi chỉ của tôi" } });
+      fireEvent.click(screen.getByTestId("story-angle-edit-save"));
+      await waitFor(() =>
+        expect(choose).toHaveBeenCalledWith("p1", {
+          fields: { angle: "Góc của tôi", hook: "", throughLine: "Sợi chỉ của tôi", promise: "", turn: "" },
+        }),
+      );
+      await waitFor(() => expect(screen.queryByTestId("story-angle-edit")).not.toBeInTheDocument());
+      expect(screen.getByTestId("story-angle-current")).toHaveTextContent("Góc của tôi");
+      expect(screen.getByTestId("story-mine-angle")).toBeInTheDocument();
+    });
+
+    it("shows the impact inside the hand-edit dialog of an approved story and keeps it open on an error", async () => {
+      state = baseState({ story: story({ status: "approved", ...chosen(option("a1")) }) });
+      vi.spyOn(apiClient, "chooseStoryAngle").mockRejectedValue(new apiClient.ApiError("góc dài quá"));
+      await ready();
+      fireEvent.click(screen.getByTestId("story-angle-edit-open"));
+      expect(await screen.findByTestId("story-angle-edit-impact")).toHaveTextContent("về lại chờ duyệt");
+      fireEvent.change(screen.getByTestId("story-angle-edit-angle"), { target: { value: "Góc khác" } });
+      fireEvent.click(screen.getByTestId("story-angle-edit-save"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("góc dài quá");
+      expect(screen.getByTestId("story-angle-edit")).toBeInTheDocument();
+    });
+
+    it("says the arc was written before the angle and offers to rewrite it", async () => {
+      state = baseState({ story: story({ arcBeforeAngle: true, ...chosen(option("a1")) }) });
+      await ready();
+      expect(screen.getByTestId("story-arc-before-angle")).toHaveTextContent("viết trước khi đổi góc");
+      expect(screen.queryByTestId("story-arc-angle")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("story-arc-rewrite"));
+      expect(await screen.findByTestId("story-run-dialog")).toBeInTheDocument();
+    });
+
+    it("names the angle the arc was written from", async () => {
+      state = baseState({ story: story(chosen(option("a1"))) });
+      await ready();
+      expect(screen.getByTestId("story-arc-angle")).toHaveTextContent("Góc a1");
+    });
   });
 });

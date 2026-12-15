@@ -24,6 +24,7 @@ function beat(key: string, over: Partial<Beat> = {}): Beat {
     facts: [],
     dur: 40,
     next: `Nối sang sau ${key}`,
+    viewer_question: `Câu hỏi của ${key}?`,
     status: "pending",
     mine: [],
     stale: false,
@@ -347,6 +348,37 @@ describe("BeatsStepPage", () => {
     await waitFor(() =>
       expect(edit).toHaveBeenCalledWith("p1", "b2", { goal: "Mục tiêu mới" }),
     );
+  });
+
+  it("shows the viewer question of a beat, warns when a beat before the payoff has none, and edits it by hand", async () => {
+    state = baseState({
+      beats: [beat("b1", { fn: "Hook" }), beat("b2", { viewer_question: "", mine: [] }), beat("b3", { fn: "Payoff", next: "", viewer_question: "" })],
+    });
+    const edit = vi.spyOn(apiClient, "editBeat").mockResolvedValue(baseState());
+    await ready();
+    expect(screen.getByTestId("beat-question-b1")).toHaveTextContent("Câu hỏi của b1?");
+    expect(screen.getByTestId("beat-no-question-b2")).toHaveTextContent("Chưa có câu hỏi người xem");
+    expect(screen.queryByTestId("beat-no-question-b3")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("beat-question-b3")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("beat-review-b2-edit"));
+    fireEvent.change(await screen.findByTestId("beat-edit-b2-field-viewer_question"), { target: { value: "Vì sao lại thế?" } });
+    await waitFor(() => expect(screen.getByTestId("beat-edit-b2-save")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("beat-edit-b2-save"));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "b2", { viewer_question: "Vì sao lại thế?" }));
+  });
+
+  it("shows the viewer question in the preview of a beat run", async () => {
+    vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([
+      aiRun({
+        path: "/v1/projects/p1/beats",
+        body: '{"after":"b1","blank":false,"note":""}',
+        status: "ready",
+        preview: { after: "b1", beat: { fn: "Cao trào", title: "Mới", goal: "G", content: "C", facts: [], dur: 20, next: "N", viewer_question: "Rồi sao nữa?" } },
+      }),
+    ]);
+    await ready();
+    fireEvent.click(await screen.findByTestId("beat-add-run-b1"));
+    expect(await screen.findByTestId("ai-run-preview")).toHaveTextContent("Câu hỏi người xem: Rồi sao nữa?");
   });
 
   it("moves the target length by five seconds and refuses to go below the minimum", async () => {

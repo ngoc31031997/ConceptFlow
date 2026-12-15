@@ -8,6 +8,7 @@ import researchStyles from "../research/research.module.css";
 import { Button, Card, FormField, TextArea } from "../ui";
 import styles from "./lock.module.css";
 import { LockRunPreview } from "./LockRunPreview";
+import { REVIEW_GROUP_LABELS, REVIEW_GROUP_ORDER } from "./roles";
 
 interface LockReviewTabProps {
   projectId: string;
@@ -28,6 +29,42 @@ const CHIP: Record<FindingState, { label: string; className: string }> = {
   info: { label: "i thông tin", className: styles.chipInfo },
 };
 
+/** A review group that the filter offers: its key, its label and how many findings it holds. */
+interface GroupChip {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/**
+ * The filter chips of the groups: the known groups in the server's order, and
+ * any other group a finding carries. A group with no finding stays as a dimmed chip.
+ */
+function groupChips(findings: ReviewFinding[]): GroupChip[] {
+  const labels = new Map<string, string>();
+  for (const f of findings) if (!labels.has(f.group)) labels.set(f.group, f.groupLabel);
+  const order: string[] = [...REVIEW_GROUP_ORDER];
+  const known = order.filter((key) => key in REVIEW_GROUP_LABELS || labels.has(key));
+  const other = [...labels.keys()].filter((key) => !order.includes(key));
+  return [...known, ...other].map((key) => ({
+    key,
+    label: labels.get(key) ?? REVIEW_GROUP_LABELS[key] ?? key,
+    count: findings.filter((f) => f.group === key).length,
+  }));
+}
+
+/**
+ * Picks or drops one group in the filter. With every group shown (null) a pick
+ * narrows to that group alone; dropping the last picked group shows every group again.
+ */
+function toggleGroup(current: Set<string> | null, key: string): Set<string> | null {
+  if (current === null) return new Set([key]);
+  const next = new Set(current);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next.size === 0 ? null : next;
+}
+
 /** The first line of the script a finding is about, as the script screen takes it in the address. */
 function lineLink(projectId: string, line: string): string {
   return `${scriptRoute(projectId)}?line=${encodeURIComponent(line)}`;
@@ -44,6 +81,8 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
   const state = lock.state;
   const [note, setNote] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** The groups shown; null shows every group. */
+  const [groupFilter, setGroupFilter] = useState<Set<string> | null>(null);
   if (!state) return null;
   const busy = locked || lock.busy || lock.running !== null;
   const reviewed = state.reviewed;
@@ -123,7 +162,33 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
               {!aiAvailable && " Chưa cấu hình AI của hệ thống: chạy bằng extension hoặc thủ công."}
             </span>
           </div>
-          <div className={styles.findings}>{state.findings.map(row)}</div>
+          <div className={styles.groupChips} role="group" aria-label="Lọc theo nhóm">
+            <button
+              type="button"
+              className={`${styles.groupChip} ${groupFilter === null ? styles.groupChipOn : ""}`}
+              aria-pressed={groupFilter === null}
+              onClick={() => setGroupFilter(null)}
+              data-testid="lock-group-chip-all"
+            >
+              Tất cả · {state.findings.length}
+            </button>
+            {groupChips(state.findings).map((chip) => {
+              const picked = groupFilter?.has(chip.key) ?? false;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className={`${styles.groupChip} ${picked ? styles.groupChipOn : ""} ${chip.count === 0 ? styles.groupChipEmpty : ""}`}
+                  aria-pressed={picked}
+                  onClick={() => setGroupFilter((current) => toggleGroup(current, chip.key))}
+                  data-testid={`lock-group-chip-${chip.key}`}
+                >
+                  {chip.label} · {chip.count}
+                </button>
+              );
+            })}
+          </div>
+          <div className={styles.findings}>{state.findings.filter((f) => groupFilter === null || groupFilter.has(f.group)).map(row)}</div>
         </div>
       </Card>
 

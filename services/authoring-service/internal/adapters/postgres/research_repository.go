@@ -16,21 +16,21 @@ import (
 // stopped reads as after the next start.
 const interruptedCheckWhy = "bị gián đoạn khi dịch vụ khởi động lại, bấm Kiểm lại"
 
-const factColumns = `fact_id, question_id, claim_vi, type, source_title, publisher, year, url, quote,
+const factColumns = `fact_id, question_id, claim_vi, type, use, source_title, publisher, year, url, quote,
 	confidence, note, must, keep, link_state, link_why, link_nearest, link_checked_at, creator_fields`
 
 type factScanner interface{ Scan(dest ...any) error }
 
 func scanFact(row factScanner) (domain.StoredFact, error) {
 	var s domain.StoredFact
-	var typ, state string
+	var typ, use, state string
 	var creator []byte
 	f := &s.Fact
-	if err := row.Scan(&s.ID, &f.Question, &f.ClaimVI, &typ, &f.SourceTitle, &f.Publisher, &f.Year, &f.URL, &f.Quote,
+	if err := row.Scan(&s.ID, &f.Question, &f.ClaimVI, &typ, &use, &f.SourceTitle, &f.Publisher, &f.Year, &f.URL, &f.Quote,
 		&f.Confidence, &f.Note, &f.Must, &f.Keep, &state, &f.Link.Why, &f.Link.Nearest, &f.Link.CheckedAt, &creator); err != nil {
 		return domain.StoredFact{}, err
 	}
-	f.Type, f.Link.State = domain.FactType(typ), domain.LinkState(state)
+	f.Type, f.Use, f.Link.State = domain.FactType(typ), domain.FactUse(use), domain.LinkState(state)
 	if err := json.Unmarshal(creator, &s.CreatorFields); err != nil {
 		return domain.StoredFact{}, fmt.Errorf("read creator fields of fact %s: %w", s.ID, err)
 	}
@@ -80,17 +80,20 @@ func (r *PromptTemplateRepository) SaveResearchFact(ctx context.Context, project
 		return err
 	}
 	f := s.Fact
+	if f.Use == "" {
+		f.Use = domain.FactUseExplain
+	}
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO project_research (project_id, `+factColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb)
 		ON CONFLICT (project_id, fact_id) DO UPDATE SET
-		    question_id = EXCLUDED.question_id, claim_vi = EXCLUDED.claim_vi, type = EXCLUDED.type,
+		    question_id = EXCLUDED.question_id, claim_vi = EXCLUDED.claim_vi, type = EXCLUDED.type, use = EXCLUDED.use,
 		    source_title = EXCLUDED.source_title, publisher = EXCLUDED.publisher, year = EXCLUDED.year,
 		    url = EXCLUDED.url, quote = EXCLUDED.quote, confidence = EXCLUDED.confidence, note = EXCLUDED.note,
 		    must = EXCLUDED.must, keep = EXCLUDED.keep, link_state = EXCLUDED.link_state, link_why = EXCLUDED.link_why,
 		    link_nearest = EXCLUDED.link_nearest, link_checked_at = EXCLUDED.link_checked_at,
 		    creator_fields = EXCLUDED.creator_fields, updated_at = now()
-	`, projectID, s.ID, f.Question, f.ClaimVI, string(f.Type), f.SourceTitle, f.Publisher, f.Year, f.URL, f.Quote,
+	`, projectID, s.ID, f.Question, f.ClaimVI, string(f.Type), string(f.Use), f.SourceTitle, f.Publisher, f.Year, f.URL, f.Quote,
 		f.Confidence, f.Note, f.Must, f.Keep, string(f.Link.State), f.Link.Why, f.Link.Nearest, f.Link.CheckedAt, string(raw))
 	return err
 }

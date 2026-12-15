@@ -37,6 +37,7 @@ const TEXT_FIELDS = [
   { name: "goal", label: "Mục tiêu · bước tiến của beat", rows: 3 },
   { name: "content", label: "Nội dung chính", rows: 4 },
   { name: "next", label: "Chuyển sang beat sau", rows: 3 },
+  { name: "viewer_question", label: "Câu hỏi người xem (câu người xem hỏi trong đầu khi hết beat này, để beat sau trả lời; tối đa 300 ký tự)", rows: 2 },
 ] as const;
 
 /** What the warning on a beat without a fact says. */
@@ -251,6 +252,19 @@ export function BeatCard({ projectId, beat, index, state, beats, locked }: BeatC
         </div>
 
         {!skeleton && !last && <Block label="Chuyển sang beat sau" text={beat.next} testId={`beat-next-${beat.key}`} />}
+
+        {!skeleton && beat.viewer_question.trim() !== "" && (
+          <Block
+            label={`Câu hỏi người xem${isMine("viewer_question") ? " ✎" : ""}`}
+            text={beat.viewer_question}
+            testId={`beat-question-${beat.key}`}
+          />
+        )}
+        {!skeleton && beat.viewer_question.trim() === "" && beat.fn !== "Payoff" && !unwritten && (
+          <span className={styles.noFactNote} data-testid={`beat-no-question-${beat.key}`}>
+            Chưa có câu hỏi người xem
+          </span>
+        )}
 
         {!skeleton && (
           <>
