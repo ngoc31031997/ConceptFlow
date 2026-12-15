@@ -265,6 +265,35 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("fq-tick-C-01")).toBeEnabled();
   });
 
+  it("accepts a failing machine item only with a note and takes the acceptance back", async () => {
+    /** The screen with A-02 failing, or accepted with a note. */
+    const withA02 = (accepted: boolean) => {
+      const d = screenState().document;
+      if (!d) throw new Error("document");
+      const a02 = (d.checklist.audio ?? []).map((i) =>
+        i.item_id === "A-02" && accepted ? { ...i, result: "accepted" as const, checked: true, note: "Nghe thử không méo." } : i,
+      );
+      return screenState({ document: { ...d, checklist: { ...d.checklist, audio: a02 } } });
+    };
+    current = withA02(false);
+    const accept = vi.spyOn(apiClient, "acceptFinalQcItem").mockImplementation(async () => (current = withA02(true)));
+    const unaccept = vi.spyOn(apiClient, "unacceptFinalQcItem").mockImplementation(async () => (current = withA02(false)));
+    renderPage();
+    expect(screen.queryByTestId("fq-accept-C-03")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("fq-accept-A-02"));
+    expect(screen.getByTestId("fq-accept-dialog")).toHaveTextContent("True peak 0,2 dBTP");
+    expect(screen.getByTestId("fq-accept-dialog-confirm")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("fq-accept-item-note"), { target: { value: "Nghe thử không méo." } });
+    fireEvent.click(screen.getByTestId("fq-accept-dialog-confirm"));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "A-02", "Nghe thử không méo.", 7));
+    expect(await screen.findByTestId("fq-note-A-02")).toHaveTextContent("Ghi chú: Nghe thử không méo.");
+    expect(screen.getByTestId("fq-result-A-02")).toHaveTextContent("Đạt kèm ghi chú");
+    expect(screen.queryByTestId("fq-accept-A-02")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("fq-unaccept-A-02"));
+    await waitFor(() => expect(unaccept).toHaveBeenCalledWith("p1", "A-02", 7));
+    expect(await screen.findByTestId("fq-accept-A-02")).toBeEnabled();
+  });
+
   it("ticks a Creator item with the draft's revision and unticks it back to pending", async () => {
     /** The screen after P-03 was set to `result`. */
     const withP03 = (result: "pending" | "pass") => {
@@ -411,7 +440,7 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("fq-measure")).toHaveTextContent("Đo lại");
   });
 
-  it("accepts a minor issue only with a note and never offers it for a major one", async () => {
+  it("accepts an issue of any severity only with a note", async () => {
     const doc = screenState().document;
     if (!doc) throw new Error("document");
     current = screenState({
@@ -420,7 +449,7 @@ describe("step 20 screen", () => {
     const accept = vi.spyOn(apiClient, "acceptFinalQcIssue").mockImplementation(async () => current);
     renderPage();
     expect(await screen.findByTestId("fq-issue-accept-QC-ISSUE-001")).toBeEnabled();
-    expect(screen.queryByTestId("fq-issue-accept-QC-ISSUE-002")).not.toBeInTheDocument();
+    expect(screen.getByTestId("fq-issue-accept-QC-ISSUE-002")).toBeEnabled();
     expect(screen.queryByTestId("fq-issue-edit-QC-ISSUE-002")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("fq-issue-accept-QC-ISSUE-001"));
     expect(screen.getByTestId("fq-act-dialog-confirm")).toBeDisabled();

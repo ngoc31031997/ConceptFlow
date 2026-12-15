@@ -533,6 +533,30 @@ func TestFinalQCDeskIssuesAndRefusals(t *testing.T) {
 	if again, _ := d.State(ctx, "p1"); again.Revision != st.Revision || store.saves != saves+1 {
 		t.Error("a read with nothing to bring in line writes nothing")
 	}
+	// The Creator accepts the failed machine item, then takes the acceptance back.
+	if _, err := d.AcceptItem(ctx, "p1", "P-02", "ok", st.Revision); !errors.Is(err, domain.ErrFinalQCNotMachineItem) {
+		t.Errorf("accept a creator item: %v", err)
+	}
+	if _, err := d.AcceptItem(ctx, "p1", "X-1", "ok", st.Revision); !errors.Is(err, domain.ErrUnknownFinalQCItem) {
+		t.Errorf("accept an unknown item: %v", err)
+	}
+	if _, err := d.AcceptItem(ctx, "p1", "A-02", "ok", st.Revision-1); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
+		t.Errorf("accept on an old revision: %v", err)
+	}
+	st, err = d.AcceptItem(ctx, "p1", "A-02", "Nghe thử không méo.", st.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a02, _ := st.Document.Checklist.Item("A-02"); a02.Result != domain.FQResultAccepted || st.Gate != domain.FQGatePassWithNotes {
+		t.Fatalf("accepted A-02 %+v gate %s", a02, st.Gate)
+	}
+	st, err = d.UnacceptItem(ctx, "p1", "A-02", st.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a02, _ := st.Document.Checklist.Item("A-02"); a02.Result != domain.FQResultFail || st.Gate != domain.FQGateFail {
+		t.Errorf("unaccepted A-02 %+v gate %s", a02, st.Gate)
+	}
 }
 
 func TestFinalQCDeskRefreshToANewVideo(t *testing.T) {

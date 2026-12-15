@@ -773,11 +773,49 @@ func (d *FinalQCDesk) UpdateIssue(ctx context.Context, projectID, issueID string
 	})
 }
 
-// AcceptIssue accepts a minor issue with the Creator's note.
+// AcceptIssue accepts an issue, of any severity, with the Creator's note.
 func (d *FinalQCDesk) AcceptIssue(ctx context.Context, projectID, issueID, note string, revision int) (*FinalQCState, error) {
 	return d.changeIssue(ctx, projectID, issueID, revision, func(is domain.FinalQCIssue, _ domain.EditManifest, now time.Time) (domain.FinalQCIssue, error) {
 		return domain.AcceptFinalQCIssue(is, note, now)
 	})
+}
+
+// AcceptItem accepts, with the Creator's note, a machine item the checklist
+// shows failing now (domain.AcceptFinalQCMachineItem).
+func (d *FinalQCDesk) AcceptItem(ctx context.Context, projectID, itemID, note string, revision int) (*FinalQCState, error) {
+	return d.changeMachineItem(ctx, projectID, itemID, revision, func(draft *domain.FinalQCDraft, it domain.FinalQCItem, now time.Time) error {
+		return domain.AcceptFinalQCMachineItem(draft, it, note, now)
+	})
+}
+
+// UnacceptItem takes back the Creator's acceptance of a machine item
+// (domain.UnacceptFinalQCMachineItem).
+func (d *FinalQCDesk) UnacceptItem(ctx context.Context, projectID, itemID string, revision int) (*FinalQCState, error) {
+	return d.changeMachineItem(ctx, projectID, itemID, revision, domain.UnacceptFinalQCMachineItem)
+}
+
+// changeMachineItem runs change on a copy of the draft with the item as the
+// checklist of the screen shows it now, then saves the draft.
+func (d *FinalQCDesk) changeMachineItem(ctx context.Context, projectID, itemID string, revision int,
+	change func(*domain.FinalQCDraft, domain.FinalQCItem, time.Time) error) (*FinalQCState, error) {
+	if _, ok := domain.FinalQCItemSpecOf(itemID); !ok {
+		return nil, domain.ErrUnknownFinalQCItem
+	}
+	st, err := d.writable(ctx, projectID, revision)
+	if err != nil {
+		return nil, err
+	}
+	it, ok := st.Document.Checklist.Item(itemID)
+	if !ok {
+		return nil, domain.ErrUnknownFinalQCItem
+	}
+	rec := *st.draft
+	draft := rec.Draft.Copy()
+	if err := change(&draft, it, d.now().UTC()); err != nil {
+		return nil, err
+	}
+	rec.Draft = draft
+	return d.save(ctx, projectID, rec)
 }
 
 func (d *FinalQCDesk) changeIssue(ctx context.Context, projectID, issueID string, revision int,

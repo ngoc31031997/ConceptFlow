@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -701,7 +702,8 @@ func NextFinalQCIssueID(d *FinalQCDraft) string {
 // syncMachineIssues keeps one machine issue per failing machine item (keyed
 // by item and rule): a new failure raises one, a failure that went away
 // resolves it, a resolved one that fails again opens again, and an accepted
-// one opens again when its text changed or its severity is no longer minor.
+// one opens again when its text or its severity changed: the Creator accepted
+// what the machine said then.
 // An item that could not be checked leaves its issue as it is.
 func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[string]fqOutcome) {
 	for _, s := range FinalQCCatalog {
@@ -739,7 +741,7 @@ func syncMachineIssues(d *FinalQCDraft, in FinalQCCheckInput, outcomes map[strin
 			switch {
 			case is.Status == FQIssueResolved:
 				is.Status = FQIssueOpen
-			case is.Status == FQIssueAccepted && (is.Issue != text || severity != FQSeverityMinor):
+			case is.Status == FQIssueAccepted && (is.Issue != text || is.Severity != severity):
 				is.Status = FQIssueOpen
 			case !changed:
 				continue
@@ -776,9 +778,27 @@ func fqLinked(issues []FinalQCIssue, itemID string) (ids []string, open, resolve
 	return
 }
 
+// fqAcceptedNotes joins, after note, the notes of the accepted issues linked
+// to an item, each once.
+func fqAcceptedNotes(issues []FinalQCIssue, itemID, note string) string {
+	notes := []string{}
+	if note != "" {
+		notes = append(notes, note)
+	}
+	for _, is := range issues {
+		if is.ItemIs(itemID) && is.Status == FQIssueAccepted && is.Note != "" && !slices.Contains(notes, is.Note) {
+			notes = append(notes, is.Note)
+		}
+	}
+	return strings.Join(notes, " · ")
+}
+
 // finalQCChecklist builds the four groups from the catalog, the Creator's
 // results and the machine outcomes. A failed item whose linked issues are all
-// accepted reads accepted; checked is result pass or accepted.
+// accepted reads accepted, and a failed machine item gets the notes of its
+// accepted issues; a failed machine item with no issue rule reads accepted
+// while the Creator's acceptance names the machine's current message.
+// Checked is result pass or accepted.
 func finalQCChecklist(in FinalQCCheckInput, d FinalQCDraft, outcomes map[string]fqOutcome, script *ConceptInput, measuredAt *time.Time) FinalQCChecklist {
 	c := FinalQCChecklist{Content: []FinalQCItem{}, Picture: []FinalQCItem{}, Audio: []FinalQCItem{}, Technical: []FinalQCItem{}}
 	for _, s := range FinalQCCatalog {
@@ -796,6 +816,11 @@ func finalQCChecklist(in FinalQCCheckInput, d FinalQCDraft, outcomes map[string]
 					it.CheckedAt = &t
 				}
 			}
+			if st := d.Items[s.ItemID]; s.Severity == "" && o.result == FQResultFail && st.Result == FQResultAccepted && st.AcceptedMessage == it.Message {
+				by, t := FinalQCApprover, st.CheckedAt
+				it.Result, it.Note, it.CheckedBy, it.CheckedAt = FQResultAccepted, st.Note, &by, t
+			}
+			it.Note = fqAcceptedNotes(d.Issues, s.ItemID, it.Note)
 		} else {
 			st := d.Items[s.ItemID]
 			it.Result, it.Note = st.Result, st.Note
@@ -944,16 +969,13 @@ func finalQCItemChecks(in FinalQCCheckInput, d FinalQCDraft, c FinalQCChecklist,
 }
 
 // finalQCIssueProblems lists what makes an issue invalid: no text, accepted
-// though not minor, accepted without a note.
+// without a note.
 func finalQCIssueProblems(is FinalQCIssue) []string {
 	out := []string{}
 	if strings.TrimSpace(is.Issue) == "" {
 		out = append(out, fmt.Sprintf("%s thiếu mô tả.", is.IssueID))
 	}
 	if is.Status == FQIssueAccepted {
-		if is.Severity != FQSeverityMinor {
-			out = append(out, fmt.Sprintf("%s là %s; chỉ lỗi minor được chấp nhận kèm ghi chú.", is.IssueID, is.Severity))
-		}
 		if strings.TrimSpace(is.Note) == "" {
 			out = append(out, fmt.Sprintf("%s được chấp nhận nhưng chưa có ghi chú.", is.IssueID))
 		}
@@ -1099,7 +1121,7 @@ func finalQCDecisionText(gate string, issues []FinalQCIssue) string {
 		return "PASS — mọi mục bắt buộc đạt, không còn lỗi mở."
 	case FQGatePassWithNotes:
 		acc := ids(FQIssueAccepted)
-		return fmt.Sprintf("PASS WITH NOTES — đạt, kèm %d lỗi minor được chấp nhận: %s.", len(acc), strings.Join(acc, fqJoin))
+		return fmt.Sprintf("PASS WITH NOTES — đạt, kèm %d lỗi được chấp nhận: %s.", len(acc), strings.Join(acc, fqJoin))
 	case FQGateFail:
 		if open := ids(FQIssueOpen); len(open) > 0 {
 			return fmt.Sprintf("FAIL — %d lỗi còn mở: %s.", len(open), strings.Join(open, fqJoin))

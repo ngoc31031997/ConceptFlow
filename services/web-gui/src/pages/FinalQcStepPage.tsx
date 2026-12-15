@@ -186,7 +186,7 @@ export function FinalQcStepPage() {
               <StoryboardSection
                 {...section(2)}
                 title="Danh mục kiểm"
-                intro="Mục máy kiểm hiện số đo so với ngưỡng và không tick được. Mục AI gợi ý và mục Creator chờ bạn tick sau khi xem video."
+                intro="Mục máy kiểm hiện số đo so với ngưỡng và không tick được; mục máy báo không đạt thì bạn chấp nhận được kèm ghi chú. Mục AI gợi ý và mục Creator chờ bạn tick sau khi xem video."
                 chip={countChip(
                   state.error_count === 0 && state.pending_count === 0,
                   `${state.error_count} lỗi · ${state.pending_count} chưa xong · ${state.warning_count} cảnh báo`,
@@ -199,7 +199,7 @@ export function FinalQcStepPage() {
               <StoryboardSection
                 {...section(3)}
                 title="Vấn đề"
-                intro="Mỗi vấn đề có mức, cách sửa và nút mở đúng bước cần sửa. Lỗi critical hay major còn mở thì máy đề xuất không đạt; lỗi minor chấp nhận được kèm ghi chú."
+                intro="Mỗi vấn đề có mức, cách sửa và nút mở đúng bước cần sửa. Vấn đề còn mở thì máy đề xuất không đạt; vấn đề ở mức nào cũng chấp nhận được kèm ghi chú."
                 chip={countChip(openIssues === 0, openIssues === 0 ? "không còn mở" : `${openIssues} còn mở`, "fq-chip-issues")}
                 testId="fq-section-issues"
               >
@@ -208,7 +208,7 @@ export function FinalQcStepPage() {
               <StoryboardSection
                 {...section(4)}
                 title="Quyết định QC"
-                intro="Máy đề xuất “Đạt” khi mọi mục bắt buộc đạt và không còn lỗi mở, “Đạt kèm ghi chú” khi chỉ còn lỗi minor được chấp nhận, còn lại “Không đạt”. Bạn là người quyết định cuối và có thể chọn khác đề xuất."
+                intro="Máy đề xuất “Đạt” khi mọi mục bắt buộc đạt và không còn lỗi mở, “Đạt kèm ghi chú” khi mọi lỗi còn lại đã được chấp nhận, còn lại “Không đạt”. Bạn là người quyết định cuối và có thể chọn khác đề xuất."
                 chip={countChip(
                   decided === "pass" || decided === "pass_with_notes",
                   decided ? gateOf(decided).text : "chưa chọn",

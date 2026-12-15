@@ -7578,6 +7578,19 @@ export function setFinalQcItem(
   });
 }
 
+/**
+ * Accepts, with a note, a machine item that fails now: its open issues are accepted, or an item
+ * that raises no issue keeps the acceptance while the machine reports the same.
+ */
+export function acceptFinalQcItem(projectId: string, itemId: string, note: string, revision: number): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/items/${encodeURIComponent(itemId)}/accept`, "POST", { note, revision });
+}
+
+/** Takes back the acceptance of a machine item; it reads failed again. */
+export function unacceptFinalQcItem(projectId: string, itemId: string, revision: number): Promise<FinalQcState> {
+  return sendFinalQc(`${finalQcPath(projectId)}/items/${encodeURIComponent(itemId)}/unaccept`, "POST", { revision });
+}
+
 export function addFinalQcIssue(
   projectId: string,
   fields: FinalQcIssueFields & { group: FinalQcGroup; item_id?: string },
@@ -7596,7 +7609,7 @@ export function editFinalQcIssue(
   return sendFinalQc(finalQcIssuePath(projectId, issueId), "PUT", { ...fields, revision });
 }
 
-/** Accepts a minor issue with a note. */
+/** Accepts an issue, of any severity, with a note. */
 export function acceptFinalQcIssue(projectId: string, issueId: string, note: string, revision: number): Promise<FinalQcState> {
   return sendFinalQc(`${finalQcIssuePath(projectId, issueId)}/accept`, "POST", { note, revision });
 }

@@ -98,8 +98,8 @@ function IssueDialog({
       )}
       <FinalQcIssueForm fields={fields} onChange={setFields} testPrefix="fq-issue" />
       <p className={storyboardStyles.notice}>
-        <strong>Ảnh hưởng:</strong> chỉ đổi bản nháp final-qc. Vấn đề còn mở thì QC là “Không đạt” và bước 21 bị khoá; chỉ lỗi
-        minor mới chấp nhận kèm ghi chú được.
+        <strong>Ảnh hưởng:</strong> chỉ đổi bản nháp final-qc. Vấn đề còn mở thì máy đề xuất “Không đạt”; vấn đề ở mức nào
+        cũng chấp nhận kèm ghi chú được.
       </p>
     </FormDialog>
   );
@@ -250,7 +250,7 @@ export function FinalQcIssuesBlock({
                           Đến {seconds(i.at_seconds)}
                         </Button>
                       )}
-                      {i.status === "open" && i.severity === "minor" && (
+                      {i.status === "open" && (
                         <Button
                           variant="ghost"
                           disabled={off}

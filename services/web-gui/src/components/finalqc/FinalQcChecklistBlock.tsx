@@ -12,7 +12,7 @@ import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button } from "../ui";
+import { Button, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { FinalQcIssueForm } from "./FinalQcIssueForm";
 import {
@@ -154,13 +154,17 @@ function Evidence({ item, review }: { item: FinalQcItem; review: FinalQcContentR
   return null;
 }
 
-/** One checklist item: a mark for the machine's, a checkbox for the Creator's. */
+/**
+ * One checklist item: a mark for the machine's, a checkbox for the Creator's. A machine item that
+ * fails can be accepted with a note, and the acceptance taken back.
+ */
 function ItemRow({
   qc,
   state,
   item,
   locked,
   onFail,
+  onAccept,
 }: {
   qc: FinalQcControls;
   state: FinalQcState;
@@ -168,6 +172,7 @@ function ItemRow({
   /** Nothing of the draft may be written now. */
   locked: boolean;
   onFail: (item: FinalQcItem) => void;
+  onAccept: (item: FinalQcItem) => void;
 }) {
   const review = state.document?.content_review ?? null;
   const id = item.item_id;
@@ -213,11 +218,15 @@ function ItemRow({
           </div>
         )}
         {machine && item.message && (
-          <div className={researchStyles.error} data-testid={`fq-message-${id}`}>
+          <div className={item.result === "accepted" ? researchStyles.hint : researchStyles.error} data-testid={`fq-message-${id}`}>
             {item.message}
           </div>
         )}
-        {item.note && !machine && <div className={researchStyles.hint}>Ghi chú: {item.note}</div>}
+        {item.note && (
+          <div className={researchStyles.hint} data-testid={`fq-note-${id}`}>
+            Ghi chú: {item.note}
+          </div>
+        )}
         <Evidence item={item} review={review} />
         {error && (
           <span className={researchStyles.error} role="alert" data-testid={`fq-tick-error-${id}`}>
@@ -238,6 +247,22 @@ function ItemRow({
             data-testid={`fq-fail-${id}`}
           >
             Không đạt
+          </Button>
+        )}
+        {machine && item.result === "fail" && (
+          <Button variant="ghost" disabled={locked} onClick={() => onAccept(item)} data-testid={`fq-accept-${id}`}>
+            Chấp nhận…
+          </Button>
+        )}
+        {machine && item.result === "accepted" && (
+          <Button
+            variant="ghost"
+            disabled={locked}
+            loading={qc.isPending(`tick:${id}`)}
+            onClick={() => void qc.unacceptItem(id)}
+            data-testid={`fq-unaccept-${id}`}
+          >
+            Bỏ chấp nhận
           </Button>
         )}
       </div>
@@ -270,6 +295,51 @@ function FailDialog({ qc, item, onClose }: { qc: FinalQcControls; item: FinalQcI
   );
 }
 
+/** Dialog that accepts a failing machine item with the Creator's note. */
+function AcceptDialog({ qc, item, onClose }: { qc: FinalQcControls; item: FinalQcItem; onClose: () => void }) {
+  const [note, setNote] = useState("");
+  const measured = factsText(item.measured);
+  const expected = factsText(item.expected);
+  return (
+    <FormDialog
+      open
+      onClose={onClose}
+      title={`Chấp nhận ${item.item_id} kèm ghi chú`}
+      confirmLabel="Chấp nhận"
+      confirmDisabled={note.trim() === ""}
+      onConfirm={() => qc.acceptItem(item.item_id, note.trim())}
+      hasInput
+      size="md"
+      testId="fq-accept-dialog"
+    >
+      <p>{item.text}</p>
+      {(measured || expected) && (
+        <p className={researchStyles.hint}>
+          {measured && <>Đo được: {measured}</>}
+          {measured && expected && " · "}
+          {expected && <>Yêu cầu: {expected}</>}
+        </p>
+      )}
+      {item.message && <p className={researchStyles.error}>{item.message}</p>}
+      <label className={styles.field} htmlFor="fq-accept-item-note">
+        Ghi chú (bắt buộc)
+        <TextArea
+          id="fq-accept-item-note"
+          value={note}
+          rows={3}
+          onChange={(e) => setNote(e.target.value)}
+          data-testid="fq-accept-item-note"
+        />
+      </label>
+      <ul className={storyboardStyles.noticeList}>
+        <li>Mục thành “Đạt kèm ghi chú”; vấn đề máy của mục (nếu có) chuyển “chấp nhận kèm ghi chú”.</li>
+        <li>Ghi chú đi vào final-qc.json và final-qc-report.md.</li>
+        <li>Đo lại ra kết quả khác hoặc video cuối đổi thì mục về “Không đạt”.</li>
+      </ul>
+    </FormDialog>
+  );
+}
+
 /** Block 3 of step 20: the four groups of the checklist. */
 export function FinalQcChecklistBlock({
   qc,
@@ -281,6 +351,7 @@ export function FinalQcChecklistBlock({
   readOnly: boolean;
 }) {
   const [failing, setFailing] = useState<FinalQcItem | null>(null);
+  const [accepting, setAccepting] = useState<FinalQcItem | null>(null);
   const draft = state.status === "draft";
   const locked = readOnly || !draft || busy(state) || outdated(state);
   const spec = state.platform_spec;
@@ -300,7 +371,15 @@ export function FinalQcChecklistBlock({
               </span>
             </div>
             {items.map((item) => (
-              <ItemRow key={item.item_id} qc={qc} state={state} item={item} locked={locked} onFail={setFailing} />
+              <ItemRow
+                key={item.item_id}
+                qc={qc}
+                state={state}
+                item={item}
+                locked={locked}
+                onFail={setFailing}
+                onAccept={setAccepting}
+              />
             ))}
           </div>
         );
@@ -316,6 +395,7 @@ export function FinalQcChecklistBlock({
         </p>
       )}
       {failing && <FailDialog qc={qc} item={failing} onClose={() => setFailing(null)} />}
+      {accepting && <AcceptDialog qc={qc} item={accepting} onClose={() => setAccepting(null)} />}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   acceptFinalQcIssue,
+  acceptFinalQcItem,
   addFinalQcIssue,
   cancelFinalQcMeasure,
   deleteFinalQcIssue,
@@ -11,6 +12,7 @@ import {
   refreshFinalQcInputs,
   setFinalQcItem,
   setFinalQcModel,
+  unacceptFinalQcItem,
   unlockFinalQc,
   type FinalQcDecisionGate,
   type FinalQcGroup,
@@ -49,6 +51,10 @@ export interface FinalQcControls {
     fields: Partial<FinalQcIssueFields> & { status?: "open" | "resolved" },
   ) => Promise<void>;
   acceptIssue: (issueId: string, note: string) => Promise<void>;
+  /** Accepts a failing machine item with a note. */
+  acceptItem: (itemId: string, note: string) => Promise<void>;
+  /** Takes back the acceptance of a machine item. A refusal is kept under `tick:<item>`. */
+  unacceptItem: (itemId: string) => Promise<void>;
   deleteIssue: (issueId: string) => Promise<void>;
   lock: (gate: FinalQcDecisionGate, note: string) => Promise<void>;
   unlock: () => Promise<void>;
@@ -150,6 +156,8 @@ export function useFinalQc(projectId: string): FinalQcControls {
     addIssue: (fields) => change(() => addFinalQcIssue(projectId, fields, revision)),
     editIssue: (id, fields) => change(() => editFinalQcIssue(projectId, id, fields, revision)),
     acceptIssue: (id, note) => change(() => acceptFinalQcIssue(projectId, id, note, revision)),
+    acceptItem: (itemId, note) => change(() => acceptFinalQcItem(projectId, itemId, note, revision)),
+    unacceptItem: (itemId) => item(`tick:${itemId}`, () => unacceptFinalQcItem(projectId, itemId, revision)),
     deleteIssue: (id) => change(() => deleteFinalQcIssue(projectId, id, revision)),
     lock: (gate, note) => change(() => lockFinalQc(projectId, gate, note)),
     unlock: () => change(() => unlockFinalQc(projectId)),

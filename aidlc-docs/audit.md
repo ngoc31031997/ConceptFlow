@@ -3856,3 +3856,9 @@ mà theo sơ đồ này tôi không biết ở bước mỹ thuật lượt 1 ha
 **User Input**: "chỗ này user vẫn là người quyết định cuối" (ảnh khối 5 · Quyết định QC bị khoá ở "Không đạt"); chọn: Creator chọn tự do cả 3 mức, chỉ hộp xác nhận (không bắt ghi lý do), không chặn cả khi máy để hold; "ok làm đi" cho thiết kế (giữ chờ khi đang đo hay AI đang chạy; giữ luật bước 21 khoá khi bước 19/chuỗi chốt bản mới hơn).
 **AI Response**: ADR-0073 (thay mục 4 của ADR-0067). visual-service: `decision.machine_gate`, `POST /lock` nhận pass/pass_with_notes/fail, chỉ chặn khi không có nháp hay đang đo/AI chạy, "không có thay đổi" tính cả gate (`unchanged_gate`), bước 21 cảnh báo `DL-QC-OVERRIDDEN`. web-gui: khối 5 chọn được quyết định, hộp chốt liệt kê những gì bị bỏ qua khi khác đề xuất. Contract final-qc-v1, delivery-manifest-v1 cập nhật. Test Go và vitest qua. Chưa commit.
 **Context**: Construction CR-152, chờ Creator kiểm trên màn và /deliver.
+
+## CR-153 · bước 20: chấp nhận kèm ghi chú mục máy kiểm
+**Timestamp**: 2026-12-15
+**User Input**: "chỗ này sao ko có tích để tích đạt như những bước trên nhỉ" (ảnh nhóm Kỹ thuật, T-03 `yuvj420p` và T-04 thời lượng ✕); "làm 1 trước đi" (nút Chấp nhận cho mục máy ✕); chọn: chấp nhận được mọi mức (cả issue Creator), ghi chú bắt buộc, T-04 cũng chấp nhận được.
+**AI Response**: ADR-0074 (bỏ luật chỉ `minor` của ADR-0067). visual-service: `POST /items/{id}/accept|unaccept`, chấp nhận issue mọi mức, T-04 lưu chấp nhận ở `items` theo câu báo lỗi, đo lại khác câu/mức thì mở lại, video đổi thì bỏ, report thêm Notes cho T-04, câu Decision bỏ chữ "minor". web-gui: nút "Chấp nhận…" và "Bỏ chấp nhận" trên mục máy, hộp có số đo và ghi chú bắt buộc; khối Vấn đề cho chấp nhận mọi mức. Contract final-qc-v1 cập nhật. Test Go và vitest qua. Chưa commit.
+**Context**: Construction CR-153, chờ Creator kiểm trên màn và /deliver. Lỗi gốc `yuvj420p` (T-03) do nhánh fix/step18-limited-range làm riêng.

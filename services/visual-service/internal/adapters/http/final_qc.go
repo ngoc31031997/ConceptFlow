@@ -25,6 +25,8 @@ type finalQCDesk interface {
 	AddIssue(ctx context.Context, projectID string, in domain.FinalQCIssueInput, revision int) (*application.FinalQCState, error)
 	UpdateIssue(ctx context.Context, projectID, issueID string, p domain.FinalQCIssuePatch, revision int) (*application.FinalQCState, error)
 	AcceptIssue(ctx context.Context, projectID, issueID, note string, revision int) (*application.FinalQCState, error)
+	AcceptItem(ctx context.Context, projectID, itemID, note string, revision int) (*application.FinalQCState, error)
+	UnacceptItem(ctx context.Context, projectID, itemID string, revision int) (*application.FinalQCState, error)
 	DeleteIssue(ctx context.Context, projectID, issueID string, revision int) (*application.FinalQCState, error)
 	Lock(ctx context.Context, projectID, gate, note string) (*application.FinalQCState, error)
 	Unlock(ctx context.Context, projectID string) (*application.FinalQCState, error)
@@ -52,6 +54,8 @@ func (rt *Router) mountFinalQC(r chi.Router) {
 		r.Post("/measure", rt.finalQCMeasure)
 		r.Post("/measures/{measure}/cancel", rt.finalQCCancel)
 		r.Put("/items/{item_id}", rt.finalQCItem)
+		r.Post("/items/{item_id}/accept", rt.finalQCAcceptItem)
+		r.Post("/items/{item_id}/unaccept", rt.finalQCUnacceptItem)
 		r.Post("/issues", rt.finalQCAddIssue)
 		r.Put("/issues/{issue_id}", rt.finalQCUpdateIssue)
 		r.Post("/issues/{issue_id}/accept", rt.finalQCAcceptIssue)
@@ -90,7 +94,8 @@ func writeFinalQC(w http.ResponseWriter, body any, err error) {
 		{domain.ErrFinalQCChangedSincePreview, http.StatusConflict, "draft_changed_since_preview"},
 		{domain.ErrFinalQCMeasureRunning, http.StatusConflict, "measure_running"},
 		{domain.ErrFinalQCMeasureFinished, http.StatusConflict, "measure_finished"},
-		{domain.ErrFinalQCIssueNotMinor, http.StatusConflict, "issue_not_minor"},
+		{domain.ErrFinalQCItemNotFailed, http.StatusConflict, "item_not_failed"},
+		{domain.ErrFinalQCItemNotAccepted, http.StatusConflict, "item_not_accepted"},
 		{domain.ErrNothingToLock, http.StatusConflict, "nothing_changed"},
 		{domain.ErrUnknownFinalQCMeasure, http.StatusNotFound, ""},
 		{domain.ErrUnknownFinalQCItem, http.StatusNotFound, ""},
@@ -308,6 +313,29 @@ func (rt *Router) finalQCAcceptIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := rt.finalQC.AcceptIssue(r.Context(), pid(r), chi.URLParam(r, "issue_id"), in.Note, *in.Revision)
+	writeFinalQC(w, st, err)
+}
+
+func (rt *Router) finalQCAcceptItem(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Note     string `json:"note"`
+		Revision *int   `json:"revision"`
+	}
+	if err := decodeStrict(w, r, &in); err != nil || in.Revision == nil {
+		writeError(w, http.StatusBadRequest, "thân phải là {note, revision} không có khoá lạ")
+		return
+	}
+	st, err := rt.finalQC.AcceptItem(r.Context(), pid(r), chi.URLParam(r, "item_id"), in.Note, *in.Revision)
+	writeFinalQC(w, st, err)
+}
+
+func (rt *Router) finalQCUnacceptItem(w http.ResponseWriter, r *http.Request) {
+	var in revisionBody
+	if err := decodeStrict(w, r, &in); err != nil || in.Revision == nil {
+		writeError(w, http.StatusBadRequest, "thân phải là {revision} không có khoá lạ")
+		return
+	}
+	st, err := rt.finalQC.UnacceptItem(r.Context(), pid(r), chi.URLParam(r, "item_id"), *in.Revision)
 	writeFinalQC(w, st, err)
 }
 
