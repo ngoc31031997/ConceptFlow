@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { EditManifestStepPage } from "../../src/pages/EditManifestStepPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -7,7 +7,7 @@ import { ProjectFlowProvider } from "../../src/context/ProjectFlowContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
 import type { EditClip, EditManifestState } from "../../src/api/client";
-import type { Project } from "../../src/types";
+import type { ProgressMessage, Project } from "../../src/types";
 
 function Where() {
   const l = useLocation();
@@ -105,10 +105,31 @@ function renderPage() {
 }
 
 let current: EditManifestState;
+/** The progress listener the page subscribed, to push messages as video-assembly would. */
+let pushProgress: ((msg: ProgressMessage) => void) | null;
+
+const runningBuild = (status: "pending" | "running" = "running") => ({
+  build_no: 4,
+  status,
+  error: "",
+  note: "",
+  requested_at: "2026-12-06T10:42:00Z",
+  finished_at: null,
+  picture_lock_url: "",
+  voiceover_url: "",
+  duration_seconds: 0,
+});
 
 describe("step 18 screen", () => {
   beforeEach(() => {
     current = screenState();
+    pushProgress = null;
+    vi.spyOn(apiClient, "subscribeProgress").mockImplementation((_id, onMessage) => {
+      pushProgress = onMessage;
+      return () => {
+        pushProgress = null;
+      };
+    });
     vi.spyOn(apiClient, "getProject").mockResolvedValue(PROJECT);
     vi.spyOn(apiClient, "getResearch").mockRejectedValue(new Error("not needed"));
     vi.spyOn(apiClient, "getEditManifest").mockImplementation(async () => current);
@@ -192,6 +213,46 @@ describe("step 18 screen", () => {
     fireEvent.click(screen.getByTestId("ed-cancel"));
     fireEvent.click(screen.getByTestId("ed-cancel-dialog-confirm"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("p1", 4));
+  });
+
+  it("shows a running build's live progress and ignores the reports of another build", async () => {
+    current = screenState({ can_build: false, build: runningBuild() });
+    renderPage();
+    expect(await screen.findByTestId("ed-build-stage")).toHaveTextContent("Đang kiểm file shot.");
+    const bar = screen.getByTestId("ed-build-progress");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    await waitFor(() => expect(pushProgress).not.toBeNull());
+
+    act(() => pushProgress?.({ project_id: "p1", step: "picture_lock", status: "in_progress", build_no: 4, phase: "voice", render_percent: 0 }));
+    expect(screen.getByTestId("ed-build-stage")).toHaveTextContent("Ghép lời dẫn.");
+
+    act(() => pushProgress?.({ project_id: "p1", step: "picture_lock", status: "in_progress", build_no: 4, phase: "video", render_percent: 42 }));
+    expect(screen.getByTestId("ed-build-stage")).toHaveTextContent("Dựng hình và tiếng 42%.");
+    expect(bar).toHaveAttribute("aria-valuenow", "42");
+
+    act(() => pushProgress?.({ project_id: "p1", step: "picture_lock", status: "in_progress", build_no: 3, phase: "video", render_percent: 90 }));
+    act(() => pushProgress?.({ project_id: "p1", step: "render_shot", status: "in_progress", build_no: 4, render_percent: 95 }));
+    expect(bar).toHaveAttribute("aria-valuenow", "42");
+  });
+
+  it("says a queued build waits for video-assembly", async () => {
+    current = screenState({ can_build: false, build: runningBuild("pending") });
+    renderPage();
+    expect(await screen.findByTestId("ed-build-stage")).toHaveTextContent("Chờ máy dựng nhận việc.");
+  });
+
+  it("does not listen to progress while no build runs", async () => {
+    renderPage();
+    await screen.findByTestId("ed-strip");
+    expect(apiClient.subscribeProgress).not.toHaveBeenCalled();
+  });
+
+  it("gives every shot of the strip a readable width so a long timeline scrolls sideways", async () => {
+    current = screenState({ clips: [clip(1, { duration_seconds: 0.5 }), clip(2, { duration_seconds: 10 })] });
+    renderPage();
+    const boxes = (await screen.findByTestId("ed-strip")).children;
+    expect((boxes[0] as HTMLElement).style.flex).toBe("0.5 0 76px");
+    expect((boxes[1] as HTMLElement).style.flex).toBe("10 0 300px");
   });
 
   it("offers step 19 and the unlock once locked", async () => {

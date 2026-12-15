@@ -8,7 +8,7 @@ import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, Dropdown, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { TRANSITION_TYPES, buildRunning } from "./editModel";
+import { TRANSITION_TYPES, buildRunning, stripClipFlex } from "./editModel";
 import styles from "./editManifest.module.css";
 
 const OPTIONS = TRANSITION_TYPES.map((t) => ({ value: t, label: t }));
@@ -125,17 +125,20 @@ export function EditTimelineBlock({
 
   return (
     <>
-      <div className={styles.strip} data-testid="ed-strip">
-        {state.clips.map((c) => (
-          <div
-            key={c.shot_id}
-            className={`${styles.stripClip} ${c.approved ? "" : styles.stripIssue}`}
-            style={{ flex: c.duration_seconds }}
-          >
-            {c.shot_id}
-            {c.transition_out ? ` → ${c.transition_out.type}` : ""}
-          </div>
-        ))}
+      <div className={styles.stripScroll}>
+        <div className={styles.strip} data-testid="ed-strip">
+          {state.clips.map((c) => (
+            <div
+              key={c.shot_id}
+              className={`${styles.stripClip} ${c.approved ? "" : styles.stripIssue}`}
+              style={{ flex: stripClipFlex(c.duration_seconds) }}
+              title={`${c.shot_id} · ${seconds(c.duration_seconds)}${c.transition_out ? ` → ${transitionText(c.transition_out)}` : ""}`}
+            >
+              <span>{c.shot_id}</span>
+              {c.transition_out && <span className={styles.stripTransition}>→ {c.transition_out.type}</span>}
+            </div>
+          ))}
+        </div>
       </div>
       <p className={researchStyles.hint}>
         fade và dissolve hoà hình căn giữa ranh giới hai shot (mỗi bên giữ khung một nửa thời lượng); cut đổi hình

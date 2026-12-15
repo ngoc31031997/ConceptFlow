@@ -1,4 +1,5 @@
-import type { EditCheck, EditManifestState, EditTransitionType } from "../../api/client";
+import type { EditBuild, EditCheck, EditManifestState, EditTransitionType } from "../../api/client";
+import type { PictureLockProgress } from "../../hooks/usePictureLockProgress";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
 export const TRANSITION_TYPES: EditTransitionType[] = ["cut", "fade", "dissolve"];
@@ -7,7 +8,18 @@ export const TRANSITION_TYPES: EditTransitionType[] = ["cut", "fade", "dissolve"
 export const buildRunning = (state: EditManifestState): boolean =>
   state.build?.status === "pending" || state.build?.status === "running";
 
-export const inputsFine = (state: EditManifestState): boolean => state.inputs.every((i) => i.state === "locked");
+/**
+ * What a running picture lock build is doing, for the line above its progress bar: waiting in
+ * video-assembly's queue, checking the shot files before the first report, laying the narration
+ * track, or encoding the picture with its percent.
+ */
+export function buildStageText(status: EditBuild["status"] | undefined, progress: PictureLockProgress | null): string {
+  if (progress?.phase === "video") return `Dựng hình và tiếng ${progress.percent}%.`;
+  if (progress?.phase === "voice") return "Ghép lời dẫn.";
+  return status === "pending" ? "Chờ máy dựng nhận việc." : "Đang kiểm file shot.";
+}
+
+export const inputsFine =(state: EditManifestState): boolean => state.inputs.every((i) => i.state === "locked");
 
 /** The first check with the code, if the screen has one. */
 export const checkOf = (state: EditManifestState, code: string): EditCheck | undefined =>
@@ -42,6 +54,23 @@ export function clock(totalSeconds: number): string {
  * squeezing every box down to an ellipsis.
  */
 export const NARRATION_PX_PER_SECOND = 20;
+
+/**
+ * Pixels per second of the shot strip of block 3, and the least width of one shot box: its two lines
+ * ("SH-025" and "→ dissolve") stay readable at that width, and a long video scrolls sideways.
+ */
+export const STRIP_PX_PER_SECOND = 30;
+export const STRIP_MIN_CLIP_PX = 76;
+
+/**
+ * The CSS flex of one shot box in the strip: it starts at its own length at STRIP_PX_PER_SECOND
+ * (never narrower than STRIP_MIN_CLIP_PX) and, when the whole strip is shorter than the block,
+ * grows in proportion to its length to fill it.
+ */
+export function stripClipFlex(durationSeconds: number): string {
+  const width = Math.max(STRIP_MIN_CLIP_PX, Math.round(durationSeconds * STRIP_PX_PER_SECOND));
+  return `${durationSeconds} 0 ${width}px`;
+}
 
 /** Round steps the timeline axis may mark, shortest first. */
 const AXIS_STEPS_SECONDS = [5, 10, 15, 30, 60, 120, 300];

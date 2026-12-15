@@ -215,6 +215,8 @@ video-assembly kiểm, rồi mới dựng (kế hoạch sai → `picture_lock_as
 
 Dựng: mỗi clip cắt `[source_in; source_out)`, chuẩn hoá `fps`, giữ khung cuối/đầu thêm `d/2` cho `fade`/`dissolve` (`tpad` clone), nối bằng `concat` (`cut`) hay `xfade` (`fade`, `dissolve`) căn giữa ranh giới; dựng `voiceover-v{n}.wav` (48 kHz mono, đúng tổng thời lượng) bằng cách đặt từng câu ở `start_seconds` như animatic; ghép thành `picture-lock-v{n}.mp4` (h264 yuv420p, aac); ghi `edit-project/timeline.json` (đúng `payload`). Mọi file ghi vào thư mục tạm cạnh `output.dir` rồi đổi tên cả thư mục vào chỗ; lỗi thì xoá thư mục tạm.
 
+Trong lúc dựng, video-assembly gửi tiến độ lên `progress.fanout` (không bền, không qua outbox; api-gateway chuyển thành SSE `/v1/progress/{project_id}`): `{project_id, step:"picture_lock", status:"in_progress", build_no, phase, render_percent}`. `phase` là lượt ffmpeg đang chạy: `voice` (đặt lời dẫn, 0–5 %) rồi `video` (dựng hình và tiếng, 5–99 % theo vị trí `-progress` của ffmpeg trên tổng thời lượng timeline). `render_percent` là phần trăm của cả bản dựng, mỗi phần trăm gửi một lần, không bao giờ 100: kết thúc là sự kiện kết quả bên dưới. Màn bước 18 chỉ nhận tin có `build_no` của bản đang dựng.
+
 Sự kiện (outbox của video-assembly, `orchestrator.events`): `{event_type:"picture_lock_assembled", build_no, video_path, voice_path, project_path, duration_seconds}` hoặc `{event_type:"picture_lock_assembly_failed", build_no, error_message}`. Thiếu `build_no` → bỏ lệnh. Lệnh `assemble_picture_lock` không thuộc saga: nếu bị bỏ do lệnh huỷ bước saga của dự án thì phải phát `picture_lock_assembly_failed`, không im lặng.
 
 Xoá dự án: visual-service xoá dòng ba bảng; video-assembly xoá `/shared/{project_id}/edit/` trong `purge_project_artifacts`.

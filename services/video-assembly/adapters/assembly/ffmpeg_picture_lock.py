@@ -14,6 +14,11 @@ long as the timeline and every clip starts at its record_in. See ADR-0065.
 Everything is written into a temporary folder next to output.dir and the
 folder is renamed into place at the end, so a failed build leaves nothing
 under the name visual-service points at.
+
+While it builds it reports how far it has got through an optional callback:
+the voice pass counts for the first VOICE_SHARE percent, the picture pass for
+the rest, measured by ffmpeg's own -progress position over the timeline's
+length. The percent stays below 100 until the build has succeeded.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 
 from adapters.assembly.ffmpeg_animatic import (
     FFMPEG_BINARY,
@@ -34,7 +40,7 @@ from adapters.assembly.ffmpeg_animatic import (
     probe_duration,
     voice_track_args,
 )
-from adapters.messaging.cancellation import run_cancellable
+from adapters.messaging.cancellation import run_cancellable, run_cancellable_streaming
 from domain.errors import AssemblyEngineError, MissingArtifactError
 from domain.picture_lock import (
     EDIT_PROJECT_FOLDER,
@@ -55,6 +61,16 @@ VIDEO_PRESET = "medium"
 AUDIO_BITRATE = "192k"
 PROBE_TIMEOUT_SECONDS = 60
 FOLDER_MODE = 0o755
+# Share of the build's percent the voice pass stands for: it only lays a few
+# short wav files on one track, while the picture pass encodes every frame.
+VOICE_SHARE = 5
+# The percent is held below this until the build has succeeded.
+DONE_PERCENT = 100
+PHASE_VOICE = "voice"
+PHASE_VIDEO = "video"
+
+# Called with the running pass (PHASE_VOICE or PHASE_VIDEO) and the whole build's percent.
+ProgressCallback = Callable[[str, int], None]
 
 
 def _seconds(value: float) -> str:
@@ -202,9 +218,13 @@ class FfmpegPictureLockBuilder:
     def __init__(self, timeout_seconds: int = DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS) -> None:
         self._timeout_seconds = timeout_seconds
 
-    def build(self, plan: PictureLockPlan) -> float:
+    def build(self, plan: PictureLockPlan, on_progress: ProgressCallback | None = None) -> float:
         """Writes plan.output_dir (video, voiceover, edit-project/timeline.json)
         and returns the video's measured length in seconds.
+
+        on_progress, when given, is called from this thread at the start of
+        each pass and once per whole-percent the picture pass advances; an
+        exception it raises is logged and does not stop the build.
 
         A clip file that does not match the plan raises MissingArtifactError;
         any other failure, including the time limit, is AssemblyEngineError.
@@ -212,7 +232,7 @@ class FfmpegPictureLockBuilder:
         """
         deadline = time.monotonic() + self._timeout_seconds
         try:
-            return self._run(plan, deadline)
+            return self._run(plan, deadline, _SafeProgress(on_progress))
         except (AssemblyEngineError, MissingArtifactError):
             raise
         except subprocess.TimeoutExpired as exc:
@@ -221,7 +241,7 @@ class FfmpegPictureLockBuilder:
             logger.exception("picture lock build failed")
             raise AssemblyEngineError(str(exc)) from exc
 
-    def _run(self, plan: PictureLockPlan, deadline: float) -> float:
+    def _run(self, plan: PictureLockPlan, deadline: float, progress: _SafeProgress) -> float:
         media = {path: probe_clip(path) for path in {clip.video_path for clip in plan.clips}}
         check_clip_media(plan, media)
         parent = os.path.dirname(plan.output_dir)
@@ -231,8 +251,14 @@ class FfmpegPictureLockBuilder:
             os.chmod(tmp, FOLDER_MODE)
             voice = os.path.join(tmp, plan.voice_name)
             video = os.path.join(tmp, plan.video_name)
+            progress(PHASE_VOICE, 0)
             self._ffmpeg(voice_track_args(plan.lines, plan.total_seconds, voice), deadline)
-            self._ffmpeg(video_args(plan, voice, video), deadline)
+            progress(PHASE_VIDEO, VOICE_SHARE)
+            self._ffmpeg(
+                video_args(plan, voice, video),
+                deadline,
+                on_line=progress.video_line_reader(plan.total_seconds) if progress.active else None,
+            )
             project = os.path.join(tmp, EDIT_PROJECT_FOLDER)
             os.mkdir(project, FOLDER_MODE)
             with open(os.path.join(project, TIMELINE_FILE), "w", encoding="utf-8") as f:
@@ -249,10 +275,56 @@ class FfmpegPictureLockBuilder:
                 except OSError:
                     logger.exception("could not remove the temporary picture lock folder %s", tmp)
 
-    def _ffmpeg(self, args: list[str], deadline: float) -> None:
+    def _ffmpeg(self, args: list[str], deadline: float, on_line: Callable[[str], None] | None = None) -> None:
+        """Runs one ffmpeg pass within the time left; with on_line, ffmpeg writes
+        its -progress key=value lines to stdout and each reaches on_line."""
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise AssemblyEngineError(f"dựng picture lock quá {self._timeout_seconds} s")
-        result = run_cancellable([FFMPEG_BINARY, "-hide_banner", "-nostdin", *args], timeout=remaining)
+        base = [FFMPEG_BINARY, "-hide_banner", "-nostdin"]
+        if on_line is None:
+            result = run_cancellable([*base, *args], timeout=remaining)
+        else:
+            result = run_cancellable_streaming(
+                [*base, "-progress", "pipe:1", "-nostats", *args], on_line, timeout=remaining
+            )
         if result.returncode != 0:
             raise AssemblyEngineError(f"ffmpeg exited with code {result.returncode}: {result.stderr[-2000:]}")
+
+
+class _SafeProgress:
+    """Forwards progress to the caller's callback, at most once per whole percent,
+    and never lets the callback fail the build."""
+
+    def __init__(self, callback: ProgressCallback | None) -> None:
+        self._callback = callback
+        self._last = -1
+
+    @property
+    def active(self) -> bool:
+        """Whether anyone listens: without a callback ffmpeg writes no progress."""
+        return self._callback is not None
+
+    def __call__(self, phase: str, percent: int) -> None:
+        if self._callback is None or percent <= self._last:
+            return
+        self._last = percent
+        try:
+            self._callback(phase, percent)
+        except Exception:  # noqa: BLE001 — progress is UX-only, never fail the build
+            logger.exception("picture lock progress callback failed; continuing")
+
+    def video_line_reader(self, total_seconds: float) -> Callable[[str], None]:
+        """A reader of ffmpeg -progress lines that turns the encoded position over
+        total_seconds into the picture pass's share of the percent."""
+        span = DONE_PERCENT - 1 - VOICE_SHARE
+
+        def on_line(line: str) -> None:
+            key, _, value = line.strip().partition("=")
+            # out_time_us and (despite its name) out_time_ms are both microseconds.
+            if key not in ("out_time_us", "out_time_ms") or not value.isdigit() or total_seconds <= 0:
+                return
+            done = min(1.0, int(value) / 1_000_000 / total_seconds)
+            self(PHASE_VIDEO, VOICE_SHARE + int(done * span))
+
+        return on_line

@@ -1,18 +1,28 @@
 /* Step 18 "Dựng & compositing": the timeline strip and table, and the picture lock preview. */
 
-.strip {
-  display: flex;
-  height: 46px;
-  overflow: hidden;
+/*
+ * Shot strip: each box at least wide enough for its two lines and in proportion to its length; a
+ * long video scrolls sideways (scrollbar styled with the narration timeline's, below).
+ */
+.stripScroll {
+  overflow-x: auto;
   border: var(--border-w) solid var(--border-color);
   border-radius: var(--radius);
 }
 
+.strip {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  height: 46px;
+}
+
 .stripClip {
   display: grid;
-  min-width: 0;
-  place-items: center;
+  align-content: center;
+  justify-items: center;
   overflow: hidden;
+  line-height: 1.3;
   border-right: var(--border-w) solid var(--border-color);
   background: var(--info-soft);
   font-family: var(--font-mono);
@@ -28,8 +38,41 @@
   background: var(--danger-soft);
 }
 
+.stripTransition {
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+
 .scroll {
   overflow-x: auto;
+}
+
+/* Progress of a running picture lock build: what it is doing over a bar of its percent. */
+.progress {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.progressBar {
+  height: 10px;
+  overflow: hidden;
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--run);
+  transition: width 0.2s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
 }
 
 .seconds {
@@ -80,11 +123,13 @@
   background: var(--muted);
 }
 
-.voiceScroll::-webkit-scrollbar {
+.voiceScroll::-webkit-scrollbar,
+.stripScroll::-webkit-scrollbar {
   height: 10px;
 }
 
-.voiceScroll::-webkit-scrollbar-thumb {
+.voiceScroll::-webkit-scrollbar-thumb,
+.stripScroll::-webkit-scrollbar-thumb {
   border-radius: 5px;
   background: var(--border-color);
 }

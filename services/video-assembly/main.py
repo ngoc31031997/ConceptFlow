@@ -117,6 +117,7 @@ async def run() -> None:
             pool,
             inbox,
             outbox,
+            progress,
         ),
         # Sound mix of step 19, relayed outside any saga.
         mix_audio=MixAudioCommandHandler(

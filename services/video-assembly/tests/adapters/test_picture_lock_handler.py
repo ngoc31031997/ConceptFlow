@@ -33,12 +33,15 @@ class _Msg:
 
 
 class _Builder:
-    def __init__(self, duration=2.0, error=None):
+    def __init__(self, duration=2.0, error=None, steps=()):
         self.plans = []
-        self._duration, self._error = duration, error
+        self._duration, self._error, self._steps = duration, error, steps
 
-    def build(self, plan):
+    def build(self, plan, on_progress=None):
         self.plans.append(plan)
+        for phase, percent in self._steps:
+            if on_progress is not None:
+                on_progress(phase, percent)
         if self._error:
             raise self._error
         return self._duration
@@ -90,10 +93,20 @@ def _body(root, message_id="m1", timestamp=None, **payload_over):
     return json.dumps(envelope).encode()
 
 
-def _handler(builder, outbox=None):
+class _Progress:
+    def __init__(self):
+        self.sent = []
+
+    def publish_picture_lock_progress(self, project_id, build_no, phase, percent):
+        self.sent.append((project_id, build_no, phase, percent))
+
+
+def _handler(builder, outbox=None, progress=None):
     pool = FakePool()
     return (
-        AssemblePictureLockCommandHandler(builder, pool, InboxRepository(pool), outbox or OutboxRepository()),
+        AssemblePictureLockCommandHandler(
+            builder, pool, InboxRepository(pool), outbox or OutboxRepository(), progress
+        ),
         pool,
     )
 
@@ -121,6 +134,38 @@ async def test_a_build_reports_its_three_outputs_and_length(project):
         "project_path": f"{project}/edit/v1/b3/edit-project/",
         "duration_seconds": 2.0,
     }
+
+
+@pytest.mark.asyncio
+async def test_build_progress_is_published_with_the_project_and_build_number(project):
+    builder = _Builder(steps=[("voice", 0), ("video", 5), ("video", 60)])
+    progress = _Progress()
+    handler, pool = _handler(builder, progress=progress)
+
+    await handler.handle(_Msg(_body(project)))
+
+    assert progress.sent == [
+        (PROJECT, 3, "voice", 0),
+        (PROJECT, 3, "video", 5),
+        (PROJECT, 3, "video", 60),
+    ], "every step the builder reports reaches the progress stream tagged with its build"
+    assert _event(pool)["event_type"] == "picture_lock_assembled"
+
+
+@pytest.mark.asyncio
+async def test_a_build_without_a_progress_publisher_gets_no_progress_callback(project):
+    seen = []
+
+    class _Spy(_Builder):
+        def build(self, plan, on_progress=None):
+            seen.append(on_progress)
+            return super().build(plan, on_progress)
+
+    handler, _pool = _handler(_Spy())
+
+    await handler.handle(_Msg(_body(project)))
+
+    assert seen == [None], "without a publisher the builder is not asked for progress"
 
 
 @pytest.mark.asyncio
