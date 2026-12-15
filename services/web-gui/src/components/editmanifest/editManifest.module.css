@@ -121,9 +121,3 @@
 .voiceTick:last-child {
   transform: translateX(-100%);
 }
-
-.hint {
-  align-self: center;
-  font-size: 13px;
-  color: var(--ink-soft);
-}
