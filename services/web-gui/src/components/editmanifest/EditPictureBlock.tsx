@@ -5,6 +5,7 @@ import { usePictureLockProgress } from "../../hooks/usePictureLockProgress";
 import { seconds, when } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
+import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
@@ -46,6 +47,7 @@ export function EditPictureBlock({
   const file = (path: string) => editFileUrl(`/v1/projects/${projectId}/${path}`);
   const approvalError = edit.errorFor("approval");
   const voicePath = doc?.narration.voiceover_path ?? "";
+  const approving = edit.isPending("approval");
 
   return (
     <>
@@ -131,16 +133,41 @@ export function EditPictureBlock({
             <dd>{when(built.built_at)}</dd>
             <dt>Duyệt</dt>
             <dd>
-              <label className={motionStyles.row}>
-                <input
-                  type="checkbox"
-                  checked={approved}
-                  disabled={readOnly || !draft || running || !current || edit.isPending("approval")}
-                  onChange={(e) => void edit.approve(e.target.checked ? built.build_no : null)}
-                  data-testid="ed-approve"
-                />
-                Picture lock đã duyệt
-              </label>
+              <div className={motionStyles.row}>
+                {approved ? (
+                  <>
+                    <span className={chip("ok")} data-testid="ed-approved">
+                      Đã duyệt b{built.build_no}
+                    </span>
+                    {draft && (
+                      <Button
+                        variant="ghost"
+                        loading={approving}
+                        disabled={readOnly || running}
+                        onClick={() => void edit.approve(null)}
+                        data-testid="ed-unapprove"
+                      >
+                        {approving ? "Đang bỏ duyệt…" : "Bỏ duyệt"}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    loading={approving}
+                    disabled={readOnly || !draft || running || !current}
+                    onClick={() => void edit.approve(built.build_no)}
+                    data-testid="ed-approve"
+                  >
+                    {approving ? "Đang duyệt…" : `Duyệt picture lock b${built.build_no}`}
+                  </Button>
+                )}
+              </div>
+              {draft && !current && !approved && (
+                <p className={researchStyles.hint} data-testid="ed-approve-stale">
+                  Bản này dựng từ dữ liệu cũ: dựng lại picture lock rồi mới duyệt được.
+                </p>
+              )}
               {approvalError && (
                 <p className={researchStyles.error} role="alert" data-testid="ed-approve-error">
                   {approvalError}

@@ -206,6 +206,19 @@ describe("step 19 screen", () => {
     await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", 2));
   });
 
+  it("shows an approved mix as approved and takes the approval back with a button", async () => {
+    const base = screenState();
+    current = screenState({
+      document: { ...base.document!, approval: { approved_at: "2026-12-06T14:00:00Z", mix_no: 2, note: "" } },
+    });
+    const approve = vi.spyOn(apiClient, "setSoundApproval").mockImplementation(async () => current);
+    renderPage();
+    expect(await screen.findByTestId("sm-approved")).toHaveTextContent("Đã duyệt m2");
+    expect(screen.queryByTestId("sm-approve")).toBeNull();
+    fireEvent.click(screen.getByTestId("sm-unapprove"));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", null));
+  });
+
   it("does not let a mix made from old data be approved and points to the track of a finding", async () => {
     current = screenState({
       tracks: [track({ asset_status: "deleted" })],

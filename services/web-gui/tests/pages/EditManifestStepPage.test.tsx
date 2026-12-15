@@ -171,6 +171,19 @@ describe("step 18 screen", () => {
     await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", 3));
   });
 
+  it("shows an approved build as approved and takes the approval back with a button", async () => {
+    const base = screenState();
+    current = screenState({
+      document: { ...base.document!, approval: { approved_at: "2026-12-06T11:00:00Z", build_no: 3, note: "" } },
+    });
+    const approve = vi.spyOn(apiClient, "setEditApproval").mockImplementation(async () => current);
+    renderPage();
+    expect(await screen.findByTestId("ed-approved")).toHaveTextContent("Đã duyệt b3");
+    expect(screen.queryByTestId("ed-approve")).toBeNull();
+    fireEvent.click(screen.getByTestId("ed-unapprove"));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", null));
+  });
+
   it("does not let a build made from old data be approved", async () => {
     current = screenState({
       checks: [{ code: "ED-BUILD-STALE", level: "error", shot_id: "", line_id: "", text: "dựng từ timeline cũ" }],
@@ -178,6 +191,7 @@ describe("step 18 screen", () => {
     });
     renderPage();
     expect(await screen.findByTestId("ed-approve")).toBeDisabled();
+    expect(screen.getByTestId("ed-approve-stale")).toBeInTheDocument();
     expect(screen.getByTestId("ed-build-tag")).toHaveTextContent("dựng từ dữ liệu cũ");
   });
 

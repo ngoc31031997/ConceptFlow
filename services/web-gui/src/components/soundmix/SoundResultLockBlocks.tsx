@@ -45,6 +45,7 @@ export function SoundResultBlock({
   const measured = doc?.measurements;
   const file = (path: string) => soundFileUrl(`/v1/projects/${projectId}/${path}`);
   const approvalError = sound.errorFor("approval");
+  const approving = sound.isPending("approval");
   const t = state.thresholds;
 
   const seek = (at: number) => {
@@ -99,16 +100,41 @@ export function SoundResultBlock({
             <dd>{number(measured?.true_peak_dbtp, "dBTP")}</dd>
             <dt>Duyệt</dt>
             <dd>
-              <label className={motionStyles.row}>
-                <input
-                  type="checkbox"
-                  checked={approved}
-                  disabled={readOnly || !draft || mixRunning(state) || !current || sound.isPending("approval")}
-                  onChange={(e) => void sound.approve(e.target.checked ? mixed.mix_no : null)}
-                  data-testid="sm-approve"
-                />
-                Đã nghe và duyệt bản mix
-              </label>
+              <div className={motionStyles.row}>
+                {approved ? (
+                  <>
+                    <span className={chip("ok")} data-testid="sm-approved">
+                      Đã duyệt m{mixed.mix_no}
+                    </span>
+                    {draft && (
+                      <Button
+                        variant="ghost"
+                        loading={approving}
+                        disabled={readOnly || mixRunning(state)}
+                        onClick={() => void sound.approve(null)}
+                        data-testid="sm-unapprove"
+                      >
+                        {approving ? "Đang bỏ duyệt…" : "Bỏ duyệt"}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    loading={approving}
+                    disabled={readOnly || !draft || mixRunning(state) || !current}
+                    onClick={() => void sound.approve(mixed.mix_no)}
+                    data-testid="sm-approve"
+                  >
+                    {approving ? "Đang duyệt…" : `Đã nghe, duyệt bản mix m${mixed.mix_no}`}
+                  </Button>
+                )}
+              </div>
+              {draft && !current && !approved && (
+                <p className={researchStyles.hint} data-testid="sm-approve-stale">
+                  Bản mix này làm từ dữ liệu cũ: mix lại rồi mới duyệt được.
+                </p>
+              )}
               {approvalError && (
                 <p className={researchStyles.error} role="alert" data-testid="sm-approve-error">
                   {approvalError}

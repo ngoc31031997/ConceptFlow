@@ -153,7 +153,7 @@ export function EditManifestStepPage() {
             <StoryboardSection
               {...section(1)}
               title="Lời dẫn chính thức"
-              intro="Giọng đọc từng câu của kịch bản, đặt đúng mốc đã duyệt ở animatic."
+              intro="Máy đọc sẵn từng câu của kịch bản và đặt đúng mốc đã duyệt ở animatic. Bạn làm: kiểm đủ câu và xem câu nào rơi vào shot nào; thiếu câu thì bấm “Đọc câu còn thiếu”. Nghe cả bài ở khối Picture lock sau khi dựng."
               chip={countChip(
                 state.narration_state.state === "ready",
                 `${state.narration_state.lines_ready}/${state.narration_state.lines_total} câu`,
@@ -166,7 +166,7 @@ export function EditManifestStepPage() {
             <StoryboardSection
               {...section(TIMELINE_BLOCK)}
               title="Timeline"
-              intro="Mọi shot của bước 16 theo thứ tự và thời lượng của motion-spec. Bạn chỉ đổi chuyển cảnh."
+              intro="Các shot đã duyệt, theo thứ tự và thời lượng của motion-spec (không đổi được ở đây). Bạn làm: bấm “Xem” để xem từng shot, đổi chuyển cảnh giữa hai shot nếu muốn. Không cần đổi gì thì sang khối Picture lock."
               chip={countChip(
                 state.clips.every((c) => c.approved),
                 `${state.clips.length} shot · ${seconds(state.document?.timeline.total_seconds ?? 0)}`,
