@@ -1,4 +1,5 @@
-"""FfmpegPictureLockBuilder: the filtergraph it writes and real builds on small clips."""
+"""FfmpegPictureLockBuilder: the pieces it cuts the timeline into, their
+filtergraphs and real builds on small clips."""
 
 from __future__ import annotations
 
@@ -13,9 +14,11 @@ from adapters.assembly import ffmpeg_picture_lock
 from adapters.assembly.ffmpeg_animatic import probe_duration
 from adapters.assembly.ffmpeg_picture_lock import (
     FfmpegPictureLockBuilder,
-    clip_lengths,
+    Piece,
+    piece_args,
+    piece_filter,
     probe_clip,
-    video_filter,
+    timeline_pieces,
 )
 from domain import picture_lock
 from domain.errors import AssemblyEngineError, MissingArtifactError
@@ -68,26 +71,66 @@ def _touch_clips(root, clips):
         open(clip["video_path"], "wb").close()
 
 
-def test_a_fade_holds_half_its_length_on_both_sides_and_is_centred_on_the_boundary(project):
+def _fade_then_cut_plan(project):
     clips = [
-        _clip_payload(project, "SH-001", 5.0, 0, {"type": "fade", "duration_seconds": 0.5}),
+        _clip_payload(project, "SH-001", 5.0, 0, {"type": "fade", "duration_seconds": 0.4}),
         _clip_payload(project, "SH-002", 7.0, 5.0, {"type": "cut", "duration_seconds": 0}),
         _clip_payload(project, "SH-003", 2.0, 12.0, None),
     ]
     _touch_clips(project, clips)
-    plan = parse_picture_lock_plan(_payload(project, clips), "p1")
+    return parse_picture_lock_plan(_payload(project, clips), "p1")
 
-    assert clip_lengths(plan) == [5.25, 7.25, 2.0]
-    graph = video_filter(plan)
-    one_frame = f"{1 / FPS:.3f}"
-    # SH-001 holds its last frame d/2 (plus one spare frame), SH-002 its first frame d/2.
-    assert f"start_duration=0.000:stop_mode=clone:stop_duration={0.25 + 1 / FPS:.3f}" in graph
-    assert f"start_duration=0.250:stop_mode=clone:stop_duration={one_frame}" in graph
-    assert "trim=duration=5.250" in graph and "trim=duration=7.250" in graph
-    # The fade runs from record_out - d/2 = 4.75 s.
-    assert "xfade=transition=fade:duration=0.500:offset=4.750" in graph
-    assert "concat=n=2:v=1:a=0" in graph
-    assert f"fps={FPS}" in graph and graph.endswith("null[video]")
+
+def test_the_timeline_is_cut_into_pieces_that_cover_every_frame_once(project):
+    plan = _fade_then_cut_plan(project)
+    sh1, sh2, sh3 = plan.clips
+
+    pieces = timeline_pieces(plan)
+
+    # The 0.4 s fade is centred on the 5.0 s boundary: frames 144..156 at 30 fps.
+    assert pieces == [
+        Piece(0, 144, sh1),
+        Piece(144, 12, sh1, sh2, "fade"),
+        Piece(156, 204, sh2),
+        Piece(360, 60, sh3),
+    ]
+    assert sum(p.frames for p in pieces) == 14 * FPS, "the pieces are exactly as long as the timeline"
+
+
+def test_a_fade_piece_holds_the_edge_frames_for_the_half_outside_each_clip(project):
+    plan = _fade_then_cut_plan(project)
+    fade = timeline_pieces(plan)[1]
+
+    graph = piece_filter(plan, fade)
+
+    # SH-001 plays its last 0.2 s (frames 144..150) then holds its last frame.
+    assert "[0:v]trim=start_frame=144:end_frame=150,setpts=PTS-STARTPTS" in graph
+    assert "tpad=start=0:start_mode=clone:stop=13:stop_mode=clone[from]" in graph
+    # SH-002 holds its first frame for 0.2 s (6 frames) before it starts playing.
+    assert "[1:v]trim=start_frame=0:end_frame=210,setpts=PTS-STARTPTS" in graph
+    assert "tpad=start=6:start_mode=clone:stop=13:stop_mode=clone[to]" in graph
+    assert graph.endswith("[from][to]xfade=transition=fade:duration=0.400:offset=0[video]")
+    assert f"fps={FPS}" in graph
+
+
+def test_a_clip_after_a_fade_starts_its_own_piece_past_the_frames_the_fade_used(project):
+    plan = _fade_then_cut_plan(project)
+    alone = timeline_pieces(plan)[2]
+
+    graph = piece_filter(plan, alone)
+
+    assert graph.startswith("[0:v]trim=start_frame=6:end_frame=210,")
+    assert graph.endswith("tpad=start=0:start_mode=clone:stop=205:stop_mode=clone[video]")
+
+
+def test_every_piece_run_opens_at_most_two_clips(project):
+    plan = _fade_then_cut_plan(project)
+
+    for piece in timeline_pieces(plan):
+        args = piece_args(plan, piece, "/tmp/piece.mp4")
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        assert len(inputs) == (1 if piece.next_clip is None else 2), f"{piece} opens {inputs}"
+        assert args[args.index("-frames:v") + 1] == str(piece.frames)
 
 
 def _video(path, colour, seconds, size=(WIDTH, HEIGHT), fps=FPS):
@@ -222,6 +265,55 @@ def test_builds_a_picture_lock_as_long_as_the_timeline_with_its_voiceover(projec
     with open(os.path.join(plan.project_path, "timeline.json"), encoding="utf-8") as f:
         assert json.load(f) == payload
     assert sorted(os.listdir(f"{project}/edit/v1")) == ["b1"], "no temporary folder is left behind"
+    assert sorted(os.listdir(plan.output_dir)) == [
+        "edit-project",
+        "picture-lock-v1.mp4",
+        "voiceover-v1.wav",
+    ], "the pieces are not left in the output folder"
+
+
+@needs_ffmpeg
+def test_a_cut_plays_each_clip_from_its_source_in_for_its_own_length(project):
+    clips = [
+        _clip_payload(project, "SH-001", 1.0, 0, {"type": "cut", "duration_seconds": 0}),
+        _clip_payload(project, "SH-002", 1.0, 1.0, None),
+    ]
+    clips[1]["source_in_seconds"], clips[1]["source_out_seconds"] = 0.5, 1.5
+    _video(clips[0]["video_path"], "red", 1.0)
+    # SH-002 is green for its first 0.5 s, then blue; only the blue part is used.
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=green:s={WIDTH}x{HEIGHT}:r={FPS}:d=0.5",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=blue:s={WIDTH}x{HEIGHT}:r={FPS}:d=1.5",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            clips[1]["video_path"],
+        ],
+        check=True,
+    )
+    plan = parse_picture_lock_plan(_payload(project, clips), "p1")
+
+    FfmpegPictureLockBuilder(timeout_seconds=120).build(plan)
+
+    video_seconds = _video_stream_seconds(plan.video_path)
+    assert abs(video_seconds - 2.0) <= 1 / FPS, f"video stream is {video_seconds} s, not 2.0 s ± 1 frame"
+    red, blue = _pixel(plan.video_path, 0.95), _pixel(plan.video_path, 1.05)
+    assert red[0] > 200 and red[2] < 50, f"SH-001 plays up to the cut, got {red}"
+    assert blue[2] > 200 and blue[1] < 50, f"SH-002 starts at its source_in, past its green part, got {blue}"
 
 
 @needs_ffmpeg

@@ -2,23 +2,30 @@
 
 First every clip's video is measured (ffprobe) and checked against the plan:
 same width × height and fps, long enough; nothing is scaled or retimed to fit.
-Then two passes. The first lays every line's voice file at its start second
+The voice-over comes next: every line's voice file is laid at its start second
 on one silent track as long as the timeline (the voiceover wav, the stem the
-sound mix of step 19 reads). The second cuts each clip to [source_in;
-source_out), normalises its frame rate, holds its first and last frame for half
-of each fade or dissolve it takes part in (tpad clone, since step 16 renders
-no spare frames), joins the clips with concat (cut) or xfade centred on their
-boundary, and muxes the voiceover in. The picture lock is therefore exactly as
-long as the timeline and every clip starts at its record_in. See ADR-0065.
+sound mix of step 19 reads).
+
+The picture is then cut into pieces on whole frames of the timeline: the part
+of a clip that plays alone, or the fade or dissolve between two clips. A fade
+is centred on the clips' boundary and each clip holds its last or first frame
+(tpad clone, since step 16 renders no spare frames) for the half of the fade
+that lies outside its own source range. Every piece is encoded losslessly by
+its own ffmpeg run, which opens at most two clips, so memory does not grow with
+the number of clips. A last run joins the pieces (concat demuxer), muxes the
+voice-over in and encodes the film once at its delivery quality. The picture
+lock is therefore exactly as long as the timeline and every clip starts at its
+record_in. See ADR-0065.
 
 Everything is written into a temporary folder next to output.dir and the
 folder is renamed into place at the end, so a failed build leaves nothing
 under the name visual-service points at.
 
 While it builds it reports how far it has got through an optional callback:
-the voice pass counts for the first VOICE_SHARE percent, the picture pass for
-the rest, measured by ffmpeg's own -progress position over the timeline's
-length. The percent stays below 100 until the build has succeeded.
+the voice pass counts for the first VOICE_SHARE percent, the pieces for the
+next PIECES_SHARE percent by the frames encoded, the joining run for the rest,
+measured by ffmpeg's own -progress position over the timeline's length. The
+percent stays below 100 until the build has succeeded.
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from adapters.assembly.ffmpeg_animatic import (
     FFMPEG_BINARY,
@@ -46,6 +54,7 @@ from domain.picture_lock import (
     EDIT_PROJECT_FOLDER,
     TIMELINE_FILE,
     ClipMedia,
+    PictureLockClip,
     PictureLockPlan,
     check_clip_media,
 )
@@ -59,11 +68,20 @@ DEFAULT_PICTURE_LOCK_TIMEOUT_SECONDS = 1800
 VIDEO_CRF = "18"
 VIDEO_PRESET = "medium"
 AUDIO_BITRATE = "192k"
+# Pieces are encoded again when joined; lossless keeps the picture lock one
+# lossy generation away from the clips.
+PIECE_ENCODING = ["-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p"]
+PIECES_FOLDER = "pieces"
+PIECE_LIST = "pieces.txt"
 PROBE_TIMEOUT_SECONDS = 60
 FOLDER_MODE = 0o755
 # Share of the build's percent the voice pass stands for: it only lays a few
-# short wav files on one track, while the picture pass encodes every frame.
+# short wav files on one track.
 VOICE_SHARE = 5
+# Share of the pieces: one ffmpeg start, a decode and a fast lossless encode per
+# piece, measured at a bit under half of the picture's time on a 71-clip
+# 1080p60 film; the joining run encodes every frame again with VIDEO_PRESET.
+PIECES_SHARE = 40
 # The percent is held below this until the build has succeeded.
 DONE_PERCENT = 100
 PHASE_VOICE = "voice"
@@ -77,76 +95,112 @@ def _seconds(value: float) -> str:
     return f"{value:.3f}"
 
 
-def _half(transition) -> float:
-    """Half of a fade or dissolve, the time a clip's edge frame is held for it; 0 for a cut or none."""
-    if transition is None or transition.type == TRANSITION_CUT:
-        return 0.0
-    return transition.duration_seconds / 2
+def _frame(seconds: float, fps: int) -> int:
+    return int(round(seconds * fps))
 
 
-def clip_lengths(plan: PictureLockPlan) -> list[float]:
-    """How long each clip lasts in the join: its duration plus half of each fade it takes part in."""
-    out = []
+@dataclass(frozen=True)
+class Piece:
+    """frames frames of the timeline from start_frame on: clip alone, or the
+    fade or dissolve (an xfade name) from clip into next_clip."""
+
+    start_frame: int
+    frames: int
+    clip: PictureLockClip
+    next_clip: PictureLockClip | None = None
+    transition: str = ""
+
+
+def timeline_pieces(plan: PictureLockPlan) -> list[Piece]:
+    """The pieces of the picture in playing order; together they cover every
+    frame of the timeline once. A fade or dissolve takes half its length from
+    each clip it joins."""
+    pieces: list[Piece] = []
+    cursor = 0
     for i, clip in enumerate(plan.clips):
-        before = _half(plan.clips[i - 1].transition_out) if i > 0 else 0.0
-        out.append(clip.duration_seconds + before + _half(clip.transition_out))
-    return out
-
-
-def video_filter(plan: PictureLockPlan) -> str:
-    """The filtergraph of the picture pass; its output is [video].
-
-    Each clip pads its tail by one spare frame more than it needs before the
-    final trim, so a clip file up to one frame short (accepted by
-    check_clip_media) still fills its exact length. The only setpts comes
-    before fps: one after it would mark the stream variable-rate, which xfade
-    refuses, and tpad already starts each clip at 0.
-    """
-    frame = 1 / plan.fps
-    lengths = clip_lengths(plan)
-    parts = []
-    for i, clip in enumerate(plan.clips):
-        before = _half(plan.clips[i - 1].transition_out) if i > 0 else 0.0
-        after = _half(clip.transition_out)
-        parts.append(
-            f"[{i}:v]trim=start={_seconds(clip.source_in_seconds)}:end={_seconds(clip.source_out_seconds)},"
-            f"setpts=PTS-STARTPTS,fps={plan.fps},setsar=1,format=yuv420p,"
-            f"tpad=start_mode=clone:start_duration={_seconds(before)}:"
-            f"stop_mode=clone:stop_duration={_seconds(after + frame)},"
-            f"trim=duration={_seconds(lengths[i])}[v{i}]"
-        )
-    acc, held = "[v0]", lengths[0]
-    for i in range(1, len(plan.clips)):
-        out = f"[j{i}]"
-        transition = plan.clips[i - 1].transition_out
-        if transition is None or transition.type == TRANSITION_CUT:
-            parts.append(f"{acc}[v{i}]concat=n=2:v=1:a=0{out}")
-            held += lengths[i]
-        else:
-            d = transition.duration_seconds
-            parts.append(
-                f"{acc}[v{i}]xfade=transition={XFADE_NAMES[transition.type]}:"
-                f"duration={_seconds(d)}:offset={_seconds(held - d)}{out}"
+        end = clip.record_in_seconds + clip.duration_seconds
+        transition = clip.transition_out
+        fades = transition is not None and transition.type != TRANSITION_CUT
+        half = transition.duration_seconds / 2 if fades else 0.0
+        fade_from = max(cursor, _frame(end - half, plan.fps))
+        fade_to = max(fade_from, _frame(end + half, plan.fps))
+        if fade_from > cursor:
+            pieces.append(Piece(cursor, fade_from - cursor, clip))
+        if fade_to > fade_from:
+            pieces.append(
+                Piece(fade_from, fade_to - fade_from, clip, plan.clips[i + 1], XFADE_NAMES[transition.type])
             )
-            held += lengths[i] - d
-        acc = out
-    parts.append(f"{acc}null[video]")
-    return ";".join(parts)
+        cursor = fade_to
+    return pieces
 
 
-def video_args(plan: PictureLockPlan, voice_in: str, video_out: str) -> list[str]:
-    """ffmpeg arguments of the picture pass, which also muxes the voiceover."""
+def _clip_chain(plan: PictureLockPlan, piece: Piece, clip: PictureLockClip, index: int) -> str:
+    """The chain that turns input index into clip's frames over the piece.
+
+    The source is cut on whole frames (the clip file has the plan's fps, see
+    check_clip_media). Before the clip's source_in the first frame is held,
+    past its source_out the last one; the tail is padded by one spare frame
+    more than the piece needs, so a clip file up to one frame short still fills
+    it. The only setpts comes before fps: one after it would mark the stream
+    variable-rate, which xfade refuses.
+    """
+    offset = piece.start_frame - _frame(clip.record_in_seconds, plan.fps)
+    first = _frame(clip.source_in_seconds, plan.fps) + max(0, offset)
+    last = _frame(clip.source_out_seconds, plan.fps)
+    return (
+        f"[{index}:v]trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS,"
+        f"fps={plan.fps},setsar=1,format=yuv420p,"
+        f"tpad=start={max(0, -offset)}:start_mode=clone:stop={piece.frames + 1}:stop_mode=clone"
+    )
+
+
+def piece_filter(plan: PictureLockPlan, piece: Piece) -> str:
+    """The filtergraph of one piece; its output is [video]."""
+    if piece.next_clip is None:
+        return f"{_clip_chain(plan, piece, piece.clip, 0)}[video]"
+    return (
+        f"{_clip_chain(plan, piece, piece.clip, 0)}[from];"
+        f"{_clip_chain(plan, piece, piece.next_clip, 1)}[to];"
+        f"[from][to]xfade=transition={piece.transition}:"
+        f"duration={_seconds(piece.frames / plan.fps)}:offset=0[video]"
+    )
+
+
+def piece_args(plan: PictureLockPlan, piece: Piece, out: str) -> list[str]:
+    """ffmpeg arguments that encode one piece losslessly, without sound."""
+    clips = [piece.clip] if piece.next_clip is None else [piece.clip, piece.next_clip]
     args = ["-y"]
-    for clip in plan.clips:
+    for clip in clips:
         args += ["-i", clip.video_path]
-    args += ["-i", voice_in]
-    args += [
+    return args + [
         "-filter_complex",
-        video_filter(plan),
+        piece_filter(plan, piece),
         "-map",
         "[video]",
+        "-frames:v",
+        str(piece.frames),
+        *PIECE_ENCODING,
+        out,
+    ]
+
+
+def join_args(plan: PictureLockPlan, piece_list: str, voice_in: str, video_out: str) -> list[str]:
+    """ffmpeg arguments of the run that joins the pieces named in piece_list,
+    muxes the voice-over in and encodes the picture lock."""
+    return [
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        piece_list,
+        "-i",
+        voice_in,
         "-map",
-        f"{len(plan.clips)}:a",
+        "0:v",
+        "-map",
+        "1:a",
         "-t",
         _seconds(plan.total_seconds),
         "-c:v",
@@ -169,7 +223,6 @@ def video_args(plan: PictureLockPlan, voice_in: str, video_out: str) -> list[str
         "mp4",
         video_out,
     ]
-    return args
 
 
 def _ratio(raw: str) -> float:
@@ -223,8 +276,8 @@ class FfmpegPictureLockBuilder:
         and returns the video's measured length in seconds.
 
         on_progress, when given, is called from this thread at the start of
-        each pass and once per whole-percent the picture pass advances; an
-        exception it raises is logged and does not stop the build.
+        each pass and once per whole-percent the pieces and the joining run
+        advance; an exception it raises is logged and does not stop the build.
 
         A clip file that does not match the plan raises MissingArtifactError;
         any other failure, including the time limit, is AssemblyEngineError.
@@ -254,11 +307,15 @@ class FfmpegPictureLockBuilder:
             progress(PHASE_VOICE, 0)
             self._ffmpeg(voice_track_args(plan.lines, plan.total_seconds, voice), deadline)
             progress(PHASE_VIDEO, VOICE_SHARE)
+            pieces_dir = os.path.join(tmp, PIECES_FOLDER)
+            os.mkdir(pieces_dir)
+            piece_list = self._encode_pieces(plan, pieces_dir, deadline, progress)
             self._ffmpeg(
-                video_args(plan, voice, video),
+                join_args(plan, piece_list, voice, video),
                 deadline,
-                on_line=progress.video_line_reader(plan.total_seconds) if progress.active else None,
+                on_line=progress.join_line_reader(plan.total_seconds) if progress.active else None,
             )
+            shutil.rmtree(pieces_dir)
             project = os.path.join(tmp, EDIT_PROJECT_FOLDER)
             os.mkdir(project, FOLDER_MODE)
             with open(os.path.join(project, TIMELINE_FILE), "w", encoding="utf-8") as f:
@@ -274,6 +331,25 @@ class FfmpegPictureLockBuilder:
                     shutil.rmtree(tmp)
                 except OSError:
                     logger.exception("could not remove the temporary picture lock folder %s", tmp)
+
+    def _encode_pieces(
+        self, plan: PictureLockPlan, pieces_dir: str, deadline: float, progress: _SafeProgress
+    ) -> str:
+        """Encodes every piece into pieces_dir and returns the concat list of them."""
+        pieces = timeline_pieces(plan)
+        total = sum(piece.frames for piece in pieces)
+        done = 0
+        names = []
+        for i, piece in enumerate(pieces):
+            name = f"piece-{i:05d}.mp4"
+            self._ffmpeg(piece_args(plan, piece, os.path.join(pieces_dir, name)), deadline)
+            names.append(name)
+            done += piece.frames
+            progress.pieces_done(done, total)
+        piece_list = os.path.join(pieces_dir, PIECE_LIST)
+        with open(piece_list, "w", encoding="utf-8") as f:
+            f.writelines(f"file '{name}'\n" for name in names)
+        return piece_list
 
     def _ffmpeg(self, args: list[str], deadline: float, on_line: Callable[[str], None] | None = None) -> None:
         """Runs one ffmpeg pass within the time left; with on_line, ffmpeg writes
@@ -314,10 +390,17 @@ class _SafeProgress:
         except Exception:  # noqa: BLE001 — progress is UX-only, never fail the build
             logger.exception("picture lock progress callback failed; continuing")
 
-    def video_line_reader(self, total_seconds: float) -> Callable[[str], None]:
-        """A reader of ffmpeg -progress lines that turns the encoded position over
-        total_seconds into the picture pass's share of the percent."""
-        span = DONE_PERCENT - 1 - VOICE_SHARE
+    def pieces_done(self, done_frames: int, total_frames: int) -> None:
+        """Reports the pieces' share of the percent once done_frames of
+        total_frames are encoded."""
+        if total_frames > 0:
+            self(PHASE_VIDEO, VOICE_SHARE + done_frames * PIECES_SHARE // total_frames)
+
+    def join_line_reader(self, total_seconds: float) -> Callable[[str], None]:
+        """A reader of the joining run's ffmpeg -progress lines that turns the
+        encoded position over total_seconds into that run's share of the percent."""
+        base = VOICE_SHARE + PIECES_SHARE
+        span = DONE_PERCENT - 1 - base
 
         def on_line(line: str) -> None:
             key, _, value = line.strip().partition("=")
@@ -325,6 +408,6 @@ class _SafeProgress:
             if key not in ("out_time_us", "out_time_ms") or not value.isdigit() or total_seconds <= 0:
                 return
             done = min(1.0, int(value) / 1_000_000 / total_seconds)
-            self(PHASE_VIDEO, VOICE_SHARE + int(done * span))
+            self(PHASE_VIDEO, base + int(done * span))
 
         return on_line
