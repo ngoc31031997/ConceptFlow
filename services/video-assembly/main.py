@@ -129,6 +129,7 @@ async def run() -> None:
             pool,
             inbox,
             outbox,
+            progress,
         ),
         # Final video measurement of step 20, relayed outside any saga.
         measure_final_video=MeasureFinalVideoCommandHandler(

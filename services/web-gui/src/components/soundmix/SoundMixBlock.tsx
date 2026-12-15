@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import type { SoundMixSettings, SoundMixState } from "../../api/client";
 import type { SoundMixControls } from "../../hooks/useSoundMix";
+import { useSoundMixProgress } from "../../hooks/useSoundMixProgress";
+import editStyles from "../editmanifest/editManifest.module.css";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dropdown, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { mixRunning } from "./soundModel";
+import { mixRunning, mixStageText } from "./soundModel";
 import styles from "./soundMix.module.css";
 
 type SettingKey = keyof SoundMixSettings;
@@ -46,14 +48,19 @@ type SettingsForm = Record<SettingKey, string>;
 const formOf = (s: SoundMixSettings): SettingsForm =>
   Object.fromEntries(KEYS.map((k) => [k, String(s[k])])) as SettingsForm;
 
-/** Block 4 of step 19: the mix settings, then the button that mixes the tracks above with them. */
+/**
+ * Block 4 of step 19: the mix settings, then the button that mixes the tracks above with them; while a
+ * mix runs, its live progress and the button that cancels it.
+ */
 export function SoundMixBlock({
   sound,
   state,
+  projectId,
   readOnly,
 }: {
   sound: SoundMixControls;
   state: SoundMixState;
+  projectId: string;
   readOnly: boolean;
 }) {
   const saved = state.mix_settings;
@@ -62,6 +69,8 @@ export function SoundMixBlock({
   const [asking, setAsking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [note, setNote] = useState("");
+  const running = mixRunning(state);
+  const progress = useSoundMixProgress(projectId, running ? (state.mix?.mix_no ?? null) : null);
   // Only a change of the stored settings replaces what is typed; a poll that brings the same ones does not.
   useEffect(() => {
     const stored = JSON.parse(savedKey) as SoundMixSettings | null;
@@ -69,7 +78,6 @@ export function SoundMixBlock({
   }, [savedKey]);
 
   if (!saved || !form) return null;
-  const running = mixRunning(state);
   const frozen = readOnly || state.status !== "draft" || running;
   const dirty = KEYS.some((k) => form[k] !== String(saved[k]));
   const invalid = KEYS.some((k) => form[k].trim() === "" || !Number.isFinite(Number(form[k])));
@@ -141,10 +149,22 @@ export function SoundMixBlock({
       {running ? (
         <div className={motionStyles.bar} data-testid="sm-mixing">
           <span className={`${researchStyles.chip} ${researchStyles.chipRun}`}>Đang mix m{state.mix?.mix_no}</span>
-          <span className={researchStyles.hint} role="status">
-            Màn tự cập nhật khi mix xong.
-          </span>
-          <span className={motionStyles.grow} />
+          <div className={editStyles.progress}>
+            <span className={researchStyles.hint} role="status" data-testid="sm-mix-stage">
+              {mixStageText(state.mix?.status, progress)} Màn tự cập nhật khi mix xong.
+            </span>
+            <div
+              className={editStyles.progressBar}
+              role="progressbar"
+              aria-label={`Tiến độ mix m${state.mix?.mix_no}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress?.percent}
+              data-testid="sm-mix-progress"
+            >
+              <div className={editStyles.progressFill} style={{ width: `${progress?.percent ?? 0}%` }} />
+            </div>
+          </div>
           <Button variant="danger" disabled={readOnly} onClick={() => setCancelling(true)} data-testid="sm-cancel">
             Huỷ mix
           </Button>

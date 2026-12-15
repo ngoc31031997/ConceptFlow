@@ -48,6 +48,7 @@ from adapters.assembly.ffmpeg_animatic import (
     probe_duration,
     voice_track_args,
 )
+from adapters.assembly.ffmpeg_progress import DONE_PERCENT, PROGRESS_ARGS, JobProgress, ProgressCallback
 from adapters.messaging.cancellation import run_cancellable, run_cancellable_streaming
 from domain.errors import AssemblyEngineError, MissingArtifactError
 from domain.picture_lock import (
@@ -82,13 +83,9 @@ VOICE_SHARE = 5
 # piece, measured at a bit under half of the picture's time on a 71-clip
 # 1080p60 film; the joining run encodes every frame again with VIDEO_PRESET.
 PIECES_SHARE = 40
-# The percent is held below this until the build has succeeded.
-DONE_PERCENT = 100
+# The passes a build reports its progress under.
 PHASE_VOICE = "voice"
 PHASE_VIDEO = "video"
-
-# Called with the running pass (PHASE_VOICE or PHASE_VIDEO) and the whole build's percent.
-ProgressCallback = Callable[[str, int], None]
 
 
 def _seconds(value: float) -> str:
@@ -285,7 +282,7 @@ class FfmpegPictureLockBuilder:
         """
         deadline = time.monotonic() + self._timeout_seconds
         try:
-            return self._run(plan, deadline, _SafeProgress(on_progress))
+            return self._run(plan, deadline, JobProgress(on_progress, "picture lock"))
         except (AssemblyEngineError, MissingArtifactError):
             raise
         except subprocess.TimeoutExpired as exc:
@@ -294,7 +291,7 @@ class FfmpegPictureLockBuilder:
             logger.exception("picture lock build failed")
             raise AssemblyEngineError(str(exc)) from exc
 
-    def _run(self, plan: PictureLockPlan, deadline: float, progress: _SafeProgress) -> float:
+    def _run(self, plan: PictureLockPlan, deadline: float, progress: JobProgress) -> float:
         media = {path: probe_clip(path) for path in {clip.video_path for clip in plan.clips}}
         check_clip_media(plan, media)
         parent = os.path.dirname(plan.output_dir)
@@ -313,7 +310,13 @@ class FfmpegPictureLockBuilder:
             self._ffmpeg(
                 join_args(plan, piece_list, voice, video),
                 deadline,
-                on_line=progress.join_line_reader(plan.total_seconds) if progress.active else None,
+                on_line=(
+                    progress.position_reader(
+                        PHASE_VIDEO, VOICE_SHARE + PIECES_SHARE, DONE_PERCENT - 1, plan.total_seconds
+                    )
+                    if progress.active
+                    else None
+                ),
             )
             shutil.rmtree(pieces_dir)
             project = os.path.join(tmp, EDIT_PROJECT_FOLDER)
@@ -333,7 +336,7 @@ class FfmpegPictureLockBuilder:
                     logger.exception("could not remove the temporary picture lock folder %s", tmp)
 
     def _encode_pieces(
-        self, plan: PictureLockPlan, pieces_dir: str, deadline: float, progress: _SafeProgress
+        self, plan: PictureLockPlan, pieces_dir: str, deadline: float, progress: JobProgress
     ) -> str:
         """Encodes every piece into pieces_dir and returns the concat list of them."""
         pieces = timeline_pieces(plan)
@@ -345,7 +348,8 @@ class FfmpegPictureLockBuilder:
             self._ffmpeg(piece_args(plan, piece, os.path.join(pieces_dir, name)), deadline)
             names.append(name)
             done += piece.frames
-            progress.pieces_done(done, total)
+            if total > 0:
+                progress(PHASE_VIDEO, VOICE_SHARE + done * PIECES_SHARE // total)
         piece_list = os.path.join(pieces_dir, PIECE_LIST)
         with open(piece_list, "w", encoding="utf-8") as f:
             f.writelines(f"file '{name}'\n" for name in names)
@@ -361,53 +365,6 @@ class FfmpegPictureLockBuilder:
         if on_line is None:
             result = run_cancellable([*base, *args], timeout=remaining)
         else:
-            result = run_cancellable_streaming(
-                [*base, "-progress", "pipe:1", "-nostats", *args], on_line, timeout=remaining
-            )
+            result = run_cancellable_streaming([*base, *PROGRESS_ARGS, *args], on_line, timeout=remaining)
         if result.returncode != 0:
             raise AssemblyEngineError(f"ffmpeg exited with code {result.returncode}: {result.stderr[-2000:]}")
-
-
-class _SafeProgress:
-    """Forwards progress to the caller's callback, at most once per whole percent,
-    and never lets the callback fail the build."""
-
-    def __init__(self, callback: ProgressCallback | None) -> None:
-        self._callback = callback
-        self._last = -1
-
-    @property
-    def active(self) -> bool:
-        """Whether anyone listens: without a callback ffmpeg writes no progress."""
-        return self._callback is not None
-
-    def __call__(self, phase: str, percent: int) -> None:
-        if self._callback is None or percent <= self._last:
-            return
-        self._last = percent
-        try:
-            self._callback(phase, percent)
-        except Exception:  # noqa: BLE001 — progress is UX-only, never fail the build
-            logger.exception("picture lock progress callback failed; continuing")
-
-    def pieces_done(self, done_frames: int, total_frames: int) -> None:
-        """Reports the pieces' share of the percent once done_frames of
-        total_frames are encoded."""
-        if total_frames > 0:
-            self(PHASE_VIDEO, VOICE_SHARE + done_frames * PIECES_SHARE // total_frames)
-
-    def join_line_reader(self, total_seconds: float) -> Callable[[str], None]:
-        """A reader of the joining run's ffmpeg -progress lines that turns the
-        encoded position over total_seconds into that run's share of the percent."""
-        base = VOICE_SHARE + PIECES_SHARE
-        span = DONE_PERCENT - 1 - base
-
-        def on_line(line: str) -> None:
-            key, _, value = line.strip().partition("=")
-            # out_time_us and (despite its name) out_time_ms are both microseconds.
-            if key not in ("out_time_us", "out_time_ms") or not value.isdigit() or total_seconds <= 0:
-                return
-            done = min(1.0, int(value) / 1_000_000 / total_seconds)
-            self(PHASE_VIDEO, base + int(done * span))
-
-        return on_line

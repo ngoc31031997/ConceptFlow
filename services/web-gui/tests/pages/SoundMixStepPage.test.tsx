@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { SoundMixStepPage } from "../../src/pages/SoundMixStepPage";
 import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
@@ -7,7 +7,7 @@ import { ProjectFlowProvider } from "../../src/context/ProjectFlowContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
 import type { AudioAsset, SoundMixState, SoundTrack } from "../../src/api/client";
-import type { Project } from "../../src/types";
+import type { ProgressMessage, Project } from "../../src/types";
 
 function Where() {
   const l = useLocation();
@@ -137,11 +137,20 @@ function renderPage() {
 
 let current: SoundMixState;
 let library: AudioAsset[];
+/** The progress listener the page subscribed, to push messages as video-assembly would. */
+let pushProgress: ((msg: ProgressMessage) => void) | null;
 
 describe("step 19 screen", () => {
   beforeEach(() => {
     current = screenState();
     library = [asset()];
+    pushProgress = null;
+    vi.spyOn(apiClient, "subscribeProgress").mockImplementation((_id, onMessage) => {
+      pushProgress = onMessage;
+      return () => {
+        pushProgress = null;
+      };
+    });
     vi.spyOn(apiClient, "getProject").mockResolvedValue(PROJECT);
     vi.spyOn(apiClient, "getResearch").mockRejectedValue(new Error("not needed"));
     vi.spyOn(apiClient, "getSoundMix").mockImplementation(async () => current);
@@ -287,6 +296,39 @@ describe("step 19 screen", () => {
     fireEvent.click(screen.getByTestId("sm-cancel"));
     fireEvent.click(screen.getByTestId("sm-cancel-dialog-confirm"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("p1", 3));
+  });
+
+  it("shows a running mix's live progress and ignores the reports of another mix", async () => {
+    current = screenState({ mix: { mix_no: 3, status: "running", error: "" }, can_mix: false });
+    renderPage();
+    expect(await screen.findByTestId("sm-mix-stage")).toHaveTextContent("Đang kiểm file đầu vào.");
+    const bar = screen.getByTestId("sm-mix-progress");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    await waitFor(() => expect(pushProgress).not.toBeNull());
+
+    act(() => pushProgress?.({ project_id: "p1", step: "sound_mix", status: "in_progress", mix_no: 3, phase: "stems", render_percent: 12 }));
+    expect(screen.getByTestId("sm-mix-stage")).toHaveTextContent("Dựng stem lời đọc và nền 12%.");
+    expect(bar).toHaveAttribute("aria-valuenow", "12");
+
+    act(() => pushProgress?.({ project_id: "p1", step: "sound_mix", status: "in_progress", mix_no: 3, phase: "video", render_percent: 70 }));
+    expect(screen.getByTestId("sm-mix-stage")).toHaveTextContent("Gắn master vào picture lock 70%.");
+
+    act(() => pushProgress?.({ project_id: "p1", step: "sound_mix", status: "in_progress", mix_no: 2, phase: "measure", render_percent: 90 }));
+    act(() => pushProgress?.({ project_id: "p1", step: "picture_lock", status: "in_progress", build_no: 3, render_percent: 95 }));
+    act(() => pushProgress?.({ project_id: "p1", step: "sound_mix", status: "in_progress", mix_no: 3, phase: "stems", render_percent: 40 }));
+    expect(bar).toHaveAttribute("aria-valuenow", "70");
+  });
+
+  it("says a queued mix waits for video-assembly", async () => {
+    current = screenState({ mix: { mix_no: 3, status: "pending", error: "" }, can_mix: false });
+    renderPage();
+    expect(await screen.findByTestId("sm-mix-stage")).toHaveTextContent("Chờ máy mix nhận việc.");
+  });
+
+  it("does not listen to progress while no mix runs", async () => {
+    renderPage();
+    await screen.findByTestId("sm-setting-loudness_target_lufs");
+    expect(apiClient.subscribeProgress).not.toHaveBeenCalled();
   });
 
   it("offers step 20 and the unlock once locked", async () => {

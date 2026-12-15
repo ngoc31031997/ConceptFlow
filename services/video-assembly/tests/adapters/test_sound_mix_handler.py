@@ -34,15 +34,26 @@ class _Msg:
 
 
 class _Mixer:
-    def __init__(self, measurements=None, error=None):
+    def __init__(self, measurements=None, error=None, steps=()):
         self.plans = []
-        self._measurements, self._error = measurements or MEASUREMENTS, error
+        self._measurements, self._error, self._steps = measurements or MEASUREMENTS, error, steps
 
-    def mix(self, plan):
+    def mix(self, plan, on_progress=None):
         self.plans.append(plan)
+        for phase, percent in self._steps:
+            if on_progress is not None:
+                on_progress(phase, percent)
         if self._error:
             raise self._error
         return self._measurements
+
+
+class _Progress:
+    def __init__(self):
+        self.sent = []
+
+    def publish_sound_mix_progress(self, project_id, mix_no, phase, percent):
+        self.sent.append((project_id, mix_no, phase, percent))
 
 
 @pytest.fixture
@@ -92,9 +103,12 @@ def _body(root, message_id="m1", timestamp=None, **payload_over):
     return json.dumps(envelope).encode()
 
 
-def _handler(mixer, outbox=None):
+def _handler(mixer, outbox=None, progress=None):
     pool = FakePool()
-    return MixAudioCommandHandler(mixer, pool, InboxRepository(pool), outbox or OutboxRepository()), pool
+    return (
+        MixAudioCommandHandler(mixer, pool, InboxRepository(pool), outbox or OutboxRepository(), progress),
+        pool,
+    )
 
 
 def _event(pool):
@@ -123,6 +137,39 @@ async def test_a_mix_reports_its_outputs_and_measurements(project):
         "bed_stem_path": f"{out}/stems/bed.wav",
         "measurements": MEASUREMENTS,
     }
+
+
+@pytest.mark.asyncio
+async def test_mix_progress_is_published_with_the_project_and_mix_number(project):
+    mixer = _Mixer(steps=[("stems", 0), ("stems", 12), ("master", 45), ("measure", 80)])
+    progress = _Progress()
+    handler, pool = _handler(mixer, progress=progress)
+
+    await handler.handle(_Msg(_body(project)))
+
+    assert progress.sent == [
+        (PROJECT, 2, "stems", 0),
+        (PROJECT, 2, "stems", 12),
+        (PROJECT, 2, "master", 45),
+        (PROJECT, 2, "measure", 80),
+    ], "every step the mixer reports reaches the progress stream tagged with its mix"
+    assert _event(pool)["event_type"] == "audio_mixed"
+
+
+@pytest.mark.asyncio
+async def test_a_mix_without_a_progress_publisher_gets_no_progress_callback(project):
+    seen = []
+
+    class _Spy(_Mixer):
+        def mix(self, plan, on_progress=None):
+            seen.append(on_progress)
+            return super().mix(plan, on_progress)
+
+    handler, _pool = _handler(_Spy())
+
+    await handler.handle(_Msg(_body(project)))
+
+    assert seen == [None], "without a publisher the mixer is not asked for progress"
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,5 @@
 import type { AudioAsset, SoundMixState, SoundTrack } from "../../api/client";
+import type { RunProgress } from "../../hooks/useRunProgress";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
 /** The Vietnamese name and chip tone of a library file's standing. */
@@ -19,6 +20,28 @@ export const TRACK_TYPES: Record<SoundTrack["type"], string> = {
 /** Whether the newest mix of the shown version has no outcome yet. */
 export const mixRunning = (state: SoundMixState): boolean =>
   state.mix?.status === "pending" || state.mix?.status === "running";
+
+/** What each pass of a running mix does, as video-assembly names the pass. */
+const MIX_PHASES: Record<string, string> = {
+  stems: "Dựng stem lời đọc và nền",
+  loudness: "Đo loudness",
+  master: "Chuẩn hoá loudness, ghi master",
+  video: "Gắn master vào picture lock",
+  measure: "Đo kết quả mix",
+};
+
+/**
+ * What a running mix is doing, for the line above its progress bar: waiting in video-assembly's
+ * queue, checking the input files before the first report, or the pass it is in with the whole mix's
+ * percent.
+ */
+export function mixStageText(
+  status: NonNullable<SoundMixState["mix"]>["status"] | undefined,
+  progress: RunProgress | null,
+): string {
+  if (progress) return `${MIX_PHASES[progress.phase] ?? "Đang mix"} ${progress.percent}%.`;
+  return status === "pending" ? "Chờ máy mix nhận việc." : "Đang kiểm file đầu vào.";
+}
 
 export const hasCheck = (state: SoundMixState, code: string): boolean => state.checks.some((c) => c.code === code);
 

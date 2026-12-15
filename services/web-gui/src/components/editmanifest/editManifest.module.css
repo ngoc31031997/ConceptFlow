@@ -47,7 +47,7 @@
   overflow-x: auto;
 }
 
-/* Progress of a running picture lock build: what it is doing over a bar of its percent. */
+/* Progress of a running picture lock build (step 18) or sound mix (step 19): what it is doing over a bar of its percent. */
 .progress {
   display: grid;
   flex: 1;

@@ -382,6 +382,39 @@ def test_a_real_mix_writes_every_output_at_the_picture_locks_length_and_measures
 
 
 @needs_ffmpeg
+def test_a_mix_reports_every_pass_in_order_with_a_rising_percent_below_done(shared):
+    _real_inputs(shared)
+    music = _library(shared, "AUDLIB-0001")
+    _wave(music, "0.5*sin(2*PI*440*t)", 3.0, layout="stereo")
+    plan = parse_sound_mix_plan(_payload(shared, [_track(music)]), PROJECT)
+    reports = []
+
+    FfmpegSoundMixer().mix(plan, lambda phase, percent: reports.append((phase, percent)))
+
+    phases = list(dict.fromkeys(phase for phase, _ in reports))
+    assert phases == ["stems", "loudness", "master", "video", "measure"], f"passes out of order: {reports}"
+    percents = [percent for _, percent in reports]
+    assert percents == sorted(set(percents)), f"the percent only rises, once per value: {percents}"
+    assert percents[0] == 0 and percents[-1] < 100, f"the mix's end is its result, not 100: {percents}"
+    assert any(0 < p < 30 for p in percents), f"the stems pass moves within its band: {percents}"
+
+
+@needs_ffmpeg
+def test_a_failing_progress_callback_does_not_stop_the_mix(shared):
+    _real_inputs(shared)
+    plan = parse_sound_mix_plan(_payload(shared), PROJECT)
+
+    def broken(phase, percent):
+        raise RuntimeError("progress stream is down")
+
+    m = FfmpegSoundMixer().mix(plan, broken)
+
+    assert os.path.exists(plan.final_mix_path) and "integrated_lufs" in m, (
+        "the mix finishes although progress failed"
+    )
+
+
+@needs_ffmpeg
 def test_hot_tracks_are_normalised_under_the_true_peak_ceiling(shared):
     _real_inputs(shared, voice="0.9*sin(2*PI*220*t)")
     music = _library(shared, "AUDLIB-0001")

@@ -183,7 +183,7 @@ export function SoundMixStepPage() {
               )}
               testId="sm-section-mix"
             >
-              <SoundMixBlock sound={sound} state={state} readOnly={readOnly} />
+              <SoundMixBlock sound={sound} state={state} projectId={projectId} readOnly={readOnly} />
             </StoryboardSection>
             <StoryboardSection
               {...section(4)}

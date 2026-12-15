@@ -19,6 +19,11 @@ end of its file, the picture lock has a video stream). Then four passes:
    muxed in as AAC 256 kb/s; the picture lock's own voice is not kept.
 
 The master, the mp4 and the two stems are then measured (see measure()).
+
+While it mixes it reports how far it has got through an optional callback:
+each pass owns a band of the percent (PHASE_BANDS), and the four ffmpeg passes
+move through their band by ffmpeg's own -progress position over the picture
+lock's length. The percent stays below 100 until the mix has succeeded.
 Everything is written into a temporary folder next to output.dir and the
 folder is renamed into place at the end, so a failed mix leaves nothing under
 the name visual-service points at. See ADR-0066.
@@ -34,10 +39,12 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 
 from adapters.assembly.ffmpeg_animatic import FFMPEG_BINARY, probe_duration
 from adapters.assembly.ffmpeg_picture_lock import probe_clip
-from adapters.messaging.cancellation import run_cancellable
+from adapters.assembly.ffmpeg_progress import DONE_PERCENT, PROGRESS_ARGS, JobProgress, ProgressCallback
+from adapters.messaging.cancellation import run_cancellable, run_cancellable_streaming
 from adapters.qc.ffmpeg_probe import (
     _last_json_object,
     measure_ebur128,
@@ -81,6 +88,26 @@ MAX_LRA_TARGET = 50.0
 MAX_MEASURED_LUFS = 0.0
 LAYOUTS = {1: "mono", 2: "stereo"}
 DECIMALS = 3
+
+# The passes a mix reports its progress under, in the order they run.
+PHASE_STEMS = "stems"
+PHASE_LOUDNESS = "loudness"
+PHASE_MASTER = "master"
+PHASE_VIDEO = "video"
+PHASE_MEASURE = "measure"
+# The band of the mix's percent each pass moves through, from its start up to
+# one below its end: the end is where the next pass starts, so the next pass's
+# start is still a new percent and is reported under the next pass's name. The
+# stems pass decodes, filters and sums every track; the loudness and master
+# passes read the two stems once each; the mux copies the picture and encodes
+# the master as AAC; the measurements read the master and both stems again.
+PHASE_BANDS = {
+    PHASE_STEMS: (0, 30),
+    PHASE_LOUDNESS: (30, 45),
+    PHASE_MASTER: (45, 65),
+    PHASE_VIDEO: (65, 80),
+    PHASE_MEASURE: (80, DONE_PERCENT),
+}
 
 
 def _seconds(value: float) -> str:
@@ -377,9 +404,13 @@ class FfmpegSoundMixer:
     def __init__(self, timeout_seconds: int = DEFAULT_SOUND_MIX_TIMEOUT_SECONDS) -> None:
         self._timeout_seconds = timeout_seconds
 
-    def mix(self, plan: SoundMixPlan) -> dict:
+    def mix(self, plan: SoundMixPlan, on_progress: ProgressCallback | None = None) -> dict:
         """Writes plan.output_dir (final mix, video, stems/, mix-project/mix.json)
         and returns its measurements.
+
+        on_progress, when given, is called from this thread at the start of
+        each pass and once per whole-percent an ffmpeg pass advances; an
+        exception it raises is logged and does not stop the mix.
 
         An input that does not match the plan raises MissingArtifactError;
         any other failure, including the time limit, is AssemblyEngineError.
@@ -387,7 +418,7 @@ class FfmpegSoundMixer:
         """
         deadline = time.monotonic() + self._timeout_seconds
         try:
-            return self._run(plan, deadline)
+            return self._run(plan, deadline, JobProgress(on_progress, "sound mix"))
         except (AssemblyEngineError, MissingArtifactError):
             raise
         except subprocess.TimeoutExpired as exc:
@@ -401,7 +432,7 @@ class FfmpegSoundMixer:
         track_seconds = {path: probe_duration(path) for path in {t.path for t in plan.tracks}}
         check_mix_media(plan, probe_duration(plan.voice_path), track_seconds)
 
-    def _run(self, plan: SoundMixPlan, deadline: float) -> dict:
+    def _run(self, plan: SoundMixPlan, deadline: float, progress: JobProgress) -> dict:
         self._check_inputs(plan)
         parent = os.path.dirname(plan.output_dir)
         os.makedirs(parent, exist_ok=True)
@@ -414,20 +445,31 @@ class FfmpegSoundMixer:
             bed = os.path.join(stems, os.path.basename(plan.bed_stem_path))
             master = os.path.join(tmp, plan.mix_name)
             video = os.path.join(tmp, plan.video_name)
-            self._ffmpeg(stems_args(plan, voice, bed), deadline)
+            self._pass(PHASE_STEMS, stems_args(plan, voice, bed), plan, deadline, progress)
             pregain = 0.0
-            measured = parse_loudnorm_measure(self._ffmpeg(measure_pass_args(plan, voice, bed), deadline))
+            measured = parse_loudnorm_measure(
+                self._pass(PHASE_LOUDNESS, measure_pass_args(plan, voice, bed), plan, deadline, progress)
+            )
             if needs_pregain(measured):
                 pregain = plan.loudness_target_lufs - measured["input_i"]
                 measured = parse_loudnorm_measure(
-                    self._ffmpeg(measure_pass_args(plan, voice, bed, pregain), deadline)
+                    self._pass(
+                        PHASE_LOUDNESS, measure_pass_args(plan, voice, bed, pregain), plan, deadline, progress
+                    )
                 )
-            self._ffmpeg(master_args(plan, voice, bed, measured, master, pregain), deadline)
-            self._ffmpeg(mux_args(plan, master, video), deadline)
+            self._pass(
+                PHASE_MASTER,
+                master_args(plan, voice, bed, measured, master, pregain),
+                plan,
+                deadline,
+                progress,
+            )
+            self._pass(PHASE_VIDEO, mux_args(plan, master, video), plan, deadline, progress)
             project = os.path.join(tmp, MIX_PROJECT_FOLDER)
             os.mkdir(project, FOLDER_MODE)
             with open(os.path.join(project, MIX_PROJECT_FILE), "w", encoding="utf-8") as f:
                 json.dump(plan.payload, f, ensure_ascii=False, indent=2)
+            progress(PHASE_MEASURE, PHASE_BANDS[PHASE_MEASURE][0])
             measurements = measure(plan, master, video, voice, bed, self._remaining(deadline))
             if os.path.lexists(plan.output_dir):
                 raise AssemblyEngineError(f"{plan.output_dir} đã tồn tại, không ghi đè")
@@ -446,10 +488,29 @@ class FfmpegSoundMixer:
             raise AssemblyEngineError(f"mix âm thanh quá {self._timeout_seconds} s")
         return max(1, int(remaining))
 
-    def _ffmpeg(self, args: list[str], deadline: float) -> str:
-        """Runs ffmpeg within the time left and returns its stderr."""
+    def _pass(
+        self, phase: str, args: list[str], plan: SoundMixPlan, deadline: float, progress: JobProgress
+    ) -> str:
+        """Runs one ffmpeg pass of the mix, reporting its start and, while anyone
+        listens, its position within the pass's band; returns ffmpeg's stderr."""
+        start, end = PHASE_BANDS[phase]
+        progress(phase, start)
+        on_line = (
+            progress.position_reader(phase, start, end - 1, plan.duration_seconds)
+            if progress.active
+            else None
+        )
+        return self._ffmpeg(args, deadline, on_line)
+
+    def _ffmpeg(self, args: list[str], deadline: float, on_line: Callable[[str], None] | None = None) -> str:
+        """Runs ffmpeg within the time left and returns its stderr; with on_line,
+        ffmpeg writes its -progress key=value lines to stdout and each reaches on_line."""
         remaining = self._remaining(deadline)
-        result = run_cancellable([FFMPEG_BINARY, "-hide_banner", "-nostdin", *args], timeout=remaining)
+        base = [FFMPEG_BINARY, "-hide_banner", "-nostdin"]
+        if on_line is None:
+            result = run_cancellable([*base, *args], timeout=remaining)
+        else:
+            result = run_cancellable_streaming([*base, *PROGRESS_ARGS, *args], on_line, timeout=remaining)
         if result.returncode != 0:
             raise AssemblyEngineError(f"ffmpeg exited with code {result.returncode}: {result.stderr[-2000:]}")
         return result.stderr

@@ -1,4 +1,4 @@
-"""Progress publisher for assemble_video and the picture lock of step 18.
+"""Progress publisher for assemble_video, the picture lock of step 18 and the sound mix of step 19.
 
 Mirrors services/rendering/adapters/messaging/progress.py and
 services/tts/adapters/messaging/progress.py: assembly runs one or more
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 PROGRESS_EXCHANGE = "progress.fanout"
 ASSEMBLE_VIDEO_STEP = "assemble_video"
 PICTURE_LOCK_STEP = "picture_lock"
+SOUND_MIX_STEP = "sound_mix"
 
 
 class ProgressPublisher:
@@ -62,6 +63,24 @@ class ProgressPublisher:
                 "step": PICTURE_LOCK_STEP,
                 "status": "in_progress",
                 "build_no": build_no,
+                "phase": phase,
+                "render_percent": percent,
+            }
+        )
+
+    def publish_sound_mix_progress(self, project_id: str, mix_no: int, phase: str, percent: int) -> None:
+        """One event per whole-percent a sound mix of step 19 advances.
+
+        `phase` names the pass that runs ("stems", "loudness", "master",
+        "video", "measure"); `render_percent` is the whole mix's 0-100.
+        `mix_no` lets the screen tell this mix from an older one still
+        finishing after a cancel."""
+        self._schedule(
+            {
+                "project_id": project_id,
+                "step": SOUND_MIX_STEP,
+                "status": "in_progress",
+                "mix_no": mix_no,
                 "phase": phase,
                 "render_percent": percent,
             }
