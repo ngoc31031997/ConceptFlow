@@ -9,7 +9,7 @@ import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, TextArea } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { CONTINUE_BLOCKER, GATES, LEVELS, seekFinalVideo } from "./finalQcModel";
+import { CONTINUE_BLOCKER, GATES, LEVELS, gateOf, seekFinalVideo } from "./finalQcModel";
 import styles from "./finalQc.module.css";
 
 const GATE_CHOICES = [
@@ -33,7 +33,7 @@ export function FinalQcGateBlock({
   /** Opens step 21. */
   onNext: () => void;
 }) {
-  const gate = GATES[state.gate];
+  const gate = gateOf(state.gate);
   const decision = state.document?.decision;
   const open = state.can_continue;
 
@@ -200,13 +200,14 @@ export function FinalQcLockBlock({
         confirmLabel={`Chốt v${state.version}`}
         confirmVariant={state.locked_version > 0 ? "impact" : "primary"}
         onConfirm={async () => {
+          if (!state.gate) throw new Error("Chưa có quyết định QC để chốt: tạo bản nháp từ input trước.");
           await qc.lock(state.gate, note.trim());
           onLockChanged();
         }}
         testId="fq-lock-dialog"
       >
         <p>
-          Tạo bản cố định v{state.version} của final-qc.json, quyết định “{GATES[state.gate].text}”.
+          Tạo bản cố định v{state.version} của final-qc.json, quyết định “{gateOf(state.gate).text}”.
         </p>
         <TextArea
           value={note}

@@ -236,6 +236,7 @@ describe("step 20 screen", () => {
       document: null,
       measure: null,
       checks: [],
+      gate: "",
     });
     renderPage();
     expect(await screen.findByTestId("fq-run-blocker")).toHaveTextContent("Chưa chạy được: sound-mix.json chưa chốt ở bước 19");
@@ -244,10 +245,11 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/sound-mix");
   });
 
-  it("creates the first draft from the inputs", async () => {
-    current = screenState({ status: "empty", document: null, measure: null, platform_spec: null, checks: [] });
+  it("creates the first draft from the inputs, showing the decision as undecided before it", async () => {
+    current = screenState({ status: "empty", document: null, measure: null, platform_spec: null, checks: [], gate: "" });
     const start = vi.spyOn(apiClient, "refreshFinalQcInputs").mockImplementation(async () => (current = screenState()));
     renderPage();
+    expect(await screen.findByTestId("fq-chip-gate")).toHaveTextContent("chưa quyết định");
     fireEvent.click(await screen.findByTestId("fq-start"));
     await waitFor(() => expect(start).toHaveBeenCalledWith("p1"));
     expect(await screen.findByTestId("fq-item-C-01")).toBeInTheDocument();

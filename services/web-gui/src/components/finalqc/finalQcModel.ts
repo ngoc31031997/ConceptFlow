@@ -35,6 +35,11 @@ export const GATES: Record<FinalQcGate, { text: string; tone: Tone }> = {
   fail: { text: "Không đạt", tone: "bad" },
 };
 
+/** The name and tone of a gate; with no draft yet there is no gate, which reads as undecided. */
+export function gateOf(gate: FinalQcGate | ""): { text: string; tone: Tone } {
+  return gate ? GATES[gate] : GATES.hold;
+}
+
 export const SEVERITIES: FinalQcSeverity[] = ["critical", "major", "minor"];
 
 export const SEVERITY_TONE: Record<FinalQcSeverity, Tone> = { critical: "bad", major: "bad", minor: "wait" };

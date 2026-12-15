@@ -7474,7 +7474,8 @@ export interface FinalQcState {
   pending_count: number;
   warning_count: number;
   blockers: string[];
-  gate: FinalQcGate;
+  /** The gate the machine derived from the draft or the shown locked version; empty while there is no draft. */
+  gate: FinalQcGate | "";
   can_lock: boolean;
   can_continue: boolean;
   continue_blocker: string;

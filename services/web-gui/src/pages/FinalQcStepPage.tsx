@@ -9,7 +9,7 @@ import { FinalQcContentBlock } from "../components/finalqc/FinalQcContentBlock";
 import { FinalQcGateBlock, FinalQcLockBlock } from "../components/finalqc/FinalQcGateLockBlocks";
 import { FinalQcInputsBlock } from "../components/finalqc/FinalQcInputsBlock";
 import { FinalQcIssuesBlock } from "../components/finalqc/FinalQcIssuesBlock";
-import { GATES, inputsFine, issuesOf, itemElementId, sectionStates } from "../components/finalqc/finalQcModel";
+import { gateOf, inputsFine, issuesOf, itemElementId, sectionStates } from "../components/finalqc/finalQcModel";
 import researchStyles from "../components/research/research.module.css";
 import type { StepStripProps } from "../components/StepStrip";
 import { StoryboardSection } from "../components/storyboard/StoryboardSection";
@@ -51,7 +51,7 @@ function stripOf(s: FinalQcState): StepStripProps {
   return {
     tone: "wait",
     label: `Bản nháp v${s.version}`,
-    message: s.can_lock ? "Sẵn sàng chốt." : `Quyết định: ${GATES[s.gate].text}.`,
+    message: s.can_lock ? "Sẵn sàng chốt." : `Quyết định: ${gateOf(s.gate).text}.`,
   };
 }
 
@@ -198,7 +198,7 @@ export function FinalQcStepPage() {
                 {...section(4)}
                 title="Quyết định QC"
                 intro="“Đạt” khi mọi mục bắt buộc đạt và không còn lỗi mở; “Đạt kèm ghi chú” khi chỉ còn lỗi minor được chấp nhận; còn lại là “Không đạt”."
-                chip={countChip(state.gate === "pass" || state.gate === "pass_with_notes", GATES[state.gate].text, "fq-chip-gate")}
+                chip={countChip(state.gate === "pass" || state.gate === "pass_with_notes", gateOf(state.gate).text, "fq-chip-gate")}
                 testId="fq-section-gate"
               >
                 <FinalQcGateBlock state={state} onReveal={reveal} onNext={next} />
