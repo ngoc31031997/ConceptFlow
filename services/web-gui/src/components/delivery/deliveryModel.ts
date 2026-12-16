@@ -1,14 +1,8 @@
-import type { DeliveryCheck, DeliveryCue, DeliveryInputView, DeliveryState } from "../../api/client";
+import type { DeliveryCue, DeliveryState } from "../../api/client";
 import type { SectionState } from "../storyboard/StoryboardSection";
 
 /** The step the gate of step 21 is on: the final QC. */
 export const GATE_STEP = 20;
-
-export const LEVELS = {
-  error: { text: "Lỗi", tone: "bad" },
-  pending: { text: "Chưa xong", tone: "wait" },
-  warning: { text: "Cảnh báo", tone: "wait" },
-} as const;
 
 export const VISIBILITIES = { public: "Công khai", unlisted: "Không công khai", private: "Riêng tư" } as const;
 
@@ -22,44 +16,33 @@ export function busy(state: DeliveryState): boolean {
   return exportRunning(state) || state.publications.some((p) => p.status === "pending" || p.status === "running");
 }
 
-export function hasCheck(state: DeliveryState, code: string): boolean {
-  return state.checks.some((c) => c.code === code);
+/** Whether a publication is waiting for or being uploaded to YouTube. */
+export function publishing(state: DeliveryState): boolean {
+  return state.publications.some((p) => p.status === "pending" || p.status === "running");
 }
 
-/** Whether every input is locked and current. */
-export function inputsFine(state: DeliveryState): boolean {
-  return state.inputs.length > 0 && state.inputs.every((i) => i.state === "locked");
+/** Whether the Creator can change what goes out: the QC gate is open and no export or publication is under way. */
+export function editable(state: DeliveryState, readOnly: boolean): boolean {
+  return !readOnly && state.can_run && state.status !== "empty" && !exportRunning(state) && !publishing(state);
 }
 
-/** The checks about the title, the description, the tags, their approval and the attributions. */
-function metadataChecks(state: DeliveryState): DeliveryCheck[] {
-  return state.checks.filter((c) => c.level !== "warning" && (c.code.startsWith("DL-META") || c.code === "DL-CREDITS-DESC"));
-}
-
-/** Whether the metadata is approved and passes its checks. */
-export function metadataFine(state: DeliveryState): boolean {
-  return !!state.document?.metadata.approval && metadataChecks(state).length === 0;
+/** The title, description and tags blockers: what YouTube would refuse. */
+export function metadataBlockers(state: DeliveryState) {
+  return state.export_blockers.filter((c) => c.code.startsWith("DL-META"));
 }
 
 /**
- * Where the seven blocks of the screen stand: inputs, metadata, options, package, checks, lock and
- * publication. With no draft yet only the inputs are open; once locked the Creator works in the
- * lock and publication blocks.
+ * Where the three blocks stand: the content that goes out, the package and the publication. With no
+ * draft yet all three wait; once a package is the delivery version the Creator works in publishing,
+ * which stays open after a publication so its link shows.
  */
 export function sectionStates(state: DeliveryState): SectionState[] {
-  if (state.status === "empty") return ["current", "locked", "locked", "locked", "locked", "locked", "locked"];
-  const inputs: SectionState = inputsFine(state) ? "done" : "current";
-  if (state.status === "locked") return [inputs, "done", "done", "done", "done", "open", "current"];
-  const packaged = !!state.document?.package;
-  return [
-    inputs,
-    metadataFine(state) ? "done" : "current",
-    "open",
-    packaged && state.error_count === 0 ? "open" : "current",
-    state.error_count > 0 ? "current" : "done",
-    "open",
-    "open",
-  ];
+  if (state.status === "empty") return ["locked", "locked", "locked"];
+  if (state.status === "locked") {
+    const published = state.publications.some((p) => p.status === "published");
+    return ["done", "done", published ? "open" : "current"];
+  }
+  return [metadataBlockers(state).length > 0 ? "current" : "open", "current", "open"];
 }
 
 /** Where the package stands for the version on screen. */
@@ -67,18 +50,23 @@ export type PackageStanding = "none" | "running" | "stale" | "failed" | "done";
 
 export function packageStanding(state: DeliveryState): PackageStanding {
   if (exportRunning(state)) return "running";
-  if (hasCheck(state, "DL-EXPORT-STALE")) return "stale";
+  if (state.export?.status === "failed") return "failed";
+  if (state.package_stale) return "stale";
   if (state.document?.package) return "done";
-  return state.export?.status === "failed" ? "failed" : "none";
+  return "none";
 }
 
-/** The line under an input's name: its step and version. */
-export function inputText(input: DeliveryInputView, state: DeliveryState): string {
-  if (input.input === "platform_spec") {
-    const master = state.document?.final_master;
-    return master ? `Dự án · YouTube ${master.width}×${master.height} · ${master.fps} fps` : "Dự án · cài đặt chất lượng và định dạng video";
+/** What a change of the content does to the delivery, for the dialog that saves it. */
+export function changeImpact(state: DeliveryState): string[] {
+  if (state.status === "locked") {
+    const v = state.locked_version;
+    return [
+      `Tạo bản nháp v${v + 1} từ v${v}. Bản bàn giao v${v} và gói của nó giữ nguyên.`,
+      `Đăng YouTube chờ tới khi xuất gói v${v + 1}.`,
+    ];
   }
-  return `Bước ${input.step}${input.version > 0 ? ` · v${input.version}` : ""}`;
+  if (state.document?.package) return ["Gói đã xuất thành “cũ”; xuất lại gói để dùng bản mới."];
+  return [];
 }
 
 /** A file size the Vietnamese way ("18,4 MB"). */

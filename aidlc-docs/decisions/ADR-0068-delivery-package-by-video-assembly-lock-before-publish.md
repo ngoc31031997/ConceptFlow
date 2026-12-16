@@ -1,7 +1,7 @@
 # ADR-0068: Bước 21 Xuất & bàn giao: video-assembly ghi gói từ video QC đúng byte; chốt manifest trước, publisher chỉ đăng bản chốt và tự kiểm SHA-256
 
 ## Status
-Proposed (chờ Creator duyệt cùng design CR-146). Hai điều đã được Creator chốt trước: visual-service làm chủ mọi tài liệu bước 16–21 (ADR-0063, ADR-0060); bước 21 chỉ mở khi final-qc là `pass`/`pass_with_notes` (ADR-0067). Sổ quyền sử dụng asset hình chưa làm; chỉ credits và giấy phép audio.
+Proposed (chờ Creator duyệt cùng design CR-146). Hai điều đã được Creator chốt trước: visual-service làm chủ mọi tài liệu bước 16–21 (ADR-0063, ADR-0060); bước 21 chỉ mở khi final-qc là `pass`/`pass_with_notes` (ADR-0067). Sổ quyền sử dụng asset hình chưa làm; chỉ credits và giấy phép audio. Phần máy kiểm, duyệt metadata, chốt tay và mở khoá được thay bởi [ADR-0076](ADR-0076-delivery-publish-only-export-is-the-lock.md).
 
 ## Date
 2026-12-06

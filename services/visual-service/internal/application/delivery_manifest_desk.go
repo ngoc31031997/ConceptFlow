@@ -104,11 +104,13 @@ type DeliveryOrchestratorPort interface {
 }
 
 // DeliveryDesk is step 21 "Xuất & bàn giao": it builds the delivery package
-// plan and its texts from the locked final-qc and its chain with no AI, has
+// plan and its texts from the locked final-qc and its chain, has
 // video-assembly write the package, keeps the Creator's metadata, credits,
-// captions and thumbnail, locks versions and hands the latest locked one to
-// the publisher. Every write, publication and release needs FinalQCGate
-// open. See ADR-0060 and ADR-0068.
+// captions and thumbnail, and hands the latest locked version to the
+// publisher. A whole export locks its version; a change to a locked version
+// opens the next draft. The AI writes the metadata and the thumbnail's image
+// prompt on request. Every write, publication and release needs FinalQCGate
+// open. See ADR-0060, ADR-0068 and ADR-0076.
 type DeliveryDesk struct {
 	store     DeliveryStorePort
 	finalQC   DeliveryFinalQCPort
@@ -117,6 +119,13 @@ type DeliveryDesk struct {
 	limits    domain.DeliveryLimits
 	timeout   time.Duration
 	now       func() time.Time
+
+	llm       LLMPort
+	prompts   PromptLibraryPort
+	models    ModelCatalogPort
+	ai        DeliveryAIStorePort
+	maxTokens int
+	running   *runningSet
 }
 
 // NewDeliveryDesk wires the desk with the default limits and export timeout.
@@ -139,25 +148,11 @@ func (d *DeliveryDesk) WithExportTimeout(t time.Duration) *DeliveryDesk {
 
 // --- the screen ------------------------------------------------------------------------------
 
-// DeliveryInputView is one input box of the screen.
-type DeliveryInputView struct {
-	Input         domain.DeliveryInputName `json:"input"`
-	File          string                   `json:"file"`
-	Step          int                      `json:"step"`
-	Version       int                      `json:"version"`
-	LatestVersion int                      `json:"latest_version"`
-	State         string                   `json:"state"`
-}
-
-// Input box states and screen statuses.
+// Screen statuses.
 const (
-	DeliveryInputLocked    = "locked"
-	DeliveryInputMissing   = "missing"
-	DeliveryInputStale     = "stale"
-	DeliveryInputNotPassed = "not_passed"
-	DeliveryStatusEmpty    = "empty"
-	DeliveryStatusDraft    = "draft"
-	DeliveryStatusLocked   = "locked"
+	DeliveryStatusEmpty  = "empty"
+	DeliveryStatusDraft  = "draft"
+	DeliveryStatusLocked = "locked"
 )
 
 // DeliveryGateView is FinalQCGate as the screen shows it.
@@ -208,34 +203,40 @@ type DeliveryVersionView struct {
 	PublishedURLs  []string   `json:"published_urls"`
 }
 
-// DeliveryState is the whole screen of step 21.
+// DeliveryState is the whole screen of step 21. FinalQCVersion is the
+// final-qc the shown version pins; NewerFinalQC is a newer locked final-qc
+// it could move to (0 when none). ExportBlockers say why the draft cannot be
+// exported; PackageStale says the ready package was made from older data.
+// CanLock is true only when a whole export of the draft was not locked when it
+// finished, so the Creator can record it by hand.
 type DeliveryState struct {
-	Inputs         []DeliveryInputView          `json:"inputs"`
-	Gate           DeliveryGateView             `json:"gate"`
-	CanRun         bool                         `json:"can_run"`
-	RunBlocker     string                       `json:"run_blocker"`
-	Status         string                       `json:"status"`
-	Version        int                          `json:"version"`
-	Revision       int                          `json:"revision"`
-	Video          *DeliveryVideoView           `json:"video"`
-	Document       *domain.DeliveryManifest     `json:"document"`
-	CaptionsView   *DeliveryCaptionsView        `json:"captions_preview"`
-	Shots          []DeliveryShotView           `json:"shots"`
-	Export         *DeliveryExportView          `json:"export"`
-	Checks         []domain.DeliveryCheck       `json:"checks"`
-	ErrorCount     int                          `json:"error_count"`
-	PendingCount   int                          `json:"pending_count"`
-	WarningCount   int                          `json:"warning_count"`
-	Blockers       []string                     `json:"blockers"`
-	CanExport      bool                         `json:"can_export"`
-	CanLock        bool                         `json:"can_lock"`
-	CanPublish     bool                         `json:"can_publish"`
-	PublishBlocker string                       `json:"publish_blocker"`
-	LockedVersion  int                          `json:"locked_version"`
-	LockedAt       *time.Time                   `json:"locked_at"`
-	Versions       []DeliveryVersionView        `json:"versions"`
-	Publications   []domain.DeliveryPublication `json:"publications"`
-	Limits         domain.DeliveryLimits        `json:"limits"`
+	Gate             DeliveryGateView             `json:"gate"`
+	CanRun           bool                         `json:"can_run"`
+	RunBlocker       string                       `json:"run_blocker"`
+	Status           string                       `json:"status"`
+	Version          int                          `json:"version"`
+	Revision         int                          `json:"revision"`
+	FinalQCVersion   int                          `json:"final_qc_version"`
+	NewerFinalQC     int                          `json:"newer_final_qc"`
+	Video            *DeliveryVideoView           `json:"video"`
+	Document         *domain.DeliveryManifest     `json:"document"`
+	CaptionsView     *DeliveryCaptionsView        `json:"captions_preview"`
+	Shots            []DeliveryShotView           `json:"shots"`
+	Export           *DeliveryExportView          `json:"export"`
+	ExportBlockers   []domain.DeliveryCheck       `json:"export_blockers"`
+	PackageStale     string                       `json:"package_stale"`
+	CanExport        bool                         `json:"can_export"`
+	CanLock          bool                         `json:"can_lock"`
+	CanPublish       bool                         `json:"can_publish"`
+	PublishBlocker   string                       `json:"publish_blocker"`
+	LockedVersion    int                          `json:"locked_version"`
+	LockedAt         *time.Time                   `json:"locked_at"`
+	Versions         []DeliveryVersionView        `json:"versions"`
+	Publications     []domain.DeliveryPublication `json:"publications"`
+	ThumbnailPrompt  string                       `json:"thumbnail_prompt"`
+	MetadataRunning  bool                         `json:"metadata_running"`
+	ThumbnailRunning bool                         `json:"thumbnail_running"`
+	Limits           domain.DeliveryLimits        `json:"limits"`
 
 	draft         *DeliveryRecord
 	pinned        domain.DeliveryPinned
@@ -243,7 +244,6 @@ type DeliveryState struct {
 	gateOpen      bool
 	gateReason    string
 	exportRunning bool
-	nothing       bool
 }
 
 // deliveryWorld is what is locked now around step 21.
@@ -346,17 +346,18 @@ func (d *DeliveryDesk) pinned(ctx context.Context, projectID string, refs domain
 	return domain.DeliveryPinned{FinalQC: qc, SoundMix: sound.Doc, Manifest: edit.Doc, AssetProduction: asset.Doc}, nil
 }
 
-// pinnedScript is the pinned locked script when it is the latest one; nil
-// with no error when the latest is another version (DL-CHAIN says so).
-func pinnedScript(w *deliveryWorld, version int) (*domain.ConceptInput, error) {
+// pinnedScript is the pinned locked script when it is the latest one and can
+// be read; nil otherwise, which keeps the draft from being exported since its
+// subtitles would have no text.
+func pinnedScript(w *deliveryWorld, version int) *domain.ConceptInput {
 	if w.script == nil || w.script.Version != version {
-		return nil, nil
+		return nil
 	}
 	in, err := domain.NewConceptInput(*w.script, nil)
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	return &in, nil
+	return &in
 }
 
 // exportsOf are the exports of manifest version n, newest first.
@@ -380,9 +381,8 @@ func (d *DeliveryDesk) State(ctx context.Context, projectID string) (*DeliverySt
 }
 
 func (d *DeliveryDesk) screen(ctx context.Context, projectID string, w *deliveryWorld) (*DeliveryState, error) {
-	st := &DeliveryState{Inputs: []DeliveryInputView{}, Shots: []DeliveryShotView{}, Checks: []domain.DeliveryCheck{}, Blockers: []string{},
-		Versions: []DeliveryVersionView{}, Publications: w.publications, Status: DeliveryStatusEmpty, Limits: d.limits,
-		gateOpen: w.gate.Open, gateReason: w.gate.Reason}
+	st := &DeliveryState{Shots: []DeliveryShotView{}, ExportBlockers: []domain.DeliveryCheck{}, Versions: []DeliveryVersionView{},
+		Publications: w.publications, Status: DeliveryStatusEmpty, Limits: d.limits, gateOpen: w.gate.Open, gateReason: w.gate.Reason}
 	if st.Publications == nil {
 		st.Publications = []domain.DeliveryPublication{}
 	}
@@ -393,6 +393,9 @@ func (d *DeliveryDesk) screen(ctx context.Context, projectID string, w *delivery
 	st.CanRun = w.gate.Open
 	if !w.gate.Open {
 		st.RunBlocker = domain.DeliveryGateText(w.gate.Reason)
+	}
+	if err := d.withAI(ctx, projectID, st); err != nil {
+		return nil, err
 	}
 	for _, v := range w.versions {
 		urls := []string{}
@@ -413,29 +416,27 @@ func (d *DeliveryDesk) screen(ctx context.Context, projectID string, w *delivery
 		st.CanPublish = true
 	}
 
-	var shown *domain.DeliverySourceVersions
-	switch {
-	case w.hasDraft:
-		shown = &w.draft.InputRefs
-	case w.latestLocked != nil:
-		shown = &w.latestLocked.InputRefs
-	}
-	st.Inputs = deliveryInputViews(shown, w)
-
 	if !w.hasDraft {
-		st.Blockers, _ = domain.DeliveryLockBlockers(domain.DeliveryLockState{})
 		if w.latestLocked == nil {
 			return st, nil
 		}
-		doc := w.latestLocked.Doc
+		locked := w.latestLocked
+		doc := locked.Doc
 		st.Status, st.Version, st.Document = DeliveryStatusLocked, doc.Version, &doc
+		st.FinalQCVersion, st.NewerFinalQC = locked.InputRefs.FinalQC, newerFinalQC(w, locked.InputRefs.FinalQC)
 		st.Video = &DeliveryVideoView{Path: doc.FinalMaster.Source.Path, URL: editFileURL(projectID, doc.FinalMaster.Source.Path),
 			DurationSeconds: doc.FinalMaster.DurationSeconds}
 		st.Export = d.exportView(projectID, exportsOf(w.exports, doc.Version))
-		if warn := domain.DeliveryPublishedWarning(w.publications); warn != nil {
-			st.Checks = append(st.Checks, *warn)
+		// The subtitles and shots of the delivered version, so a change of them starts from what
+		// went out (it opens the next draft).
+		pinned, err := d.pinned(ctx, projectID, locked.InputRefs)
+		if err != nil {
+			return nil, err
 		}
-		st.ErrorCount, st.PendingCount, st.WarningCount = domain.DeliveryCounts(st.Checks)
+		ev := domain.EvaluateDelivery(domain.DeliveryCheckInput{ProjectID: projectID, Version: doc.Version, Refs: locked.InputRefs, Gate: w.gate,
+			Pinned: pinned, Script: pinnedScript(w, locked.InputRefs.Script), Draft: domain.DeliveryDraftOf(doc), Limits: d.limits, Now: d.now(),
+			Timeout: d.timeout})
+		d.fillMedia(st, locked.InputRefs, pinned, ev)
 		return st, nil
 	}
 
@@ -445,81 +446,38 @@ func (d *DeliveryDesk) screen(ctx context.Context, projectID string, w *delivery
 	if err != nil {
 		return nil, err
 	}
-	script, scriptErr := pinnedScript(w, rec.InputRefs.Script)
 	exports := exportsOf(w.exports, rec.Version)
 	ev := domain.EvaluateDelivery(domain.DeliveryCheckInput{ProjectID: projectID, Version: rec.Version, Refs: rec.InputRefs, Gate: w.gate,
-		LatestFinalQC: w.latestQCNum, LatestScript: w.latestScript, CurrentSpec: w.spec, Pinned: pinned, Script: script, ScriptErr: scriptErr,
-		Draft: rec.Draft, Exports: exports, Publications: w.publications, Limits: d.limits, Now: d.now(), Timeout: d.timeout})
+		Pinned: pinned, Script: pinnedScript(w, rec.InputRefs.Script), Draft: rec.Draft, Exports: exports, Limits: d.limits, Now: d.now(),
+		Timeout: d.timeout})
 	doc := ev.Doc
 	st.Status, st.Version, st.Revision, st.Document = DeliveryStatusDraft, rec.Version, rec.Revision, &doc
+	st.FinalQCVersion, st.NewerFinalQC = rec.InputRefs.FinalQC, newerFinalQC(w, rec.InputRefs.FinalQC)
 	st.draft, st.pinned, st.eval, st.exportRunning = &rec, pinned, &ev, ev.ExportRunning
 	st.Video = &DeliveryVideoView{Path: pinned.FinalQC.VideoPath, URL: editFileURL(projectID, pinned.FinalQC.VideoPath), DurationSeconds: pinned.DurationSeconds()}
-	lang, _ := domain.DeliveryCaptionLanguage(rec.InputRefs.ContentLanguage)
+	d.fillMedia(st, rec.InputRefs, pinned, ev)
+	st.Export = d.exportView(projectID, exports)
+	st.ExportBlockers, st.PackageStale = ev.Blockers, ev.StaleText
+	st.CanExport = w.gate.Open && len(ev.Blockers) == 0 && !ev.ExportRunning
+	st.CanLock = w.gate.Open && ev.Current != nil && !ev.ExportRunning
+	return st, nil
+}
+
+// fillMedia puts the subtitle cues and the shots of the pinned edit on the screen.
+func (d *DeliveryDesk) fillMedia(st *DeliveryState, refs domain.DeliverySourceVersions, pinned domain.DeliveryPinned, ev domain.DeliveryEvaluation) {
+	lang, _ := domain.DeliveryCaptionLanguage(refs.ContentLanguage)
 	st.CaptionsView = &DeliveryCaptionsView{Language: lang, Cues: ev.Cues}
 	for _, c := range pinned.Manifest.Timeline.Clips {
 		st.Shots = append(st.Shots, DeliveryShotView{ShotID: c.ShotID, RecordInSeconds: c.RecordInSeconds, RecordOutSeconds: c.RecordOutSeconds})
 	}
-	st.Export = d.exportView(projectID, exports)
-	st.Checks = ev.Checks
-	st.ErrorCount, st.PendingCount, st.WarningCount = domain.DeliveryCounts(st.Checks)
-	st.CanExport = w.gate.Open && len(ev.ExportBlockers()) == 0 && !ev.ExportRunning
-	lockState := domain.DeliveryLockState{Doc: &doc, Checks: st.Checks, ExportRunning: ev.ExportRunning, HasCurrent: ev.Current != nil}
-	if w.latestLocked != nil {
-		lockState.Previous = &w.latestLocked.Doc
-	}
-	st.Blockers, st.nothing = domain.DeliveryLockBlockers(lockState)
-	st.CanLock = len(st.Blockers) == 0
-	return st, nil
 }
 
-// deliveryInputViews is the screen's input boxes for the shown pins: the
-// final-qc box is not_passed while the gate is closed and stale when a newer
-// version is locked; the script box is stale when a newer script is locked;
-// the platform spec when the settings changed since QC.
-func deliveryInputViews(shown *domain.DeliverySourceVersions, w *deliveryWorld) []DeliveryInputView {
-	var refs domain.DeliverySourceVersions
-	if shown != nil {
-		refs = *shown
-	} else if w.latestQC != nil {
-		r := w.latestQC.SourceVersions
-		refs = domain.DeliverySourceVersions{FinalQC: w.latestQC.Version, SoundMix: r.SoundMix, EditManifest: r.EditManifest, Script: r.Script,
-			PlatformSpec: r.PlatformSpec}
+// newerFinalQC is the latest locked final-qc when it is newer than pinned, 0 otherwise.
+func newerFinalQC(w *deliveryWorld, pinned int) int {
+	if w.latestQCNum > pinned {
+		return w.latestQCNum
 	}
-	out := make([]DeliveryInputView, 0, len(domain.DeliveryInputs))
-	for _, in := range domain.DeliveryInputs {
-		v := DeliveryInputView{Input: in, File: domain.DeliveryInputFiles[in], Step: domain.DeliveryInputSteps[in], State: DeliveryInputLocked}
-		switch in {
-		case domain.DLInputFinalQC:
-			v.Version, v.LatestVersion = refs.FinalQC, w.latestQCNum
-		case domain.DLInputSoundMix:
-			v.Version, v.LatestVersion = refs.SoundMix, refs.SoundMix
-		case domain.DLInputEditManifest:
-			v.Version, v.LatestVersion = refs.EditManifest, refs.EditManifest
-		case domain.DLInputAssetProduction:
-			v.Version, v.LatestVersion = refs.AssetProduction, refs.AssetProduction
-		case domain.DLInputScript:
-			v.Version, v.LatestVersion = refs.Script, w.latestScript
-		case domain.DLInputPlatformSpec:
-			switch {
-			case refs.PlatformSpec == "":
-				v.State = DeliveryInputMissing
-			case refs.PlatformSpec != w.spec.Hash():
-				v.State = DeliveryInputStale
-			}
-			out = append(out, v)
-			continue
-		}
-		switch {
-		case in == domain.DLInputFinalQC && !w.gate.Open:
-			v.State = DeliveryInputNotPassed
-		case v.Version == 0 && !(in == domain.DLInputAssetProduction && shown == nil && v.LatestVersion == 0 && w.latestQC != nil):
-			v.State = DeliveryInputMissing
-		case v.LatestVersion > v.Version:
-			v.State = DeliveryInputStale
-		}
-		out = append(out, v)
-	}
-	return out
+	return 0
 }
 
 func (d *DeliveryDesk) exportView(projectID string, exports []domain.DeliveryExport) *DeliveryExportView {
@@ -538,8 +496,7 @@ func (d *DeliveryDesk) exportView(projectID string, exports []domain.DeliveryExp
 // --- writes ----------------------------------------------------------------------------------
 
 // draftScreen returns the screen when FinalQCGate is open and it shows a
-// draft; with none it is domain.ErrDeliveryLocked when a version is locked,
-// domain.ErrDeliveryNoDraft otherwise.
+// draft, domain.ErrDeliveryNoDraft when there is none.
 func (d *DeliveryDesk) draftScreen(ctx context.Context, projectID string) (*DeliveryState, error) {
 	st, err := d.State(ctx, projectID)
 	if err != nil {
@@ -549,24 +506,70 @@ func (d *DeliveryDesk) draftScreen(ctx context.Context, projectID string) (*Deli
 		return nil, &domain.FinalQCNotPassedError{Reason: st.gateReason}
 	}
 	if st.draft == nil {
-		if st.LockedVersion > 0 {
-			return nil, domain.ErrDeliveryLocked
-		}
 		return nil, domain.ErrDeliveryNoDraft
 	}
 	return st, nil
 }
 
-// writable returns the screen for a Creator's write on the draft at revision.
-func (d *DeliveryDesk) writable(ctx context.Context, projectID string, revision int) (*DeliveryState, error) {
-	st, err := d.draftScreen(ctx, projectID)
+// editable returns the draft screen for a change. With no draft and a locked
+// version it first opens the next draft from that version (openNextDraft);
+// the revision is then not compared, since the change was made on the locked
+// version the Creator saw. A nil revision is never compared. A change is
+// refused while an export runs, so a finished export always matches the draft.
+func (d *DeliveryDesk) editable(ctx context.Context, projectID string, revision *int) (*DeliveryState, error) {
+	st, err := d.State(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	if st.draft.Revision != revision {
+	if !st.gateOpen {
+		return nil, &domain.FinalQCNotPassedError{Reason: st.gateReason}
+	}
+	if st.draft == nil {
+		if st.LockedVersion == 0 {
+			return nil, domain.ErrDeliveryNoDraft
+		}
+		if err := d.openNextDraft(ctx, projectID); err != nil {
+			return nil, err
+		}
+		return d.draftScreen(ctx, projectID)
+	}
+	if st.exportRunning {
+		return nil, domain.ErrDeliveryExportRunning
+	}
+	if revision != nil && st.draft.Revision != *revision {
 		return nil, domain.ErrDeliveryDraftChanged
 	}
 	return st, nil
+}
+
+// openNextDraft opens draft version+1 from the latest locked version: its
+// pins, metadata, credits, caption edits, thumbnail and platform choice. The
+// locked version, its package and its publications are kept. It is
+// domain.ErrDeliveryPublishRunning while a publication has no outcome; a
+// draft opened meanwhile by another request is used as it is.
+func (d *DeliveryDesk) openNextDraft(ctx context.Context, projectID string) error {
+	w, err := d.world(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if w.hasDraft {
+		return nil
+	}
+	if w.latestLocked == nil {
+		return domain.ErrDeliveryNoDraft
+	}
+	for _, p := range w.publications {
+		if p.Unfinished() {
+			return domain.ErrDeliveryPublishRunning
+		}
+	}
+	locked := w.latestLocked
+	rec := DeliveryRecord{ProjectID: projectID, Version: locked.Version + 1, Status: domain.DeliveryRowDraft, InputRefs: locked.InputRefs,
+		Draft: domain.DeliveryDraftOf(locked.Doc)}
+	if err := d.store.InsertDeliveryDraft(ctx, rec); err != nil && !errors.Is(err, domain.ErrDeliveryDraftExists) {
+		return err
+	}
+	return nil
 }
 
 // save writes the draft rec and returns the screen.
@@ -577,10 +580,11 @@ func (d *DeliveryDesk) save(ctx context.Context, projectID string, rec DeliveryR
 	return d.State(ctx, projectID)
 }
 
-// change applies a write on a copy of the draft at revision and saves it.
-func (d *DeliveryDesk) change(ctx context.Context, projectID string, revision int,
+// change applies a write on a copy of the draft at revision (nil: whatever
+// revision it is at) and saves it.
+func (d *DeliveryDesk) change(ctx context.Context, projectID string, revision *int,
 	write func(st *DeliveryState, draft *domain.DeliveryDraft) error) (*DeliveryState, error) {
-	st, err := d.writable(ctx, projectID, revision)
+	st, err := d.editable(ctx, projectID, revision)
 	if err != nil {
 		return nil, err
 	}
@@ -595,10 +599,10 @@ func (d *DeliveryDesk) change(ctx context.Context, projectID string, revision in
 
 // Refresh pins the latest locked final-qc, its chain, the platform spec it
 // checked and the project's content language. With no version yet it
-// creates draft v1 (domain.NewDeliveryDraft); otherwise the draft moves to
-// the new pin (domain.RefreshDeliveryDraft). It needs FinalQCGate open, is
-// domain.ErrDeliveryLocked when a version is locked and no draft is open,
-// and domain.ErrDeliveryExportRunning while an export runs.
+// creates draft v1 (domain.NewDeliveryDraft); with only a locked version it
+// opens the next draft from it first; the draft then moves to the new pin
+// (domain.RefreshDeliveryDraft). It needs FinalQCGate open and is
+// domain.ErrDeliveryExportRunning while an export runs.
 func (d *DeliveryDesk) Refresh(ctx context.Context, projectID string) (*DeliveryState, error) {
 	w, err := d.world(ctx, projectID)
 	if err != nil {
@@ -611,7 +615,12 @@ func (d *DeliveryDesk) Refresh(ctx context.Context, projectID string) (*Delivery
 		return nil, &domain.FinalQCNotPassedError{Reason: domain.FQClosedNotLocked}
 	}
 	if !w.hasDraft && w.latestLocked != nil {
-		return nil, domain.ErrDeliveryLocked
+		if err := d.openNextDraft(ctx, projectID); err != nil {
+			return nil, err
+		}
+		if w, err = d.world(ctx, projectID); err != nil {
+			return nil, err
+		}
 	}
 	lang, err := d.orch.ContentLanguage(ctx, projectID)
 	if err != nil {
@@ -626,10 +635,9 @@ func (d *DeliveryDesk) Refresh(ctx context.Context, projectID string) (*Delivery
 	if err != nil {
 		return nil, err
 	}
-	script, _ := pinnedScript(w, refs.Script)
 	if !w.hasDraft {
 		rec := DeliveryRecord{ProjectID: projectID, Version: 1, Status: domain.DeliveryRowDraft, InputRefs: refs,
-			Draft: domain.NewDeliveryDraft(script, lang, pinned)}
+			Draft: domain.NewDeliveryDraft(pinnedScript(w, refs.Script), lang, pinned)}
 		if err := d.store.InsertDeliveryDraft(ctx, rec); err != nil {
 			return nil, err
 		}
@@ -654,61 +662,47 @@ func (d *DeliveryDesk) Refresh(ctx context.Context, projectID string) (*Delivery
 	return d.save(ctx, projectID, rec)
 }
 
-// SetMetadata writes the Creator's metadata change; the approval is dropped
-// when anything changed.
+// SetMetadata writes the Creator's metadata change.
 func (d *DeliveryDesk) SetMetadata(ctx context.Context, projectID string, p domain.DeliveryMetadataPatch, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
+	return d.change(ctx, projectID, &revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
 		return domain.ApplyDeliveryMetadata(draft, p, d.limits)
-	})
-}
-
-// ApproveMetadata records the Creator's approval of the metadata as it is
-// now. It is a *domain.DeliveryChecksError while a title, description or tag
-// check fails.
-func (d *DeliveryDesk) ApproveMetadata(ctx context.Context, projectID string, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(st *DeliveryState, draft *domain.DeliveryDraft) error {
-		if bad := domain.DeliveryMetadataErrors(st.Checks); len(bad) > 0 {
-			return &domain.DeliveryChecksError{Checks: bad}
-		}
-		draft.Metadata.Approval = &domain.DeliveryMetadataApproval{ApprovedBy: domain.DeliveryApprover, ApprovedAt: d.now().UTC(),
-			MetadataHash: draft.Metadata.Hash()}
-		return nil
 	})
 }
 
 // SetCredits replaces the Creator's extra credit lines.
 func (d *DeliveryDesk) SetCredits(ctx context.Context, projectID string, lines []string, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
+	return d.change(ctx, projectID, &revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
 		return domain.SetDeliveryCreditLines(draft, lines, d.limits)
 	})
 }
 
 // SetCaption writes the Creator's text of a narration line; nil drops the edit.
 func (d *DeliveryDesk) SetCaption(ctx context.Context, projectID, lineID string, text *string, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(st *DeliveryState, draft *domain.DeliveryDraft) error {
+	return d.change(ctx, projectID, &revision, func(st *DeliveryState, draft *domain.DeliveryDraft) error {
 		return domain.SetDeliveryCaption(draft, st.pinned.Manifest, lineID, text)
 	})
 }
 
 // SetThumbnail writes the Creator's thumbnail choice.
 func (d *DeliveryDesk) SetThumbnail(ctx context.Context, projectID string, in domain.DeliveryThumbnailInput, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(st *DeliveryState, draft *domain.DeliveryDraft) error {
+	return d.change(ctx, projectID, &revision, func(st *DeliveryState, draft *domain.DeliveryDraft) error {
 		return domain.SetDeliveryThumbnail(draft, projectID, in, st.pinned, d.now().UTC())
 	})
 }
 
 // SetOutputs writes the platform choice and the zip switch.
 func (d *DeliveryDesk) SetOutputs(ctx context.Context, projectID string, outputs map[string]bool, zip *bool, revision int) (*DeliveryState, error) {
-	return d.change(ctx, projectID, revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
+	return d.change(ctx, projectID, &revision, func(_ *DeliveryState, draft *domain.DeliveryDraft) error {
 		return domain.SetDeliveryOutputs(draft, outputs, zip)
 	})
 }
 
 // Export records a pending export of the draft and hands it to the
-// orchestrator. It is a *domain.DeliveryChecksError while a check that blocks
-// an export fails, domain.ErrDeliveryExportRunning while one runs, and
-// domain.ErrDeliveryExportRequestFailed (with the export recorded failed)
-// when the orchestrator does not take it.
+// orchestrator; the export locks the draft when it comes back whole
+// (ExportResult). It is a *domain.DeliveryChecksError while something would
+// break the package or the upload, domain.ErrDeliveryExportRunning while one
+// runs, and domain.ErrDeliveryExportRequestFailed (with the export recorded
+// failed) when the orchestrator does not take it.
 func (d *DeliveryDesk) Export(ctx context.Context, projectID string) (*DeliveryState, error) {
 	st, err := d.draftScreen(ctx, projectID)
 	if err != nil {
@@ -717,8 +711,8 @@ func (d *DeliveryDesk) Export(ctx context.Context, projectID string) (*DeliveryS
 	if st.exportRunning {
 		return nil, domain.ErrDeliveryExportRunning
 	}
-	if bad := st.eval.ExportBlockers(); len(bad) > 0 {
-		return nil, &domain.DeliveryChecksError{Checks: bad}
+	if len(st.eval.Blockers) > 0 {
+		return nil, &domain.DeliveryChecksError{Checks: st.eval.Blockers}
 	}
 	e, err := d.store.InsertDeliveryExport(ctx, projectID, st.draft.Version, d.now().Add(-d.timeout), st.eval.Plan, st.eval.Parts)
 	if err != nil {
@@ -746,7 +740,11 @@ func (d *DeliveryDesk) CancelExport(ctx context.Context, projectID string, expor
 	return d.State(ctx, projectID)
 }
 
-// ExportResult records the outcome video-assembly reported for an export.
+// ExportResult records the outcome video-assembly reported for an export. A
+// ready result that is not a whole package (domain.DeliveryExportProblems) is
+// recorded as failed with the reasons. A whole one locks the draft it was
+// made from; when that lock fails the export stays recorded, the error is
+// returned and the screen offers to record it by hand (CanLock, Lock).
 func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, exportNo int, result domain.DeliveryExportResult) error {
 	if strings.TrimSpace(projectID) == "" {
 		return ErrNoProjectID
@@ -755,13 +753,37 @@ func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, expor
 	if err != nil {
 		return err
 	}
-	return d.store.FinishDeliveryExport(ctx, projectID, exportNo, res)
+	if res.Status == domain.BuildReady {
+		exports, err := d.store.DeliveryExports(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		for _, e := range exports {
+			if e.ExportNo != exportNo {
+				continue
+			}
+			if problems := domain.DeliveryExportProblems(projectID, e, res, e.Plan.Master.From); len(problems) > 0 {
+				res = domain.DeliveryExportResult{Status: domain.BuildFailed, Error: "Gói không trọn vẹn: " + strings.Join(problems, "; ")}
+			}
+		}
+	}
+	if err := d.store.FinishDeliveryExport(ctx, projectID, exportNo, res); err != nil {
+		return err
+	}
+	if res.Status != domain.BuildReady {
+		return nil
+	}
+	if _, err := d.Lock(ctx, projectID, ""); err != nil {
+		return fmt.Errorf("lượt xuất #%d xong nhưng chưa ghi được bản bàn giao: %w", exportNo, err)
+	}
+	return nil
 }
 
-// Lock checks the draft on a fresh read (licence expiry included, as of now)
-// and writes the locked document built from the draft and its current
-// export. Blockers are a *domain.DeliveryChecksError,
-// domain.ErrNothingToLock when the only one is that nothing changed.
+// Lock writes the locked document built from the draft and its current
+// export: the export ExportResult just recorded, or one whose lock failed
+// then. It is domain.ErrDeliveryExportRunning while an export runs and
+// domain.ErrDeliveryNothingExported when the draft has no whole export of its
+// current data.
 func (d *DeliveryDesk) Lock(ctx context.Context, projectID, note string) (*DeliveryState, error) {
 	st, err := d.draftScreen(ctx, projectID)
 	if err != nil {
@@ -771,50 +793,13 @@ func (d *DeliveryDesk) Lock(ctx context.Context, projectID, note string) (*Deliv
 		return nil, domain.ErrDeliveryExportRunning
 	}
 	if !st.CanLock {
-		if st.nothing {
-			return nil, domain.ErrNothingToLock
-		}
-		return nil, &domain.DeliveryChecksError{Blockers: st.Blockers}
+		return nil, domain.ErrDeliveryNothingExported
 	}
 	at := d.now().UTC()
 	rec := *st.draft
 	rec.Note, rec.LockedAt = clipNote(note), &at
 	doc := domain.LockDelivery(*st.Document, at)
 	if err := d.store.LockDeliveryDraft(ctx, rec, doc); err != nil {
-		return nil, err
-	}
-	return d.State(ctx, projectID)
-}
-
-// Unlock opens draft version+1 from the latest locked version (its pins,
-// metadata to approve again, credits, caption edits, thumbnail and platform
-// choice); the package must be exported again. Publications are kept. It is
-// domain.ErrDeliveryDraftExists with a draft, domain.ErrDeliveryNotLocked
-// with no locked version and domain.ErrDeliveryPublishRunning while a
-// publication has no outcome.
-func (d *DeliveryDesk) Unlock(ctx context.Context, projectID string) (*DeliveryState, error) {
-	w, err := d.world(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	if w.gateErr != nil {
-		return nil, w.gateErr
-	}
-	if w.hasDraft {
-		return nil, domain.ErrDeliveryDraftExists
-	}
-	if w.latestLocked == nil {
-		return nil, domain.ErrDeliveryNotLocked
-	}
-	for _, p := range w.publications {
-		if p.Unfinished() {
-			return nil, domain.ErrDeliveryPublishRunning
-		}
-	}
-	locked := w.latestLocked
-	rec := DeliveryRecord{ProjectID: projectID, Version: locked.Version + 1, Status: domain.DeliveryRowDraft, InputRefs: locked.InputRefs,
-		Draft: domain.DeliveryDraftOf(locked.Doc)}
-	if err := d.store.InsertDeliveryDraft(ctx, rec); err != nil {
 		return nil, err
 	}
 	return d.State(ctx, projectID)
@@ -852,26 +837,21 @@ func (d *DeliveryDesk) publishBlocker(w *deliveryWorld) error {
 }
 
 // releasable returns locked version n (0 is the latest) when it may be
-// released now: FinalQCGate open (*domain.FinalQCNotPassedError), n the
-// latest locked version with no draft open (domain.ErrDeliveryNotLocked),
-// built on the latest final-qc with the project settings QC checked
-// (domain.ErrDeliveryStale), every audio licence valid today
-// (domain.ErrDeliveryLicenseExpired).
+// released now: FinalQCGate open (*domain.FinalQCNotPassedError), a package
+// exported (domain.ErrDeliveryNotLocked), no change made after it
+// (domain.ErrDeliveryUnexported), and n the latest locked version
+// (domain.ErrDeliveryNotLocked).
 func (d *DeliveryDesk) releasable(w *deliveryWorld, n int) (*DeliveryRecord, error) {
 	if w.gateErr != nil {
 		return nil, w.gateErr
 	}
-	if w.hasDraft || w.latestLocked == nil || (n > 0 && n != w.latestLocked.Version) {
+	if w.latestLocked == nil || (n > 0 && n != w.latestLocked.Version) {
 		return nil, domain.ErrDeliveryNotLocked
 	}
-	rec := w.latestLocked
-	if rec.InputRefs.FinalQC != w.latestQCNum || rec.InputRefs.PlatformSpec != w.spec.Hash() {
-		return nil, domain.ErrDeliveryStale
+	if w.hasDraft {
+		return nil, domain.ErrDeliveryUnexported
 	}
-	if bad := domain.DeliveryExpiredLicenses(rec.Doc.Credits.AudioLicenses, d.now()); len(bad) > 0 {
-		return nil, fmt.Errorf("%w: %s", domain.ErrDeliveryLicenseExpired, bad[0].Text)
-	}
-	return rec, nil
+	return w.latestLocked, nil
 }
 
 // selectedOutput reports whether the locked document selected output id.
@@ -912,7 +892,7 @@ func (d *DeliveryDesk) Publish(ctx context.Context, projectID string, req domain
 			return nil, domain.ErrDeliveryPublishRunning
 		}
 	}
-	if latestPublished := domain.DeliveryPublishedWarning(w.publications); latestPublished != nil && !req.ConfirmRepublish {
+	if domain.DeliveryPublishedBefore(w.publications) && !req.ConfirmRepublish {
 		return nil, domain.ErrDeliveryRepublishNotConfirmed
 	}
 	p, err := d.store.InsertDeliveryPublication(ctx, projectID, rec.Version, req)

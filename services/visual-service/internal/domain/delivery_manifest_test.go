@@ -59,9 +59,8 @@ func dlFixture(t *testing.T) DeliveryCheckInput {
 	pinned := DeliveryPinned{FinalQC: qc, SoundMix: sound, Manifest: manifest, AssetProduction: assets}
 	refs := DeliveryRefsOf(1, qc, 1, "vi")
 	draft := NewDeliveryDraft(script, "vi", pinned)
-	draft.Metadata.Approval = &DeliveryMetadataApproval{ApprovedBy: DeliveryApprover, MetadataHash: draft.Metadata.Hash()}
-	return DeliveryCheckInput{ProjectID: dlProject, Version: 1, Refs: refs, Gate: FinalQCGateResult{Open: true}, LatestFinalQC: 1, LatestScript: 4,
-		CurrentSpec: spec, Pinned: pinned, Script: script, Draft: draft, Limits: DefaultDeliveryLimits(), Now: dlNow, Timeout: DeliveryExportTimeout}
+	return DeliveryCheckInput{ProjectID: dlProject, Version: 1, Refs: refs, Gate: FinalQCGateResult{Open: true},
+		Pinned: pinned, Script: script, Draft: draft, Limits: DefaultDeliveryLimits(), Now: dlNow, Timeout: DeliveryExportTimeout}
 }
 
 // dlSHA is a 64-hex hash made from s.
@@ -90,44 +89,23 @@ func dlReady(in DeliveryCheckInput) DeliveryExport {
 			SourceSHA256: dlSHA("master"), Verified: true}}
 }
 
-func dlCodes(checks []DeliveryCheck, level string) map[string][]DeliveryCheck {
-	out := map[string][]DeliveryCheck{}
-	for _, c := range checks {
-		if level == "" || c.Level == level {
-			out[c.Code] = append(out[c.Code], c)
-		}
-	}
-	return out
-}
-
 func dlHas(t *testing.T, ev DeliveryEvaluation, code, contains string) DeliveryCheck {
 	t.Helper()
-	for _, c := range ev.Checks {
+	for _, c := range ev.Blockers {
 		if c.Code == code && strings.Contains(c.Text, contains) {
 			return c
 		}
 	}
-	t.Fatalf("no %s containing %q in %+v", code, contains, ev.Checks)
+	t.Fatalf("no %s containing %q in %+v", code, contains, ev.Blockers)
 	return DeliveryCheck{}
 }
 
-func dlLacks(t *testing.T, ev DeliveryEvaluation, code string) {
-	t.Helper()
-	if c := dlCodes(ev.Checks, "")[code]; len(c) > 0 {
-		t.Fatalf("unexpected %s: %+v", code, c)
-	}
-}
-
-func TestDeliveryCleanDraftWithCurrentExportLocks(t *testing.T) {
+func TestDeliveryCleanDraftWithCurrentExport(t *testing.T) {
 	in := dlFixture(t)
 	in.Exports = []DeliveryExport{dlReady(in)}
 	ev := EvaluateDelivery(in)
-	errs, pending, _ := DeliveryCounts(ev.Checks)
-	if errs != 0 || pending != 0 {
-		t.Fatalf("clean draft has errors or pending: %+v", ev.Checks)
-	}
-	if ev.Current == nil || len(ev.ExportBlockers()) != 0 {
-		t.Fatalf("current export %v, blockers %+v", ev.Current, ev.ExportBlockers())
+	if len(ev.Blockers) != 0 || ev.Current == nil || ev.StaleText != "" {
+		t.Fatalf("clean draft: blockers %+v, current %v, stale %q", ev.Blockers, ev.Current, ev.StaleText)
 	}
 	doc := ev.Doc
 	if doc.FinalMaster.Path != "delivery/v1/e1/final-video.mp4" || doc.FinalMaster.SHA256 != dlSHA("master") || doc.FinalMaster.Width != 1920 ||
@@ -154,38 +132,18 @@ func TestDeliveryCleanDraftWithCurrentExportLocks(t *testing.T) {
 	if doc.ReleaseStatus.Status != DeliveryReleasePending || doc.ReleaseStatus.Text != "Pending: not locked." {
 		t.Errorf("draft release status %+v", doc.ReleaseStatus)
 	}
-	blockers, _ := DeliveryLockBlockers(DeliveryLockState{Doc: &doc, Checks: ev.Checks, HasCurrent: true})
-	if len(blockers) != 0 {
-		t.Fatalf("blockers %v", blockers)
-	}
 	locked := LockDelivery(doc, dlNow)
 	if locked.Status != DeliveryLocked || locked.ReleaseStatus.Text != "Approved after final QC." || locked.ReleaseStatus.Status != DeliveryReleaseApproved {
 		t.Errorf("locked %+v", locked.ReleaseStatus)
 	}
-	if b, nothing := DeliveryLockBlockers(DeliveryLockState{Doc: &doc, Checks: ev.Checks, HasCurrent: true, Previous: &locked}); !nothing || len(b) != 1 {
-		t.Errorf("relock with nothing new: %v %v", b, nothing)
-	}
 }
 
-func TestDeliveryStepChecks(t *testing.T) {
+func TestDeliveryBlockersAreOnlyWhatBreaksTheExport(t *testing.T) {
 	in := dlFixture(t)
 	in.Gate = FinalQCGateResult{Reason: FQClosedReopened}
-	c := dlHas(t, EvaluateDelivery(in), DLGate, "final-qc đang mở khoá để sửa")
-	if !c.BlocksExport() || *c.FixStep != 20 {
+	if c := dlHas(t, EvaluateDelivery(in), DLGate, "final-qc đang mở khoá để sửa"); *c.FixStep != 20 {
 		t.Errorf("DL-GATE %+v", c)
 	}
-
-	in = dlFixture(t)
-	in.LatestFinalQC = 2
-	dlHas(t, EvaluateDelivery(in), DLInputStale, "v2")
-
-	in = dlFixture(t)
-	in.CurrentSpec = dlSpec(t, "4k60")
-	dlHas(t, EvaluateDelivery(in), DLSpecStale, "1080p60 → 4k60")
-
-	in = dlFixture(t)
-	in.LatestScript = 5
-	dlHas(t, EvaluateDelivery(in), DLChain, "Kịch bản đã chốt v5, video cuối dựng theo v4")
 
 	in = dlFixture(t)
 	in.Refs.ContentLanguage = "fr"
@@ -195,79 +153,52 @@ func TestDeliveryStepChecks(t *testing.T) {
 	in.Pinned.SoundMix.Mix = nil
 	in.Pinned.Manifest.EditProjectPath = ""
 	dlHas(t, EvaluateDelivery(in), DLSourceMissing, "edit_project_path")
-}
 
-func TestDeliveryLicenseChecks(t *testing.T) {
-	in := dlFixture(t)
+	in = dlFixture(t)
+	in.Script = nil
+	dlHas(t, EvaluateDelivery(in), DLSourceMissing, "kịch bản chốt v4")
+
+	// What used to be a warning or a review no longer holds the export back:
+	// an expired licence, a caption read too fast, an old export.
+	in = dlFixture(t)
 	in.Pinned.SoundMix.AudioTracks[1].License.ExpiresOn = dlStr("2026-12-01")
-	ev := EvaluateDelivery(in)
-	dlHas(t, ev, DLLicense, "đã hết hạn 01/12/2026")
-
-	in = dlFixture(t)
-	in.Pinned.SoundMix.AudioTracks[1].License.ExpiresOn = dlStr("2026-12-20")
-	ev = EvaluateDelivery(in)
-	dlLacks(t, ev, DLLicense)
-	dlHas(t, ev, DLLicenseSoon, "20/12/2026")
-
-	in = dlFixture(t)
-	in.Pinned.SoundMix.AudioTracks[1].License.LicenseSource = ""
-	dlHas(t, EvaluateDelivery(in), DLLicense, "thiếu mã hoặc nguồn")
-
-	in = dlFixture(t)
-	in.Pinned.SoundMix.AudioTracks[1].License.ExpiresOn = nil
-	dlLacks(t, EvaluateDelivery(in), DLLicense)
+	in.Draft.CaptionEdits["b1.1"] = strings.Repeat("chữ ", 30)
+	in.Pinned.FinalQC.Decision.Gate = FQGatePassWithNotes
+	if ev := EvaluateDelivery(in); len(ev.Blockers) != 0 {
+		t.Errorf("blockers beyond what breaks the export: %+v", ev.Blockers)
+	}
 }
 
-func TestDeliveryMetadataChecks(t *testing.T) {
+func TestDeliveryMetadataBlockers(t *testing.T) {
 	cases := []struct {
-		name  string
-		edit  func(m *DeliveryMetadata)
-		code  string
-		text  string
-		level string
+		name string
+		edit func(m *DeliveryMetadata)
+		code string
+		text string
 	}{
-		{"empty title", func(m *DeliveryMetadata) { m.Title = "  " }, DLMetaTitle, "Tiêu đề trống.", DLLevelError},
-		{"long title", func(m *DeliveryMetadata) { m.Title = strings.Repeat("a", 101) }, DLMetaTitle, "101 ký tự, tối đa 100", DLLevelError},
-		{"title with <", func(m *DeliveryMetadata) { m.Title = "a < b" }, DLMetaTitle, "< hoặc >", DLLevelError},
-		{"long description", func(m *DeliveryMetadata) { m.Description = strings.Repeat("x", 5001) }, DLMetaDesc, "tối đa 5.000", DLLevelError},
-		{"description with >", func(m *DeliveryMetadata) { m.Description = "x > y" }, DLMetaDesc, "< hoặc >", DLLevelError},
-		{"near the limit", func(m *DeliveryMetadata) { m.Description = strings.Repeat("x", 4700) }, DLMetaDescLong, "gần giới hạn", DLLevelWarn},
-		{"empty tag", func(m *DeliveryMetadata) { m.Tags = []string{"a", " "} }, DLMetaTags, "Tag thứ 2 trống.", DLLevelError},
-		{"tag with comma", func(m *DeliveryMetadata) { m.Tags = []string{"a,b"} }, DLMetaTags, "chứa dấu phẩy", DLLevelError},
-		{"tags too long", func(m *DeliveryMetadata) { m.Tags = []string{strings.Repeat("t", 300), strings.Repeat("u", 201)} }, DLMetaTags, "Tổng tag 501", DLLevelError},
+		{"empty title", func(m *DeliveryMetadata) { m.Title = "  " }, DLMetaTitle, "Tiêu đề trống."},
+		{"long title", func(m *DeliveryMetadata) { m.Title = strings.Repeat("a", 101) }, DLMetaTitle, "101 ký tự, YouTube nhận tối đa 100"},
+		{"title with <", func(m *DeliveryMetadata) { m.Title = "a < b" }, DLMetaTitle, "< hoặc >"},
+		{"long description", func(m *DeliveryMetadata) { m.Description = strings.Repeat("x", 5001) }, DLMetaDesc, "tối đa 5.000"},
+		{"description with >", func(m *DeliveryMetadata) { m.Description = "x > y" }, DLMetaDesc, "< hoặc >"},
+		{"empty tag", func(m *DeliveryMetadata) { m.Tags = []string{"a", " "} }, DLMetaTags, "Tag thứ 2 trống."},
+		{"tag with comma", func(m *DeliveryMetadata) { m.Tags = []string{"a,b"} }, DLMetaTags, "chứa dấu phẩy"},
+		{"tags too long", func(m *DeliveryMetadata) { m.Tags = []string{strings.Repeat("t", 300), strings.Repeat("u", 201)} }, DLMetaTags, "Tổng tag 501"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			in := dlFixture(t)
 			c.edit(&in.Draft.Metadata)
-			in.Draft.Metadata.Approval.MetadataHash = in.Draft.Metadata.Hash()
-			got := dlHas(t, EvaluateDelivery(in), c.code, c.text)
-			if got.Level != c.level {
-				t.Errorf("level %s, want %s", got.Level, c.level)
+			if got := dlHas(t, EvaluateDelivery(in), c.code, c.text); got.FixStep != nil {
+				t.Errorf("metadata is fixed here, not at step %d", *got.FixStep)
 			}
 		})
 	}
 	in := dlFixture(t)
-	in.Draft.Metadata.Tags = []string{"vũ trụ", "hố đen", "khoa học", "vật lý", "thiên văn"}
-	in.Draft.Metadata.Approval.MetadataHash = in.Draft.Metadata.Hash()
-	ev := EvaluateDelivery(in)
-	for _, code := range []string{DLMetaTitle, DLMetaDesc, DLMetaTags, DLMetaNotApproved} {
-		dlLacks(t, ev, code)
-	}
-
-	// Any change after approval asks for approval again.
-	d := in.Draft.Copy()
-	if err := ApplyDeliveryMetadata(&d, DeliveryMetadataPatch{Description: dlStr("khác")}, in.Limits); err != nil || d.Metadata.Approval != nil {
-		t.Fatalf("approval kept after an edit: %v %+v", err, d.Metadata.Approval)
-	}
-	in.Draft = d
-	if c := dlHas(t, EvaluateDelivery(in), DLMetaNotApproved, "chưa duyệt"); c.Level != DLLevelPending || !c.BlocksExport() {
-		t.Errorf("not approved %+v", c)
-	}
-	d2 := in.Draft.Copy()
-	d2.Metadata.Approval = &DeliveryMetadataApproval{MetadataHash: d2.Metadata.Hash()}
-	if err := ApplyDeliveryMetadata(&d2, DeliveryMetadataPatch{Description: dlStr("khác")}, in.Limits); err != nil || d2.Metadata.Approval == nil {
-		t.Errorf("a write that changes nothing must keep the approval")
+	in.Draft.Metadata.Tags = []string{"vũ trụ", "hố đen", "khoa học"}
+	in.Draft.Metadata.Description = strings.Repeat("x", 4700)
+	if ev := EvaluateDelivery(in); len(ev.Blockers) != 0 {
+		t.Errorf("valid metadata blocked: %+v", ev.Blockers)
 	}
 }
 
@@ -294,13 +225,6 @@ func TestDeliveryCreditsAndDescription(t *testing.T) {
 		t.Errorf("video-description.md\n%q\nwant\n%q", md, want)
 	}
 
-	in.Draft.Metadata.AppendCredits = false
-	in.Draft.Metadata.Approval.MetadataHash = in.Draft.Metadata.Hash()
-	dlHas(t, EvaluateDelivery(in), DLCreditsDesc, "AUD-MUS-001 cần ghi công")
-	in.Draft.Metadata.Description += "\nMusic: Theme — Artlist"
-	in.Draft.Metadata.Approval.MetadataHash = in.Draft.Metadata.Hash()
-	dlLacks(t, EvaluateDelivery(in), DLCreditsDesc)
-
 	d := in.Draft.Copy()
 	if err := SetDeliveryCreditLines(&d, []string{" "}, in.Limits); !errors.Is(err, ErrInvalidEdit) {
 		t.Errorf("empty credit line: %v", err)
@@ -321,29 +245,16 @@ func TestDeliveryCaptionChecks(t *testing.T) {
 		t.Errorf("srt %q", srt)
 	}
 
-	in.Pinned.Manifest.Narration.Lines = nil
-	dlHas(t, EvaluateDelivery(in), DLSRTEmpty, "edit-manifest v1")
-
-	in = dlFixture(t)
+	// A line the script does not have gets no cue; the Creator's text replaces the script's.
 	in.Pinned.Manifest.Narration.Lines[2].LineID = "b9.9"
-	dlHas(t, EvaluateDelivery(in), DLSRTText, "Câu b9.9 không có trong kịch bản v4.")
-
-	in = dlFixture(t)
-	in.Pinned.Manifest.Narration.Lines[1] = EditNarrationLine{LineID: "b1.2", StartSeconds: 3.4, DurationSeconds: 4}
-	c := dlHas(t, EvaluateDelivery(in), DLSRTOverlap, "chồng b1.2 (bắt đầu 3,4) 0,3 s")
-	if *c.FixStep != 18 {
-		t.Errorf("overlap fix step %v", *c.FixStep)
+	if ev := EvaluateDelivery(in); len(ev.Cues) != 2 || len(ev.Blockers) != 0 {
+		t.Errorf("unknown line: cues %+v, blockers %+v", ev.Cues, ev.Blockers)
 	}
-
 	in = dlFixture(t)
-	in.Pinned.Manifest.Narration.Lines[2].DurationSeconds = 15
-	dlHas(t, EvaluateDelivery(in), DLSRTRange, "nằm ngoài video (20 s)")
-
-	in = dlFixture(t)
-	in.Draft.CaptionEdits["b1.1"] = strings.Repeat("chữ ", 30)
-	ev = EvaluateDelivery(in)
-	dlHas(t, ev, DLSRTEdited, "1 câu phụ đề đã sửa chữ")
-	dlHas(t, ev, DLSRTCPS, "Phụ đề b1.1")
+	in.Draft.CaptionEdits["b1.1"] = "Câu sửa."
+	if ev := EvaluateDelivery(in); ev.Cues[0].Text != "Câu sửa." {
+		t.Errorf("edited cue %+v", ev.Cues[0])
+	}
 
 	// A long line becomes two cues cut at a word boundary, timed by characters.
 	in = dlFixture(t)
@@ -420,96 +331,98 @@ func TestDeliveryThumbnail(t *testing.T) {
 		t.Fatalf("upload %v %+v", err, d.Thumbnail)
 	}
 
-	in.Draft.Thumbnail.AtSeconds = &at
-	dlHas(t, EvaluateDelivery(in), DLThumb, "Khung thumbnail 20 s nằm ngoài video (20 s).")
-	in.Draft.Thumbnail = DeliveryThumbnailChoice{Kind: ThumbnailUpload, Path: "../khac/thumbnail.png"}
-	dlHas(t, EvaluateDelivery(in), DLThumb, "không thuộc dự án")
 }
 
-func TestDeliveryExportChecks(t *testing.T) {
+func TestDeliveryExportState(t *testing.T) {
 	in := dlFixture(t)
-	dlHas(t, EvaluateDelivery(in), DLNoExport, "Chưa xuất gói")
+	if ev := EvaluateDelivery(in); ev.Latest != nil || ev.Ready != nil || ev.Current != nil {
+		t.Fatalf("no export yet: %+v", ev)
+	}
 
 	running := dlReady(in)
 	running.Status, running.Result, running.RequestedAt = BuildRunning, nil, dlNow.Add(-time.Minute)
 	in.Exports = []DeliveryExport{running}
-	ev := EvaluateDelivery(in)
-	dlHas(t, ev, DLNoExport, "Đang xuất gói (lượt #1).")
-	if !ev.ExportRunning {
-		t.Error("export should be running")
+	if ev := EvaluateDelivery(in); !ev.ExportRunning || ev.Latest == nil || ev.Ready != nil {
+		t.Errorf("running export %+v", ev)
 	}
 	running.RequestedAt = dlNow.Add(-time.Hour)
 	in.Exports = []DeliveryExport{running}
-	dlHas(t, EvaluateDelivery(in), DLExportFailed, "không nhận được kết quả xuất sau 30 phút")
+	if EvaluateDelivery(in).ExportRunning {
+		t.Error("an export past its timeout is not running")
+	}
 
 	failed := dlReady(in)
-	failed.ExportNo, failed.Status, failed.Result, failed.Error = 2, BuildFailed, nil, "Không đủ dung lượng: cần 3 GB, còn 1 GB."
+	failed.ExportNo, failed.Status, failed.Result = 2, BuildFailed, nil
 	in.Exports = []DeliveryExport{failed, dlReady(in)}
-	dlHas(t, EvaluateDelivery(in), DLExportFailed, "Lượt xuất #2 lỗi: Không đủ dung lượng: cần 3 GB, còn 1 GB. Bấm")
+	if ev := EvaluateDelivery(in); ev.Latest.ExportNo != 2 || ev.Current == nil || ev.Current.ExportNo != 1 {
+		t.Errorf("a failed export keeps the ready one current: %+v", ev)
+	}
 
 	// Stale: the change is named.
 	in = dlFixture(t)
 	in.Exports = []DeliveryExport{dlReady(in)}
 	in.Draft.Metadata.Title = "Tiêu đề khác"
-	in.Draft.Metadata.Approval.MetadataHash = in.Draft.Metadata.Hash()
-	dlHas(t, EvaluateDelivery(in), DLExportStale, "(metadata đã đổi)")
+	if ev := EvaluateDelivery(in); ev.Current != nil || !strings.Contains(ev.StaleText, "(metadata đã đổi)") {
+		t.Errorf("stale after a title edit: %q", ev.StaleText)
+	}
 	in = dlFixture(t)
 	in.Exports = []DeliveryExport{dlReady(in)}
 	at := 7.0
 	in.Draft.Thumbnail.AtSeconds = &at
-	dlHas(t, EvaluateDelivery(in), DLExportStale, "(thumbnail đã đổi)")
-
-	broken := func(edit func(e *DeliveryExport)) DeliveryEvaluation {
-		in := dlFixture(t)
-		e := dlReady(in)
-		edit(&e)
-		in.Exports = []DeliveryExport{e}
-		return EvaluateDelivery(in)
+	if ev := EvaluateDelivery(in); !strings.Contains(ev.StaleText, "(thumbnail đã đổi)") {
+		t.Errorf("stale after a thumbnail edit: %q", ev.StaleText)
 	}
-	dlHas(t, broken(func(e *DeliveryExport) {
-		files := e.Result.Files[:0]
-		for _, f := range e.Result.Files {
+}
+
+func TestDeliveryExportProblems(t *testing.T) {
+	in := dlFixture(t)
+	qc := in.Pinned.FinalQC.VideoPath
+	if p := DeliveryExportProblems(dlProject, dlReady(in), *dlReady(in).Result, qc); len(p) != 0 {
+		t.Fatalf("whole package has problems: %v", p)
+	}
+	problem := func(edit func(r *DeliveryExportResult), want string) {
+		t.Helper()
+		e := dlReady(in)
+		r := *e.Result
+		r.Files = append([]DeliveryResultFile(nil), r.Files...)
+		edit(&r)
+		got := strings.Join(DeliveryExportProblems(dlProject, e, r, qc), " | ")
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in %q", want, got)
+		}
+	}
+	problem(func(r *DeliveryExportResult) {
+		files := r.Files[:0]
+		for _, f := range r.Files {
 			if !strings.HasSuffix(f.Path, "archive/script-final.md") {
 				files = append(files, f)
 			}
 		}
-		e.Result.Files = files
-	}), DLExportMissing, "archive/script-final.md")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.Files[1].SHA256 = strings.Repeat("a", 63) }), DLExportMissing, "thiếu")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.Zip = nil }), DLExportMissing, ".zip")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.Verified = false }), DLChecksum, "Băm đọc lại không khớp")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.ChecksumsPath = "" }), DLChecksum, "checksums.sha256 thiếu")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.SourceSHA256 = dlSHA("other") }), DLMasterIdentical, "khác byte")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.Thumbnail.Height = 719 }), DLThumbSize, "1280×719")
-	dlHas(t, broken(func(e *DeliveryExport) { e.Result.Thumbnail.SizeBytes = 2100 << 10 }), DLThumbSize, "2,1 MB")
+		r.Files = files
+	}, "gói thiếu archive/script-final.md")
+	problem(func(r *DeliveryExportResult) { r.Files[1].SHA256 = strings.Repeat("a", 63) }, "gói thiếu")
+	problem(func(r *DeliveryExportResult) { r.Zip = nil }, ".zip")
+	problem(func(r *DeliveryExportResult) { r.Verified = false }, "băm đọc lại không khớp")
+	problem(func(r *DeliveryExportResult) { r.ChecksumsPath = "" }, "thiếu checksums.sha256")
+	problem(func(r *DeliveryExportResult) { r.SourceSHA256 = dlSHA("other") }, "khác byte với video đã qua QC")
 }
 
-func TestDeliveryWarnings(t *testing.T) {
+func TestDeliveryReleaseTextNamesAcceptedIssues(t *testing.T) {
 	in := dlFixture(t)
 	in.Pinned.FinalQC.Decision.Gate = FQGatePassWithNotes
 	in.Pinned.FinalQC.Issues = []FinalQCIssue{{IssueID: "QC-ISSUE-002", Severity: FQSeverityMinor, Status: FQIssueAccepted, Issue: "khung tối", Note: "chủ ý"}}
-	in.Publications = []DeliveryPublication{{PublishNo: 1, ManifestVersion: 1, Status: PublishPublished, YoutubeVideoURL: "https://youtu.be/x"}}
-	ev := EvaluateDelivery(in)
-	dlHas(t, ev, DLReleaseNotes, "QC-ISSUE-002")
-	dlHas(t, ev, DLRightsNotCovered, "sổ quyền")
-	dlHas(t, ev, DLPublished, "https://youtu.be/x")
-	if got := LockDelivery(ev.Doc, dlNow).ReleaseStatus.Text; got != "Approved after final QC with notes: QC-ISSUE-002." {
+	if got := LockDelivery(EvaluateDelivery(in).Doc, dlNow).ReleaseStatus.Text; got != "Approved after final QC with notes: QC-ISSUE-002." {
 		t.Errorf("release text %q", got)
-	}
-	for _, c := range ev.Checks {
-		if c.Code == DLQCOverridden {
-			t.Errorf("a QC locked on the machine's gate raises no override warning: %+v", c)
-		}
 	}
 }
 
-func TestDeliveryWarnsWhenTheCreatorOverrodeTheQC(t *testing.T) {
-	in := dlFixture(t)
-	in.Pinned.FinalQC.Decision.Gate, in.Pinned.FinalQC.Decision.MachineGate = FQGatePassWithNotes, FQGateFail
-	in.Pinned.FinalQC.Issues = []FinalQCIssue{{IssueID: "QC-ISSUE-001", Severity: FQSeverityMajor, Status: FQIssueOpen, Issue: "pix_fmt"}}
-	ev := EvaluateDelivery(in)
-	dlHas(t, ev, DLQCOverridden, "QC cuối do Creator chốt “Đạt kèm ghi chú”, khác đề xuất của máy (“Không đạt”). Lỗi còn mở: QC-ISSUE-001.")
-	dlHas(t, ev, DLReleaseNotes, "QC cuối đạt kèm ghi chú.")
+func TestDeliveryPublishedBefore(t *testing.T) {
+	if DeliveryPublishedBefore([]DeliveryPublication{{PublishNo: 1, Status: PublishFailed}}) {
+		t.Error("a failed publication is not a video on the channel")
+	}
+	if !DeliveryPublishedBefore([]DeliveryPublication{{PublishNo: 1, Status: PublishPublished, YoutubeVideoURL: "https://youtu.be/x"}}) {
+		t.Error("published before")
+	}
 }
 
 func TestDeliveryRefreshAndReopenKeepCreatorWork(t *testing.T) {
@@ -519,7 +432,7 @@ func TestDeliveryRefreshAndReopenKeepCreatorWork(t *testing.T) {
 	at := 12.0
 	d.Thumbnail = DeliveryThumbnailChoice{Kind: ThumbnailFrame, AtSeconds: &at, ShotID: "SH-002"}
 	out := RefreshDeliveryDraft(d, false, "vi", in.Pinned)
-	if out.Metadata.Approval != nil || out.Metadata.Title != d.Metadata.Title || out.CaptionEdits["b1.1"] != "sửa" || len(out.CaptionEdits) != 1 ||
+	if out.Metadata.Title != d.Metadata.Title || out.CaptionEdits["b1.1"] != "sửa" || len(out.CaptionEdits) != 1 ||
 		*out.Thumbnail.AtSeconds != 12 {
 		t.Fatalf("refresh same video %+v", out)
 	}
@@ -531,7 +444,7 @@ func TestDeliveryRefreshAndReopenKeepCreatorWork(t *testing.T) {
 	in.Exports = []DeliveryExport{dlReady(in)}
 	ev := EvaluateDelivery(in)
 	back := DeliveryDraftOf(LockDelivery(ev.Doc, dlNow))
-	if back.Metadata.Approval != nil || back.CaptionEdits["b1.1"] != "sửa" || *back.Thumbnail.AtSeconds != 12 || !back.Zip || !back.PlatformOutputs["youtube"] {
+	if back.CaptionEdits["b1.1"] != "sửa" || *back.Thumbnail.AtSeconds != 12 || !back.Zip || !back.PlatformOutputs["youtube"] {
 		t.Errorf("reopened draft %+v", back)
 	}
 }

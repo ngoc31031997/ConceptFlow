@@ -40,8 +40,12 @@ function isPlainRelativePath(relative) {
 
 /**
  * Step 21 "Xuất & bàn giao" (docs/contracts/delivery-manifest-v1.md), forwarded
- * to visual-service. The step asks no AI and exports and publications are only
- * queued, so every route uses `visualClient`.
+ * to visual-service. Only the AI that writes the metadata and the thumbnail's
+ * image prompt waits on a model, so those two routes go through
+ * `visualAiClient` (no gateway timeout) and pass the `X-External-AI` header;
+ * exports and publications are only queued, so every other route uses
+ * `visualClient`. The AI run routes (`/visual/ai-runs`) are mounted by the
+ * storyboard router.
  *
  * The package video-assembly writes to `<sharedDir>/{id}/delivery/v{n}/e{e}/`
  * is served here with HTTP Range support. visual-service names the files of a
@@ -50,16 +54,19 @@ function isPlainRelativePath(relative) {
  * uploads use the project's thumbnail route (projects.js).
  *
  * @param {import('../clients/httpClient').HttpClient} visualClient
+ * @param {import('../clients/httpClient').HttpClient} visualAiClient
  * @param {string} sharedDir - root of the shared volume
  */
-function visualDeliveryManifestRouter(visualClient, sharedDir) {
+function visualDeliveryManifestRouter(visualClient, visualAiClient, sharedDir) {
   const router = express.Router();
   const base = '/v1/projects/:id/delivery';
   const plain = proxyHandler(visualClient, 'visual-service');
+  const slow = proxyHandler(visualAiClient, 'visual-service');
   router.get(base, plain);
   router.post(`${base}/inputs/refresh`, plain);
   router.put(`${base}/metadata`, plain);
-  router.post(`${base}/metadata/approve`, plain);
+  router.post(`${base}/metadata/ai`, slow);
+  router.post(`${base}/thumbnail/prompt`, slow);
   router.put(`${base}/credits`, plain);
   router.put(`${base}/captions/:line`, plain);
   router.put(`${base}/thumbnail`, plain);
@@ -67,7 +74,6 @@ function visualDeliveryManifestRouter(visualClient, sharedDir) {
   router.post(`${base}/export`, plain);
   router.post(`${base}/exports/:export/cancel`, plain);
   router.post(`${base}/lock`, plain);
-  router.post(`${base}/unlock`, plain);
   router.post(`${base}/publish`, plain);
   router.post(`${base}/publishes/:publish/cancel`, plain);
   router.get(`${base}/versions/:version`, plain);

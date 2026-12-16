@@ -33,6 +33,7 @@ const CHANNEL_STEPS: { step: string; label: string }[] = [
   { step: "visual_animation", label: "Bước 16 · Sản xuất animation" },
   { step: "visual_shot_review", label: "Bước 17 · Review shot & sửa" },
   { step: "visual_final_qc", label: "Bước 20 · QC cuối" },
+  { step: "visual_delivery", label: "Bước 21 · Xuất & bàn giao" },
 ];
 
 function errorText(err: unknown): string {

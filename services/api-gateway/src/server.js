@@ -119,7 +119,7 @@ function main() {
   app.use(visualEditManifestRouter(visualClient, config.sharedDir));
   app.use(visualSoundMixRouter(visualClient, config.sharedDir));
   app.use(visualFinalQcRouter(visualClient, visualAiClient));
-  app.use(visualDeliveryManifestRouter(visualClient, config.sharedDir));
+  app.use(visualDeliveryManifestRouter(visualClient, visualAiClient, config.sharedDir));
   app.use(progressRouter(progress));
   app.use(healthRouter());
 

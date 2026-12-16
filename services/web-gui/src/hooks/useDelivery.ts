@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  approveDeliveryMetadata,
   cancelDeliveryExport,
   cancelDeliveryPublish,
   exportDelivery,
@@ -13,7 +12,6 @@ import {
   setDeliveryMetadata,
   setDeliveryOutputs,
   setDeliveryThumbnail,
-  unlockDelivery,
   type DeliveryMetadataPatch,
   type DeliveryPublishRequest,
   type DeliveryState,
@@ -33,7 +31,7 @@ export interface DeliveryControls {
   /** null until the server answers. */
   state: DeliveryState | null;
   loadError: string | null;
-  /** Whether the action under `key` (`refresh`, `approve`, `export`, `publish`, `thumbnail`) is in flight. */
+  /** Whether the action under `key` (`refresh`, `export`, `lock`, `publish`, `thumbnail`, `outputs`) is in flight. */
   isPending: (key: string) => boolean;
   /** Why the last action under `key` failed; null when it did not. */
   errorFor: (key: string) => string | null;
@@ -44,7 +42,8 @@ export interface DeliveryControls {
   start: () => Promise<void>;
   /** Saves the package contents straight from a control; a refusal is kept under `outputs`. */
   setOutputs: (outputs: DeliveryOutputs) => Promise<void>;
-  approveMetadata: () => Promise<void>;
+  /** Records a ready export whose recording failed as the delivery version; a refusal is kept under `lock`. */
+  lock: () => Promise<void>;
   cancelExport: (exportNo: number) => Promise<void>;
   cancelPublish: (publishNo: number) => Promise<void>;
   /** Records the uploaded image at `path` as the thumbnail. */
@@ -57,8 +56,6 @@ export interface DeliveryControls {
   saveThumbnail: (choice: DeliveryThumbnailChoice) => Promise<void>;
   saveOutputs: (outputs: DeliveryOutputs) => Promise<void>;
   startExport: () => Promise<void>;
-  lock: (note: string) => Promise<void>;
-  unlock: () => Promise<void>;
   publish: (request: DeliveryPublishRequest) => Promise<void>;
 }
 
@@ -154,7 +151,7 @@ export function useDelivery(projectId: string): DeliveryControls {
     zipChosen,
     setOutputs: (outputs) => item("outputs", () => writeOutputs(outputs)),
     start:() => item("refresh", () => refreshDeliveryInputs(projectId)),
-    approveMetadata: () => item("approve", () => approveDeliveryMetadata(projectId, revision)),
+    lock: () => item("lock", () => lockDelivery(projectId, "")),
     cancelExport: (exportNo) => item("export", () => cancelDeliveryExport(projectId, exportNo)),
     cancelPublish: (publishNo) => item("publish", () => cancelDeliveryPublish(projectId, publishNo)),
     selectUploadedThumbnail: (path) =>
@@ -166,8 +163,6 @@ export function useDelivery(projectId: string): DeliveryControls {
     saveThumbnail: (choice) => change(() => setDeliveryThumbnail(projectId, choice, revision)),
     saveOutputs: (outputs) => change(() => writeOutputs(outputs)),
     startExport: () => change(() => exportDelivery(projectId)),
-    lock: (note) => change(() => lockDelivery(projectId, note)),
-    unlock: () => change(() => unlockDelivery(projectId)),
     publish: (request) => change(() => publishDelivery(projectId, request)),
   };
 }

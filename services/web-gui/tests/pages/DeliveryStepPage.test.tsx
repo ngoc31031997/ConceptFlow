@@ -6,7 +6,7 @@ import { ProjectDraftProvider } from "../../src/context/ProjectDraftContext";
 import { ProjectFlowProvider } from "../../src/context/ProjectFlowContext";
 import { ThemeProvider } from "../../src/context/ThemeContext";
 import * as apiClient from "../../src/api/client";
-import type { DeliveryManifest, DeliveryPublication, DeliveryState } from "../../src/api/client";
+import type { AiRun, DeliveryManifest, DeliveryPublication, DeliveryState } from "../../src/api/client";
 import type { Project } from "../../src/types";
 
 function Where() {
@@ -33,7 +33,7 @@ function manifest(over: Partial<DeliveryManifest> = {}): DeliveryManifest {
     archive: { edit_project: NO_FOLDER, audio: NO_FOLDER, assets: NO_FOLDER, script_final: NO_FILE, final_qc_report: NO_FILE },
     release_status: { status: "ready", text: "", final_qc_version: 1, final_qc_gate: "pass" },
     platform_outputs: [{ ...NO_FILE, output_id: "youtube", platform: "youtube", selected: true }],
-    metadata: { title: "Rơi vào hố đen", description: "Mô tả", tags: ["vũ trụ"], language: "vi", append_credits: false, approval: null },
+    metadata: { title: "Rơi vào hố đen", description: "Mô tả", tags: ["vũ trụ"], language: "vi", append_credits: false },
     credits: { lines: [], audio_licenses: [], extra_lines: [] },
     package: null,
     files: null,
@@ -71,45 +71,50 @@ function exported(): DeliveryManifest {
 
 function screenState(over: Partial<DeliveryState> = {}): DeliveryState {
   return {
-    inputs: [{ input: "final_qc", file: "final-qc.json", step: 20, version: 1, latest_version: 1, state: "locked" }],
     gate: { open: true, reason: "", final_qc_version: 1, final_qc_gate: "pass" },
     can_run: true,
     run_blocker: "",
     status: "draft",
     version: 1,
     revision: 4,
+    final_qc_version: 1,
+    newer_final_qc: 0,
     video: { path: "sound/v1/m1/video.mp4", url: "/v1/projects/p1/sound/v1/m1/video.mp4", duration_seconds: 26 },
     document: manifest(),
     captions_preview: { language: "vi", cues: [{ index: 1, line_id: "L-01", start_seconds: 0, end_seconds: 2, text: "Xin chào", edited: false }] },
     shots: [{ shot_id: "SH-001", record_in_seconds: 0, record_out_seconds: 5 }],
     export: null,
-    checks: [],
-    error_count: 0,
-    pending_count: 0,
-    warning_count: 0,
-    blockers: ["Chưa xuất gói."],
+    export_blockers: [],
+    package_stale: "",
     can_export: true,
     can_lock: false,
     can_publish: false,
-    publish_blocker: "",
+    publish_blocker: "chưa có gói bàn giao; xuất gói trước khi đăng",
     locked_version: 0,
     locked_at: null,
     versions: [],
     publications: [],
+    thumbnail_prompt: "",
+    metadata_running: false,
+    thumbnail_running: false,
     limits: { title_max_chars: 100, description_max_chars: 5000, tags_max_chars: 500, credits_max_extra_lines: 20 },
     ...over,
   };
 }
 
+/** The screen once an export made v1 the delivery version. */
 function locked(over: Partial<DeliveryState> = {}): DeliveryState {
   return screenState({
     status: "locked",
+    revision: 0,
     locked_version: 1,
     locked_at: "2026-12-10T09:30:00Z",
     document: exported(),
+    export: { export_no: 1, status: "ready", error: "", requested_at: "2026-12-10T09:00:00Z", finished_at: "2026-12-10T09:30:00Z", files_url_base: "" },
     can_export: false,
     can_publish: true,
-    blockers: [],
+    publish_blocker: "",
+    versions: [{ version: 1, note: "", locked_at: "2026-12-10T09:30:00Z", final_qc_version: 1, published_urls: [] }],
     ...over,
   });
 }
@@ -174,6 +179,8 @@ describe("step 21 screen", () => {
     ]);
     vi.spyOn(apiClient, "listYoutubeApps").mockResolvedValue([]);
     vi.spyOn(apiClient, "getThumbnailInfo").mockResolvedValue({ exists: false } as never);
+    vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([]);
+    vi.spyOn(apiClient, "getAiChannelSetting").mockResolvedValue({ defaultChannel: "api", stepChannels: {}, effective: {} });
   });
 
   afterEach(() => {
@@ -191,7 +198,6 @@ describe("step 21 screen", () => {
       video: null,
       captions_preview: null,
       can_export: false,
-      inputs: [{ input: "final_qc", file: "final-qc.json", step: 20, version: 0, latest_version: 0, state: "missing" }],
     });
     renderPage();
     expect(await screen.findByTestId("dl-run-blocker")).toHaveTextContent("Chưa chạy được: QC cuối chưa chốt.");
@@ -201,7 +207,7 @@ describe("step 21 screen", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/final-qc");
   });
 
-  it("creates the first draft from the inputs", async () => {
+  it("creates the first draft", async () => {
     current = screenState({ status: "empty", document: null, captions_preview: null });
     const refresh = vi.spyOn(apiClient, "refreshDeliveryInputs").mockImplementation(async () => (current = screenState()));
     renderPage();
@@ -215,14 +221,84 @@ describe("step 21 screen", () => {
     renderPage();
     expect(await screen.findByTestId("dl-load-error")).toHaveTextContent("hỏng");
     fireEvent.click(screen.getByTestId("dl-reload"));
-    expect(await screen.findByTestId("dl-section-inputs")).toBeInTheDocument();
+    expect(await screen.findByTestId("dl-section-content")).toBeInTheDocument();
   });
 
-  it("approves the metadata with the revision on screen", async () => {
-    const approve = vi.spyOn(apiClient, "approveDeliveryMetadata").mockImplementation(async () => current);
+  it("shows the video on top and three blocks, with no checks and no lock step", async () => {
     renderPage();
-    fireEvent.click(await screen.findByTestId("dl-meta-approve"));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", 4));
+    expect(await screen.findByTestId("dl-video-block")).toHaveTextContent("final-qc v1");
+    for (const id of ["dl-section-content", "dl-section-package", "dl-section-publish"]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId("dl-section-checks")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dl-section-lock")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dl-meta-approve")).not.toBeInTheDocument();
+  });
+
+  it("offers the newer final QC video", async () => {
+    current = screenState({ newer_final_qc: 2 });
+    const refresh = vi.spyOn(apiClient, "refreshDeliveryInputs").mockImplementation(async () => current);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("dl-use-newer"));
+    fireEvent.click(screen.getByTestId("dl-use-newer-dialog-confirm"));
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith("p1"));
+  });
+
+  it("opens the two AI dialogs with what they change", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTestId("dl-ai-metadata"));
+    expect(await screen.findByTestId("dl-ai-metadata-dialog")).toHaveTextContent("Thay tiêu đề, mô tả và tag đang có");
+    expect(screen.getByTestId("dl-ai-metadata-dialog")).toHaveTextContent("Chưa lưu gì cho tới khi bạn bấm");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(await screen.findByTestId("dl-ai-thumbnail"));
+    expect(await screen.findByTestId("dl-ai-thumbnail-dialog")).toHaveTextContent("Lưu prompt sinh ảnh cho video này");
+  });
+
+  it("previews the AI metadata and applies it on the Creator's say", async () => {
+    const run = {
+      id: "r1",
+      project_id: "p1",
+      label: "AI viết metadata · Xuất & bàn giao",
+      channel: "api",
+      status: "ready",
+      method: "POST",
+      path: apiClient.deliveryMetadataAiPath("p1"),
+      body: "{}",
+      prompt: "p",
+      reply: "{}",
+      preview: { title: "Hố đen nuốt ánh sáng?", description: "Mô tả mới", tags: ["hố đen"] },
+      error: "",
+    } as unknown as AiRun;
+    vi.spyOn(apiClient, "listAiRuns").mockResolvedValue([run]);
+    const apply = vi.spyOn(apiClient, "applyAiRun").mockResolvedValue({ run: { ...run, status: "applied" }, state: current });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("dl-ai-metadata-pill"));
+    expect(await screen.findByTestId("dl-ai-metadata-preview")).toHaveTextContent("Hố đen nuốt ánh sáng?");
+    fireEvent.click(screen.getByTestId("dl-ai-metadata-dialog-apply"));
+    await waitFor(() => expect(apply).toHaveBeenCalled());
+  });
+
+  it("shows the saved thumbnail prompt with a quick copy", async () => {
+    current = screenState({ thumbnail_prompt: "A black hole, 16:9, no text" });
+    renderPage();
+    expect(await screen.findByTestId("dl-thumbnail-prompt")).toHaveTextContent("A black hole");
+    expect(screen.getByTestId("dl-copy-thumbnail-prompt")).toBeInTheDocument();
+  });
+
+  it("lists what YouTube would refuse and takes the Creator to the content block", async () => {
+    current = screenState({
+      can_export: false,
+      export_blockers: [
+        { code: "DL-META-TITLE", fix_step: null, text: "Tiêu đề trống." },
+        { code: "DL-GATE", fix_step: 20, text: "QC cuối đang mở khoá." },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByTestId("dl-meta-blockers")).toHaveTextContent("Tiêu đề trống.");
+    expect(screen.getByTestId("dl-export-blockers")).toHaveTextContent("QC cuối đang mở khoá.");
+    expect(screen.getByTestId("dl-export")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("dl-blocker-step-1"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/final-qc");
   });
 
   it("exports only after the confirmation, then offers to cancel the running export", async () => {
@@ -235,6 +311,7 @@ describe("step 21 screen", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("dl-export"));
     expect(start).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dl-export-dialog")).toHaveTextContent("gói này là bản bàn giao v1");
     fireEvent.click(screen.getByTestId("dl-export-dialog-confirm"));
     await waitFor(() => expect(start).toHaveBeenCalledWith("p1"));
     expect(await screen.findByTestId("dl-exporting")).toHaveTextContent("lượt #1");
@@ -251,21 +328,33 @@ describe("step 21 screen", () => {
     expect(screen.getByTestId("dl-export")).toHaveTextContent("Xuất lại gói");
   });
 
-  it("links the files of an exported package", async () => {
-    current = screenState({ document: exported() });
+  it("records an export whose recording failed as the delivery version", async () => {
+    current = screenState({ document: exported(), can_lock: true, can_export: false });
+    const lock = vi.spyOn(apiClient, "lockDelivery").mockImplementation(async () => (current = locked()));
     renderPage();
+    fireEvent.click(await screen.findByTestId("dl-record"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
+    expect(await screen.findByTestId("dl-locked")).toHaveTextContent("Bản bàn giao v1");
+  });
+
+  it("links the files of the delivered package", async () => {
+    current = locked();
+    renderPage();
+    await open("package");
     expect(await screen.findByTestId("dl-package-summary")).toHaveTextContent("Lượt xuất #1");
-    expect(screen.getByTestId("dl-row-DL-001")).toHaveTextContent("final-video.mp4");
-    expect(screen.getByTestId("dl-view-DL-009").getAttribute("href")).toMatch(/\/v1\/projects\/p1\/delivery\/v1\/e1\/p1-delivery-v1\.zip$/);
+    expect(screen.getByTestId("dl-row-master")).toHaveTextContent("final-video.mp4");
+    expect(screen.getByTestId("dl-view-zip").getAttribute("href")).toMatch(/\/v1\/projects\/p1\/delivery\/v1\/e1\/p1-delivery-v1\.zip$/);
+    expect(screen.getByTestId("dl-download-zip")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("dl-archive-toggle"));
     expect(await screen.findByTestId("dl-archive-files")).toHaveTextContent("archive/script-final.json");
   });
 
   it("reads a text file of the package in a dialog", async () => {
-    current = screenState({ document: exported() });
+    current = locked();
     const read = vi.spyOn(apiClient, "readTextFile").mockResolvedValue("# Credits");
     renderPage();
-    fireEvent.click(await screen.findByTestId("dl-view-DL-006"));
+    await open("package");
+    fireEvent.click(await screen.findByTestId("dl-view-credits"));
     expect(await screen.findByTestId("dl-file-text")).toHaveTextContent("# Credits");
     expect(read.mock.calls[0]?.[0]).toMatch(/\/delivery\/v1\/e1\/publishing\/credits\.md$/);
   });
@@ -275,7 +364,6 @@ describe("step 21 screen", () => {
     const save = vi.spyOn(apiClient, "setDeliveryThumbnail").mockImplementation(async () => current);
     URL.createObjectURL = vi.fn(() => "blob:preview");
     renderPage();
-    await open("options");
     fireEvent.click(await screen.findByTestId("dl-thumbnail-upload"));
     fireEvent.change(screen.getByTestId("thumbnail-file-input"), {
       target: { files: [new File(["x"], "t.png", { type: "image/png" })] },
@@ -285,39 +373,25 @@ describe("step 21 screen", () => {
     );
   });
 
-  it("takes a check on a subtitle line to that line, and a check of another step to that step", async () => {
-    current = screenState({
-      checks: [
-        { code: "DL-CAPTION-LONG", level: "error", item_id: "", line_id: "L-01", track_id: "", fix_step: null, text: "Câu quá dài." },
-        { code: "DL-AUDIO-LICENSE", level: "error", item_id: "", line_id: "", track_id: "M-1", fix_step: 19, text: "Thiếu giấy phép." },
-      ],
-      error_count: 2,
-    });
+  it("edits the metadata of the delivered version as the next draft", async () => {
+    current = locked();
+    const save = vi.spyOn(apiClient, "setDeliveryMetadata").mockImplementation(async () => (current = screenState({ version: 2, locked_version: 1 })));
     renderPage();
-    fireEvent.click(await screen.findByTestId("dl-check-line-0"));
-    expect(await screen.findByTestId("dl-captions")).toHaveTextContent("Xin chào");
-    fireEvent.click(screen.getByTestId("dl-check-step-1"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/sound-mix");
+    await open("content");
+    fireEvent.click(await screen.findByTestId("dl-meta-edit"));
+    expect(screen.getByTestId("dl-meta-dialog")).toHaveTextContent("Tạo bản nháp v2 từ v1");
+    fireEvent.change(screen.getByTestId("dl-meta-title-input"), { target: { value: "Tiêu đề mới" } });
+    fireEvent.click(screen.getByTestId("dl-meta-dialog-confirm"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("p1", expect.objectContaining({ title: "Tiêu đề mới" }), 0));
   });
 
-  it("locks the draft with the note, after the confirmation", async () => {
-    current = screenState({ document: exported(), can_lock: true, blockers: [] });
-    const lock = vi.spyOn(apiClient, "lockDelivery").mockImplementation(async () => (current = locked()));
+  it("does not publish before a package is exported", async () => {
     renderPage();
-    fireEvent.click(await screen.findByTestId("dl-lock"));
-    fireEvent.change(screen.getByTestId("dl-lock-note"), { target: { value: "bản đầu" } });
-    fireEvent.click(screen.getByTestId("dl-lock-dialog-confirm"));
-    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", "bản đầu"));
-    expect(await screen.findByTestId("dl-locked")).toHaveTextContent("Đã chốt v1");
-  });
-
-  it("does not publish a draft", async () => {
-    renderPage();
-    expect(await screen.findByTestId("dl-publish-blocker")).toHaveTextContent("Chốt bàn giao trước khi đăng.");
+    expect(await screen.findByTestId("dl-publish-blocker")).toHaveTextContent("xuất gói trước khi đăng");
     expect(screen.getByTestId("dl-publish")).toBeDisabled();
   });
 
-  it("publishes the locked version to the chosen channel only after the confirmation", async () => {
+  it("publishes the delivery version to the chosen channel only after the confirmation", async () => {
     current = locked();
     const publish = vi.spyOn(apiClient, "publishDelivery").mockImplementation(async () => current);
     renderPage();
@@ -355,14 +429,5 @@ describe("step 21 screen", () => {
     renderPage();
     expect(await screen.findByTestId("dl-publication-1")).toHaveTextContent("Hết hạn mức.");
     expect(screen.getByTestId("dl-publish")).toHaveTextContent("Thử đăng lại");
-  });
-
-  it("unlocks the locked version after the confirmation", async () => {
-    current = locked();
-    const unlock = vi.spyOn(apiClient, "unlockDelivery").mockImplementation(async () => (current = screenState({ version: 2, locked_version: 1 })));
-    renderPage();
-    fireEvent.click(await screen.findByTestId("dl-unlock"));
-    fireEvent.click(screen.getByTestId("dl-unlock-dialog-confirm"));
-    await waitFor(() => expect(unlock).toHaveBeenCalledWith("p1"));
   });
 });

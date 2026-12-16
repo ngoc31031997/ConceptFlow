@@ -47,12 +47,12 @@ type Config struct {
 	// FINAL_QC_AV_OFFSET_TOLERANCE_SECONDS, FINAL_QC_LICENSE_WARN_DAYS); unset
 	// ones keep the proposed defaults.
 	FinalQC domain.FinalQCThresholds
-	// Delivery are the limits of the step 21 checks and thumbnail
+	// Delivery are the metadata, subtitle and thumbnail limits of step 21
 	// (DELIVERY_TITLE_MAX_CHARS, DELIVERY_DESCRIPTION_MAX_CHARS,
 	// DELIVERY_TAGS_MAX_CHARS, DELIVERY_CREDITS_MAX_EXTRA_LINES,
-	// DELIVERY_SRT_LINE_CHARS, DELIVERY_SRT_MAX_CPS, DELIVERY_THUMBNAIL_WIDTH,
-	// DELIVERY_THUMBNAIL_HEIGHT, DELIVERY_THUMBNAIL_MAX_BYTES,
-	// DELIVERY_LICENSE_WARN_DAYS); unset ones keep the proposed defaults.
+	// DELIVERY_SRT_LINE_CHARS, DELIVERY_THUMBNAIL_WIDTH,
+	// DELIVERY_THUMBNAIL_HEIGHT, DELIVERY_THUMBNAIL_MAX_BYTES); unset ones
+	// keep the defaults.
 	Delivery domain.DeliveryLimits
 }
 
@@ -222,8 +222,8 @@ func finalQCThresholds() (domain.FinalQCThresholds, error) {
 	return t, t.Validate()
 }
 
-// deliveryLimits reads the limits of the step 21 checks over their defaults.
-// The extra credit lines and the licence warning may be 0.
+// deliveryLimits reads the limits of step 21 over their defaults. The extra
+// credit lines may be 0.
 func deliveryLimits() (domain.DeliveryLimits, error) {
 	l := domain.DefaultDeliveryLimits()
 	for _, f := range []struct {
@@ -237,7 +237,6 @@ func deliveryLimits() (domain.DeliveryLimits, error) {
 		{"DELIVERY_SRT_LINE_CHARS", &l.SRTLineChars},
 		{"DELIVERY_THUMBNAIL_WIDTH", &l.ThumbnailWidth},
 		{"DELIVERY_THUMBNAIL_HEIGHT", &l.ThumbnailHeight},
-		{"DELIVERY_LICENSE_WARN_DAYS", &l.LicenseWarnDays},
 	} {
 		if v := os.Getenv(f.key); v != "" {
 			n, err := strconv.Atoi(v)
@@ -253,13 +252,6 @@ func deliveryLimits() (domain.DeliveryLimits, error) {
 			return l, fmt.Errorf("DELIVERY_THUMBNAIL_MAX_BYTES must be a whole number, got %q", v)
 		}
 		l.ThumbnailMaxBytes = n
-	}
-	if v := os.Getenv("DELIVERY_SRT_MAX_CPS"); v != "" {
-		n, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return l, fmt.Errorf("DELIVERY_SRT_MAX_CPS must be a number, got %q", v)
-		}
-		l.SRTMaxCPS = n
 	}
 	return l, l.Validate()
 }

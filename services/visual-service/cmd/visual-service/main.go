@@ -140,8 +140,11 @@ func main() {
 		logger.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
-	router.WithDelivery(application.NewDeliveryDesk(postgres.NewDeliveryRepository(pool), finalQCDesk, authoringVoice,
-		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithLimits(cfg.Delivery).WithExportTimeout(deliveryExportTimeout))
+	deliveryRepo := postgres.NewDeliveryRepository(pool)
+	router.WithDelivery(application.NewDeliveryDesk(deliveryRepo, finalQCDesk, authoringVoice,
+		orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).WithLimits(cfg.Delivery).WithExportTimeout(deliveryExportTimeout).
+		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, deliveryRepo, cfg.MaxOutputTokens).
+		WithRunRegistry(runRegistry))
 	aiRunRepo := postgres.NewAIRunRepository(pool)
 	if n, err := aiRunRepo.FailRunningAIRuns(ctx, application.AIRunInterrupted); err != nil {
 		logger.Error("mark interrupted AI runs", "err", err)

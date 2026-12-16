@@ -435,3 +435,30 @@ func (r *DeliveryRepository) CancelDeliveryPublication(ctx context.Context, proj
 	}
 	return domain.ErrDeliveryPublishFinished
 }
+
+var _ application.DeliveryAIStorePort = (*DeliveryRepository)(nil)
+
+// DeliveryThumbnailPrompt returns the video's thumbnail image prompt; "" when none.
+func (r *DeliveryRepository) DeliveryThumbnailPrompt(ctx context.Context, projectID string) (string, error) {
+	var p string
+	err := r.pool.QueryRow(ctx, `SELECT delivery_thumbnail_prompt FROM project_visual WHERE project_id = $1`, projectID).Scan(&p)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read thumbnail prompt: %w", err)
+	}
+	return p, nil
+}
+
+// SetDeliveryThumbnailPrompt saves the video's thumbnail image prompt.
+func (r *DeliveryRepository) SetDeliveryThumbnailPrompt(ctx context.Context, projectID, prompt string) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO project_visual (project_id, delivery_thumbnail_prompt) VALUES ($1, $2)
+		ON CONFLICT (project_id) DO UPDATE SET delivery_thumbnail_prompt = EXCLUDED.delivery_thumbnail_prompt, updated_at = now()`,
+		projectID, prompt)
+	if err != nil {
+		return fmt.Errorf("save thumbnail prompt: %w", err)
+	}
+	return nil
+}

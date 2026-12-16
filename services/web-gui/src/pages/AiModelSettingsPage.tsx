@@ -23,6 +23,7 @@ const STEP_LABELS: Record<string, string> = {
   visual_animation: "Sản xuất animation",
   visual_shot_review: "Review shot & sửa",
   visual_final_qc: "QC cuối (đối chiếu nội dung)",
+  visual_delivery: "Xuất & bàn giao (metadata, prompt thumbnail)",
 };
 
 /** Steps whose output is code, where the local model can time out. */

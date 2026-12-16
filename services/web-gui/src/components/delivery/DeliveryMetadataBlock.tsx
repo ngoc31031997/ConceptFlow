@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { DeliveryState } from "../../api/client";
 import type { DeliveryControls } from "../../hooks/useDelivery";
-import { when } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
@@ -9,7 +8,7 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, CopyBox, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./delivery.module.css";
-import { licenseDate } from "./deliveryModel";
+import { changeImpact, editable, licenseDate, metadataBlockers } from "./deliveryModel";
 
 const TAG_SEPARATOR = ",";
 
@@ -25,20 +24,21 @@ const splitLines = (text: string) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** What editing the metadata or the credits does to the rest of the step. */
-function Impact({ exported }: { exported: boolean }) {
+/** What saving the metadata or the credits does to the delivery. */
+function Impact({ state, keeps }: { state: DeliveryState; keeps: string }) {
   return (
     <ul className={storyboardStyles.noticeList}>
-      <li>Metadata về “chưa duyệt” nếu nội dung đổi; duyệt lại rồi mới xuất và chốt được.</li>
-      {exported && <li>Gói đã xuất thành “cũ” và phải xuất lại.</li>}
-      <li>Video, phụ đề và thumbnail giữ nguyên.</li>
+      {changeImpact(state).map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+      <li>{keeps}</li>
     </ul>
   );
 }
 
 /**
- * Block 2 of step 21: the title, description and tags that go out with the video, their approval,
- * and the credits built from the audio licences, to which the Creator may add lines.
+ * The title, description and tags that go out with the video, and the credits built from the audio
+ * licences, to which the Creator may add lines. What YouTube would refuse is listed under them.
  */
 export function DeliveryMetadataBlock({
   delivery,
@@ -64,9 +64,11 @@ export function DeliveryMetadataBlock({
   const extraLines = doc.credits.extra_lines ?? [];
   const licenses = doc.credits.audio_licenses ?? [];
   const creditsText = [...lines, ...extraLines].join("\n");
-  const exported = state.export?.status === "ready";
-  const locked = readOnly || state.status !== "draft" || !state.can_run;
-  const approveError = delivery.errorFor("approve");
+  const locked = !editable(state, readOnly);
+  const delivered = state.status === "locked";
+  const blockers = metadataBlockers(state);
+  const saveLabel = delivered ? `Lưu thành bản nháp v${state.locked_version + 1}` : "Lưu";
+  const saveVariant = delivered ? "impact" : "primary";
 
   const openEdit = () => {
     setTitle(meta.title);
@@ -80,17 +82,6 @@ export function DeliveryMetadataBlock({
     <>
       <div className={styles.pair}>
         <div className={styles.column}>
-          <div className={motionStyles.row}>
-            {meta.approval ? (
-              <span className={chip("ok")} data-testid="dl-meta-approval">
-                metadata đã duyệt {when(meta.approval.approved_at)}
-              </span>
-            ) : (
-              <span className={chip("wait")} data-testid="dl-meta-approval">
-                metadata chưa duyệt
-              </span>
-            )}
-          </div>
           <dl className={storyboardStyles.kv}>
             <dt>Tiêu đề</dt>
             <dd data-testid="dl-meta-title">{meta.title || "(trống)"}</dd>
@@ -116,9 +107,7 @@ export function DeliveryMetadataBlock({
           </CopyBox>
           {licenses.map((l) => (
             <div key={l.track_id} className={motionStyles.checkRow}>
-              <span className={chip(state.checks.some((c) => c.track_id === l.track_id && c.level === "error") ? "bad" : "ok")}>
-                {l.license_ref || "thiếu mã"}
-              </span>
+              <span className={chip("todo")}>{l.license_ref || "không mã"}</span>
               <span>
                 {l.track_id} · {l.title} · {l.expires_on ? `giấy phép đến ${licenseDate(l.expires_on)}` : "không hạn"}
               </span>
@@ -126,7 +115,17 @@ export function DeliveryMetadataBlock({
           ))}
         </div>
       </div>
-      {state.status === "draft" && (
+      {blockers.length > 0 && (
+        <div className={`${storyboardStyles.notice} ${storyboardStyles.noticeBad}`} role="status" data-testid="dl-meta-blockers">
+          <strong>YouTube sẽ không nhận:</strong>
+          <ul className={storyboardStyles.noticeList}>
+            {blockers.map((b) => (
+              <li key={b.text}>{b.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {state.status !== "empty" && (
         <div className={motionStyles.bar}>
           <Button variant="ghost" disabled={locked} onClick={openEdit} data-testid="dl-meta-edit">
             Sửa metadata
@@ -142,28 +141,14 @@ export function DeliveryMetadataBlock({
           >
             Sửa dòng ghi công thêm
           </Button>
-          <span className={motionStyles.grow} />
-          <Button
-            variant="primary"
-            disabled={locked || !!meta.approval || delivery.isPending("approve")}
-            onClick={() => void delivery.approveMetadata()}
-            data-testid="dl-meta-approve"
-          >
-            {delivery.isPending("approve") ? "Đang duyệt…" : "Duyệt metadata"}
-          </Button>
         </div>
-      )}
-      {approveError && (
-        <p className={researchStyles.error} role="alert" data-testid="dl-approve-error">
-          {approveError}
-        </p>
       )}
       <FormDialog
         open={editing}
         onClose={() => setEditing(false)}
         title="Sửa metadata"
-        confirmLabel={exported ? "Lưu và đánh dấu cần xuất lại" : "Lưu"}
-        confirmVariant={exported ? "impact" : "primary"}
+        confirmLabel={saveLabel}
+        confirmVariant={saveVariant}
         onConfirm={() =>
           delivery.saveMetadata({ title, description, tags: splitTags(tags), append_credits: appendCredits })
         }
@@ -196,14 +181,14 @@ export function DeliveryMetadataBlock({
           />
           Thêm credits vào mô tả
         </label>
-        <Impact exported={exported} />
+        <Impact state={state} keeps="Video, phụ đề và thumbnail giữ nguyên." />
       </FormDialog>
       <FormDialog
         open={addingCredits}
         onClose={() => setAddingCredits(false)}
         title="Sửa dòng ghi công thêm"
-        confirmLabel={exported ? "Lưu và đánh dấu cần xuất lại" : "Lưu"}
-        confirmVariant={exported ? "impact" : "primary"}
+        confirmLabel={saveLabel}
+        confirmVariant={saveVariant}
         onConfirm={() => delivery.saveCredits(splitLines(extra))}
         size="lg"
         testId="dl-credits-dialog"
@@ -219,10 +204,7 @@ export function DeliveryMetadataBlock({
           aria-label="Dòng ghi công thêm"
           data-testid="dl-credits-input"
         />
-        <ul className={storyboardStyles.noticeList}>
-          <li>credits.md đổi theo; nếu credits được thêm vào mô tả thì mô tả đăng cũng đổi.</li>
-          {exported && <li>Gói đã xuất thành “cũ” và phải xuất lại.</li>}
-        </ul>
+        <Impact state={state} keeps="credits.md đổi theo; nếu credits được thêm vào mô tả thì mô tả đăng cũng đổi." />
       </FormDialog>
     </>
   );

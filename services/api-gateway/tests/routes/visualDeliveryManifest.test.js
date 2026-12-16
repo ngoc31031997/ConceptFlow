@@ -12,14 +12,14 @@ const ok = () => ({
   request: jest.fn().mockResolvedValue({ status: 200, headers: new Map(), body: { ok: true } }),
 });
 
-function buildApp(client, sharedDir) {
+function buildApp(client, sharedDir, aiClient = client) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.requestId = 'test-id';
     next();
   });
-  app.use(visualDeliveryManifestRouter(client, sharedDir));
+  app.use(visualDeliveryManifestRouter(client, aiClient, sharedDir));
   return app;
 }
 
@@ -31,7 +31,6 @@ describe('delivery routing', () => {
     ['get', base],
     ['post', `${base}/inputs/refresh`],
     ['put', `${base}/metadata`],
-    ['post', `${base}/metadata/approve`],
     ['put', `${base}/credits`],
     ['put', `${base}/captions/b1.2`],
     ['put', `${base}/thumbnail`],
@@ -39,7 +38,6 @@ describe('delivery routing', () => {
     ['post', `${base}/export`],
     ['post', `${base}/exports/3/cancel`],
     ['post', `${base}/lock`],
-    ['post', `${base}/unlock`],
     ['post', `${base}/publish`],
     ['post', `${base}/publishes/1/cancel`],
     ['get', `${base}/versions/1`],
@@ -53,6 +51,27 @@ describe('delivery routing', () => {
       expect.objectContaining({ method: method.toUpperCase(), path: route }),
     );
   });
+
+  test.each([`${base}/metadata/ai`, `${base}/thumbnail/prompt`])(
+    'the AI route %s goes to visual-service through the AI client with the external-AI header',
+    async (route) => {
+      const plain = ok();
+      const ai = ok();
+      const res = await request(buildApp(plain, os.tmpdir(), ai))
+        .post(route)
+        .set('X-External-AI', 'prompt')
+        .send({ note: '' });
+      expect(res.status).toBe(200);
+      expect(plain.request).not.toHaveBeenCalled();
+      expect(ai.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'POST',
+          path: route,
+          headers: expect.objectContaining({ 'x-external-ai': 'prompt' }),
+        }),
+      );
+    },
+  );
 
   test('a refused publication passes through with its code', async () => {
     const body = { error: 'Chưa chốt', code: 'delivery_not_locked' };

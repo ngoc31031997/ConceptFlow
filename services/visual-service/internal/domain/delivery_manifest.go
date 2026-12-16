@@ -13,12 +13,13 @@ import (
 
 // Fixed values of the delivery-manifest.json document (step 21 "Xuất & bàn
 // giao"). The package is written by video-assembly from a plan this service
-// builds; the manifest is locked before anything is published. See ADR-0068.
+// builds; a whole export locks the manifest, and only a locked manifest is
+// published. See ADR-0068 and ADR-0076.
 const (
 	DeliverySchemaVersion = "1.0"
 	DeliveryInProgress    = "in_progress"
 	DeliveryLocked        = "locked"
-	// DeliveryApprover is who approves the metadata and locks.
+	// DeliveryApprover is who locks: the Creator, by exporting the package.
 	DeliveryApprover = "creator"
 	// DeliveryExportTimeout is how long an export may wait for its outcome
 	// before the screen shows it failed, unless the service is configured otherwise.
@@ -103,20 +104,18 @@ func DeliveryCaptionLanguage(lang string) (string, bool) {
 
 // --- limits ------------------------------------------------------------------------------------
 
-// DeliveryLimits are the limits of the step 21 checks and of the thumbnail.
-// They are proposals not yet measured; the service reads them from DELIVERY_*
-// variables.
+// DeliveryLimits are YouTube's metadata limits, the subtitle line width, the
+// extra credit lines and the thumbnail size; the service reads them from
+// DELIVERY_* variables.
 type DeliveryLimits struct {
-	TitleMaxChars        int     `json:"title_max_chars"`
-	DescriptionMaxChars  int     `json:"description_max_chars"`
-	TagsMaxChars         int     `json:"tags_max_chars"`
-	CreditsMaxExtraLines int     `json:"credits_max_extra_lines"`
-	SRTLineChars         int     `json:"srt_line_chars"`
-	SRTMaxCPS            float64 `json:"srt_max_cps"`
-	ThumbnailWidth       int     `json:"thumbnail_width"`
-	ThumbnailHeight      int     `json:"thumbnail_height"`
-	ThumbnailMaxBytes    int64   `json:"thumbnail_max_bytes"`
-	LicenseWarnDays      int     `json:"license_warn_days"`
+	TitleMaxChars        int   `json:"title_max_chars"`
+	DescriptionMaxChars  int   `json:"description_max_chars"`
+	TagsMaxChars         int   `json:"tags_max_chars"`
+	CreditsMaxExtraLines int   `json:"credits_max_extra_lines"`
+	SRTLineChars         int   `json:"srt_line_chars"`
+	ThumbnailWidth       int   `json:"thumbnail_width"`
+	ThumbnailHeight      int   `json:"thumbnail_height"`
+	ThumbnailMaxBytes    int64 `json:"thumbnail_max_bytes"`
 }
 
 // DefaultDeliveryLimits are the contract's proposed limits: the title limit
@@ -124,7 +123,7 @@ type DeliveryLimits struct {
 // 1280×720 of video-assembly's thumbnail.
 func DefaultDeliveryLimits() DeliveryLimits {
 	return DeliveryLimits{TitleMaxChars: 100, DescriptionMaxChars: 5000, TagsMaxChars: 500, CreditsMaxExtraLines: 20, SRTLineChars: 42,
-		SRTMaxCPS: 20, ThumbnailWidth: 1280, ThumbnailHeight: 720, ThumbnailMaxBytes: 2 << 20, LicenseWarnDays: 30}
+		ThumbnailWidth: 1280, ThumbnailHeight: 720, ThumbnailMaxBytes: 2 << 20}
 }
 
 // Validate checks every limit is usable.
@@ -136,14 +135,10 @@ func (l DeliveryLimits) Validate() error {
 		return fmt.Errorf("DELIVERY_CREDITS_MAX_EXTRA_LINES must be 0 or more")
 	case l.SRTLineChars < 10:
 		return fmt.Errorf("DELIVERY_SRT_LINE_CHARS must be 10 or more")
-	case !(l.SRTMaxCPS > 0) || !finite(l.SRTMaxCPS):
-		return fmt.Errorf("DELIVERY_SRT_MAX_CPS must be positive")
 	case l.ThumbnailWidth < 16 || l.ThumbnailHeight < 16:
 		return fmt.Errorf("DELIVERY_THUMBNAIL_WIDTH and DELIVERY_THUMBNAIL_HEIGHT must be 16 or more")
 	case l.ThumbnailMaxBytes < 1:
 		return fmt.Errorf("DELIVERY_THUMBNAIL_MAX_BYTES must be positive")
-	case l.LicenseWarnDays < 0:
-		return fmt.Errorf("DELIVERY_LICENSE_WARN_DAYS must be 0 or more")
 	}
 	return nil
 }
@@ -229,33 +224,14 @@ func (p DeliveryPinned) DurationSeconds() float64 {
 
 // --- the draft ---------------------------------------------------------------------------------
 
-// DeliveryMetadataApproval records that the Creator read the metadata whose
-// hash is MetadataHash and approved it.
-type DeliveryMetadataApproval struct {
-	ApprovedBy   string    `json:"approved_by"`
-	ApprovedAt   time.Time `json:"approved_at"`
-	MetadataHash string    `json:"metadata_hash"`
-}
-
 // DeliveryMetadata is the title, description and tags the video is published
-// with. Language is the machine's; any other change drops the approval.
+// with. Language is the machine's; the rest is written by the Creator or the AI.
 type DeliveryMetadata struct {
-	Title         string                    `json:"title"`
-	Description   string                    `json:"description"`
-	Tags          []string                  `json:"tags"`
-	Language      string                    `json:"language"`
-	AppendCredits bool                      `json:"append_credits"`
-	Approval      *DeliveryMetadataApproval `json:"approval"`
-}
-
-// Hash is the hash an approval records: every field the Creator writes.
-func (m DeliveryMetadata) Hash() string {
-	return hashJSON(struct {
-		Title         string   `json:"title"`
-		Description   string   `json:"description"`
-		Tags          []string `json:"tags"`
-		AppendCredits bool     `json:"append_credits"`
-	}{m.Title, m.Description, nonNilStrings(m.Tags), m.AppendCredits})
+	Title         string   `json:"title"`
+	Description   string   `json:"description"`
+	Tags          []string `json:"tags"`
+	Language      string   `json:"language"`
+	AppendCredits bool     `json:"append_credits"`
 }
 
 // DeliveryThumbnailChoice is the thumbnail the Creator picked: a frame of the
@@ -307,10 +283,6 @@ func (d DeliveryDraft) Copy() DeliveryDraft {
 	d.Normalize()
 	out := d
 	out.Metadata.Tags = append([]string{}, d.Metadata.Tags...)
-	if d.Metadata.Approval != nil {
-		a := *d.Metadata.Approval
-		out.Metadata.Approval = &a
-	}
 	out.ExtraCreditLines = append([]string{}, d.ExtraCreditLines...)
 	out.CaptionEdits = make(map[string]string, len(d.CaptionEdits))
 	for k, v := range d.CaptionEdits {
@@ -351,14 +323,13 @@ func NewDeliveryDraft(script *ConceptInput, language string, p DeliveryPinned) D
 	return d
 }
 
-// RefreshDeliveryDraft moves a draft to a new pin. The metadata is kept but
-// must be approved again, the caption edits of lines that still exist in the
-// new narration are kept, and the thumbnail choice is kept; a frame goes back
-// to the default frame when the final video changed, since a time on the old
-// video says nothing about the new one.
+// RefreshDeliveryDraft moves a draft to a new pin. The metadata is kept, the
+// caption edits of lines that still exist in the new narration are kept, and
+// the thumbnail choice is kept; a frame goes back to the default frame when
+// the final video changed, since a time on the old video says nothing about
+// the new one.
 func RefreshDeliveryDraft(d DeliveryDraft, videoChanged bool, language string, p DeliveryPinned) DeliveryDraft {
 	out := d.Copy()
-	out.Metadata.Approval = nil
 	out.Metadata.Language = language
 	lines := map[string]bool{}
 	for _, l := range p.Manifest.Narration.Lines {
@@ -385,9 +356,9 @@ type DeliveryMetadataPatch struct {
 	AppendCredits *bool
 }
 
-// ApplyDeliveryMetadata writes the patch on the draft and drops the approval
-// when anything changed. Text is kept as typed (the checks judge it); a text
-// longer than ten times the limit is ErrInvalidEdit.
+// ApplyDeliveryMetadata writes the patch on the draft. Text is kept as typed
+// (DeliveryMetadataBlockers judges it before an export); a text longer than
+// ten times the limit is ErrInvalidEdit.
 func ApplyDeliveryMetadata(d *DeliveryDraft, p DeliveryMetadataPatch, l DeliveryLimits) error {
 	m := d.Metadata
 	if p.Title != nil {
@@ -409,9 +380,6 @@ func ApplyDeliveryMetadata(d *DeliveryDraft, p DeliveryMetadataPatch, l Delivery
 		return shapeError("description dài quá %d ký tự", 10*l.DescriptionMaxChars)
 	case len(m.Tags) > l.TagsMaxChars:
 		return shapeError("tags quá %d phần tử", l.TagsMaxChars)
-	}
-	if m.Hash() != d.Metadata.Hash() {
-		m.Approval = nil
 	}
 	d.Metadata = m
 	return nil
@@ -773,35 +741,12 @@ func deliveryReleaseTextOf(gate string, accepted []DeliveryAcceptedIssue, locked
 	return deliveryReleaseText
 }
 
-// deliveryLockKey is what the lock compares with the previous locked version.
-func deliveryLockKey(doc DeliveryManifest) string {
-	hash := ""
-	if doc.Package != nil {
-		hash = doc.Package.ExportHash
-	}
-	m := doc.Metadata
-	m.Approval = nil
-	return hashJSON(struct {
-		Refs       DeliverySourceVersions `json:"refs"`
-		Metadata   DeliveryMetadata       `json:"metadata"`
-		Credits    DeliveryCredits        `json:"credits"`
-		ExportHash string                 `json:"export_hash"`
-	}{doc.SourceVersions, m, doc.Credits, hash})
-}
-
-// SameDelivery reports whether a draft's document equals a locked version on
-// what the lock compares: the pins, the metadata, the credits and the export.
-func SameDelivery(draft, locked DeliveryManifest) bool {
-	return deliveryLockKey(draft) == deliveryLockKey(locked)
-}
-
-// DeliveryDraftOf is the draft a locked document reopens as: its metadata
-// (to be approved again), extra credit lines, caption edits, thumbnail choice
-// and platform choice.
+// DeliveryDraftOf is the draft a locked document reopens as when the Creator
+// changes it: its metadata, extra credit lines, caption edits, thumbnail
+// choice and platform choice.
 func DeliveryDraftOf(doc DeliveryManifest) DeliveryDraft {
 	d := DeliveryDraft{Metadata: doc.Metadata, ExtraCreditLines: append([]string{}, doc.Credits.ExtraLines...),
 		CaptionEdits: map[string]string{}, PlatformOutputs: map[string]bool{}, Zip: doc.Package != nil && doc.Package.ZipPath != ""}
-	d.Metadata.Approval = nil
 	d.Metadata.Tags = append([]string{}, doc.Metadata.Tags...)
 	for _, c := range doc.Captions {
 		for k, v := range c.Source.EditedTexts {
@@ -1495,18 +1440,20 @@ func DeliveryMarkdown(doc DeliveryManifest, pubs []DeliveryPublication) string {
 
 // Errors of step 21 "Xuất & bàn giao".
 var (
-	// ErrDeliveryLocked: there is no draft and a version is locked; it must be unlocked to change.
-	ErrDeliveryLocked = errors.New("delivery-manifest đang ở bản chốt; mở khoá để sửa")
 	// ErrDeliveryNoDraft: the step has no draft yet.
-	ErrDeliveryNoDraft = errors.New("delivery-manifest chưa có bản nháp; bấm “Dùng” final-qc để bắt đầu")
-	// ErrDeliveryDraftExists: an unlock was asked while a draft already exists.
+	ErrDeliveryNoDraft = errors.New("bước 21 chưa có bản nháp; bấm “Tạo bản nháp” để bắt đầu")
+	// ErrDeliveryDraftExists: a draft was inserted while one already exists.
 	ErrDeliveryDraftExists = errors.New("đã có bản nháp delivery-manifest")
-	// ErrDeliveryNotLocked: no locked version to unlock or publish, or a draft reopened it.
-	ErrDeliveryNotLocked = errors.New("delivery-manifest chưa có bản chốt hoặc đang mở khoá; chốt bàn giao trước khi đăng")
+	// ErrDeliveryNotLocked: no package has been exported yet, so there is nothing to publish.
+	ErrDeliveryNotLocked = errors.New("chưa có gói bàn giao; xuất gói trước khi đăng")
+	// ErrDeliveryUnexported: the latest package is older than the Creator's changes.
+	ErrDeliveryUnexported = errors.New("có thay đổi chưa xuất gói; xuất gói lại rồi mới đăng")
+	// ErrDeliveryNothingExported: the draft has no whole export of its current data to record.
+	ErrDeliveryNothingExported = errors.New("bản nháp chưa có gói xuất trọn vẹn từ dữ liệu hiện tại")
 	// ErrDeliveryDraftChanged: the draft was written by another request since it was read.
 	ErrDeliveryDraftChanged = errors.New("bản nháp delivery-manifest vừa được ghi ở request khác; tải lại rồi làm lại")
-	// ErrDeliveryChecksFailed: an export, an approval or a lock was refused while checks fail.
-	ErrDeliveryChecksFailed = errors.New("máy kiểm bước 21 còn lỗi")
+	// ErrDeliveryChecksFailed: an export was refused because it would break or YouTube would refuse it.
+	ErrDeliveryChecksFailed = errors.New("chưa xuất được gói")
 	// ErrDeliveryExportRunning: an export of the video has not finished yet.
 	ErrDeliveryExportRunning = errors.New("đang xuất gói; chờ lượt xuất này xong hoặc huỷ")
 	// ErrDeliveryExportFinished: the export already has its outcome or was cancelled.
@@ -1527,10 +1474,6 @@ var (
 	ErrUnknownDeliveryPublish = errors.New("không có lượt đăng này")
 	// ErrDeliveryRepublishNotConfirmed: the video was already published and the Creator did not confirm a second one.
 	ErrDeliveryRepublishNotConfirmed = errors.New("video đã được đăng; đăng lại sẽ tạo video mới trên kênh, cần xác nhận")
-	// ErrDeliveryStale: the locked manifest is built on an older final-qc or settings that changed.
-	ErrDeliveryStale = errors.New("bản chốt delivery-manifest dựng trên final-qc cũ hoặc cài đặt dự án đã đổi; mở khoá, dùng final-qc mới, xuất và chốt lại")
-	// ErrDeliveryLicenseExpired: an audio licence of the locked manifest expired.
-	ErrDeliveryLicenseExpired = errors.New("giấy phép audio đã hết hạn; thay track ở bước 19 rồi QC lại")
 	// ErrUnknownDeliveryOutput: the locked manifest has no selected output with this id.
 	ErrUnknownDeliveryOutput = errors.New("bản chốt không có nền tảng này hoặc nền tảng không được chọn")
 	// ErrUnknownDeliveryLine: the pinned narration has no line with this id.
@@ -1547,16 +1490,14 @@ type FinalQCNotPassedError struct {
 
 func (e *FinalQCNotPassedError) Error() string { return DeliveryGateText(e.Reason) }
 
-// DeliveryChecksError refuses an export, an approval or a lock; Checks are
-// the failing checks (export, approval) and Blockers the lock's reasons. It
-// matches ErrDeliveryChecksFailed under errors.Is.
+// DeliveryChecksError refuses an export; Checks say why. It matches
+// ErrDeliveryChecksFailed under errors.Is.
 type DeliveryChecksError struct {
-	Checks   []DeliveryCheck
-	Blockers []string
+	Checks []DeliveryCheck
 }
 
 func (e *DeliveryChecksError) Error() string {
-	parts := append([]string{}, e.Blockers...)
+	parts := []string{}
 	for _, c := range e.Checks {
 		parts = append(parts, c.Text)
 	}

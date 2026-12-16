@@ -318,9 +318,8 @@ func newDLWorld(t *testing.T) *dlWorld {
 	return w
 }
 
-// reportReady reports the newest export ready with every file of its plan.
-func (w *dlWorld) reportReady(t *testing.T) {
-	t.Helper()
+// readyResult is a whole package for the newest export: every file of its plan.
+func (w *dlWorld) readyResult() (domain.DeliveryExport, domain.DeliveryExportResult) {
 	e := w.store.exports[len(w.store.exports)-1]
 	dir := e.Plan.Output.Dir
 	sha := func(s string) string { return strings.Repeat(fmt.Sprintf("%x", len(s)%16), 64) }
@@ -333,10 +332,16 @@ func (w *dlWorld) reportReady(t *testing.T) {
 	}
 	files = append(files, domain.DeliveryResultFile{Path: dir + "/publishing/thumbnail.png", SHA256: sha("t"), SizeBytes: 1000},
 		domain.DeliveryResultFile{Path: dir + "/checksums.sha256", SHA256: sha("c"), SizeBytes: 10})
-	res := domain.DeliveryExportResult{Status: domain.BuildReady, Dir: dir, Files: files, ChecksumsPath: dir + "/checksums.sha256",
+	return e, domain.DeliveryExportResult{Status: domain.BuildReady, Dir: dir, Files: files, ChecksumsPath: dir + "/checksums.sha256",
 		Zip:          &domain.DeliveryResultFile{Path: dir + "/" + e.Plan.Output.ZipName, SHA256: sha("z"), SizeBytes: 500},
 		Thumbnail:    &domain.DeliveryResultThumbnail{Path: dir + "/publishing/thumbnail.png", Width: 1280, Height: 720, Format: "png", SizeBytes: 1000},
 		SourceSHA256: sha("m"), Verified: true}
+}
+
+// reportReady reports the newest export ready with every file of its plan.
+func (w *dlWorld) reportReady(t *testing.T) {
+	t.Helper()
+	e, res := w.readyResult()
 	if err := w.desk.ExportResult(context.Background(), dlProject, e.ExportNo, res); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +352,7 @@ func TestDeliveryDeskGateClosedBlocksEveryWrite(t *testing.T) {
 	ctx := context.Background()
 	w.qc.gate = domain.FinalQCGateResult{Reason: domain.FQClosedNotLocked}
 	st, err := w.desk.State(ctx, dlProject)
-	if err != nil || st.CanRun || !strings.Contains(st.RunBlocker, "final-qc.json chưa chốt") || st.Inputs[0].State != DeliveryInputNotPassed {
+	if err != nil || st.CanRun || !strings.Contains(st.RunBlocker, "final-qc.json chưa chốt") || st.Status != DeliveryStatusEmpty {
 		t.Fatalf("closed gate screen %+v %v", st, err)
 	}
 	var closed *domain.FinalQCNotPassedError
@@ -378,26 +383,34 @@ func TestDeliveryDeskGateClosedBlocksEveryWrite(t *testing.T) {
 	}
 }
 
-func TestDeliveryDeskExportLockPublishRelease(t *testing.T) {
+func TestDeliveryDeskExportIsTheLockThenPublish(t *testing.T) {
 	w := newDLWorld(t)
 	ctx := context.Background()
 	st, err := w.desk.Refresh(ctx, dlProject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Status != DeliveryStatusDraft || st.Document.Metadata.Title != "Hố đen là gì?" || st.CanExport {
+	if st.Status != DeliveryStatusDraft || st.Document.Metadata.Title != "Hố đen là gì?" || !st.CanExport || len(st.ExportBlockers) != 0 || st.CanPublish {
 		t.Fatalf("new draft %+v", st)
 	}
-	// Export is refused until the metadata is approved.
-	var refused *domain.DeliveryChecksError
-	if _, err := w.desk.Export(ctx, dlProject); !errors.As(err, &refused) || refused.Checks[0].Code != domain.DLMetaNotApproved {
-		t.Fatalf("export before approval: %v", err)
+	// An empty title is what YouTube refuses: the export says so.
+	empty := ""
+	if st, err = w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &empty}, st.Revision); err != nil || st.CanExport {
+		t.Fatalf("empty title %v %+v", err, st)
 	}
-	if _, err := w.desk.ApproveMetadata(ctx, dlProject, 99); !errors.Is(err, domain.ErrDeliveryDraftChanged) {
+	var refused *domain.DeliveryChecksError
+	if _, err := w.desk.Export(ctx, dlProject); !errors.As(err, &refused) || refused.Checks[0].Code != domain.DLMetaTitle {
+		t.Fatalf("export with an empty title: %v", err)
+	}
+	title := "Hố đen là gì?"
+	if _, err := w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &title}, 99); !errors.Is(err, domain.ErrDeliveryDraftChanged) {
 		t.Errorf("an old revision: %v", err)
 	}
-	if st, err = w.desk.ApproveMetadata(ctx, dlProject, st.Revision); err != nil || !st.CanExport {
-		t.Fatalf("approve %v %+v", err, st.Checks)
+	if st, err = w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &title}, st.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.desk.Lock(ctx, dlProject, ""); !errors.Is(err, domain.ErrDeliveryNothingExported) {
+		t.Errorf("lock with nothing exported: %v", err)
 	}
 	if st, err = w.desk.Export(ctx, dlProject); err != nil {
 		t.Fatal(err)
@@ -409,21 +422,23 @@ func TestDeliveryDeskExportLockPublishRelease(t *testing.T) {
 	if _, err := w.desk.Export(ctx, dlProject); !errors.Is(err, domain.ErrDeliveryExportRunning) {
 		t.Errorf("a second export while one runs: %v", err)
 	}
-	if _, err := w.desk.Lock(ctx, dlProject, ""); !errors.Is(err, domain.ErrDeliveryExportRunning) {
-		t.Errorf("lock while exporting: %v", err)
+	if _, err := w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &title}, st.Revision); !errors.Is(err, domain.ErrDeliveryExportRunning) {
+		t.Errorf("a change while exporting: %v", err)
 	}
+
+	// A whole package is the delivery version: no separate lock.
 	w.reportReady(t)
 	if err := w.desk.ExportResult(ctx, dlProject, 1, domain.DeliveryExportResult{Status: domain.BuildFailed}); !errors.Is(err, domain.ErrDeliveryExportFinished) {
 		t.Errorf("a second outcome: %v", err)
 	}
-	if st, err = w.desk.Lock(ctx, dlProject, "ok"); err != nil {
-		t.Fatalf("lock: %v", err)
+	if st, err = w.desk.State(ctx, dlProject); err != nil {
+		t.Fatal(err)
 	}
-	if st.Status != DeliveryStatusLocked || st.Document.ReleaseStatus.Text != "Approved after final QC." || !st.CanPublish {
-		t.Fatalf("locked %+v %s", st.Document.ReleaseStatus, st.PublishBlocker)
+	if st.Status != DeliveryStatusLocked || st.LockedVersion != 1 || st.Document.ReleaseStatus.Text != "Approved after final QC." || !st.CanPublish || st.CanLock {
+		t.Fatalf("after the export %+v %s", st.Document.ReleaseStatus, st.PublishBlocker)
 	}
-	if _, err := w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{}, st.Revision); !errors.Is(err, domain.ErrDeliveryLocked) {
-		t.Errorf("a write on a locked version: %v", err)
+	if st.CaptionsView == nil || len(st.CaptionsView.Cues) != 1 || st.CaptionsView.Cues[0].Text != "Hố đen là gì?" || len(st.Shots) != 1 {
+		t.Errorf("the delivered version shows its subtitles and shots: %+v %+v", st.CaptionsView, st.Shots)
 	}
 
 	rel, err := w.desk.Release(ctx, dlProject, 1, "youtube")
@@ -437,6 +452,12 @@ func TestDeliveryDeskExportLockPublishRelease(t *testing.T) {
 	if _, err := w.desk.Release(ctx, dlProject, 2, "youtube"); !errors.Is(err, domain.ErrDeliveryNotLocked) {
 		t.Errorf("a version that is not the latest: %v", err)
 	}
+	// A licence date passing does not hold the release back.
+	w.now = time.Date(2027, 6, 2, 0, 0, 0, 0, time.UTC)
+	if _, err := w.desk.Release(ctx, dlProject, 1, "youtube"); err != nil {
+		t.Errorf("release after the licence date: %v", err)
+	}
+	w.now = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
 	pub := domain.DeliveryPublishRequest{OutputID: "youtube", Visibility: "public"}
 	if _, err := w.desk.Publish(ctx, dlProject, pub); err != nil {
@@ -448,8 +469,9 @@ func TestDeliveryDeskExportLockPublishRelease(t *testing.T) {
 	if _, err := w.desk.Publish(ctx, dlProject, pub); !errors.Is(err, domain.ErrDeliveryPublishRunning) {
 		t.Errorf("a second publication while one runs: %v", err)
 	}
-	if _, err := w.desk.Unlock(ctx, dlProject); !errors.Is(err, domain.ErrDeliveryPublishRunning) {
-		t.Errorf("unlock while publishing: %v", err)
+	other := "Tiêu đề mới"
+	if _, err := w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &other}, st.Revision); !errors.Is(err, domain.ErrDeliveryPublishRunning) {
+		t.Errorf("a change while publishing: %v", err)
 	}
 	if err := w.desk.PublishResult(ctx, dlProject, 1, domain.DeliveryPublishResult{Status: domain.PublishPublished, YoutubeVideoURL: "https://youtu.be/x"}); err != nil {
 		t.Fatal(err)
@@ -468,60 +490,97 @@ func TestDeliveryDeskExportLockPublishRelease(t *testing.T) {
 		t.Errorf("a published outcome of a cancelled publication is kept: %v", err)
 	}
 
-	// Release is checked again at the time of the call.
-	w.now = time.Date(2027, 6, 2, 0, 0, 0, 0, time.UTC)
-	if _, err := w.desk.Release(ctx, dlProject, 1, "youtube"); !errors.Is(err, domain.ErrDeliveryLicenseExpired) {
-		t.Errorf("expired licence: %v", err)
+	// A change after the export opens draft v2 from v1; v1 and its record stay.
+	if st, err = w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &other}, st.Revision); err != nil {
+		t.Fatalf("a change on the delivered version: %v", err)
 	}
-	w.now = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	newer := w.qc.docs[1]
-	newer.Version = 2
-	w.qc.docs[2] = newer
-	if _, err := w.desk.Release(ctx, dlProject, 1, "youtube"); !errors.Is(err, domain.ErrDeliveryStale) {
-		t.Errorf("newer final-qc: %v", err)
-	}
-	delete(w.qc.docs, 2)
-
-	// Unlock keeps the record of what was published and needs a new export.
-	if st, err = w.desk.Unlock(ctx, dlProject); err != nil || st.Version != 2 || st.Document.Metadata.Approval != nil || st.CanLock {
-		t.Fatalf("unlock %v %+v", err, st)
+	if st.Status != DeliveryStatusDraft || st.Version != 2 || st.Document.Metadata.Title != other || st.LockedVersion != 1 || st.CanPublish {
+		t.Fatalf("next draft %+v", st)
 	}
 	if len(st.Publications) != 2 || st.Versions[0].PublishedURLs[0] == "" {
-		t.Errorf("publications after unlock %+v %+v", st.Publications, st.Versions)
+		t.Errorf("publications after the change %+v %+v", st.Publications, st.Versions)
 	}
-	if _, err := w.desk.Publish(ctx, dlProject, pub); !errors.Is(err, domain.ErrDeliveryNotLocked) {
-		t.Errorf("publish with a draft open: %v", err)
+	if _, err := w.desk.Publish(ctx, dlProject, pub); !errors.Is(err, domain.ErrDeliveryUnexported) {
+		t.Errorf("publish with a change not exported: %v", err)
+	}
+	if _, err := w.desk.Release(ctx, dlProject, 1, "youtube"); !errors.Is(err, domain.ErrDeliveryUnexported) {
+		t.Errorf("release with a change not exported: %v", err)
 	}
 	md, err := w.desk.Markdown(ctx, dlProject, 1, false)
 	if err != nil || !strings.Contains(md, "Published:\n- #2 youtube https://youtu.be/y\n- #1 youtube https://youtu.be/x") {
 		t.Errorf("markdown %v\n%s", err, md)
+	}
+
+	// Exporting the change makes v2 the delivery version.
+	if _, err := w.desk.Export(ctx, dlProject); err != nil {
+		t.Fatal(err)
+	}
+	w.reportReady(t)
+	if st, _ = w.desk.State(ctx, dlProject); st.Status != DeliveryStatusLocked || st.LockedVersion != 2 || !st.CanPublish {
+		t.Fatalf("v2 after its export %+v", st)
+	}
+}
+
+func TestDeliveryDeskIncompletePackageIsAFailedExport(t *testing.T) {
+	w := newDLWorld(t)
+	ctx := context.Background()
+	if _, err := w.desk.Refresh(ctx, dlProject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.desk.Export(ctx, dlProject); err != nil {
+		t.Fatal(err)
+	}
+	e, res := w.readyResult()
+	res.Files = res.Files[:1]
+	if err := w.desk.ExportResult(ctx, dlProject, e.ExportNo, res); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := w.desk.State(ctx, dlProject)
+	if st.Status != DeliveryStatusDraft || st.Export.Status != domain.BuildFailed || !strings.Contains(st.Export.Error, "Gói không trọn vẹn: gói thiếu") ||
+		st.CanPublish || !st.CanExport {
+		t.Fatalf("incomplete package %+v", st.Export)
+	}
+}
+
+func TestDeliveryDeskExportWhoseLockFailedCanBeRecorded(t *testing.T) {
+	w := newDLWorld(t)
+	ctx := context.Background()
+	if _, err := w.desk.Refresh(ctx, dlProject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.desk.Export(ctx, dlProject); err != nil {
+		t.Fatal(err)
+	}
+	// The gate closes while the package is written: the export is kept, the version is not written.
+	w.qc.gate = domain.FinalQCGateResult{Reason: domain.FQClosedReopened}
+	e, res := w.readyResult()
+	var closed *domain.FinalQCNotPassedError
+	if err := w.desk.ExportResult(ctx, dlProject, e.ExportNo, res); !errors.As(err, &closed) || !strings.Contains(err.Error(), "lượt xuất #1 xong") {
+		t.Fatalf("lock with the gate closed: %v", err)
+	}
+	w.qc.gate = domain.FinalQCGateResult{Open: true}
+	st, _ := w.desk.State(ctx, dlProject)
+	if st.Status != DeliveryStatusDraft || !st.CanLock || w.store.exports[0].Status != domain.BuildReady {
+		t.Fatalf("an export not yet the delivery %+v", st)
+	}
+	if st, err := w.desk.Lock(ctx, dlProject, ""); err != nil || st.Status != DeliveryStatusLocked || st.CanLock || !st.CanPublish {
+		t.Fatalf("record it %v %+v", err, st)
 	}
 }
 
 func TestDeliveryDeskExportRequestFailureIsRecorded(t *testing.T) {
 	w := newDLWorld(t)
 	ctx := context.Background()
-	st, err := w.desk.Refresh(ctx, dlProject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = w.desk.ApproveMetadata(ctx, dlProject, st.Revision); err != nil {
+	if _, err := w.desk.Refresh(ctx, dlProject); err != nil {
 		t.Fatal(err)
 	}
 	w.orch.fail = errors.New("trả 500")
 	if _, err := w.desk.Export(ctx, dlProject); !errors.Is(err, domain.ErrDeliveryExportRequestFailed) {
 		t.Fatalf("export with the orchestrator down: %v", err)
 	}
-	st, _ = w.desk.State(ctx, dlProject)
-	if st.Export.Status != domain.BuildFailed || !strings.Contains(st.Export.Error, "trả 500") {
+	st, _ := w.desk.State(ctx, dlProject)
+	if st.Export.Status != domain.BuildFailed || !strings.Contains(st.Export.Error, "trả 500") || !st.CanExport {
 		t.Errorf("failed export %+v", st.Export)
-	}
-	found := false
-	for _, c := range st.Checks {
-		found = found || c.Code == domain.DLExportFailed
-	}
-	if !found {
-		t.Errorf("DL-EXPORT-FAILED missing: %+v", st.Checks)
 	}
 }
 

@@ -8,22 +8,13 @@ import { chip } from "../shotreview/shotReviewModel";
 import { Foldable } from "../storyboard/Foldable";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { ThumbnailUpload } from "../ThumbnailUpload";
-import { Button, Dialog, Dropdown, TextArea, TextInput } from "../ui";
+import { Button, CopyBox, Dialog, Dropdown, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./delivery.module.css";
-import { captionElementId, captionLines, clock, exportRunning, type CaptionLine } from "./deliveryModel";
+import { captionElementId, captionLines, changeImpact, clock, editable, type CaptionLine } from "./deliveryModel";
 
 /** The value of the shot dropdown when the Creator types the position in seconds instead. */
 const AT_SECONDS = "";
-
-const YOUTUBE = "youtube";
-
-const ZIP_CHOICES = [
-  { zip: true, text: "Có" },
-  { zip: false, text: "Không" },
-];
-
-type OutputChange = { platform_outputs?: Record<string, boolean>; zip?: boolean };
 
 /** The thumbnail as it stands: the exported file, the uploaded image, or the chosen frame of the video. */
 function ThumbnailPreview({ state, projectId }: { state: DeliveryState; projectId: string }) {
@@ -62,11 +53,23 @@ function ThumbnailPreview({ state, projectId }: { state: DeliveryState; projectI
   );
 }
 
+/** What saving a change of the subtitles or the thumbnail does to the delivery. */
+function Impact({ state, keeps }: { state: DeliveryState; keeps: string }) {
+  return (
+    <ul className={storyboardStyles.noticeList}>
+      <li>{keeps}</li>
+      {changeImpact(state).map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * Block 3 of step 21: what goes into the package (the platform output and the zip), the subtitles,
- * whose text the Creator may correct, and the thumbnail.
+ * The subtitles that go out with the video, whose text the Creator may correct, and the thumbnail:
+ * a frame of the video or an uploaded image, with the image prompt the AI wrote for it.
  */
-export function DeliveryOptionsBlock({
+export function DeliveryMediaBlock({
   delivery,
   state,
   projectId,
@@ -82,7 +85,6 @@ export function DeliveryOptionsBlock({
   captionsOpen: boolean;
   onToggleCaptions: () => void;
 }) {
-  const [outputChange, setOutputChange] = useState<OutputChange | null>(null);
   const [editingLine, setEditingLine] = useState<CaptionLine | null>(null);
   const [lineText, setLineText] = useState("");
   const [revertingLine, setRevertingLine] = useState<CaptionLine | null>(null);
@@ -92,75 +94,21 @@ export function DeliveryOptionsBlock({
   const [uploading, setUploading] = useState(false);
   const doc = state.document;
   if (!doc) return null;
-  const locked = readOnly || state.status !== "draft" || !state.can_run;
-  const exported = state.export?.status === "ready" || exportRunning(state);
-  const master = doc.final_master;
-  const youtube = doc.platform_outputs?.find((o) => o.output_id === YOUTUBE);
-  // The screen tells the zip choice only through an exported package; before one, it is known only
-  // when it was chosen here.
-  const zip = doc.package ? doc.package.zip_path !== "" : delivery.zipChosen;
+  const locked = !editable(state, readOnly);
+  const delivered = state.status === "locked";
+  const saveLabel = delivered ? `Lưu thành bản nháp v${state.locked_version + 1}` : "Lưu";
+  const saveVariant = delivered ? "impact" : "primary";
   const captions = doc.captions?.[0];
   const lines = captionLines(state.captions_preview?.cues ?? []);
   const source = doc.publishing.thumbnail.source;
-  const outputsError = delivery.errorFor("outputs");
   const thumbnailError = delivery.errorFor("thumbnail");
   const at = Number(atSeconds.replace(",", "."));
   const frameReady = shotId !== AT_SECONDS || (atSeconds.trim() !== "" && Number.isFinite(at) && at >= 0);
-
-  /** A change that makes an exported package out of date asks first. */
-  const changeOutputs = (change: OutputChange) => {
-    if (exported) setOutputChange(change);
-    else void delivery.setOutputs(change);
-  };
 
   return (
     <>
       <div className={styles.pair}>
         <div className={styles.column}>
-          <label className={motionStyles.checkRow}>
-            <input type="checkbox" checked disabled readOnly />
-            <span>
-              <strong>Bản master</strong> · mp4 {master.width}×{master.height} {master.fps} fps · đúng file đã qua QC
-            </span>
-          </label>
-          <label className={motionStyles.checkRow}>
-            <input
-              type="checkbox"
-              checked={youtube?.selected ?? false}
-              disabled={locked || delivery.isPending("outputs")}
-              onChange={(e) => changeOutputs({ platform_outputs: { [YOUTUBE]: e.target.checked } })}
-              data-testid="dl-output-youtube"
-            />
-            <span>
-              <strong>YouTube</strong> · cùng file bản master, không mã lại
-            </span>
-          </label>
-          <div role="radiogroup" aria-label="File zip" className={motionStyles.row}>
-            <strong>File zip cả gói:</strong>
-            {ZIP_CHOICES.map((choice) => (
-              <label key={choice.text} className={motionStyles.row}>
-                <input
-                  type="radio"
-                  name="dl-zip"
-                  checked={zip === choice.zip}
-                  disabled={locked || delivery.isPending("outputs")}
-                  onChange={() => changeOutputs({ zip: choice.zip })}
-                  data-testid={`dl-zip-${choice.zip ? "on" : "off"}`}
-                />
-                {choice.text}
-              </label>
-            ))}
-          </div>
-          {zip === null && (
-            <span className={researchStyles.hint} data-testid="dl-zip-unknown">
-              Lựa chọn đang lưu hiện sau khi xuất gói; bản nháp mới mặc định có zip.
-            </span>
-          )}
-          {outputsError && (
-            <p className={researchStyles.error} role="alert" data-testid="dl-outputs-error">
-              {outputsError}
-            </p>
-          )}
           {captions && (
             <div className={motionStyles.row}>
               <span>
@@ -182,7 +130,7 @@ export function DeliveryOptionsBlock({
               ? "Ảnh tải lên riêng."
               : `Khung ở ${seconds(source.at_seconds ?? 0)}${source.shot_id ? ` (${source.shot_id})` : ""} của video.`}
           </span>
-          {state.status === "draft" && (
+          {state.status !== "empty" && (
             <div className={motionStyles.row}>
               <Button
                 variant="ghost"
@@ -200,6 +148,13 @@ export function DeliveryOptionsBlock({
                 Tải ảnh riêng
               </Button>
             </div>
+          )}
+          {state.thumbnail_prompt && (
+            <CopyBox text={state.thumbnail_prompt} what="prompt thumbnail" copyTestId="dl-copy-thumbnail-prompt">
+              <pre className={styles.text} data-testid="dl-thumbnail-prompt">
+                {state.thumbnail_prompt}
+              </pre>
+            </CopyBox>
           )}
         </div>
       </div>
@@ -256,26 +211,11 @@ export function DeliveryOptionsBlock({
         </div>
       </Foldable>
       <FormDialog
-        open={outputChange !== null}
-        onClose={() => setOutputChange(null)}
-        title="Đổi nội dung gói bàn giao?"
-        confirmLabel="Đổi và đánh dấu cần xuất lại"
-        confirmVariant="impact"
-        onConfirm={() => delivery.saveOutputs(outputChange ?? {})}
-        hasInput={false}
-        testId="dl-outputs-dialog"
-      >
-        <ul className={storyboardStyles.noticeList}>
-          <li>Gói đã xuất (hoặc đang xuất) thành “cũ” và phải xuất lại.</li>
-          <li>Metadata, phụ đề và thumbnail giữ nguyên.</li>
-        </ul>
-      </FormDialog>
-      <FormDialog
         open={editingLine !== null}
         onClose={() => setEditingLine(null)}
         title={`Sửa phụ đề câu ${editingLine?.lineId ?? ""}`}
-        confirmLabel={exported ? "Lưu và đánh dấu cần xuất lại" : "Lưu"}
-        confirmVariant={exported ? "impact" : "primary"}
+        confirmLabel={saveLabel}
+        confirmVariant={saveVariant}
         confirmDisabled={lineText.trim() === ""}
         onConfirm={() => delivery.saveCaption(editingLine?.lineId ?? "", lineText.trim())}
         testId="dl-caption-dialog"
@@ -287,10 +227,7 @@ export function DeliveryOptionsBlock({
           aria-label="Chữ phụ đề"
           data-testid="dl-caption-input"
         />
-        <ul className={storyboardStyles.noticeList}>
-          <li>Chỉ đổi chữ trên phụ đề; thời điểm và giọng đọc giữ nguyên.</li>
-          {exported && <li>Gói đã xuất thành “cũ” và phải xuất lại.</li>}
-        </ul>
+        <Impact state={state} keeps="Chỉ đổi chữ trên phụ đề; thời điểm và giọng đọc giữ nguyên." />
       </FormDialog>
       <FormDialog
         open={revertingLine !== null}
@@ -302,17 +239,17 @@ export function DeliveryOptionsBlock({
         hasInput={false}
         testId="dl-caption-revert-dialog"
       >
-        <ul className={storyboardStyles.noticeList}>
-          <li>Chữ bạn đã sửa (“{revertingLine?.text}”) bị bỏ, phụ đề dùng lại lời trong kịch bản. Không khôi phục được.</li>
-          {exported && <li>Gói đã xuất thành “cũ” và phải xuất lại.</li>}
-        </ul>
+        <Impact
+          state={state}
+          keeps={`Chữ bạn đã sửa (“${revertingLine?.text ?? ""}”) bị bỏ, phụ đề dùng lại lời trong kịch bản. Không khôi phục được.`}
+        />
       </FormDialog>
       <FormDialog
         open={pickingFrame}
         onClose={() => setPickingFrame(false)}
         title="Chọn khung hình làm thumbnail"
-        confirmLabel={exported ? "Lưu và đánh dấu cần xuất lại" : "Lưu"}
-        confirmVariant={exported ? "impact" : "primary"}
+        confirmLabel={saveLabel}
+        confirmVariant={saveVariant}
         confirmDisabled={!frameReady}
         onConfirm={() =>
           delivery.saveThumbnail(
@@ -349,6 +286,7 @@ export function DeliveryOptionsBlock({
             />
           </label>
         )}
+        <Impact state={state} keeps="Ảnh thumbnail lấy khung này của video đã qua QC." />
       </FormDialog>
       <Dialog
         open={uploading}
@@ -362,9 +300,9 @@ export function DeliveryOptionsBlock({
         }
       >
         <p className={researchStyles.hint}>
-          Ảnh JPEG hoặc PNG, tối đa 2 MB. Tải xong là ảnh này được chọn làm thumbnail
-          {exported ? " và gói đã xuất thành “cũ”, phải xuất lại" : ""}.
+          Ảnh JPEG hoặc PNG, tối đa 2 MB. Tải xong là ảnh này được chọn làm thumbnail.
         </p>
+        <Impact state={state} keeps="Ảnh tải lên thay khung hình đang chọn." />
         <ThumbnailUpload projectId={projectId} onUploaded={(path) => void delivery.selectUploadedThumbnail(path)} />
         {delivery.isPending("thumbnail") && (
           <p className={researchStyles.hint} role="status">

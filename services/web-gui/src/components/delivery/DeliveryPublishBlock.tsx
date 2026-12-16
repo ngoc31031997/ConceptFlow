@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  deliveryFileUrl,
   finalQcDocumentUrl,
   type DeliveryPublication,
   type DeliveryState,
@@ -13,7 +12,6 @@ import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Select, TextInput } from "../ui";
-import { VideoPlayer } from "../VideoPlayer";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { YoutubeChannels } from "../YoutubeChannels";
 import { DeliveryFileDialog, type PreviewFile } from "./DeliveryFileDialog";
@@ -74,8 +72,9 @@ function Publication({
 }
 
 /**
- * Block 7 of step 21: publishing the locked version to YouTube. The channel and the visibility
- * come first, the QC report next, and the publish button last; nothing is published from a draft.
+ * Block 3 of step 21: publishing the delivery version to YouTube. The channel and the visibility
+ * come first, the QC report next, and the publish button last. Only an exported package is
+ * published; a change not exported yet holds it back.
  */
 export function DeliveryPublishBlock({
   delivery,
@@ -93,12 +92,11 @@ export function DeliveryPublishBlock({
   const [publishAt, setPublishAt] = useState("");
   const [asking, setAsking] = useState(false);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
-  const locked = state.status === "locked";
-  const master = locked ? state.document?.final_master.path : "";
+  const delivered = state.locked_version > 0;
   const republish = state.publications.some((p) => p.status === "published");
   const retry = state.publications[0]?.status === "failed";
   const label = republish ? "Đăng thêm video mới" : retry ? "Thử đăng lại" : "Đăng lên YouTube";
-  const blocker = !locked ? "Chốt bàn giao trước khi đăng." : state.publish_blocker;
+  const blocker = state.status === "empty" ? "" : state.publish_blocker;
   const error = delivery.errorFor("publish");
   const scheduled = visibility === "private" && publishAt !== "";
 
@@ -106,17 +104,14 @@ export function DeliveryPublishBlock({
     <>
       <div className={styles.pair}>
         <div className={styles.column}>
-          {master ? (
-            <>
-              <span className={researchStyles.hint}>Bản bàn giao v{state.locked_version}</span>
-              <VideoPlayer videoSrc={deliveryFileUrl(projectId, master)} />
-            </>
-          ) : (
-            <p className={researchStyles.hint}>Video, phụ đề, thumbnail và mô tả lấy từ gói của bản đã chốt.</p>
-          )}
+          <YoutubeChannels projectId={projectId} onSelectedChannelChange={setChannelId} />
         </div>
         <div className={styles.column}>
-          <YoutubeChannels projectId={projectId} onSelectedChannelChange={setChannelId} />
+          <p className={researchStyles.hint}>
+            {delivered
+              ? `Đăng gói của bản bàn giao v${state.locked_version}: video, phụ đề, thumbnail và mô tả.`
+              : "Video, phụ đề, thumbnail và mô tả lấy từ gói đã xuất."}
+          </p>
           <label className={styles.field}>
             Hiển thị
             <Select
@@ -178,12 +173,12 @@ export function DeliveryPublishBlock({
       )}
       <div className={motionStyles.bar}>
         <span className={researchStyles.hint}>
-          {locked && !channelId ? "Nối và chọn một kênh YouTube ở trên." : "Đăng ra ngoài ứng dụng, không rút lại được từ đây."}
+          {state.can_publish && !channelId ? "Nối và chọn một kênh YouTube ở trên." : "Đăng ra ngoài ứng dụng, không rút lại được từ đây."}
         </span>
         <span className={motionStyles.grow} />
         <Button
           variant="impact"
-          disabled={readOnly || !locked || !state.can_publish || !channelId}
+          disabled={readOnly || !state.can_publish || !channelId}
           onClick={() => setAsking(true)}
           data-testid="dl-publish"
         >
@@ -225,7 +220,7 @@ export function DeliveryPublishBlock({
           </dd>
         </dl>
         <ul className={storyboardStyles.noticeList}>
-          <li>Video, phụ đề, thumbnail và mô tả của bản đã chốt được tải lên kênh đã chọn.</li>
+          <li>Video, phụ đề, thumbnail và mô tả của bản bàn giao v{state.locked_version} được tải lên kênh đã chọn.</li>
           {republish && <li>Bản bàn giao đã được đăng trước đó: lần này tạo thêm một video mới trên kênh.</li>}
           <li>Việc này không rút lại được từ ConceptFlow.</li>
         </ul>

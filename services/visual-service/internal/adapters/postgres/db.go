@@ -644,8 +644,8 @@ CREATE TABLE IF NOT EXISTS delivery_exports (
     PRIMARY KEY (project_id, export_no)
 );
 -- Every publication of a locked delivery-manifest: publish_no counts per
--- video; channel_id '' is the default channel. Rows are never removed when
--- the manifest is unlocked: they record what was published from which version.
+-- video; channel_id '' is the default channel. Rows are never removed when a
+-- new draft opens: they record what was published from which version.
 CREATE TABLE IF NOT EXISTS delivery_publishes (
     project_id        TEXT        NOT NULL,
     publish_no        INTEGER     NOT NULL,
@@ -662,6 +662,10 @@ CREATE TABLE IF NOT EXISTS delivery_publishes (
     finished_at       TIMESTAMPTZ NULL,
     PRIMARY KEY (project_id, publish_no)
 );
+-- The image prompt the AI wrote for the video's thumbnail at step 21 (ADR-0076):
+-- a working aid the Creator copies to an image tool, outside every delivery
+-- version. '' = none written yet.
+ALTER TABLE project_visual ADD COLUMN IF NOT EXISTS delivery_thumbnail_prompt TEXT NOT NULL DEFAULT '';
 -- Every stored description carries a composition key; a row without one is in
 -- an earlier layout that the library no longer reads, and is removed together
 -- with the videos' picks of it.

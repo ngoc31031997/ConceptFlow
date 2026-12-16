@@ -19,7 +19,6 @@ type deliveryDesk interface {
 	State(ctx context.Context, projectID string) (*application.DeliveryState, error)
 	Refresh(ctx context.Context, projectID string) (*application.DeliveryState, error)
 	SetMetadata(ctx context.Context, projectID string, p domain.DeliveryMetadataPatch, revision int) (*application.DeliveryState, error)
-	ApproveMetadata(ctx context.Context, projectID string, revision int) (*application.DeliveryState, error)
 	SetCredits(ctx context.Context, projectID string, lines []string, revision int) (*application.DeliveryState, error)
 	SetCaption(ctx context.Context, projectID, lineID string, text *string, revision int) (*application.DeliveryState, error)
 	SetThumbnail(ctx context.Context, projectID string, in domain.DeliveryThumbnailInput, revision int) (*application.DeliveryState, error)
@@ -29,7 +28,8 @@ type deliveryDesk interface {
 	ExportResult(ctx context.Context, projectID string, exportNo int, result domain.DeliveryExportResult) error
 	ExportFiles(ctx context.Context, projectID string, exportNo int) (application.DeliveryExportFiles, error)
 	Lock(ctx context.Context, projectID, note string) (*application.DeliveryState, error)
-	Unlock(ctx context.Context, projectID string) (*application.DeliveryState, error)
+	WriteMetadata(ctx context.Context, projectID, note string) (*application.DeliveryState, error)
+	WriteThumbnailPrompt(ctx context.Context, projectID, note string) (*application.DeliveryState, error)
 	Publish(ctx context.Context, projectID string, req domain.DeliveryPublishRequest) (*application.DeliveryState, error)
 	CancelPublish(ctx context.Context, projectID string, publishNo int) (*application.DeliveryState, error)
 	PublishResult(ctx context.Context, projectID string, publishNo int, result domain.DeliveryPublishResult) error
@@ -57,7 +57,8 @@ func (rt *Router) mountDelivery(r chi.Router) {
 		r.Get("/", rt.deliveryState)
 		r.Post("/inputs/refresh", rt.deliveryRefresh)
 		r.Put("/metadata", rt.deliveryMetadata)
-		r.Post("/metadata/approve", rt.deliveryApprove)
+		r.With(externalAI).Post("/metadata/ai", rt.deliveryMetadataAI)
+		r.With(externalAI).Post("/thumbnail/prompt", rt.deliveryThumbnailPromptAI)
 		r.Put("/credits", rt.deliveryCredits)
 		r.Put("/captions/{line_id}", rt.deliveryCaption)
 		r.Put("/thumbnail", rt.deliveryThumbnail)
@@ -65,7 +66,6 @@ func (rt *Router) mountDelivery(r chi.Router) {
 		r.Post("/export", rt.deliveryExport)
 		r.Post("/exports/{export}/cancel", rt.deliveryCancelExport)
 		r.Post("/lock", rt.deliveryLock)
-		r.Post("/unlock", rt.deliveryUnlock)
 		r.Post("/publish", rt.deliveryPublish)
 		r.Post("/publishes/{publish}/cancel", rt.deliveryCancelPublish)
 		r.Get("/versions/{version}", rt.deliveryVersion)
@@ -79,12 +79,11 @@ type gateClosedBody struct {
 	Reason string `json:"reason"`
 }
 
-// deliveryChecksBody is the 409 answer of a refused export, approval or lock.
+// deliveryChecksBody is the 409 answer of a refused export.
 type deliveryChecksBody struct {
-	Error    string                 `json:"error"`
-	Code     string                 `json:"code"`
-	Checks   []domain.DeliveryCheck `json:"checks"`
-	Blockers []string               `json:"blockers"`
+	Error  string                 `json:"error"`
+	Code   string                 `json:"code"`
+	Checks []domain.DeliveryCheck `json:"checks"`
 }
 
 // writeDelivery answers a step 21 call; errors of other kinds go through writeConceptError.
@@ -100,14 +99,11 @@ func writeDelivery(w http.ResponseWriter, body any, err error) {
 	}
 	var refused *domain.DeliveryChecksError
 	if errors.As(err, &refused) {
-		checks, blockers := refused.Checks, refused.Blockers
+		checks := refused.Checks
 		if checks == nil {
 			checks = []domain.DeliveryCheck{}
 		}
-		if blockers == nil {
-			blockers = []string{}
-		}
-		writeJSON(w, http.StatusConflict, deliveryChecksBody{Error: err.Error(), Code: "checks_failed", Checks: checks, Blockers: blockers})
+		writeJSON(w, http.StatusConflict, deliveryChecksBody{Error: err.Error(), Code: "checks_failed", Checks: checks})
 		return
 	}
 	codes := []struct {
@@ -115,10 +111,11 @@ func writeDelivery(w http.ResponseWriter, body any, err error) {
 		status int
 		code   string
 	}{
-		{domain.ErrDeliveryLocked, http.StatusConflict, "delivery_locked"},
 		{domain.ErrDeliveryNoDraft, http.StatusConflict, "delivery_no_draft"},
 		{domain.ErrDeliveryDraftExists, http.StatusConflict, "delivery_draft_exists"},
 		{domain.ErrDeliveryNotLocked, http.StatusConflict, "delivery_not_locked"},
+		{domain.ErrDeliveryUnexported, http.StatusConflict, "delivery_unexported"},
+		{domain.ErrDeliveryNothingExported, http.StatusConflict, "nothing_exported"},
 		{domain.ErrDeliveryDraftChanged, http.StatusConflict, "draft_changed"},
 		{domain.ErrDeliveryExportRunning, http.StatusConflict, "export_running"},
 		{domain.ErrDeliveryExportFinished, http.StatusConflict, "export_finished"},
@@ -126,9 +123,6 @@ func writeDelivery(w http.ResponseWriter, body any, err error) {
 		{domain.ErrDeliveryPublishFinished, http.StatusConflict, "publish_finished"},
 		{domain.ErrDeliveryPublishInProgress, http.StatusConflict, "publish_in_progress"},
 		{domain.ErrDeliveryRepublishNotConfirmed, http.StatusConflict, "republish_not_confirmed"},
-		{domain.ErrDeliveryStale, http.StatusConflict, "delivery_stale"},
-		{domain.ErrDeliveryLicenseExpired, http.StatusConflict, "license_expired"},
-		{domain.ErrNothingToLock, http.StatusConflict, "nothing_changed"},
 		{domain.ErrUnknownDeliveryExport, http.StatusNotFound, ""},
 		{domain.ErrUnknownDeliveryPublish, http.StatusNotFound, ""},
 		{domain.ErrUnknownDeliveryLine, http.StatusNotFound, ""},
@@ -189,12 +183,35 @@ func (rt *Router) deliveryMetadata(w http.ResponseWriter, r *http.Request) {
 	writeDelivery(w, st, err)
 }
 
-func (rt *Router) deliveryApprove(w http.ResponseWriter, r *http.Request) {
-	var in revisionBody
-	if !readShotReviewBody(w, r, &in, func() *int { return in.Revision }, "{revision}") {
+// deliveryNote reads the {note} body of an AI call; it answers 400 itself.
+func deliveryNote(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		Note string `json:"note"`
+	}
+	if err := decodeStrict(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "thân phải là {note} không có khoá lạ")
+		return "", false
+	}
+	return in.Note, true
+}
+
+// deliveryMetadataAI has the AI write the title, description and tags with the Creator's note.
+func (rt *Router) deliveryMetadataAI(w http.ResponseWriter, r *http.Request) {
+	note, ok := deliveryNote(w, r)
+	if !ok {
 		return
 	}
-	st, err := rt.delivery.ApproveMetadata(r.Context(), pid(r), *in.Revision)
+	st, err := rt.delivery.WriteMetadata(r.Context(), pid(r), note)
+	writeDelivery(w, st, err)
+}
+
+// deliveryThumbnailPromptAI has the AI write the thumbnail's image prompt with the Creator's note.
+func (rt *Router) deliveryThumbnailPromptAI(w http.ResponseWriter, r *http.Request) {
+	note, ok := deliveryNote(w, r)
+	if !ok {
+		return
+	}
+	st, err := rt.delivery.WriteThumbnailPrompt(r.Context(), pid(r), note)
 	writeDelivery(w, st, err)
 }
 
@@ -297,15 +314,6 @@ func (rt *Router) deliveryLock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := rt.delivery.Lock(r.Context(), pid(r), in.Note)
-	writeDelivery(w, st, err)
-}
-
-func (rt *Router) deliveryUnlock(w http.ResponseWriter, r *http.Request) {
-	var in struct{}
-	if !readOptionalStrict(w, r, &in, "{}") {
-		return
-	}
-	st, err := rt.delivery.Unlock(r.Context(), pid(r))
 	writeDelivery(w, st, err)
 }
 

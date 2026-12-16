@@ -43,8 +43,11 @@ func (f *fakeDelivery) SetMetadata(_ context.Context, _ string, p domain.Deliver
 	}
 	return f.st("metadata", fmt.Sprintf("%v %s %d", p.Title != nil && *p.Title == "T", tags, rev))
 }
-func (f *fakeDelivery) ApproveMetadata(_ context.Context, _ string, rev int) (*application.DeliveryState, error) {
-	return f.st("approve", fmt.Sprint(rev))
+func (f *fakeDelivery) WriteMetadata(_ context.Context, _ string, note string) (*application.DeliveryState, error) {
+	return f.st("metadata_ai", note)
+}
+func (f *fakeDelivery) WriteThumbnailPrompt(_ context.Context, _ string, note string) (*application.DeliveryState, error) {
+	return f.st("thumbnail_prompt", note)
 }
 func (f *fakeDelivery) SetCredits(_ context.Context, _ string, lines []string, rev int) (*application.DeliveryState, error) {
 	return f.st("credits", fmt.Sprintf("%d %d", len(lines), rev))
@@ -78,9 +81,6 @@ func (f *fakeDelivery) ExportFiles(_ context.Context, _ string, n int) (applicat
 }
 func (f *fakeDelivery) Lock(_ context.Context, _ string, note string) (*application.DeliveryState, error) {
 	return f.st("lock", note)
-}
-func (f *fakeDelivery) Unlock(context.Context, string) (*application.DeliveryState, error) {
-	return f.st("unlock", "")
 }
 func (f *fakeDelivery) Publish(_ context.Context, _ string, r domain.DeliveryPublishRequest) (*application.DeliveryState, error) {
 	return f.st("publish", fmt.Sprintf("%s %s %v", r.OutputID, r.Visibility, r.ConfirmRepublish))
@@ -122,7 +122,8 @@ func TestDeliveryRoutesReadTheirBodies(t *testing.T) {
 		{"GET", base + "/", "", "state", "", 200},
 		{"POST", base + "/inputs/refresh", `{}`, "refresh", "", 200},
 		{"PUT", base + "/metadata", `{"title":"T","tags":["a","b"],"revision":2}`, "metadata", "true a|b 2", 200},
-		{"POST", base + "/metadata/approve", `{"revision":3}`, "approve", "3", 200},
+		{"POST", base + "/metadata/ai", `{"note":"ngắn"}`, "metadata_ai", "ngắn", 200},
+		{"POST", base + "/thumbnail/prompt", `{}`, "thumbnail_prompt", "", 200},
 		{"PUT", base + "/credits", `{"extra_lines":["x"],"revision":1}`, "credits", "1 1", 200},
 		{"PUT", base + "/captions/b1.1", `{"text":"chữ","revision":1}`, "caption", "b1.1 chữ 1", 200},
 		{"PUT", base + "/captions/b1.1", `{"text":null,"revision":1}`, "caption", "b1.1 null 1", 200},
@@ -131,7 +132,6 @@ func TestDeliveryRoutesReadTheirBodies(t *testing.T) {
 		{"POST", base + "/export", ``, "export", "", 200},
 		{"POST", base + "/exports/3/cancel", ``, "cancel_export", "3", 200},
 		{"POST", base + "/lock", `{"note":"xong"}`, "lock", "xong", 200},
-		{"POST", base + "/unlock", ``, "unlock", "", 200},
 		{"POST", base + "/publish", `{"output_id":"youtube","visibility":"public","confirm_republish":true}`, "publish", "youtube public true", 200},
 		{"POST", base + "/publishes/2/cancel", ``, "cancel_publish", "2", 200},
 		{"GET", base + "/versions/1", ``, "version", "1", 200},
@@ -161,7 +161,8 @@ func TestDeliveryRoutesRefuseBadBodies(t *testing.T) {
 		{"PUT", base + "/metadata", `{"title":"T"}`},
 		{"PUT", base + "/metadata", `{"title":"T","revision":1,"language":"en"}`},
 		{"PUT", base + "/metadata", `{"tags":"a,b","revision":1}`},
-		{"POST", base + "/metadata/approve", `{}`},
+		{"POST", base + "/metadata/ai", `{"note":1}`},
+		{"POST", base + "/thumbnail/prompt", `{"note":"x","model":"y"}`},
 		{"PUT", base + "/credits", `{"revision":1}`},
 		{"PUT", base + "/captions/b1.1", `{"revision":1}`},
 		{"PUT", base + "/captions/b1.1", `{"text":3,"revision":1}`},
@@ -211,8 +212,6 @@ func TestDeliveryErrorsMapToStatusAndCode(t *testing.T) {
 	}{
 		{&domain.FinalQCNotPassedError{Reason: domain.FQClosedStaleChain}, 409, `"code":"final_qc_not_passed","reason":"stale_chain"`},
 		{&domain.DeliveryChecksError{Checks: []domain.DeliveryCheck{{Code: domain.DLMetaTitle}}}, 409, `"code":"checks_failed","checks":[{"code":"DL-META-TITLE"`},
-		{&domain.DeliveryChecksError{Blockers: []string{"x"}}, 409, `"blockers":["x"]`},
-		{domain.ErrDeliveryLocked, 409, "delivery_locked"},
 		{domain.ErrDeliveryNoDraft, 409, "delivery_no_draft"},
 		{domain.ErrDeliveryDraftExists, 409, "delivery_draft_exists"},
 		{domain.ErrDeliveryNotLocked, 409, "delivery_not_locked"},
@@ -222,9 +221,8 @@ func TestDeliveryErrorsMapToStatusAndCode(t *testing.T) {
 		{domain.ErrDeliveryPublishFinished, 409, "publish_finished"},
 		{domain.ErrDeliveryPublishInProgress, 409, "publish_in_progress"},
 		{domain.ErrDeliveryRepublishNotConfirmed, 409, "republish_not_confirmed"},
-		{domain.ErrDeliveryStale, 409, "delivery_stale"},
-		{fmt.Errorf("%w: x", domain.ErrDeliveryLicenseExpired), 409, "license_expired"},
-		{domain.ErrNothingToLock, 409, "nothing_changed"},
+		{domain.ErrDeliveryUnexported, 409, "delivery_unexported"},
+		{domain.ErrDeliveryNothingExported, 409, "nothing_exported"},
 		{domain.ErrUnknownDeliveryOutput, 404, ""},
 		{domain.ErrUnknownDeliveryLine, 404, ""},
 		{domain.ErrNoVersion, 404, ""},
@@ -237,7 +235,7 @@ func TestDeliveryErrorsMapToStatusAndCode(t *testing.T) {
 			t.Errorf("%v: %d %s, want %d %s", c.err, rec.Code, rec.Body.String(), c.status, c.code)
 		}
 	}
-	if rec := call(deliveryServer(&fakeDelivery{err: domain.ErrDeliveryStale}), "GET", "/internal/v1/visual/p1/delivery-manifest/release?version=1&output=youtube", ""); rec.Code != 409 {
+	if rec := call(deliveryServer(&fakeDelivery{err: domain.ErrDeliveryUnexported}), "GET", "/internal/v1/visual/p1/delivery-manifest/release?version=1&output=youtube", ""); rec.Code != 409 {
 		t.Errorf("release refused: %d", rec.Code)
 	}
 }

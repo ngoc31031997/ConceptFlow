@@ -356,3 +356,11 @@ async def test_the_visual_final_qc_step_has_a_default_model_and_a_channel(lib):
     assert (await lib.step_models())["step_models"]["visual_final_qc"] == "zai-org/glm-5.3-flash"
     await lib.set_step_channel("visual_final_qc", "manual")
     assert (await lib.ai_channels())["effective"]["visual_final_qc"] == "manual"
+
+
+async def test_the_visual_delivery_step_has_a_default_model_and_a_channel(lib):
+    assert "visual_delivery" in (await lib.step_models())["step_models"]
+    await lib.set_step_model("visual_delivery", "zai-org/glm-5.3-flash")
+    assert (await lib.step_models())["step_models"]["visual_delivery"] == "zai-org/glm-5.3-flash"
+    await lib.set_step_channel("visual_delivery", "manual")
+    assert (await lib.ai_channels())["effective"]["visual_delivery"] == "manual"

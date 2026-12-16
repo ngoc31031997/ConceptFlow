@@ -9,54 +9,17 @@ import (
 	"time"
 )
 
-// Codes of the step 21 checks.
+// Codes of what keeps step 21 from exporting. Step 21 only publishes and
+// delivers; it checks nothing that does not break the export or the upload.
+// See ADR-0076.
 const (
-	DLGate             = "DL-GATE"
-	DLInputStale       = "DL-INPUT-STALE"
-	DLSpecStale        = "DL-SPEC-STALE"
-	DLChain            = "DL-CHAIN"
-	DLLanguage         = "DL-LANGUAGE"
-	DLLicense          = "DL-LICENSE"
-	DLSourceMissing    = "DL-SOURCE-MISSING"
-	DLMetaTitle        = "DL-META-TITLE"
-	DLMetaDesc         = "DL-META-DESC"
-	DLMetaTags         = "DL-META-TAGS"
-	DLMetaNotApproved  = "DL-META-NOT-APPROVED"
-	DLCreditsDesc      = "DL-CREDITS-DESC"
-	DLSRTEmpty         = "DL-SRT-EMPTY"
-	DLSRTText          = "DL-SRT-TEXT"
-	DLSRTOverlap       = "DL-SRT-OVERLAP"
-	DLSRTRange         = "DL-SRT-RANGE"
-	DLThumb            = "DL-THUMB"
-	DLNoExport         = "DL-NO-EXPORT"
-	DLExportFailed     = "DL-EXPORT-FAILED"
-	DLExportStale      = "DL-EXPORT-STALE"
-	DLExportMissing    = "DL-EXPORT-MISSING"
-	DLChecksum         = "DL-CHECKSUM"
-	DLMasterIdentical  = "DL-MASTER-IDENTICAL"
-	DLThumbSize        = "DL-THUMB-SIZE"
-	DLReleaseNotes     = "DL-RELEASE-NOTES"
-	DLQCOverridden     = "DL-QC-OVERRIDDEN"
-	DLLicenseSoon      = "DL-LICENSE-SOON"
-	DLSRTEdited        = "DL-SRT-EDITED"
-	DLSRTCPS           = "DL-SRT-CPS"
-	DLMetaDescLong     = "DL-META-DESC-LONG"
-	DLRightsNotCovered = "DL-RIGHTS-NOT-COVERED"
-	DLPublished        = "DL-PUBLISHED"
+	DLGate          = "DL-GATE"
+	DLLanguage      = "DL-LANGUAGE"
+	DLSourceMissing = "DL-SOURCE-MISSING"
+	DLMetaTitle     = "DL-META-TITLE"
+	DLMetaDesc      = "DL-META-DESC"
+	DLMetaTags      = "DL-META-TAGS"
 )
-
-// Levels of a step 21 check: an error and a pending item block the lock, a
-// warning does not.
-const (
-	DLLevelError   = "error"
-	DLLevelPending = "pending"
-	DLLevelWarn    = "warning"
-)
-
-// dlExportBlocking are the codes that make an export refused.
-var dlExportBlocking = map[string]bool{DLGate: true, DLInputStale: true, DLSpecStale: true, DLChain: true, DLLanguage: true, DLLicense: true,
-	DLSourceMissing: true, DLMetaTitle: true, DLMetaDesc: true, DLMetaTags: true, DLMetaNotApproved: true, DLCreditsDesc: true, DLSRTEmpty: true,
-	DLSRTText: true, DLSRTOverlap: true, DLSRTRange: true, DLThumb: true}
 
 // dlGateReasons say why FinalQCGate is closed, in the Creator's words.
 var dlGateReasons = map[string]string{FQClosedNotLocked: "final-qc.json chưa chốt", FQClosedReopened: "final-qc đang mở khoá để sửa",
@@ -73,54 +36,45 @@ func DeliveryGateText(reason string) string {
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// DeliveryCheck is one finding of the step 21 checks.
+// DeliveryCheck is one reason the draft cannot be exported: a closed gate, a
+// source the package cannot be built without, or a title, description or tag
+// YouTube refuses. FixStep is the step that fixes it, nil when it is fixed here.
 type DeliveryCheck struct {
 	Code    string `json:"code"`
-	Level   string `json:"level"`
-	ItemID  string `json:"item_id"`
-	LineID  string `json:"line_id"`
-	TrackID string `json:"track_id"`
 	FixStep *int   `json:"fix_step"`
 	Text    string `json:"text"`
 }
 
-// BlocksExport reports whether the check makes an export refused.
-func (c DeliveryCheck) BlocksExport() bool { return dlExportBlocking[c.Code] && c.Level != DLLevelWarn }
-
 func dlStep(n int) *int { return &n }
 
-// DeliveryCheckInput is what the checks read: the pins, the gate and what is
-// locked now, the platform spec now, the pinned documents, the pinned locked
-// script (nil when the latest locked script is another version or it could
-// not be read, ScriptErr then says why), the draft, the version's exports
-// (newest first), the video's publications, the limits and the time.
+// DeliveryCheckInput is what the evaluation reads: the pins, the gate, the
+// pinned documents, the pinned locked script (nil when it is not the latest
+// locked script or could not be read; the subtitles then have no text and the
+// draft cannot be exported), the draft, the version's exports (newest first),
+// the limits and the time.
 type DeliveryCheckInput struct {
-	ProjectID     string
-	Version       int
-	Refs          DeliverySourceVersions
-	Gate          FinalQCGateResult
-	LatestFinalQC int
-	LatestScript  int
-	CurrentSpec   FinalQCPlatformSpec
-	Pinned        DeliveryPinned
-	Script        *ConceptInput
-	ScriptErr     error
-	Draft         DeliveryDraft
-	Exports       []DeliveryExport
-	Publications  []DeliveryPublication
-	Limits        DeliveryLimits
-	Now           time.Time
-	Timeout       time.Duration
+	ProjectID string
+	Version   int
+	Refs      DeliverySourceVersions
+	Gate      FinalQCGateResult
+	Pinned    DeliveryPinned
+	Script    *ConceptInput
+	Draft     DeliveryDraft
+	Exports   []DeliveryExport
+	Limits    DeliveryLimits
+	Now       time.Time
+	Timeout   time.Duration
 }
 
-// DeliveryEvaluation is the outcome of the checks: the document as it would
-// be locked, every finding, the subtitle cues, the export plan (without its
-// output folder) and its hash parts, and where the exports stand: Latest is
-// the newest export not cancelled, Ready the newest ready one, Current Ready
-// when its hash is the draft's now.
+// DeliveryEvaluation is the draft worked out: the document as it would be
+// locked, what keeps it from being exported, the subtitle cues, the export
+// plan (without its output folder) and its hash parts, and where the exports
+// stand: Latest is the newest export not cancelled, Ready the newest ready
+// one, Current Ready when its hash is the draft's now. StaleText says what
+// changed when Ready is not Current.
 type DeliveryEvaluation struct {
 	Doc           DeliveryManifest
-	Checks        []DeliveryCheck
+	Blockers      []DeliveryCheck
 	Cues          []DeliveryCue
 	Plan          DeliveryExportPlan
 	Parts         DeliveryExportParts
@@ -128,186 +82,79 @@ type DeliveryEvaluation struct {
 	Ready         *DeliveryExport
 	Current       *DeliveryExport
 	ExportRunning bool
+	StaleText     string
 }
 
-// ExportBlockers are the checks that refuse an export.
-func (e DeliveryEvaluation) ExportBlockers() []DeliveryCheck {
-	out := []DeliveryCheck{}
-	for _, c := range e.Checks {
-		if c.BlocksExport() {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// EvaluateDelivery runs every rule of step 21 with no AI and builds the
-// document and the export plan from the draft.
+// EvaluateDelivery builds the document and the export plan from the draft,
+// with no AI, and lists what keeps it from being exported.
 func EvaluateDelivery(in DeliveryCheckInput) DeliveryEvaluation {
 	draft := in.Draft.Copy()
-	checks := deliveryStepChecks(in)
+	blockers := []DeliveryCheck{}
+	if !in.Gate.Open {
+		blockers = append(blockers, DeliveryCheck{Code: DLGate, FixStep: dlStep(20), Text: DeliveryGateText(in.Gate.Reason)})
+	}
+	if _, ok := DeliveryCaptionLanguage(in.Refs.ContentLanguage); !ok {
+		blockers = append(blockers, DeliveryCheck{Code: DLLanguage,
+			Text: fmt.Sprintf("Ngôn ngữ dự án “%s” chưa có mã phụ đề; chỉ hỗ trợ vi, en.", in.Refs.ContentLanguage)})
+	}
 	credits := BuildDeliveryCredits(in.Pinned.SoundMix, in.Pinned.Manifest, draft.ExtraCreditLines)
-	checks = append(checks, deliveryLicenseChecks(in, credits)...)
-	checks = append(checks, deliveryMetadataChecks(in, draft.Metadata, credits)...)
-	cues, srtChecks := deliveryCaptionChecks(in, draft)
-	checks = append(checks, srtChecks...)
-	checks = append(checks, deliveryThumbnailChecks(in, draft.Thumbnail)...)
+	blockers = append(blockers, DeliveryMetadataBlockers(draft.Metadata, credits, in.Limits)...)
+	cues := deliveryCues(in, draft)
 	plan, missing := buildDeliveryPlan(in, draft, cues, credits)
 	if len(missing) > 0 {
-		checks = append(checks, DeliveryCheck{Code: DLSourceMissing, Level: DLLevelError,
+		blockers = append(blockers, DeliveryCheck{Code: DLSourceMissing,
 			Text: fmt.Sprintf("Tài liệu chốt thiếu %s; không dựng được gói bàn giao.", strings.Join(missing, fqJoin))})
 	}
-	parts := deliveryParts(in, draft, plan)
-	ev := DeliveryEvaluation{Cues: cues, Plan: plan, Parts: parts}
-	checks = append(checks, deliveryExportChecks(in, &ev)...)
-	checks = append(checks, deliveryWarnings(in, draft, cues)...)
-	ev.Checks = checks
+	ev := DeliveryEvaluation{Blockers: blockers, Cues: cues, Plan: plan, Parts: deliveryParts(in, draft, plan)}
+	readExports(in, &ev)
 	ev.Doc = buildDeliveryDoc(in, draft, credits, cues, ev.Current)
 	return ev
 }
 
-// --- the rules of the step ---------------------------------------------------------------------
-
-// deliveryStepChecks reports a closed gate, a newer locked final-qc, changed
-// project settings, a newer locked script and an unsupported language.
-func deliveryStepChecks(in DeliveryCheckInput) []DeliveryCheck {
+// DeliveryMetadataBlockers are the title, final description (with the
+// credits when appended) and tags YouTube refuses: empty or too long, the
+// characters < and >, an empty tag or one with a comma.
+func DeliveryMetadataBlockers(m DeliveryMetadata, c DeliveryCredits, l DeliveryLimits) []DeliveryCheck {
 	out := []DeliveryCheck{}
-	if !in.Gate.Open {
-		out = append(out, DeliveryCheck{Code: DLGate, Level: DLLevelError, FixStep: dlStep(20), Text: DeliveryGateText(in.Gate.Reason)})
-	}
-	if m, n := in.LatestFinalQC, in.Refs.FinalQC; m > n {
-		out = append(out, DeliveryCheck{Code: DLInputStale, Level: DLLevelError,
-			Text: fmt.Sprintf("final-qc.json đã chốt v%d, bàn giao đang dùng v%d. Bấm “Dùng v%d”.", m, n, m)})
-	}
-	if in.CurrentSpec.Hash() != in.Refs.PlatformSpec {
-		field, a, b := specChange(in.Pinned.FinalQC.PlatformSpec, in.CurrentSpec)
-		out = append(out, DeliveryCheck{Code: DLSpecStale, Level: DLLevelError, FixStep: dlStep(20),
-			Text: fmt.Sprintf("Cài đặt dự án đã đổi sau QC (%s: %s → %s). Video cuối không còn đúng thông số; QC lại ở bước 20.", field, a, b)})
-	}
-	if m, k := in.LatestScript, in.Refs.Script; m > k {
-		out = append(out, DeliveryCheck{Code: DLChain, Level: DLLevelError, FixStep: dlStep(13),
-			Text: fmt.Sprintf("Kịch bản đã chốt v%d, video cuối dựng theo v%d. Mở bước 13 và chốt lại tới bước 20.", m, k)})
-	}
-	if _, ok := DeliveryCaptionLanguage(in.Refs.ContentLanguage); !ok {
-		out = append(out, DeliveryCheck{Code: DLLanguage, Level: DLLevelError,
-			Text: fmt.Sprintf("Ngôn ngữ dự án “%s” chưa có mã phụ đề; chỉ hỗ trợ vi, en.", in.Refs.ContentLanguage)})
-	}
-	return out
-}
-
-// DeliveryExpiredLicenses lists the audio licences that miss a reference or a
-// source or expired before today (licence time zone) at now.
-func DeliveryExpiredLicenses(licenses []DeliveryAudioLicense, now time.Time) []DeliveryCheck {
-	today := licenseToday(now)
-	out := []DeliveryCheck{}
-	for _, l := range licenses {
-		switch {
-		case strings.TrimSpace(l.LicenseRef) == "" || strings.TrimSpace(l.LicenseSource) == "":
-			out = append(out, DeliveryCheck{Code: DLLicense, Level: DLLevelError, TrackID: l.TrackID, FixStep: dlStep(19),
-				Text: fmt.Sprintf("%s · thiếu mã hoặc nguồn giấy phép.", l.TrackID)})
-		case l.ExpiresOn != nil && *l.ExpiresOn != "" && *l.ExpiresOn < today:
-			out = append(out, DeliveryCheck{Code: DLLicense, Level: DLLevelError, TrackID: l.TrackID, FixStep: dlStep(19),
-				Text: fmt.Sprintf("%s · giấy phép %s đã hết hạn %s; không xuất hay đăng được. Thay track ở bước 19 rồi QC lại.",
-					l.TrackID, l.LicenseRef, viDate(*l.ExpiresOn))})
-		}
-	}
-	return out
-}
-
-// deliveryLicenseChecks checks every audio licence as of today and warns of
-// one that expires within the warning window.
-func deliveryLicenseChecks(in DeliveryCheckInput, c DeliveryCredits) []DeliveryCheck {
-	out := DeliveryExpiredLicenses(c.AudioLicenses, in.Now)
-	today := licenseToday(in.Now)
-	soon := in.Now.In(licenseZone).AddDate(0, 0, in.Limits.LicenseWarnDays).Format(audioDateLayout)
-	for _, l := range c.AudioLicenses {
-		if l.ExpiresOn == nil || *l.ExpiresOn == "" || *l.ExpiresOn < today || *l.ExpiresOn > soon {
-			continue
-		}
-		out = append(out, DeliveryCheck{Code: DLLicenseSoon, Level: DLLevelWarn, TrackID: l.TrackID,
-			Text: fmt.Sprintf("%s · giấy phép %s hết hạn %s; đăng sau ngày này sẽ bị chặn.", l.TrackID, l.LicenseRef, viDate(*l.ExpiresOn))})
-	}
-	return out
-}
-
-// deliveryMetadataChecks checks the title, the final description (with the
-// credits when appended), the tags, the approval and the attributions.
-func deliveryMetadataChecks(in DeliveryCheckInput, m DeliveryMetadata, c DeliveryCredits) []DeliveryCheck {
-	l := in.Limits
-	out := []DeliveryCheck{}
-	add := func(code, level, text string) {
-		out = append(out, DeliveryCheck{Code: code, Level: level, Text: text})
-	}
+	add := func(code, text string) { out = append(out, DeliveryCheck{Code: code, Text: text}) }
 	title := strings.TrimSpace(m.Title)
 	switch k := len([]rune(title)); {
 	case k == 0:
-		add(DLMetaTitle, DLLevelError, "Tiêu đề trống.")
+		add(DLMetaTitle, "Tiêu đề trống.")
 	case k > l.TitleMaxChars:
-		add(DLMetaTitle, DLLevelError, fmt.Sprintf("Tiêu đề %d ký tự, tối đa %d.", k, l.TitleMaxChars))
+		add(DLMetaTitle, fmt.Sprintf("Tiêu đề %d ký tự, YouTube nhận tối đa %d.", k, l.TitleMaxChars))
 	}
 	if strings.ContainsAny(title, "<>") {
-		add(DLMetaTitle, DLLevelError, "Tiêu đề chứa ký tự < hoặc >; YouTube không nhận.")
+		add(DLMetaTitle, "Tiêu đề chứa ký tự < hoặc >; YouTube không nhận.")
 	}
 	desc := DeliveryDescriptionFinal(m, c)
-	k := len([]rune(desc))
-	if k > l.DescriptionMaxChars {
-		add(DLMetaDesc, DLLevelError, fmt.Sprintf("Mô tả (kèm credits) %s ký tự, tối đa %s.", viCount(k), viCount(l.DescriptionMaxChars)))
-	} else if float64(k) > 0.9*float64(l.DescriptionMaxChars) {
-		add(DLMetaDescLong, DLLevelWarn, fmt.Sprintf("Mô tả %s/%s ký tự; gần giới hạn.", viCount(k), viCount(l.DescriptionMaxChars)))
+	if k := len([]rune(desc)); k > l.DescriptionMaxChars {
+		add(DLMetaDesc, fmt.Sprintf("Mô tả (kèm credits) %s ký tự, YouTube nhận tối đa %s.", viCount(k), viCount(l.DescriptionMaxChars)))
 	}
 	if strings.ContainsAny(desc, "<>") {
-		add(DLMetaDesc, DLLevelError, "Mô tả chứa ký tự < hoặc >; YouTube không nhận.")
+		add(DLMetaDesc, "Mô tả chứa ký tự < hoặc >; YouTube không nhận.")
 	}
 	total := 0
 	for i, t := range m.Tags {
 		switch {
 		case strings.TrimSpace(t) == "":
-			add(DLMetaTags, DLLevelError, fmt.Sprintf("Tag thứ %d trống.", i+1))
+			add(DLMetaTags, fmt.Sprintf("Tag thứ %d trống.", i+1))
 		case strings.Contains(t, ","):
-			add(DLMetaTags, DLLevelError, fmt.Sprintf("Tag “%s” chứa dấu phẩy.", t))
+			add(DLMetaTags, fmt.Sprintf("Tag “%s” chứa dấu phẩy.", t))
 		}
 		total += len([]rune(t))
 	}
 	if total > l.TagsMaxChars {
-		add(DLMetaTags, DLLevelError, fmt.Sprintf("Tổng tag %d ký tự, tối đa %d.", total, l.TagsMaxChars))
-	}
-	if m.Approval == nil || m.Approval.MetadataHash != m.Hash() {
-		add(DLMetaNotApproved, DLLevelPending, "Metadata chưa duyệt. Đọc lại tiêu đề, mô tả, tag rồi bấm “Duyệt metadata”.")
-	}
-	if !m.AppendCredits {
-		for _, a := range c.AudioLicenses {
-			text := strings.TrimSpace(a.AttributionText)
-			if a.RequiresAttribution && text != "" && !strings.Contains(desc, text) {
-				out = append(out, DeliveryCheck{Code: DLCreditsDesc, Level: DLLevelError, TrackID: a.TrackID,
-					Text: fmt.Sprintf("%s cần ghi công trong mô tả: “%s”. Bật “Thêm credits vào mô tả” hoặc chép câu này vào mô tả.", a.TrackID, text)})
-			}
-		}
-	}
-	return out
-}
-
-// DeliveryMetadataErrors are the metadata checks that refuse an approval.
-func DeliveryMetadataErrors(checks []DeliveryCheck) []DeliveryCheck {
-	out := []DeliveryCheck{}
-	for _, c := range checks {
-		if (c.Code == DLMetaTitle || c.Code == DLMetaDesc || c.Code == DLMetaTags) && c.Level == DLLevelError {
-			out = append(out, c)
-		}
+		add(DLMetaTags, fmt.Sprintf("Tổng tag %d ký tự, YouTube nhận tối đa %d.", total, l.TagsMaxChars))
 	}
 	return out
 }
 
 // --- the captions ------------------------------------------------------------------------------
 
-// deliveryCaptionChecks builds the cues of the pinned narration with the
-// pinned script's text (or the Creator's) and checks them.
-func deliveryCaptionChecks(in DeliveryCheckInput, d DeliveryDraft) ([]DeliveryCue, []DeliveryCheck) {
-	out := []DeliveryCheck{}
-	nar := in.Pinned.Manifest.Narration
-	if len(nar.Lines) == 0 {
-		return []DeliveryCue{}, append(out, DeliveryCheck{Code: DLSRTEmpty, Level: DLLevelError, FixStep: dlStep(18),
-			Text: fmt.Sprintf("Lời dẫn của edit-manifest v%d không có câu nào; không tạo được phụ đề.", in.Refs.EditManifest)})
-	}
+// deliveryCues builds the cues of the pinned narration with the pinned
+// script's text, or the Creator's. A line with no text has no cue.
+func deliveryCues(in DeliveryCheckInput, d DeliveryDraft) []DeliveryCue {
 	texts := map[string]string{}
 	if in.Script != nil {
 		for _, k := range in.Script.BeatKeys() {
@@ -315,40 +162,15 @@ func deliveryCaptionChecks(in DeliveryCheckInput, d DeliveryDraft) ([]DeliveryCu
 				texts[l.ID] = oneLine(l.Text)
 			}
 		}
-	} else {
-		reason := fmt.Sprintf("chưa có kịch bản chốt v%d để lấy chữ phụ đề", in.Refs.Script)
-		if in.ScriptErr != nil {
-			reason = fmt.Sprintf("không đọc được kịch bản chốt v%d: %v", in.Refs.Script, in.ScriptErr)
-		}
-		out = append(out, DeliveryCheck{Code: DLSRTText, Level: DLLevelError, Text: "Phụ đề: " + reason + "."})
 	}
-	lines := append([]EditNarrationLine{}, nar.Lines...)
+	lines := append([]EditNarrationLine{}, in.Pinned.Manifest.Narration.Lines...)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].StartSeconds < lines[j].StartSeconds })
-	duration := in.Pinned.DurationSeconds()
 	cues := []DeliveryCue{}
-	var prev *EditNarrationLine
-	for i := range lines {
-		l := lines[i]
+	for _, l := range lines {
 		text, edited := d.CaptionEdits[l.LineID]
 		if !edited {
 			text = texts[l.LineID]
 		}
-		if strings.TrimSpace(text) == "" && in.Script != nil {
-			out = append(out, DeliveryCheck{Code: DLSRTText, Level: DLLevelError, LineID: l.LineID,
-				Text: fmt.Sprintf("Câu %s không có trong kịch bản v%d.", l.LineID, in.Refs.Script)})
-		}
-		start, end := round3(l.StartSeconds), round3(l.EndSeconds())
-		if !(end > start) || start < 0 || end > duration+fqSlop {
-			out = append(out, DeliveryCheck{Code: DLSRTRange, Level: DLLevelError, LineID: l.LineID, FixStep: dlStep(18),
-				Text: fmt.Sprintf("Phụ đề %s (%s–%s) nằm ngoài video (%s s).", l.LineID, viSec(start), viSec(end), viSec(duration))})
-		}
-		if prev != nil && l.StartSeconds < prev.EndSeconds()-fqSlop {
-			out = append(out, DeliveryCheck{Code: DLSRTOverlap, Level: DLLevelError, LineID: l.LineID, FixStep: dlStep(18),
-				Text: fmt.Sprintf("Phụ đề %s (%s–%s) chồng %s (bắt đầu %s) %s s; hai câu đọc chồng nhau. Sửa thời điểm câu ở bước 18.",
-					prev.LineID, viSec(prev.StartSeconds), viSec(prev.EndSeconds()), l.LineID, viSec(l.StartSeconds),
-					viSec(prev.EndSeconds()-l.StartSeconds))})
-		}
-		prev = &lines[i]
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
@@ -357,7 +179,7 @@ func deliveryCaptionChecks(in DeliveryCheckInput, d DeliveryDraft) ([]DeliveryCu
 	for i := range cues {
 		cues[i].Index = i + 1
 	}
-	return cues, out
+	return cues
 }
 
 // lineCues cuts one line into cues of at most two lines each, the time split
@@ -377,28 +199,6 @@ func lineCues(l EditNarrationLine, text string, edited bool, width int) []Delive
 		out = append(out, DeliveryCue{LineID: l.LineID, StartSeconds: round3(start), EndSeconds: round3(end), Text: deliveryCueText(p, width), Edited: edited})
 	}
 	return out
-}
-
-// deliveryThumbnailChecks checks the thumbnail choice is inside the video or the project.
-func deliveryThumbnailChecks(in DeliveryCheckInput, t DeliveryThumbnailChoice) []DeliveryCheck {
-	duration := in.Pinned.DurationSeconds()
-	switch t.Kind {
-	case ThumbnailFrame:
-		if t.AtSeconds == nil || *t.AtSeconds < 0 || *t.AtSeconds >= duration {
-			at := "—"
-			if t.AtSeconds != nil {
-				at = viSec(*t.AtSeconds)
-			}
-			return []DeliveryCheck{{Code: DLThumb, Level: DLLevelError, Text: fmt.Sprintf("Khung thumbnail %s s nằm ngoài video (%s s).", at, viSec(duration))}}
-		}
-	case ThumbnailUpload:
-		if _, ok := deliveryUploadPath(in.ProjectID, t.Path); !ok {
-			return []DeliveryCheck{{Code: DLThumb, Level: DLLevelError, Text: "Ảnh thumbnail không thuộc dự án."}}
-		}
-	default:
-		return []DeliveryCheck{{Code: DLThumb, Level: DLLevelError, Text: "Chưa chọn thumbnail."}}
-	}
-	return nil
 }
 
 // --- the plan ----------------------------------------------------------------------------------
@@ -493,6 +293,9 @@ func buildDeliveryPlan(in DeliveryCheckInput, d DeliveryDraft, cues []DeliveryCu
 		DeliveryText{To: dlPathLicenses, Content: deliveryLicensesJSON(s)})
 	if in.Script != nil {
 		plan.Texts = append(plan.Texts, DeliveryText{To: dlPathScriptFinal, Content: DeliveryScriptFinal(*in.Script)})
+	} else {
+		missing = append(missing, fmt.Sprintf("kịch bản chốt v%d cho chữ phụ đề (không đọc được, hoặc đã có bản chốt mới hơn: QC lại ở bước 20)",
+			in.Refs.Script))
 	}
 	plan.Texts = append(plan.Texts, DeliveryText{To: dlPathFinalQCReport, Content: FinalQCReport(p.FinalQC)})
 	return plan, uniqueStrings(missing)
@@ -538,10 +341,9 @@ func deliveryParts(in DeliveryCheckInput, d DeliveryDraft, plan DeliveryExportPl
 
 // --- the exports -------------------------------------------------------------------------------
 
-// deliveryExportChecks reads where the version's exports stand and checks the
-// newest ready one against the plan it was made from.
-func deliveryExportChecks(in DeliveryCheckInput, ev *DeliveryEvaluation) []DeliveryCheck {
-	out := []DeliveryCheck{}
+// readExports reads where the version's exports stand: the newest one, the
+// newest ready one, and whether that one was made from the draft as it is now.
+func readExports(in DeliveryCheckInput, ev *DeliveryEvaluation) {
 	for i := range in.Exports {
 		e := &in.Exports[i]
 		if e.Status == BuildCancelled {
@@ -557,45 +359,28 @@ func deliveryExportChecks(in DeliveryCheckInput, ev *DeliveryEvaluation) []Deliv
 			ev.Ready = e
 		}
 	}
-	if l := ev.Latest; l != nil {
-		switch {
-		case l.Status == BuildFailed:
-			out = append(out, DeliveryCheck{Code: DLExportFailed, Level: DLLevelError,
-				Text: fmt.Sprintf("Lượt xuất #%d lỗi: %s. Bấm “Xuất lại gói”.", l.ExportNo, strings.TrimSuffix(l.Error, "."))})
-		case l.TimedOut(in.Now, in.Timeout):
-			out = append(out, DeliveryCheck{Code: DLExportFailed, Level: DLLevelError,
-				Text: fmt.Sprintf("Lượt xuất #%d lỗi: %s. Bấm “Xuất lại gói”.", l.ExportNo, DeliveryExportTimeoutMessage(in.Timeout))})
-		}
-	}
 	r := ev.Ready
 	if r == nil {
-		text := "Chưa xuất gói. Bấm “Xuất gói”."
-		if ev.ExportRunning {
-			text = fmt.Sprintf("Đang xuất gói (lượt #%d).", ev.Latest.ExportNo)
-		}
-		return append(out, DeliveryCheck{Code: DLNoExport, Level: DLLevelPending, Text: text})
+		return
 	}
-	if r.ExportHash != ev.Parts.Hash() {
-		parts := changedParts(r.Parts, ev.Parts)
-		if len(parts) == 0 {
-			parts = []string{"final-qc"}
-		}
-		out = append(out, DeliveryCheck{Code: DLExportStale, Level: DLLevelError,
-			Text: fmt.Sprintf("Gói #%d xuất từ dữ liệu cũ (%s đã đổi). Bấm “Xuất lại gói”.", r.ExportNo, strings.Join(parts, fqJoin))})
-	} else {
+	if r.ExportHash == ev.Parts.Hash() {
 		ev.Current = r
+		return
 	}
-	return append(out, deliveryResultChecks(in, r)...)
+	parts := changedParts(r.Parts, ev.Parts)
+	if len(parts) == 0 {
+		parts = []string{"final-qc"}
+	}
+	ev.StaleText = fmt.Sprintf("Gói #%d xuất từ dữ liệu cũ (%s đã đổi). Xuất lại gói.", r.ExportNo, strings.Join(parts, fqJoin))
 }
 
-// deliveryResultChecks checks a ready export's files against its own plan.
-func deliveryResultChecks(in DeliveryCheckInput, e *DeliveryExport) []DeliveryCheck {
-	out := []DeliveryCheck{}
-	res := e.Result
-	if res == nil {
-		return append(out, DeliveryCheck{Code: DLExportMissing, Level: DLLevelError,
-			Text: fmt.Sprintf("Lượt xuất #%d không có kết quả; gói chưa đầy đủ. Xuất lại.", e.ExportNo)})
-	}
+// DeliveryExportProblems lists why export e's reported result is not a whole
+// package: a file of its plan missing or without a hash, the zip missing when
+// it was asked for, a read-back that did not match, or a master that differs
+// byte for byte from the video that passed QC (qcVideo). Empty means the
+// package is whole.
+func DeliveryExportProblems(projectID string, e DeliveryExport, res DeliveryExportResult, qcVideo string) []string {
+	out := []string{}
 	files := map[string]DeliveryResultFile{}
 	for _, f := range res.Files {
 		files[strings.TrimPrefix(f.Path, res.Dir+"/")] = f
@@ -620,81 +405,19 @@ func deliveryResultChecks(in DeliveryCheckInput, e *DeliveryExport) []DeliveryCh
 		}
 	}
 	if e.Plan.Output.Zip && (res.Zip == nil || !sha256Hex.MatchString(res.Zip.SHA256) || res.Zip.SizeBytes <= 0) {
-		bad = append(bad, DeliveryZipName(in.ProjectID, e.Version))
+		bad = append(bad, DeliveryZipName(projectID, e.Version))
 	}
 	if len(bad) > 0 {
-		out = append(out, DeliveryCheck{Code: DLExportMissing, Level: DLLevelError,
-			Text: fmt.Sprintf("Lượt xuất #%d thiếu %s; gói chưa đầy đủ. Xuất lại.", e.ExportNo, strings.Join(bad, fqJoin))})
+		out = append(out, fmt.Sprintf("gói thiếu %s", strings.Join(bad, fqJoin)))
 	}
 	switch {
 	case !res.Verified:
-		out = append(out, DeliveryCheck{Code: DLChecksum, Level: DLLevelError,
-			Text: fmt.Sprintf("Băm đọc lại không khớp ở %s; file có thể hỏng khi ghi. Xuất lại.", res.Dir)})
+		out = append(out, "băm đọc lại không khớp, file có thể hỏng khi ghi")
 	case strings.TrimPrefix(res.ChecksumsPath, res.Dir+"/") != DeliveryChecksumsName:
-		out = append(out, DeliveryCheck{Code: DLChecksum, Level: DLLevelError,
-			Text: fmt.Sprintf("checksums.sha256 thiếu %s.", strings.Join(want, fqJoin))})
+		out = append(out, "thiếu checksums.sha256")
 	}
 	if m, ok := files[DeliveryMasterName]; ok && (res.SourceSHA256 == "" || m.SHA256 != res.SourceSHA256) {
-		out = append(out, DeliveryCheck{Code: DLMasterIdentical, Level: DLLevelError,
-			Text: fmt.Sprintf("final-video.mp4 khác byte với video đã qua QC (%s); không phát hành bản chưa QC. Xuất lại.", in.Pinned.FinalQC.VideoPath)})
-	}
-	l := in.Limits
-	if t := res.Thumbnail; t == nil || t.Width != l.ThumbnailWidth || t.Height != l.ThumbnailHeight || t.SizeBytes > l.ThumbnailMaxBytes {
-		w, h, s := 0, 0, int64(0)
-		if t != nil {
-			w, h, s = t.Width, t.Height, t.SizeBytes
-		}
-		out = append(out, DeliveryCheck{Code: DLThumbSize, Level: DLLevelError,
-			Text: fmt.Sprintf("Thumbnail %d×%d, %s; cần %d×%d, tối đa %s.", w, h, viBytes(s), l.ThumbnailWidth, l.ThumbnailHeight, viBytes(l.ThumbnailMaxBytes))})
-	}
-	return out
-}
-
-// viBytes writes a size in KB or MB with a decimal comma.
-func viBytes(n int64) string {
-	if n >= 1<<20 {
-		return viNum(float64(n)/(1<<20)) + " MB"
-	}
-	return viNum(float64(n)/1024) + " KB"
-}
-
-// --- warnings ----------------------------------------------------------------------------------
-
-func deliveryWarnings(in DeliveryCheckInput, d DeliveryDraft, cues []DeliveryCue) []DeliveryCheck {
-	out := []DeliveryCheck{}
-	qc := in.Pinned.FinalQC
-	if qc.Decision.Overridden() {
-		out = append(out, deliveryQCOverrideWarning(qc))
-	}
-	if qc.Decision.Gate == FQGatePassWithNotes {
-		text := "QC cuối đạt kèm ghi chú."
-		if ids := acceptedIssueIDs(qc); len(ids) > 0 {
-			text = fmt.Sprintf("QC cuối đạt kèm ghi chú: %s. Ghi chú đi vào Release status.", strings.Join(ids, fqJoin))
-		}
-		out = append(out, DeliveryCheck{Code: DLReleaseNotes, Level: DLLevelWarn, Text: text})
-	}
-	if len(d.CaptionEdits) > 0 {
-		ids := make([]string, 0, len(d.CaptionEdits))
-		for id := range d.CaptionEdits {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		out = append(out, DeliveryCheck{Code: DLSRTEdited, Level: DLLevelWarn,
-			Text: fmt.Sprintf("%d câu phụ đề đã sửa chữ khác lời đọc: %s.", len(ids), strings.Join(ids, fqJoin))})
-	}
-	for _, c := range cues {
-		chars := len([]rune(strings.ReplaceAll(c.Text, "\n", "")))
-		if span := c.EndSeconds - c.StartSeconds; span > 0 {
-			if cps := float64(chars) / span; cps > in.Limits.SRTMaxCPS+fqSlop {
-				out = append(out, DeliveryCheck{Code: DLSRTCPS, Level: DLLevelWarn, LineID: c.LineID,
-					Text: fmt.Sprintf("Phụ đề %s: %s ký tự/giây, khó đọc kịp (khuyến nghị ≤ %s).", c.LineID, viNum(cps), viNum(in.Limits.SRTMaxCPS))})
-			}
-		}
-	}
-	out = append(out, DeliveryCheck{Code: DLRightsNotCovered, Level: DLLevelWarn,
-		Text: "Quyền sử dụng tài nguyên hình (sổ quyền) chưa được kiểm; gói chỉ có credits và giấy phép audio của bước 19."})
-	if w := DeliveryPublishedWarning(in.Publications); w != nil {
-		out = append(out, *w)
+		out = append(out, fmt.Sprintf("final-video.mp4 khác byte với video đã qua QC (%s)", qcVideo))
 	}
 	return out
 }
@@ -710,44 +433,9 @@ func latestPublished(pubs []DeliveryPublication) *DeliveryPublication {
 	return best
 }
 
-// DeliveryPublishedWarning is the DL-PUBLISHED warning of the video, nil when nothing was published.
-func DeliveryPublishedWarning(pubs []DeliveryPublication) *DeliveryCheck {
-	p := latestPublished(pubs)
-	if p == nil {
-		return nil
-	}
-	return &DeliveryCheck{Code: DLPublished, Level: DLLevelWarn,
-		Text: fmt.Sprintf("Bản bàn giao v%d đã đăng: %s. Đăng lại sẽ tạo video mới trên kênh.", p.ManifestVersion, p.YoutubeVideoURL)}
-}
-
-// fqGateWords are the gates as the screen of step 20 names them.
-var fqGateWords = map[string]string{FQGatePass: "Đạt", FQGatePassWithNotes: "Đạt kèm ghi chú", FQGateFail: "Không đạt", FQGateHold: "Chờ"}
-
-// deliveryQCOverrideWarning says the final QC was locked against the
-// machine's suggestion, naming the issues it left open.
-func deliveryQCOverrideWarning(qc FinalQC) DeliveryCheck {
-	text := fmt.Sprintf("QC cuối do Creator chốt “%s”, khác đề xuất của máy (“%s”).", fqGateWords[qc.Decision.Gate], fqGateWords[qc.Decision.MachineGate])
-	open := []string{}
-	for _, is := range qc.Issues {
-		if is.Status == FQIssueOpen {
-			open = append(open, is.IssueID)
-		}
-	}
-	if len(open) > 0 {
-		text += fmt.Sprintf(" Lỗi còn mở: %s.", strings.Join(open, fqJoin))
-	}
-	return DeliveryCheck{Code: DLQCOverridden, Level: DLLevelWarn, Text: text}
-}
-
-func acceptedIssueIDs(qc FinalQC) []string {
-	out := []string{}
-	for _, is := range qc.Issues {
-		if is.Status == FQIssueAccepted {
-			out = append(out, is.IssueID)
-		}
-	}
-	return out
-}
+// DeliveryPublishedBefore reports whether the video was published already, so
+// a new publication creates a second video on the channel.
+func DeliveryPublishedBefore(pubs []DeliveryPublication) bool { return latestPublished(pubs) != nil }
 
 // --- the document ------------------------------------------------------------------------------
 
@@ -901,61 +589,4 @@ func deliveryRole(rel, lang string) string {
 		return "assets"
 	}
 	return "other"
-}
-
-// --- counts and lock ---------------------------------------------------------------------------
-
-// DeliveryCounts counts the errors, pending items and warnings among checks.
-func DeliveryCounts(checks []DeliveryCheck) (errs, pending, warnings int) {
-	for _, c := range checks {
-		switch c.Level {
-		case DLLevelError:
-			errs++
-		case DLLevelPending:
-			pending++
-		default:
-			warnings++
-		}
-	}
-	return
-}
-
-// DeliveryLockState is what decides whether the draft can be locked.
-// Previous is the latest locked document, nil when none.
-type DeliveryLockState struct {
-	Doc           *DeliveryManifest
-	Checks        []DeliveryCheck
-	ExportRunning bool
-	HasCurrent    bool
-	Previous      *DeliveryManifest
-}
-
-// DeliveryLockBlockers lists every reason the draft cannot be locked; empty
-// means it can. The second value is true when the only reason is that
-// nothing changed since the previous lock.
-func DeliveryLockBlockers(s DeliveryLockState) ([]string, bool) {
-	out := []string{}
-	if s.Doc == nil {
-		return append(out, "Chưa có bản nháp delivery-manifest."), false
-	}
-	errs, pending, _ := DeliveryCounts(s.Checks)
-	if errs > 0 {
-		out = append(out, fmt.Sprintf("Còn %s lỗi máy kiểm.", viCount(errs)))
-	}
-	for _, c := range s.Checks {
-		if c.Level == DLLevelPending {
-			out = append(out, c.Text)
-		}
-	}
-	if s.ExportRunning {
-		out = append(out, "Đang xuất gói.")
-	}
-	if !s.HasCurrent && errs == 0 && pending == 0 {
-		out = append(out, "Chưa có gói xuất từ bản nháp hiện tại.")
-	}
-	if s.Previous != nil && SameDelivery(*s.Doc, *s.Previous) {
-		out = append(out, fmt.Sprintf("Không có thay đổi so với v%d.", s.Previous.Version))
-		return out, len(out) == 1
-	}
-	return out, false
 }

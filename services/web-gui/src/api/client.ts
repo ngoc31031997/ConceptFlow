@@ -7650,24 +7650,6 @@ export function finalQcDocumentUrl(projectId: string, file: "final-qc.json" | "f
 
 // --- Step 21 "Xuất & bàn giao" (docs/contracts/delivery-manifest-v1.md) ---
 
-export type DeliveryInputName =
-  | "final_qc"
-  | "sound_mix"
-  | "edit_manifest"
-  | "asset_production"
-  | "script"
-  | "platform_spec";
-
-/** One input box of step 21. */
-export interface DeliveryInputView {
-  input: DeliveryInputName;
-  file: string;
-  step: number;
-  version: number;
-  latest_version: number;
-  state: "locked" | "missing" | "stale" | "not_passed";
-}
-
 /** One file of the package; `path` is relative to the project folder and "" before an export. */
 export interface DeliveryFile {
   path: string;
@@ -7688,7 +7670,6 @@ export interface DeliveryMetadata {
   tags: string[] | null;
   language: string;
   append_credits: boolean;
-  approval: { approved_by: string; approved_at: string; metadata_hash: string } | null;
 }
 
 /** The licence of a music or effect track; `expires_on` is YYYY-MM-DD, "" or null for no expiry. */
@@ -7761,12 +7742,9 @@ export interface DeliveryCue {
   edited: boolean;
 }
 
+/** What keeps the draft from being exported; `fix_step` is the step that fixes it, null when it is fixed here. */
 export interface DeliveryCheck {
   code: string;
-  level: "error" | "pending" | "warning";
-  item_id: string;
-  line_id: string;
-  track_id: string;
   fix_step: number | null;
   text: string;
 }
@@ -7801,24 +7779,26 @@ export interface DeliveryPublication {
 
 /** The screen of step 21. */
 export interface DeliveryState {
-  inputs: DeliveryInputView[];
   gate: { open: boolean; reason: string; final_qc_version: number; final_qc_gate: string };
   can_run: boolean;
   run_blocker: string;
   status: "empty" | "draft" | "locked";
   version: number;
   revision: number;
+  /** The final-qc version the version on screen was built from, and the newer locked one (0 when none). */
+  final_qc_version: number;
+  newer_final_qc: number;
   video: { path: string; url: string; duration_seconds: number } | null;
   document: DeliveryManifest | null;
   captions_preview: { language: string; cues: DeliveryCue[] | null } | null;
   shots: { shot_id: string; record_in_seconds: number; record_out_seconds: number }[];
   export: DeliveryExportView | null;
-  checks: DeliveryCheck[];
-  error_count: number;
-  pending_count: number;
-  warning_count: number;
-  blockers: string[];
+  /** What keeps the draft from being exported: only what would break the package or the upload. */
+  export_blockers: DeliveryCheck[];
+  /** What changed since the last ready export, "" when it is current. */
+  package_stale: string;
   can_export: boolean;
+  /** A ready export of the draft that was not recorded as the delivery version; recording it is offered. */
   can_lock: boolean;
   can_publish: boolean;
   publish_blocker: string;
@@ -7832,6 +7812,10 @@ export interface DeliveryState {
     published_urls: string[];
   }[];
   publications: DeliveryPublication[];
+  /** The image prompt the AI wrote for the thumbnail, "" when none. */
+  thumbnail_prompt: string;
+  metadata_running: boolean;
+  thumbnail_running: boolean;
   limits: {
     title_max_chars: number;
     description_max_chars: number;
@@ -7865,8 +7849,14 @@ export interface DeliveryPublishRequest {
 
 const deliveryPath = (projectId: string) => `/v1/projects/${projectId}/delivery`;
 
-function sendDelivery(path: string, method: string, body: object = {}): Promise<DeliveryState> {
-  return apiFetch<DeliveryState>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
+function sendDelivery(path: string, method: string, body: object = {}, call?: AiCall): Promise<DeliveryState> {
+  const init = operationInit(call);
+  return apiFetch<DeliveryState>(path, {
+    method,
+    headers: { ...JSON_HEADERS, ...init.headers },
+    signal: init.signal,
+    body: operationBody(body, call),
+  });
 }
 
 /** The screen of step 21. */
@@ -7879,14 +7869,44 @@ export function refreshDeliveryInputs(projectId: string): Promise<DeliveryState>
   return sendDelivery(`${deliveryPath(projectId)}/inputs/refresh`, "POST");
 }
 
-/** Changes the metadata, which then has to be approved again. */
+/**
+ * Changes the metadata. On a delivered version (no draft) the server first opens the next draft from
+ * it; the delivered version stays as it is until a new package is exported.
+ */
 export function setDeliveryMetadata(projectId: string, patch: DeliveryMetadataPatch, revision: number): Promise<DeliveryState> {
   return sendDelivery(`${deliveryPath(projectId)}/metadata`, "PUT", { ...patch, revision });
 }
 
-/** Approves the metadata as it is now. */
-export function approveDeliveryMetadata(projectId: string, revision: number): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/metadata/approve`, "POST", { revision });
+/** What applying the AI's metadata writes. */
+export interface DeliveryMetadataPreview {
+  title: string;
+  description: string;
+  tags: string[] | null;
+}
+
+/** The AI's image prompt for the thumbnail, as applying it saves it. */
+export interface DeliveryThumbnailPromptPreview {
+  prompt: string;
+}
+
+/** The URL the AI writes the title, description and tags at; an AI run replays it. */
+export function deliveryMetadataAiPath(projectId: string): string {
+  return `${deliveryPath(projectId)}/metadata/ai`;
+}
+
+/** Has the AI write the title, description and tags from the locked script; an AI run previews it first. */
+export function writeDeliveryMetadata(projectId: string, note: string, call?: AiCall): Promise<DeliveryState> {
+  return sendDelivery(deliveryMetadataAiPath(projectId), "POST", { note }, call);
+}
+
+/** The URL the AI writes the thumbnail's image prompt at; an AI run replays it. */
+export function deliveryThumbnailPromptPath(projectId: string): string {
+  return `${deliveryPath(projectId)}/thumbnail/prompt`;
+}
+
+/** Has the AI write an image-generation prompt for the thumbnail; an AI run previews it first. */
+export function writeDeliveryThumbnailPrompt(projectId: string, note: string, call?: AiCall): Promise<DeliveryState> {
+  return sendDelivery(deliveryThumbnailPromptPath(projectId), "POST", { note }, call);
 }
 
 /** Replaces the Creator's extra credit lines. */
@@ -7912,7 +7932,7 @@ export function setDeliveryOutputs(
   return sendDelivery(`${deliveryPath(projectId)}/outputs`, "PUT", { ...outputs, revision });
 }
 
-/** Queues an export of the whole package. */
+/** Queues an export of the whole package; a whole package becomes the delivery version. */
 export function exportDelivery(projectId: string): Promise<DeliveryState> {
   return sendDelivery(`${deliveryPath(projectId)}/export`, "POST");
 }
@@ -7922,14 +7942,12 @@ export function cancelDeliveryExport(projectId: string, exportNo: number): Promi
   return sendDelivery(`${deliveryPath(projectId)}/exports/${exportNo}/cancel`, "POST");
 }
 
-/** Locks the draft as the next version of delivery-manifest.json. */
+/**
+ * Records the draft's ready export as the delivery version. An export does this itself; this is for
+ * one whose recording failed when it finished.
+ */
 export function lockDelivery(projectId: string, note: string): Promise<DeliveryState> {
   return sendDelivery(`${deliveryPath(projectId)}/lock`, "POST", { note });
-}
-
-/** Opens a new draft from the locked version. */
-export function unlockDelivery(projectId: string): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/unlock`, "POST");
 }
 
 /** Publishes the latest locked version to YouTube. */
