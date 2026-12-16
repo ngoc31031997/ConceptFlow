@@ -59,7 +59,7 @@ Chỉ dùng thông tin có trong video ở trên, không bịa số liệu.
 ## OUTPUT
 Trả về đúng một object JSON với ba khoá "title", "description", "tags" (tags là mảng chuỗi). Không giải thích, không bọc code block.`
 
-const thumbnailDesignVI = `Bạn là một NHÀ THIẾT KẾ THUMBNAIL chuyên nghiệp cho video YouTube giáo dục, tạo ảnh bằng công cụ AI sinh ảnh (Midjourney / DALL-E / Ideogram / Stable Diffusion...).
+const thumbnailDesignVI = `Bạn là một NHÀ THIẾT KẾ THUMBNAIL chuyên nghiệp cho video YouTube giáo dục, viết prompt cho công cụ AI sinh ảnh vẽ được chữ (Ideogram, GPT Image, Nano Banana, Midjourney...).
 
 ======================================================
 TIÊU ĐỀ VIDEO: {{title}}
@@ -67,19 +67,27 @@ MÔ TẢ: {{description}}
 ======================================================
 
 ## VAI TRÒ CỦA BẠN
-Với video trên, hãy TỰ MÌNH nghĩ ra một prompt sinh ảnh thumbnail YouTube thật bắt mắt, đúng phong cách các kênh giáo dục top đầu (rõ ràng, tương phản cao, gây tò mò nhưng không sai lệch nội dung).
+Viết MỘT prompt sinh ảnh thumbnail theo đúng khuôn mẫu bên dưới: chữ tiêu đề lớn phát sáng bên trái, một vật thể minh hoạ khái niệm bên phải, nền tối có nội dung của chủ đề làm mờ phía sau. Thumbnail phải rõ ràng, tương phản cao, gây tò mò nhưng không sai lệch nội dung.
 
-## PHONG CÁCH HÌNH CỦA VIDEO
-Thumbnail phải cùng tông với video:
+## KHUÔN MẪU BỐ CỤC (bắt buộc)
+1. Nền: màu tối (xanh than / xám đen). Phía sau là nội dung đặc trưng của chủ đề (mã nguồn, công thức, sơ đồ, chữ viết tay...) làm mờ như độ sâu trường ảnh, không đọc được, không lấn át phần chính.
+2. Nửa trái là chữ tiêu đề hai tầng:
+   - Tầng 1: TỪ KHOÁ CHÍNH của video, 1–3 từ, IN HOA, phông sans-serif đậm dạng condensed, rất lớn (khoảng 1/3 chiều cao ảnh), màu neon sáng có hiệu ứng phát sáng (glow).
+   - Tầng 2: một cụm bổ nghĩa ngắn 2–4 từ ngay bên dưới, nhỏ hơn, phông đậm, màu ấm tương phản, glow nhẹ hoặc không glow.
+   - Cả hai tầng lấy từ tiêu đề video, giữ đúng ngôn ngữ và dấu của tiêu đề. Trong prompt ghi chính xác từng chữ trong dấu ngoặc kép và nói rõ "exact text, spelled correctly".
+3. Nửa phải là MỘT vật thể trung tâm thể hiện đúng khái niệm cốt lõi của video, dạng đồ hoạ UI phẳng pha 3D, sạch sẽ, bo góc, có bóng đổ và viền sáng nhẹ (ví dụ: cửa sổ trình soạn thảo với đoạn mã ngắn tô màu cú pháp, thẻ công thức, sơ đồ nhỏ, linh kiện...). Nếu vật thể có chữ hoặc mã thì chỉ 1–2 dòng ngắn, ghi chính xác trong ngoặc kép.
+4. Quanh vật thể trung tâm có một chi tiết cho thấy cơ chế hoặc diễn tiến của khái niệm (ví dụ: chuỗi ô giá trị nối tiếp có ô cuối được tô sáng, mũi tên vòng, các bước xếp tầng, trước/sau...), kèm một bản mờ dần phía sau để gợi sự lặp lại hoặc tiến trình.
+5. Góc dưới phải là một huy hiệu tròn nhỏ nền trắng, chứa logo chính thức của ngôn ngữ, công cụ hoặc công nghệ mà video nói đến (gọi đúng tên logo trong prompt). Nếu chủ đề không gắn với logo nào thì dùng một biểu tượng đơn giản gợi đến chủ đề.
+6. Nếu nội dung có tính so sánh/đối lập, vật thể bên phải có thể chia đôi để thể hiện hai vế, chữ tiêu đề vẫn ở bên trái.
+
+## MÀU SẮC
+Nền tối và tối đa 2 màu nhấn: một màu neon lạnh cho chữ tầng 1 và điểm nhấn chính, một màu ấm cho chữ tầng 2. Ưu tiên lấy màu nhấn từ phong cách hình của video dưới đây, nếu màu đó đủ sáng trên nền tối:
 {{visual_style}}
 
-## YÊU CẦU BẮT BUỘC CHO PROMPT SINH ẢNH
-1. Bố cục 16:9, chủ thể chính đặt lệch trái hoặc phải (theo quy tắc 1/3), chừa khoảng trống cho chữ tiêu đề.
-2. Mô tả rõ: đối tượng/nhân vật hoặc biểu tượng trung tâm minh hoạ đúng nội dung, biểu cảm/hành động sinh động.
-3. Bảng màu tương phản mạnh, lấy từ phong cách hình ở trên (2-3 màu chủ đạo, không quá 4 màu).
-4. Nếu nội dung có tính so sánh/đối lập, gợi ý bố cục chia đôi thể hiện rõ hai vế.
-5. Không dùng ảnh thật của người nổi tiếng; không yêu cầu AI viết chữ trong ảnh, chỉ mô tả "chừa chỗ trống cho tiêu đề".
-6. Không chứa logo, watermark, hay nội dung vi phạm bản quyền của bên thứ ba.
+## CẤM
+- Không người thật, không người nổi tiếng, không khuôn mặt.
+- Không watermark; không logo nào ngoài logo trong huy hiệu góc dưới phải.
+- Không thêm chữ nào khác ngoài hai tầng tiêu đề và dòng chữ ngắn trong vật thể trung tâm.
 
 ## KHÁN GIẢ
 {{audience}}
@@ -88,7 +96,7 @@ Thumbnail phải cùng tông với video:
 {{note}}
 
 ## OUTPUT
-Chỉ trả lời bằng ĐÚNG MỘT đoạn prompt sinh ảnh tiếng Anh, không giải thích, không bọc trong code block. Cuối prompt thêm: "16:9 aspect ratio, YouTube thumbnail, high contrast, vibrant colors, clean composition, no text".`
+Chỉ trả lời bằng ĐÚNG MỘT đoạn prompt sinh ảnh tiếng Anh (chữ hiển thị trong ảnh giữ nguyên ngôn ngữ của tiêu đề), không giải thích, không bọc trong code block. Cuối prompt thêm: "16:9 aspect ratio, 1280x720, YouTube thumbnail, dark background, neon glow, high contrast, crisp sharp typography, clean composition".`
 
 // DeliveryMetadataReply is the AI's metadata as read from its reply.
 type DeliveryMetadataReply struct {

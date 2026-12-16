@@ -9,7 +9,7 @@ import (
 func TestDeliveryPromptsAreSeeded(t *testing.T) {
 	want := map[string][]string{
 		PromptRoleDeliveryMetadata: {"{{question}}", "{{narration}}", "{{title_max_chars}}", "{{note}}"},
-		PromptRoleThumbnailDesign:  {"{{title}}", "{{description}}", "{{visual_style}}", "{{audience}}", "{{note}}", "no text"},
+		PromptRoleThumbnailDesign:  {"{{title}}", "{{description}}", "{{visual_style}}", "{{audience}}", "{{note}}", "neon glow"},
 	}
 	for _, p := range SystemPrompts() {
 		vars, ok := want[p.Role]
