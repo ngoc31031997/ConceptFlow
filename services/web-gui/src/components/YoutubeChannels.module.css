@@ -213,3 +213,52 @@
   background: var(--muted);
   word-break: break-all;
 }
+
+.compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compactRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.compactLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.compactDropdown {
+  flex: 1;
+  min-width: 220px;
+}
+
+.compactEmpty {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.menuRoot {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 150px;
+  padding: 8px;
+  border-radius: var(--radius);
+  border: var(--border-w) solid var(--border-color);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}

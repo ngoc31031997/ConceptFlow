@@ -662,6 +662,10 @@ CREATE TABLE IF NOT EXISTS delivery_publishes (
     finished_at       TIMESTAMPTZ NULL,
     PRIMARY KEY (project_id, publish_no)
 );
+-- awaits_export: a pending publication of a draft version that waits for its
+-- export to lock that version; it is handed to the publisher then, or ends
+-- failed or cancelled with the export.
+ALTER TABLE delivery_publishes ADD COLUMN IF NOT EXISTS awaits_export BOOLEAN NOT NULL DEFAULT false;
 -- The image prompt the AI wrote for the video's thumbnail at step 21 (ADR-0076):
 -- a working aid the Creator copies to an image tool, outside every delivery
 -- version. '' = none written yet.

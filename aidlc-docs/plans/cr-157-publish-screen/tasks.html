@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-157: Bước 21 thành một màn &quot;Đăng lên YouTube&quot; gọn như màn đăng cũ</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-157: Bước 21 thành một màn \"Đăng lên YouTube\" gọn như màn đăng cũ",
+  "summary": "Bước 21 còn một màn: trái là video, phải là Kênh → AI viết giúp → Tiêu đề/Mô tả/Tag → Thumbnail → Phụ đề (gập) → Hiển thị → Đăng (xác nhận một lần) → link tải zip. Bấm Đăng khi gói chưa xuất hoặc đã sửa thì visual-service tự xuất gói rồi tự đăng. Nút AI gộp chạy nối tiếp 2 prompt có sẵn (metadata rồi prompt thumbnail), không đổi prompt.",
+  "branch": "feature/cr-157-publish-screen",
+  "created": "2026-12-16",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "visual-service: bấm Đăng tự xuất gói rồi tự đăng",
+      "service": "visual-service",
+      "goal": "POST /v1/projects/{id}/delivery/publish nhận cả khi bản nháp chưa xuất hoặc đã sửa sau bản bàn giao: máy ghi một lượt đăng 'chờ gói', tự xuất gói, xuất xong và tự chốt thì tự gửi lượt đăng sang orchestrator; xuất lỗi, huỷ hoặc quá hạn thì lượt đăng thành failed kèm lý do. Đóng tab vẫn đăng.",
+      "steps": [
+        "Đọc ADR-0076, ADR-0068, docs/contracts/delivery-manifest-v1.md và internal/application/delivery_manifest_desk.go (Export, ExportResult, Lock, releasable, Publish, CancelExport, CancelPublish, screen/world).",
+        "DB (internal/adapters/postgres/db.go, chỉ thêm, không xoá dữ liệu): ALTER TABLE delivery_publishes ADD COLUMN IF NOT EXISTS awaits_export BOOLEAN NOT NULL DEFAULT false. Repository đọc/ghi cột này; thêm hàm cần thiết (liệt kê lượt đăng chờ gói của một version, xoá cờ, ghi failed/cancelled).",
+        "domain.DeliveryPublication thêm AwaitsExport bool `json:\"awaits_export\"`; lượt pending chờ gói vẫn là Unfinished().",
+        "Publish: khi releasable trả ErrDeliveryUnexported hoặc ErrDeliveryNotLocked mà có bản nháp: cổng QC phải mở; còn export_blockers thì trả *domain.DeliveryChecksError (409 checks_failed) như Export; giữ luật ConfirmRepublish và luật một lượt đăng chưa xong; đảm bảo bản nháp chọn req.OutputID (giữ lựa chọn khác và zip) qua d.change; nếu chưa có lượt xuất đang chạy cho bản nháp hiện tại thì gọi luồng Export; ghi lượt đăng status pending, manifest_version = version bản nháp, awaits_export = true, KHÔNG gọi orchestrator. Bản bàn giao đã xuất và không có bản nháp thì giữ đúng luồng cũ.",
+        "ExportResult: sau khi Lock thành công, với mỗi lượt đăng pending + awaits_export có manifest_version bằng version vừa chốt: xoá cờ rồi gọi d.orch.RequestDeliveryPublish; gửi lỗi thì ghi failed 'Không gửi được lệnh đăng: …' như Publish. Khi lượt xuất failed (kể cả 'Gói không trọn vẹn') hoặc Lock lỗi: các lượt đăng chờ gói của version đó thành failed với lý do 'Xuất gói lỗi: <lý do>'.",
+        "CancelExport huỷ luôn các lượt đăng chờ gói của version đó (cancelled). CancelPublish huỷ được lượt chờ gói; lượt xuất vẫn chạy tiếp và vẫn chốt.",
+        "Lượt xuất quá hạn (d.timeout, cách màn hiện coi lượt xuất là không còn chạy): khi đọc trạng thái (world/State), lượt đăng chờ gói không còn lượt xuất nào đang chạy cho version đó và version đó chưa chốt thì ghi failed 'Xuất gói không xong trong thời hạn'. Không để lượt đăng treo pending mãi.",
+        "DeliveryState: can_publish = true cả khi bản nháp xuất được (cổng mở, không có export_blockers, không có lượt xuất/đăng đang chạy) chứ không chỉ khi đã có bản bàn giao; publish_blocker nói lý do bằng tiếng Việt khi false. Thêm needs_export bool (`json:\"needs_export\"`): true khi bấm Đăng lúc này sẽ xuất gói trước. Giữ nguyên các trường khác cho tương thích.",
+        "HTTP (internal/adapters/http/delivery_manifest.go): ánh xạ lỗi mới nếu có; route giữ nguyên đường dẫn.",
+        "Viết test Go (bảng) cho: đăng khi đã có bản bàn giao (luồng cũ không đổi); đăng khi chưa xuất → xuất được gọi, lượt đăng chờ gói, orchestrator chưa nhận lệnh đăng; ExportResult ready → lệnh đăng được gửi đúng một lần với version mới; ExportResult failed → lượt đăng failed có lý do; CancelExport → lượt đăng cancelled; quá hạn → failed; blockers → 409 checks_failed và không ghi lượt đăng; cổng đóng → lỗi cổng; republish chưa xác nhận → lỗi cũ. Test dùng fake store/orchestrator có sẵn, không gọi dịch vụ thật."
+      ],
+      "files": [
+        "services/visual-service/internal/application/delivery_manifest_desk.go",
+        "services/visual-service/internal/domain/delivery_manifest.go",
+        "services/visual-service/internal/adapters/postgres/db.go",
+        "services/visual-service/internal/adapters/postgres/delivery_manifest_repository.go",
+        "services/visual-service/internal/adapters/http/delivery_manifest.go",
+        "services/visual-service/internal/application/*_test.go",
+        "services/visual-service/internal/domain/*_test.go",
+        "services/visual-service/internal/adapters/**/*_test.go"
+      ],
+      "acceptance": [
+        "cd services/visual-service && go build ./... && go vet ./... && go test ./... đều qua.",
+        "Đăng khi chưa xuất trả 200, state có một publication pending awaits_export=true và một lượt xuất pending; orchestrator chưa nhận lệnh đăng.",
+        "ExportResult ready của lượt xuất đó gửi đúng một lệnh đăng với manifest_version = version vừa chốt và awaits_export=false.",
+        "Xuất lỗi, huỷ xuất và quá hạn đều để lượt đăng failed/cancelled có lý do tiếng Việt, không treo pending.",
+        "Luồng cũ (đăng bản bàn giao đã xuất) và Release cho publisher không đổi hành vi; test cũ vẫn qua.",
+        "Migration chỉ ADD COLUMN IF NOT EXISTS, chạy lại không lỗi.",
+        "Comment trong code không ghi số CR."
+      ],
+      "depends_on": [],
+      "difficulty": 4,
+      "reason": "Đổi máy trạng thái xuất/chốt/đăng, có migration và nhánh lỗi, quá hạn; sai là đăng nhầm version hoặc treo lượt đăng.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "publish waits for export; awaits_export/needs_export; go test + postgres repo test on temp DB pass"
+    },
+    {
+      "id": "T2",
+      "title": "Tài liệu: ADR-0077 và hợp đồng delivery-manifest-v1",
+      "service": "docs",
+      "goal": "Quyết định mới được ghi lại: màn bước 21 một cột đăng, đăng tự xuất gói ở máy chủ, AI gộp nối chuỗi 2 prompt ở giao diện; hợp đồng mô tả awaits_export, needs_export và luật publish mới.",
+      "steps": [
+        "Đọc ADR-0076 và code T1 đã làm (diff của nhánh).",
+        "Viết aidlc-docs/decisions/ADR-0077-step21-one-publish-screen-publish-exports-first.md theo khuôn ADR-0076 (tiếng Việt): Context (Creator thấy màn 3 khối rối, không biết phải xuất trước khi đăng), Options (máy chủ nối chuỗi vs giao diện nối chuỗi; 1 prompt gộp vs nối 2 prompt), Decision, Consequences. Ghi rõ thay mục 5 (màn hình) của ADR-0076 và bỏ khỏi giao diện: bảng file gói, SHA, lịch sử phiên bản, ô tick đầu ra, báo cáo QC, ô ghi công thêm (credits tự sinh vẫn nối vào mô tả).",
+        "Cập nhật docs/contracts/delivery-manifest-v1.md: trường awaits_export của publication, needs_export của state, can_publish mới, hành vi POST publish khi chưa xuất, các lý do failed mới.",
+        "Thêm ADR-0077 vào cột ADR của dòng bước 21 trong docs/contracts/README.md; thêm ADR-0077 vào mục 'Related' / follow-ups của ADR-0076 nếu khuôn ADR có chỗ đó."
+      ],
+      "files": [
+        "aidlc-docs/decisions/ADR-0077-step21-one-publish-screen-publish-exports-first.md",
+        "docs/contracts/delivery-manifest-v1.md",
+        "docs/contracts/README.md",
+        "aidlc-docs/decisions/ADR-0076-delivery-publish-only-export-is-the-lock.md"
+      ],
+      "acceptance": [
+        "ADR-0077 có đủ Status/Date/Stage/Context/Options/Decision/Rationale/Consequences/Related, khớp code T1.",
+        "Hợp đồng nêu đúng tên trường JSON và mã lỗi như code.",
+        "Không đổi tài liệu ngoài 4 file trên."
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 2,
+      "reason": "Viết tài liệu theo khuôn có sẵn từ một diff đã xong.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "ADR-0077 + contract updated, matches T1 code"
+    },
+    {
+      "id": "T3",
+      "title": "web-gui: chọn kênh YouTube dạng dropdown gọn",
+      "service": "web-gui",
+      "goal": "YoutubeChannels có kiểu hiển thị gọn: một dòng 'Kênh' với dropdown chọn kênh (mặc định chọn kênh mặc định), nút '+ Thêm kênh', và một menu nhỏ (⋯) cho 'Đặt mặc định' và 'Ngắt' kênh đang chọn; nhãn 'thiếu quyền phụ đề' và cảnh báo redirect URI vẫn hiện khi cần.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md (rule 1, 2, 5, 6, 9, 11) và src/components/YoutubeChannels.tsx, src/components/ui (Dropdown, Button).",
+        "Thêm prop `compact?: boolean` (không đổi API cũ: projectId, onSelectedChannelChange) để PublishPage/ResultPage cũ vẫn biên dịch. compact = true vẽ dòng gọn; false giữ nguyên như cũ.",
+        "Kiểu gọn: <Dropdown> các kênh (nhãn đầy đủ tên kênh, hint là nhãn app; rule 9), badge 'mặc định' trong lựa chọn, nút '+ Thêm kênh' (neutral), menu ⋯ với 'Đặt mặc định' (ẩn nếu đã mặc định) và 'Ngắt' (đỏ, xác nhận bằng ConfirmModal theo rule 5 thay cho window.confirm). Chưa có kênh: dòng chữ ngắn + nút '+ Thêm kênh'. Chọn app khi có nhiều OAuth client giữ như cũ.",
+        "Mọi nút gọi máy chủ có loading (rule 11); lỗi hiện ngay dưới dòng kênh.",
+        "Viết/cập nhật tests/components/YoutubeChannels.test.tsx cho kiểu gọn: chọn kênh gọi onSelectedChannelChange, đặt mặc định, ngắt có xác nhận, chưa có kênh, nhiều app."
+      ],
+      "files": [
+        "services/web-gui/src/components/YoutubeChannels.tsx",
+        "services/web-gui/src/components/YoutubeChannels.module.css",
+        "services/web-gui/tests/components/YoutubeChannels.test.tsx"
+      ],
+      "acceptance": [
+        "cd services/web-gui && npx tsc --noEmit qua; npx vitest run tests/components/YoutubeChannels.test.tsx qua.",
+        "Kiểu cũ (compact không truyền) hiển thị y như trước; test cũ vẫn qua.",
+        "Không dùng window.confirm ở kiểu gọn; nút Ngắt đỏ có xác nhận."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Một component React theo mẫu Dropdown/ConfirmModal có sẵn, kèm test.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "compact dropdown + ⋯ menu + ConfirmModal; 18 tests pass"
+    },
+    {
+      "id": "T4",
+      "title": "web-gui: một nút \"AI viết giúp\" chạy nối metadata rồi prompt thumbnail",
+      "service": "web-gui",
+      "goal": "DeliveryAiBar chỉ còn một nút '▶ AI viết giúp' (variant run, theo rule 10): mở AiRunDialog metadata; khi lượt metadata được áp dụng thì tự mở AiRunDialog prompt thumbnail và chạy luôn trên cùng kênh (autoChannel), để bạn xem trước rồi áp dụng. Bỏ lượt metadata thì không chạy thumbnail. Hai pill trạng thái vẫn hiện cạnh nút.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md rule 10, src/components/airun/AiRunDialog.tsx (props autoChannel, onSettled, onApplied), src/components/delivery/DeliveryAiBar.tsx.",
+        "Thay hai nút bằng một nút '▶ AI viết giúp'. Dialog metadata giữ preview và impact hiện có, impact thêm dòng 'Sau khi áp dụng, AI viết tiếp prompt thumbnail từ tiêu đề và mô tả mới.'",
+        "Khi metadata áp dụng xong (onApplied đã reload state): mở dialog thumbnail với autoChannel = kênh lượt metadata vừa chạy (hoặc kênh mặc định của bước nếu không đọc được). Dùng onSettled đúng nghĩa: chỉ chuyển sang thumbnail khi lượt metadata được áp dụng, không khi bị bỏ.",
+        "Giữ khả năng chạy lại riêng prompt thumbnail: một link nhỏ 'Viết lại prompt thumbnail' đặt ở khối thumbnail KHÔNG thuộc task này; task này export một hàm/prop để T5 mở dialog thumbnail riêng (ví dụ DeliveryAiBar nhận ref hoặc export component ThumbnailPromptDialog).",
+        "Viết tests/components/delivery/DeliveryAiBar.test.tsx: một nút; áp dụng metadata thì dialog thumbnail mở và tự chạy; bỏ metadata thì không mở thumbnail. Giả lập API, không gọi AI thật."
+      ],
+      "files": [
+        "services/web-gui/src/components/delivery/DeliveryAiBar.tsx",
+        "services/web-gui/tests/components/delivery/DeliveryAiBar.test.tsx"
+      ],
+      "acceptance": [
+        "npx tsc --noEmit qua; npx vitest run tests/components/delivery/DeliveryAiBar.test.tsx qua.",
+        "Chỉ một nút AI trên thanh; chuỗi metadata → thumbnail chạy như mô tả; không lưu gì trước 'Áp dụng kết quả'.",
+        "Không đổi prompt seed nào, không đổi API máy chủ.",
+        "tests/pages/DeliveryStepPage.test.tsx có thể hỏng vì đổi testid: để T5 sửa, ghi rõ trong báo cáo testid nào đã đổi."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Nối hai AiRunDialog có sẵn bằng props autoChannel/onSettled; logic trạng thái vừa phải.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "one AI button, chain via ai.runs channel; exports ThumbnailPromptDialog; 4 tests pass"
+    },
+    {
+      "id": "T5",
+      "title": "web-gui: dựng lại màn bước 21 thành một cột \"Đăng lên YouTube\"",
+      "service": "web-gui",
+      "goal": "DeliveryStepPage còn: trái video (DeliveryVideoBlock), phải một card 'Đăng lên YouTube' theo thứ tự Kênh (T3 compact) → AI viết giúp (T4) → Tiêu đề/Mô tả/Tag → Thumbnail (prompt + Sao chép + 'Viết lại prompt', Tải ảnh lên, Chọn khung hình) → 'Sửa phụ đề…' gập sẵn → Hiển thị + hẹn giờ → điều chặn (nếu có) → các lượt đăng → nút Đăng (impact, xác nhận một lần) → link 'Tải gói về máy (zip)' khi có. Không còn khối Gói bàn giao, bảng file, SHA, lịch sử phiên bản, ô tick đầu ra, nút xem báo cáo QC, ô ghi công thêm.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md (toàn bộ), docs/code-standards-rules.md, ADR-0076, diff của T1/T3/T4, và src/pages/DeliveryStepPage.tsx, src/components/delivery/*.tsx, delivery.module.css, deliveryModel.ts.",
+        "api/client.ts: DeliveryPublication thêm awaits_export: boolean; DeliveryState thêm needs_export: boolean (đúng tên T1 dùng).",
+        "Bố cục hai cột theo rule 1 và rule 7 (AppShell wide; video trái dính khi cuộn; dưới 1100px xếp dọc). Giữ strip trạng thái, WizardNav, thanh 'Xóa video'. Cập nhật SUBTITLE/ROLE/stripOf cho luồng mới (không còn nhắc 'xuất gói').",
+        "DeliveryMetadataBlock: giữ tiêu đề, mô tả, tag, giới hạn ký tự; bỏ phần sửa 'dòng ghi công thêm'; hiện một dòng chữ nhỏ 'Ghi công nhạc tự nối vào cuối mô tả' khi có credits tự sinh (append_credits).",
+        "DeliveryMediaBlock: thumbnail trước (prompt CopyBox, nút 'Viết lại prompt thumbnail' mở dialog thumbnail từ T4, 'Tải ảnh lên', 'Chọn khung hình' giữ nguyên chức năng), phụ đề sau trong một Disclosure gập sẵn 'Sửa phụ đề…' (chức năng sửa từng câu giữ nguyên).",
+        "DeliveryPublishBlock: dùng YoutubeChannels compact; Hiển thị + hẹn giờ; export_blockers (DL-META…, DL-GATE…) hiện ngay trên nút Đăng kèm nút mở bước sửa / cuộn tới trường sửa (revealElement, rule 12); danh sách lượt đăng có chip 'đang xuất gói' khi awaits_export; nút Đăng bật theo can_publish và đã chọn kênh; một FormDialog xác nhận (rule 5d) ghi kênh, tiêu đề, hiển thị, và dòng 'Máy sẽ xuất gói trước rồi mới tải lên' khi needs_export; bỏ nút 'Xem báo cáo'. Link 'Tải gói về máy (zip)' dưới nút khi bản bàn giao mới nhất có zip (dùng deliveryFileUrl như DeliveryPackageBlock đang làm).",
+        "Bỏ DeliveryPackageBlock khỏi trang. Xoá file component và CSS/hàm model chỉ nó dùng nếu không còn ai import (grep toàn src); không để code chết. Không đụng PublishPage/ResultPage.",
+        "Cập nhật tests/pages/DeliveryStepPage.test.tsx cho màn mới: thứ tự khối, một nút AI, đăng khi needs_export hiện dòng xuất trước, chip đang xuất gói, link zip, không còn bảng gói/QC/ô ghi công thêm. Giả lập API.",
+        "Chạy toàn bộ test web-gui, tsc, eslint nếu dự án có, và vite build."
+      ],
+      "files": [
+        "services/web-gui/src/pages/DeliveryStepPage.tsx",
+        "services/web-gui/src/components/delivery/DeliveryPublishBlock.tsx",
+        "services/web-gui/src/components/delivery/DeliveryMetadataBlock.tsx",
+        "services/web-gui/src/components/delivery/DeliveryMediaBlock.tsx",
+        "services/web-gui/src/components/delivery/DeliveryPackageBlock.tsx",
+        "services/web-gui/src/components/delivery/DeliveryVideoBlock.tsx",
+        "services/web-gui/src/components/delivery/deliveryModel.ts",
+        "services/web-gui/src/components/delivery/delivery.module.css",
+        "services/web-gui/src/hooks/useDelivery.ts",
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/tests/pages/DeliveryStepPage.test.tsx"
+      ],
+      "acceptance": [
+        "cd services/web-gui && npx tsc --noEmit, npx vitest run và npm run build đều qua.",
+        "Màn bước 21 có đúng thứ tự khối như goal; không còn bảng file gói, SHA, lịch sử phiên bản, ô tick đầu ra, nút báo cáo QC, ô ghi công thêm.",
+        "Bấm Đăng chỉ hỏi một lần; khi needs_export hộp xác nhận nói sẽ xuất gói trước.",
+        "Mọi nút gọi máy chủ có loading, lỗi hiện cạnh nút (rule 11); khối ẩn/hiện dùng Disclosure (rule 3).",
+        "Không còn import tới component đã xoá; không có code chết."
+      ],
+      "depends_on": [
+        "T1",
+        "T3",
+        "T4"
+      ],
+      "difficulty": 4,
+      "reason": "Dựng lại cả màn, gộp nhiều component và trạng thái đăng/xuất mới; nhiều luật UX cần giữ.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "one publish card; package block removed; 1388 web-gui tests pass, build ok"
+    },
+    {
+      "id": "T6",
+      "title": "Kiểm tra trên stack chạy thật và dọn dữ liệu test",
+      "service": "visual-service, web-gui",
+      "goal": "visual-service và web-gui đã rebuild từ worktree, healthy; màn bước 21 mở được trên một dự án có sẵn mà không ghi gì vào dữ liệu của Creator; mọi dữ liệu test được dọn.",
+      "steps": [
+        "scripts/worktree.sh rebuild visual-service web-gui từ worktree của nhánh; chờ healthy.",
+        "Kiểm cột awaits_export đã có trong delivery_publishes (psql \\d), không đổi dòng nào.",
+        "GET /v1/projects/{id}/delivery qua api-gateway cho một dự án đang ở bước 21 (chỉ đọc): có needs_export, publications[].awaits_export.",
+        "Không bấm Đăng lên YouTube thật, không xuất gói trên dự án của Creator. Nếu cần thử luồng xuất→đăng thì dừng và hỏi Creator.",
+        "Chạy lại go test ./... (visual-service) và npx vitest run (web-gui); dọn file tạm, container/volume test nếu có tạo."
+      ],
+      "files": [],
+      "acceptance": [
+        "Hai service healthy sau rebuild.",
+        "Endpoint delivery trả các trường mới; không có dòng DB nào bị ghi bởi bước kiểm.",
+        "Báo cáo nêu rõ đã dọn gì, và những gì không chạy (đăng YouTube thật)."
+      ],
+      "depends_on": [
+        "T2",
+        "T5"
+      ],
+      "difficulty": 2,
+      "reason": "Rebuild và kiểm đọc theo lệnh có sẵn, không viết code.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "rebuilt healthy; column + needs_export seen read-only; tests pass"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

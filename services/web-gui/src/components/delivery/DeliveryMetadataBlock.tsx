@@ -3,14 +3,16 @@ import type { DeliveryState } from "../../api/client";
 import type { DeliveryControls } from "../../hooks/useDelivery";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
-import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, CopyBox, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./delivery.module.css";
-import { changeImpact, editable, licenseDate, metadataBlockers } from "./deliveryModel";
+import { changeImpact, editable, metadataBlockers } from "./deliveryModel";
 
 const TAG_SEPARATOR = ",";
+
+/** The DOM id of the metadata block, for a button that points at it. */
+export const METADATA_ID = "dl-metadata";
 
 const splitTags = (text: string) =>
   text
@@ -18,27 +20,10 @@ const splitTags = (text: string) =>
     .map((t) => t.trim())
     .filter(Boolean);
 
-const splitLines = (text: string) =>
-  text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-/** What saving the metadata or the credits does to the delivery. */
-function Impact({ state, keeps }: { state: DeliveryState; keeps: string }) {
-  return (
-    <ul className={storyboardStyles.noticeList}>
-      {changeImpact(state).map((line) => (
-        <li key={line}>{line}</li>
-      ))}
-      <li>{keeps}</li>
-    </ul>
-  );
-}
-
 /**
- * The title, description and tags that go out with the video, and the credits built from the audio
- * licences, to which the Creator may add lines. What YouTube would refuse is listed under them.
+ * The title, description and tags that go out with the video, edited together in one dialog with
+ * YouTube's limits beside each field. What YouTube would refuse is listed under them. The music
+ * credits are built by the machine; the block only says when they are appended to the description.
  */
 export function DeliveryMetadataBlock({
   delivery,
@@ -50,20 +35,15 @@ export function DeliveryMetadataBlock({
   readOnly: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [addingCredits, setAddingCredits] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [appendCredits, setAppendCredits] = useState(true);
-  const [extra, setExtra] = useState("");
   const doc = state.document;
   if (!doc) return null;
   const meta = doc.metadata;
   const metaTags = meta.tags ?? [];
-  const lines = doc.credits.lines ?? [];
-  const extraLines = doc.credits.extra_lines ?? [];
-  const licenses = doc.credits.audio_licenses ?? [];
-  const creditsText = [...lines, ...extraLines].join("\n");
+  const creditLines = (doc.credits.lines ?? []).length + (doc.credits.extra_lines ?? []).length;
   const locked = !editable(state, readOnly);
   const delivered = state.status === "locked";
   const blockers = metadataBlockers(state);
@@ -79,44 +59,31 @@ export function DeliveryMetadataBlock({
   };
 
   return (
-    <>
-      <div className={styles.pair}>
-        <div className={styles.column}>
-          <dl className={storyboardStyles.kv}>
-            <dt>Tiêu đề</dt>
-            <dd data-testid="dl-meta-title">{meta.title || "(trống)"}</dd>
-            <dt>Tag</dt>
-            <dd data-testid="dl-meta-tags">{metaTags.join(", ") || "(không có)"}</dd>
-            <dt>Ngôn ngữ</dt>
-            <dd>{meta.language}</dd>
-            <dt>Credits</dt>
-            <dd>{meta.append_credits ? "thêm vào cuối mô tả" : "không thêm vào mô tả"}</dd>
-          </dl>
-          <CopyBox text={meta.description} what="mô tả video" copyTestId="dl-copy-description">
-            <pre className={styles.text} data-testid="dl-meta-description">
-              {meta.description}
-            </pre>
-          </CopyBox>
-        </div>
-        <div className={styles.column}>
-          <h4>Credits (kèm giấy phép audio)</h4>
-          <CopyBox text={creditsText} what="credits" copyTestId="dl-copy-credits">
-            <pre className={styles.text} data-testid="dl-credits">
-              {creditsText}
-            </pre>
-          </CopyBox>
-          {licenses.map((l) => (
-            <div key={l.track_id} className={motionStyles.checkRow}>
-              <span className={chip("todo")}>{l.license_ref || "không mã"}</span>
-              <span>
-                {l.track_id} · {l.title} · {l.expires_on ? `giấy phép đến ${licenseDate(l.expires_on)}` : "không hạn"}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+    <div className={styles.column} id={METADATA_ID} data-testid={METADATA_ID}>
+      <dl className={storyboardStyles.kv}>
+        <dt>Tiêu đề</dt>
+        <dd data-testid="dl-meta-title">{meta.title || "(trống)"}</dd>
+      </dl>
+      <CopyBox text={meta.description} what="mô tả video" copyTestId="dl-copy-description">
+        <pre className={styles.text} data-testid="dl-meta-description">
+          {meta.description}
+        </pre>
+      </CopyBox>
+      {meta.append_credits && creditLines > 0 && (
+        <span className={researchStyles.hint} data-testid="dl-meta-credits-note">
+          Ghi công nhạc tự nối vào cuối mô tả.
+        </span>
+      )}
+      <dl className={storyboardStyles.kv}>
+        <dt>Tag</dt>
+        <dd data-testid="dl-meta-tags">{metaTags.join(", ") || "(không có)"}</dd>
+      </dl>
       {blockers.length > 0 && (
-        <div className={`${storyboardStyles.notice} ${storyboardStyles.noticeBad}`} role="status" data-testid="dl-meta-blockers">
+        <div
+          className={`${storyboardStyles.notice} ${storyboardStyles.noticeBad}`}
+          role="status"
+          data-testid="dl-meta-blockers"
+        >
           <strong>YouTube sẽ không nhận:</strong>
           <ul className={storyboardStyles.noticeList}>
             {blockers.map((b) => (
@@ -128,39 +95,37 @@ export function DeliveryMetadataBlock({
       {state.status !== "empty" && (
         <div className={motionStyles.bar}>
           <Button variant="ghost" disabled={locked} onClick={openEdit} data-testid="dl-meta-edit">
-            Sửa metadata
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={locked}
-            onClick={() => {
-              setExtra(extraLines.join("\n"));
-              setAddingCredits(true);
-            }}
-            data-testid="dl-credits-edit"
-          >
-            Sửa dòng ghi công thêm
+            Sửa tiêu đề, mô tả, tag
           </Button>
         </div>
       )}
       <FormDialog
         open={editing}
         onClose={() => setEditing(false)}
-        title="Sửa metadata"
+        title="Sửa tiêu đề, mô tả, tag"
         confirmLabel={saveLabel}
         confirmVariant={saveVariant}
         onConfirm={() =>
-          delivery.saveMetadata({ title, description, tags: splitTags(tags), append_credits: appendCredits })
+          delivery.saveMetadata({
+            title,
+            description,
+            tags: splitTags(tags),
+            append_credits: appendCredits,
+          })
         }
         size="lg"
         testId="dl-meta-dialog"
       >
         <label className={styles.field}>
           Tiêu đề ({[...title].length}/{state.limits.title_max_chars})
-          <TextInput value={title} onChange={(e) => setTitle(e.target.value)} data-testid="dl-meta-title-input" />
+          <TextInput
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            data-testid="dl-meta-title-input"
+          />
         </label>
         <label className={styles.field}>
-          Mô tả ({[...description].length}/{state.limits.description_max_chars}, chưa tính credits)
+          Mô tả ({[...description].length}/{state.limits.description_max_chars}, chưa tính ghi công)
           <TextArea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -170,7 +135,11 @@ export function DeliveryMetadataBlock({
         </label>
         <label className={styles.field}>
           Tag (cách nhau bằng dấu phẩy, tổng tối đa {state.limits.tags_max_chars} ký tự)
-          <TextInput value={tags} onChange={(e) => setTags(e.target.value)} data-testid="dl-meta-tags-input" />
+          <TextInput
+            value={tags}
+            onChange={(e) => setTags(e.target.value)}
+            data-testid="dl-meta-tags-input"
+          />
         </label>
         <label className={motionStyles.row}>
           <input
@@ -179,33 +148,15 @@ export function DeliveryMetadataBlock({
             onChange={(e) => setAppendCredits(e.target.checked)}
             data-testid="dl-meta-append-credits"
           />
-          Thêm credits vào mô tả
+          Nối ghi công nhạc vào cuối mô tả
         </label>
-        <Impact state={state} keeps="Video, phụ đề và thumbnail giữ nguyên." />
+        <ul className={storyboardStyles.noticeList}>
+          {changeImpact(state).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+          <li>Video, phụ đề và thumbnail giữ nguyên.</li>
+        </ul>
       </FormDialog>
-      <FormDialog
-        open={addingCredits}
-        onClose={() => setAddingCredits(false)}
-        title="Sửa dòng ghi công thêm"
-        confirmLabel={saveLabel}
-        confirmVariant={saveVariant}
-        onConfirm={() => delivery.saveCredits(splitLines(extra))}
-        size="lg"
-        testId="dl-credits-dialog"
-      >
-        <p className={researchStyles.hint}>
-          Dòng ghi công từ giấy phép audio và giọng đọc do máy dựng, không sửa được. Mỗi dòng dưới đây là một dòng bạn thêm
-          (tối đa {state.limits.credits_max_extra_lines}).
-        </p>
-        <TextArea
-          value={extra}
-          onChange={(e) => setExtra(e.target.value)}
-          rows={5}
-          aria-label="Dòng ghi công thêm"
-          data-testid="dl-credits-input"
-        />
-        <Impact state={state} keeps="credits.md đổi theo; nếu credits được thêm vào mô tả thì mô tả đăng cũng đổi." />
-      </FormDialog>
-    </>
+    </div>
   );
 }

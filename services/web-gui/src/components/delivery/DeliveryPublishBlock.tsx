@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  finalQcDocumentUrl,
+  deliveryFileUrl,
+  listYoutubeAccounts,
   type DeliveryPublication,
   type DeliveryState,
   type DeliveryVisibility,
 } from "../../api/client";
 import type { DeliveryControls } from "../../hooks/useDelivery";
+import { visualErrorText } from "../../hooks/useVisualConcept";
+import glass from "../../styles/glass.module.css";
 import { when } from "../animationproduction/animationModel";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
@@ -13,10 +16,8 @@ import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Select, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
-import { YoutubeChannels } from "../YoutubeChannels";
-import { DeliveryFileDialog, type PreviewFile } from "./DeliveryFileDialog";
 import styles from "./delivery.module.css";
-import { VISIBILITIES } from "./deliveryModel";
+import { VISIBILITIES, deliveredZip } from "./deliveryModel";
 
 const PUBLICATION_CHIPS = {
   pending: { text: "đang chờ gửi", tone: "run" },
@@ -26,8 +27,12 @@ const PUBLICATION_CHIPS = {
   cancelled: { text: "đã huỷ", tone: "todo" },
 } as const;
 
+/** The chip of a pending publication that waits for its version's package to be exported. */
+const AWAITING_EXPORT_CHIP = { text: "đang xuất gói", tone: "run" } as const;
+
 const CAPTION_WARNINGS: Record<string, string> = {
-  skipped_no_scope: "Video chưa có phụ đề YouTube vì kênh thiếu quyền. Ngắt rồi kết nối lại kênh này.",
+  skipped_no_scope:
+    "Video chưa có phụ đề YouTube vì kênh thiếu quyền. Ngắt rồi kết nối lại kênh này.",
   failed: "Video đã đăng nhưng chưa tải được phụ đề. Tải phụ đề lên trong YouTube Studio.",
 };
 
@@ -36,26 +41,41 @@ function Publication({
   publication: p,
   onCancel,
   disabled,
+  cancelling,
 }: {
   publication: DeliveryPublication;
   onCancel: () => void;
   disabled: boolean;
+  cancelling: boolean;
 }) {
-  const tag = PUBLICATION_CHIPS[p.status];
+  const waiting = p.status === "pending" && p.awaits_export;
+  const tag = waiting ? AWAITING_EXPORT_CHIP : PUBLICATION_CHIPS[p.status];
   return (
     <div className={styles.publication} data-testid={`dl-publication-${p.publish_no}`}>
       <div className={motionStyles.row}>
-        <span className={chip(tag.tone)}>{tag.text}</span>
+        <span className={chip(tag.tone)} data-testid={`dl-publication-chip-${p.publish_no}`}>
+          {tag.text}
+        </span>
         <span>
-          Lượt #{p.publish_no} · bản bàn giao v{p.manifest_version} · {VISIBILITIES[p.visibility]} · {when(p.requested_at)}
+          Lượt #{p.publish_no} · bản v{p.manifest_version} · {VISIBILITIES[p.visibility]} ·{" "}
+          {when(p.requested_at)}
         </span>
         <span className={motionStyles.grow} />
         {p.status === "pending" && (
-          <Button variant="ghost" disabled={disabled} onClick={onCancel} data-testid={`dl-publish-cancel-${p.publish_no}`}>
+          <Button
+            variant="ghost"
+            disabled={disabled}
+            loading={cancelling}
+            onClick={onCancel}
+            data-testid={`dl-publish-cancel-${p.publish_no}`}
+          >
             Huỷ lượt đăng
           </Button>
         )}
       </div>
+      {waiting && (
+        <span className={researchStyles.hint}>Máy đang xuất gói; xong là tự tải lên YouTube.</span>
+      )}
       {p.youtube_video_url && (
         <a href={p.youtube_video_url} target="_blank" rel="noreferrer">
           {p.youtube_video_url}
@@ -66,114 +86,173 @@ function Publication({
           {p.error}
         </p>
       )}
-      {CAPTION_WARNINGS[p.caption_status] && <p role="alert">{CAPTION_WARNINGS[p.caption_status]}</p>}
+      {CAPTION_WARNINGS[p.caption_status] && (
+        <p role="alert">{CAPTION_WARNINGS[p.caption_status]}</p>
+      )}
     </div>
   );
 }
 
 /**
- * Block 3 of step 21: publishing the delivery version to YouTube. The channel and the visibility
- * come first, the QC report next, and the publish button last. Only an exported package is
- * published; a change not exported yet holds it back.
+ * The name of the channel the confirmation publishes to, read when the confirmation opens so it
+ * names the channel picked in "Kênh". Until it is read, or when it cannot be, the channel id stands in.
+ */
+function useChannelTitle(channelId: string | null, open: boolean) {
+  const [title, setTitle] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !channelId) return;
+    let cancelled = false;
+    setTitle(null);
+    setError(null);
+    listYoutubeAccounts().then(
+      (accounts) => {
+        if (cancelled) return;
+        const found = (Array.isArray(accounts) ? accounts : []).find(
+          (a) => a.channel_id === channelId,
+        );
+        setTitle(found?.channel_title ?? null);
+      },
+      (err) => {
+        if (!cancelled) setError(visualErrorText(err));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId, open]);
+  return { title, error };
+}
+
+/**
+ * The end of the "Đăng lên YouTube" column: the visibility (and a scheduled release), what keeps the
+ * video from being published, the publications so far, the "Đăng" button and the zip of the delivered
+ * package. "Đăng" asks once; with a draft open the server exports its package first and publishes it
+ * once exported, which the confirmation says.
  */
 export function DeliveryPublishBlock({
   delivery,
   state,
   projectId,
   readOnly,
+  channelId,
+  onOpenStep,
+  onOpenContent,
 }: {
   delivery: DeliveryControls;
   state: DeliveryState;
   projectId: string;
   readOnly: boolean;
+  /** The channel chosen in "Kênh"; null while none is connected or chosen. */
+  channelId: string | null;
+  /** Opens the screen of a step of the flow. */
+  onOpenStep: (step: number) => void;
+  /** Shows the title, description and tags, where a metadata blocker is fixed. */
+  onOpenContent: () => void;
 }) {
-  const [channelId, setChannelId] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<DeliveryVisibility>("public");
   const [publishAt, setPublishAt] = useState("");
   const [asking, setAsking] = useState(false);
-  const [preview, setPreview] = useState<PreviewFile | null>(null);
-  const delivered = state.locked_version > 0;
+  const channel = useChannelTitle(channelId, asking);
   const republish = state.publications.some((p) => p.status === "published");
   const retry = state.publications[0]?.status === "failed";
   const label = republish ? "Đăng thêm video mới" : retry ? "Thử đăng lại" : "Đăng lên YouTube";
-  const blocker = state.status === "empty" ? "" : state.publish_blocker;
+  const blockers = state.status === "empty" ? [] : state.export_blockers;
+  const blocker =
+    state.status === "empty" || state.can_publish || blockers.length > 0
+      ? ""
+      : state.publish_blocker;
   const error = delivery.errorFor("publish");
   const scheduled = visibility === "private" && publishAt !== "";
+  const zipPath = deliveredZip(state);
+  const versionText = state.needs_export
+    ? `bản nháp v${state.version}`
+    : `bản bàn giao v${state.locked_version}`;
 
   return (
-    <>
-      <div className={styles.pair}>
-        <div className={styles.column}>
-          <YoutubeChannels projectId={projectId} onSelectedChannelChange={setChannelId} />
+    <div className={styles.column} data-testid="dl-publish-block">
+      <label className={styles.field}>
+        Hiển thị
+        <Select
+          value={visibility}
+          disabled={readOnly}
+          onChange={(e) => setVisibility(e.target.value as DeliveryVisibility)}
+          data-testid="dl-visibility"
+        >
+          {Object.entries(VISIBILITIES).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </Select>
+      </label>
+      {visibility === "private" && (
+        <label className={styles.field} htmlFor="dl-publish-at">
+          Hẹn giờ công khai (không bắt buộc)
+          <TextInput
+            id="dl-publish-at"
+            type="datetime-local"
+            value={publishAt}
+            disabled={readOnly}
+            onChange={(e) => setPublishAt(e.target.value)}
+            data-testid="dl-publish-at"
+          />
+        </label>
+      )}
+      {blockers.length > 0 && (
+        <div
+          className={`${storyboardStyles.notice} ${storyboardStyles.noticeBad}`}
+          role="status"
+          data-testid="dl-export-blockers"
+        >
+          <strong>Chưa đăng được:</strong>
+          {blockers.map((b, i) => (
+            <div key={`${b.code}-${b.text}`} className={motionStyles.checkRow}>
+              <span className={motionStyles.grow}>{b.text}</span>
+              {b.fix_step ? (
+                <Button
+                  variant="view"
+                  onClick={() => onOpenStep(b.fix_step ?? 0)}
+                  data-testid={`dl-blocker-step-${i}`}
+                >
+                  Mở bước {b.fix_step}
+                </Button>
+              ) : (
+                b.code.startsWith("DL-META") && (
+                  <Button
+                    variant="view"
+                    onClick={onOpenContent}
+                    data-testid={`dl-blocker-content-${i}`}
+                  >
+                    Sửa tiêu đề, mô tả, tag
+                  </Button>
+                )
+              )}
+            </div>
+          ))}
         </div>
-        <div className={styles.column}>
-          <p className={researchStyles.hint}>
-            {delivered
-              ? `Đăng gói của bản bàn giao v${state.locked_version}: video, phụ đề, thumbnail và mô tả.`
-              : "Video, phụ đề, thumbnail và mô tả lấy từ gói đã xuất."}
-          </p>
-          <label className={styles.field}>
-            Hiển thị
-            <Select
-              value={visibility}
-              disabled={readOnly}
-              onChange={(e) => setVisibility(e.target.value as DeliveryVisibility)}
-              data-testid="dl-visibility"
-            >
-              {Object.entries(VISIBILITIES).map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </Select>
-          </label>
-          {visibility === "private" && (
-            <label className={styles.field} htmlFor="dl-publish-at">
-              Hẹn giờ công khai (không bắt buộc)
-              <TextInput
-                id="dl-publish-at"
-                type="datetime-local"
-                value={publishAt}
-                disabled={readOnly}
-                onChange={(e) => setPublishAt(e.target.value)}
-                data-testid="dl-publish-at"
-              />
-            </label>
-          )}
-          <div className={motionStyles.row}>
-            <span>Báo cáo QC cuối</span>
-            <Button
-              variant="view"
-              onClick={() =>
-                setPreview({
-                  kind: "text",
-                  url: finalQcDocumentUrl(projectId, "final-qc-report.md", false),
-                  name: "final-qc-report.md",
-                })
-              }
-              data-testid="dl-qc-report"
-            >
-              Xem báo cáo
-            </Button>
-          </div>
-        </div>
-      </div>
-      {state.publications.map((p) => (
-        <Publication
-          key={p.publish_no}
-          publication={p}
-          disabled={readOnly || !state.can_run || delivery.isPending("publish")}
-          onCancel={() => void delivery.cancelPublish(p.publish_no)}
-        />
-      ))}
+      )}
       {blocker && (
         <p className={storyboardStyles.notice} data-testid="dl-publish-blocker">
           Chưa đăng được: {blocker}
         </p>
       )}
+      {state.publications.map((p) => (
+        <Publication
+          key={p.publish_no}
+          publication={p}
+          disabled={readOnly || !state.can_run || delivery.isPending("publish")}
+          cancelling={delivery.isPending("publish")}
+          onCancel={() => void delivery.cancelPublish(p.publish_no)}
+        />
+      ))}
       <div className={motionStyles.bar}>
         <span className={researchStyles.hint}>
-          {state.can_publish && !channelId ? "Nối và chọn một kênh YouTube ở trên." : "Đăng ra ngoài ứng dụng, không rút lại được từ đây."}
+          {state.can_publish && !channelId
+            ? "Nối và chọn một kênh YouTube ở mục Kênh phía trên."
+            : state.can_publish && state.needs_export
+              ? "Máy xuất gói trước rồi tải lên. Đăng ra ngoài ứng dụng, không rút lại được từ đây."
+              : "Đăng ra ngoài ứng dụng, không rút lại được từ đây."}
         </span>
         <span className={motionStyles.grow} />
         <Button
@@ -189,6 +268,19 @@ export function DeliveryPublishBlock({
         <p className={researchStyles.error} role="alert" data-testid="dl-publish-error">
           {error}
         </p>
+      )}
+      {zipPath && (
+        <div className={researchStyles.actions}>
+          <a
+            className={`${glass.ghostBtn} ${styles.download}`}
+            href={deliveryFileUrl(projectId, zipPath)}
+            download
+            data-testid="dl-download-zip"
+          >
+            Tải gói về máy (zip)
+          </a>
+          <span className={researchStyles.hint}>Gói của bản bàn giao v{state.locked_version}.</span>
+        </div>
       )}
       <FormDialog
         open={asking}
@@ -209,8 +301,8 @@ export function DeliveryPublishBlock({
         testId="dl-publish-dialog"
       >
         <dl className={storyboardStyles.kv}>
-          <dt>Bản bàn giao</dt>
-          <dd>v{state.locked_version}</dd>
+          <dt>Kênh</dt>
+          <dd data-testid="dl-publish-channel">{channel.title ?? channelId}</dd>
           <dt>Tiêu đề</dt>
           <dd>{state.document?.metadata.title}</dd>
           <dt>Hiển thị</dt>
@@ -219,13 +311,24 @@ export function DeliveryPublishBlock({
             {scheduled ? ` · công khai lúc ${when(new Date(publishAt).toISOString())}` : ""}
           </dd>
         </dl>
+        {channel.error && (
+          <p className={researchStyles.error} role="alert" data-testid="dl-publish-channel-error">
+            Không đọc được tên kênh: {channel.error}
+          </p>
+        )}
         <ul className={storyboardStyles.noticeList}>
-          <li>Video, phụ đề, thumbnail và mô tả của bản bàn giao v{state.locked_version} được tải lên kênh đã chọn.</li>
-          {republish && <li>Bản bàn giao đã được đăng trước đó: lần này tạo thêm một video mới trên kênh.</li>}
+          {state.needs_export && (
+            <li data-testid="dl-publish-needs-export">
+              Máy sẽ xuất gói trước rồi mới tải lên YouTube.
+            </li>
+          )}
+          <li>Video, phụ đề, thumbnail và mô tả của {versionText} được tải lên kênh đã chọn.</li>
+          {republish && (
+            <li>Video đã được đăng trước đó: lần này tạo thêm một video mới trên kênh.</li>
+          )}
           <li>Việc này không rút lại được từ ConceptFlow.</li>
         </ul>
       </FormDialog>
-      <DeliveryFileDialog file={preview} onClose={() => setPreview(null)} />
-    </>
+    </div>
   );
 }

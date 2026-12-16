@@ -7761,7 +7761,10 @@ export interface DeliveryExportView {
 
 export type DeliveryVisibility = "public" | "unlisted" | "private";
 
-/** One attempt to publish a locked version. */
+/**
+ * One attempt to publish a version. `awaits_export` marks a pending one that waits for its version's
+ * package to be exported before it is sent to YouTube.
+ */
 export interface DeliveryPublication {
   publish_no: number;
   manifest_version: number;
@@ -7775,6 +7778,7 @@ export interface DeliveryPublication {
   error: string;
   requested_at: string;
   finished_at: string | null;
+  awaits_export: boolean;
 }
 
 /** The screen of step 21. */
@@ -7798,10 +7802,13 @@ export interface DeliveryState {
   /** What changed since the last ready export, "" when it is current. */
   package_stale: string;
   can_export: boolean;
-  /** A ready export of the draft that was not recorded as the delivery version; recording it is offered. */
+  /** A ready export of the draft that was not recorded as the delivery version. */
   can_lock: boolean;
+  /** Whether "Đăng" may be pressed now; `publish_blocker` says why not otherwise. */
   can_publish: boolean;
   publish_blocker: string;
+  /** Whether pressing "Đăng" now exports the open draft first and publishes it once exported. */
+  needs_export: boolean;
   locked_version: number;
   locked_at: string | null;
   versions: {
@@ -7909,11 +7916,6 @@ export function writeDeliveryThumbnailPrompt(projectId: string, note: string, ca
   return sendDelivery(deliveryThumbnailPromptPath(projectId), "POST", { note }, call);
 }
 
-/** Replaces the Creator's extra credit lines. */
-export function setDeliveryCredits(projectId: string, extraLines: string[], revision: number): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/credits`, "PUT", { extra_lines: extraLines, revision });
-}
-
 /** Writes the subtitle text of a narration line; null drops the edit. */
 export function setDeliveryCaption(projectId: string, lineId: string, text: string | null, revision: number): Promise<DeliveryState> {
   return sendDelivery(`${deliveryPath(projectId)}/captions/${encodeURIComponent(lineId)}`, "PUT", { text, revision });
@@ -7923,34 +7925,10 @@ export function setDeliveryThumbnail(projectId: string, choice: DeliveryThumbnai
   return sendDelivery(`${deliveryPath(projectId)}/thumbnail`, "PUT", { ...choice, revision });
 }
 
-/** Chooses the platform outputs and whether the package is also zipped. */
-export function setDeliveryOutputs(
-  projectId: string,
-  outputs: { platform_outputs?: Record<string, boolean>; zip?: boolean },
-  revision: number,
-): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/outputs`, "PUT", { ...outputs, revision });
-}
-
-/** Queues an export of the whole package; a whole package becomes the delivery version. */
-export function exportDelivery(projectId: string): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/export`, "POST");
-}
-
-/** Drops an export under way; its outcome is ignored when it arrives. */
-export function cancelDeliveryExport(projectId: string, exportNo: number): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/exports/${exportNo}/cancel`, "POST");
-}
-
 /**
- * Records the draft's ready export as the delivery version. An export does this itself; this is for
- * one whose recording failed when it finished.
+ * Publishes to YouTube: the latest delivery version, or, with a draft open, the draft once the export
+ * this starts has made it the delivery version.
  */
-export function lockDelivery(projectId: string, note: string): Promise<DeliveryState> {
-  return sendDelivery(`${deliveryPath(projectId)}/lock`, "POST", { note });
-}
-
-/** Publishes the latest locked version to YouTube. */
 export function publishDelivery(projectId: string, request: DeliveryPublishRequest): Promise<DeliveryState> {
   return sendDelivery(`${deliveryPath(projectId)}/publish`, "POST", request);
 }
@@ -7960,31 +7938,7 @@ export function cancelDeliveryPublish(projectId: string, publishNo: number): Pro
   return sendDelivery(`${deliveryPath(projectId)}/publishes/${publishNo}/cancel`, "POST");
 }
 
-/** The download URL of delivery-manifest.json or .md: the draft's, or the latest locked one's. */
-export function deliveryDocumentUrl(
-  projectId: string,
-  file: "delivery-manifest.json" | "delivery-manifest.md",
-  draft: boolean,
-): string {
-  return `${GATEWAY_URL}/v1/projects/${projectId}/documents/${file}${draft ? "?draft=true" : ""}`;
-}
-
 /** The URL of a file of the package; `path` is relative to the project folder. */
 export function deliveryFileUrl(projectId: string, path: string): string {
   return `${GATEWAY_URL}/v1/projects/${projectId}/${path}`;
-}
-
-/** Reads a text file the gateway serves, to show it on screen. */
-export async function readTextFile(url: string): Promise<string> {
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch {
-    throw new ApiError(GENERIC_CONNECTION_ERROR);
-  }
-  if (!response.ok) {
-    const { message, code } = await parseError(response);
-    throw new ApiError(message, code, undefined, response.status);
-  }
-  return response.text();
 }

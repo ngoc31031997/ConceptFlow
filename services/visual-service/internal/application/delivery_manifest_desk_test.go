@@ -180,6 +180,44 @@ func (s *dlMemStore) InsertDeliveryPublication(_ context.Context, _ string, v in
 	s.pubs = append(s.pubs, p)
 	return p, nil
 }
+func (s *dlMemStore) InsertAwaitingDeliveryPublication(_ context.Context, _ string, v int, req domain.DeliveryPublishRequest) (domain.DeliveryPublication, error) {
+	r := s.rows[v]
+	latest := 0
+	for n, row := range s.rows {
+		if row.Status == domain.DeliveryRowLocked && n > latest {
+			latest = n
+		}
+	}
+	draft := s.draftRow()
+	if r == nil || (r.Status != domain.DeliveryRowDraft && (draft != nil || v != latest)) {
+		return domain.DeliveryPublication{}, domain.ErrDeliveryDraftChanged
+	}
+	p, err := s.InsertDeliveryPublication(context.Background(), "", v, req)
+	if err != nil {
+		return p, err
+	}
+	s.pubs[len(s.pubs)-1].AwaitsExport = true
+	return s.pubs[len(s.pubs)-1], nil
+}
+func (s *dlMemStore) ClaimAwaitingDeliveryPublication(_ context.Context, _ string, n int) (bool, error) {
+	for i := range s.pubs {
+		if s.pubs[i].PublishNo == n && s.pubs[i].Waiting() {
+			s.pubs[i].AwaitsExport = false
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (s *dlMemStore) EndAwaitingDeliveryPublications(_ context.Context, _ string, v int, status, reason string) (int, error) {
+	ended := 0
+	for i := range s.pubs {
+		if s.pubs[i].ManifestVersion == v && s.pubs[i].Waiting() {
+			s.pubs[i].Status, s.pubs[i].Error, s.pubs[i].AwaitsExport = status, reason, false
+			ended++
+		}
+	}
+	return ended, nil
+}
 func (s *dlMemStore) FinishDeliveryPublication(_ context.Context, _ string, n int, res domain.DeliveryPublishResult) error {
 	for i := range s.pubs {
 		if s.pubs[i].PublishNo == n {
@@ -198,7 +236,7 @@ func (s *dlMemStore) CancelDeliveryPublication(_ context.Context, _ string, n in
 		if s.pubs[i].PublishNo == n {
 			switch s.pubs[i].Status {
 			case domain.PublishPending:
-				s.pubs[i].Status = domain.PublishCancelled
+				s.pubs[i].Status, s.pubs[i].AwaitsExport = domain.PublishCancelled, false
 				return nil
 			case domain.PublishRunning:
 				return domain.ErrDeliveryPublishInProgress
@@ -390,7 +428,8 @@ func TestDeliveryDeskExportIsTheLockThenPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Status != DeliveryStatusDraft || st.Document.Metadata.Title != "Hố đen là gì?" || !st.CanExport || len(st.ExportBlockers) != 0 || st.CanPublish {
+	if st.Status != DeliveryStatusDraft || st.Document.Metadata.Title != "Hố đen là gì?" || !st.CanExport || len(st.ExportBlockers) != 0 ||
+		!st.CanPublish || !st.NeedsExport {
 		t.Fatalf("new draft %+v", st)
 	}
 	// An empty title is what YouTube refuses: the export says so.
@@ -494,14 +533,12 @@ func TestDeliveryDeskExportIsTheLockThenPublish(t *testing.T) {
 	if st, err = w.desk.SetMetadata(ctx, dlProject, domain.DeliveryMetadataPatch{Title: &other}, st.Revision); err != nil {
 		t.Fatalf("a change on the delivered version: %v", err)
 	}
-	if st.Status != DeliveryStatusDraft || st.Version != 2 || st.Document.Metadata.Title != other || st.LockedVersion != 1 || st.CanPublish {
+	if st.Status != DeliveryStatusDraft || st.Version != 2 || st.Document.Metadata.Title != other || st.LockedVersion != 1 ||
+		!st.CanPublish || !st.NeedsExport {
 		t.Fatalf("next draft %+v", st)
 	}
 	if len(st.Publications) != 2 || st.Versions[0].PublishedURLs[0] == "" {
 		t.Errorf("publications after the change %+v %+v", st.Publications, st.Versions)
-	}
-	if _, err := w.desk.Publish(ctx, dlProject, pub); !errors.Is(err, domain.ErrDeliveryUnexported) {
-		t.Errorf("publish with a change not exported: %v", err)
 	}
 	if _, err := w.desk.Release(ctx, dlProject, 1, "youtube"); !errors.Is(err, domain.ErrDeliveryUnexported) {
 		t.Errorf("release with a change not exported: %v", err)
@@ -537,7 +574,7 @@ func TestDeliveryDeskIncompletePackageIsAFailedExport(t *testing.T) {
 	}
 	st, _ := w.desk.State(ctx, dlProject)
 	if st.Status != DeliveryStatusDraft || st.Export.Status != domain.BuildFailed || !strings.Contains(st.Export.Error, "Gói không trọn vẹn: gói thiếu") ||
-		st.CanPublish || !st.CanExport {
+		!st.CanPublish || !st.NeedsExport || !st.CanExport {
 		t.Fatalf("incomplete package %+v", st.Export)
 	}
 }

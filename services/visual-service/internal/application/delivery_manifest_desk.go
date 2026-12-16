@@ -71,6 +71,19 @@ type DeliveryStorePort interface {
 	// domain.ErrDeliveryPublishRunning; a version that is not the latest
 	// locked one, or an open draft, is domain.ErrDeliveryNotLocked.
 	InsertDeliveryPublication(ctx context.Context, projectID string, manifestVersion int, req domain.DeliveryPublishRequest) (domain.DeliveryPublication, error)
+	// InsertAwaitingDeliveryPublication adds a pending publication of version
+	// that waits for its export (awaits_export). version must be the open
+	// draft, or the latest locked version with no draft open, otherwise
+	// domain.ErrDeliveryDraftChanged; a publication still unfinished is
+	// domain.ErrDeliveryPublishRunning.
+	InsertAwaitingDeliveryPublication(ctx context.Context, projectID string, version int, req domain.DeliveryPublishRequest) (domain.DeliveryPublication, error)
+	// ClaimAwaitingDeliveryPublication clears awaits_export of a pending
+	// waiting publication and reports whether it did, so it is sent once.
+	ClaimAwaitingDeliveryPublication(ctx context.Context, projectID string, publishNo int) (bool, error)
+	// EndAwaitingDeliveryPublications gives the waiting publications of
+	// version the outcome status (domain.PublishFailed or
+	// domain.PublishCancelled) with reason; it returns how many it ended.
+	EndAwaitingDeliveryPublications(ctx context.Context, projectID string, version int, status, reason string) (int, error)
 	// FinishDeliveryPublication records the outcome of a pending or running
 	// publication, and a published outcome of a cancelled one. An unknown one
 	// is domain.ErrUnknownDeliveryPublish; one with an outcome (or cancelled,
@@ -208,7 +221,10 @@ type DeliveryVersionView struct {
 // it could move to (0 when none). ExportBlockers say why the draft cannot be
 // exported; PackageStale says the ready package was made from older data.
 // CanLock is true only when a whole export of the draft was not locked when it
-// finished, so the Creator can record it by hand.
+// finished, so the Creator can record it by hand. CanPublish is true when
+// "Đăng" may be pressed now, PublishBlocker says why not otherwise;
+// NeedsExport is true when pressing it exports the draft first and the
+// publication waits for that export to lock its version.
 type DeliveryState struct {
 	Gate             DeliveryGateView             `json:"gate"`
 	CanRun           bool                         `json:"can_run"`
@@ -229,6 +245,7 @@ type DeliveryState struct {
 	CanLock          bool                         `json:"can_lock"`
 	CanPublish       bool                         `json:"can_publish"`
 	PublishBlocker   string                       `json:"publish_blocker"`
+	NeedsExport      bool                         `json:"needs_export"`
 	LockedVersion    int                          `json:"locked_version"`
 	LockedAt         *time.Time                   `json:"locked_at"`
 	Versions         []DeliveryVersionView        `json:"versions"`
@@ -320,6 +337,15 @@ func (d *DeliveryDesk) world(ctx context.Context, projectID string) (*deliveryWo
 	}
 	if w.publications, err = d.store.DeliveryPublications(ctx, projectID); err != nil {
 		return nil, err
+	}
+	settled, err := d.settleWaiting(ctx, projectID, w)
+	if err != nil {
+		return nil, err
+	}
+	if settled {
+		if w.publications, err = d.store.DeliveryPublications(ctx, projectID); err != nil {
+			return nil, err
+		}
 	}
 	return w, nil
 }
@@ -460,6 +486,20 @@ func (d *DeliveryDesk) screen(ctx context.Context, projectID string, w *delivery
 	st.ExportBlockers, st.PackageStale = ev.Blockers, ev.StaleText
 	st.CanExport = w.gate.Open && len(ev.Blockers) == 0 && !ev.ExportRunning
 	st.CanLock = w.gate.Open && ev.Current != nil && !ev.ExportRunning
+	// With a draft open, "Đăng" exports it first (Publish); it can when the export could start now.
+	st.CanPublish, st.PublishBlocker = false, ""
+	switch {
+	case w.gateErr != nil:
+		st.PublishBlocker = w.gateErr.Error()
+	case publicationUnfinished(w.publications):
+		st.PublishBlocker = domain.ErrDeliveryPublishRunning.Error()
+	case ev.ExportRunning:
+		st.PublishBlocker = domain.ErrDeliveryExportRunning.Error()
+	case len(ev.Blockers) > 0:
+		st.PublishBlocker = (&domain.DeliveryChecksError{Checks: ev.Blockers}).Error()
+	default:
+		st.CanPublish, st.NeedsExport = true, true
+	}
 	return st, nil
 }
 
@@ -729,22 +769,45 @@ func (d *DeliveryDesk) Export(ctx context.Context, projectID string) (*DeliveryS
 }
 
 // CancelExport drops a pending or running export; its outcome is refused
-// when it arrives. video-assembly is not stopped.
+// when it arrives. video-assembly is not stopped. The publications waiting
+// for an export of that version are cancelled with it.
 func (d *DeliveryDesk) CancelExport(ctx context.Context, projectID string, exportNo int) (*DeliveryState, error) {
 	if err := d.gateOpen(ctx, projectID); err != nil {
+		return nil, err
+	}
+	exports, err := d.store.DeliveryExports(ctx, projectID)
+	if err != nil {
 		return nil, err
 	}
 	if err := d.store.CancelDeliveryExport(ctx, projectID, exportNo); err != nil {
 		return nil, err
 	}
+	if version := exportVersion(exports, exportNo); version > 0 {
+		if _, err := d.store.EndAwaitingDeliveryPublications(ctx, projectID, version, domain.PublishCancelled, deliveryWaitCancelledText); err != nil {
+			return nil, err
+		}
+	}
 	return d.State(ctx, projectID)
+}
+
+// exportVersion is the manifest version of export exportNo, 0 when unknown.
+func exportVersion(exports []domain.DeliveryExport, exportNo int) int {
+	for _, e := range exports {
+		if e.ExportNo == exportNo {
+			return e.Version
+		}
+	}
+	return 0
 }
 
 // ExportResult records the outcome video-assembly reported for an export. A
 // ready result that is not a whole package (domain.DeliveryExportProblems) is
 // recorded as failed with the reasons. A whole one locks the draft it was
-// made from; when that lock fails the export stays recorded, the error is
-// returned and the screen offers to record it by hand (CanLock, Lock).
+// made from, which hands the publications waiting for it to the publisher
+// (Lock); when that lock fails the export stays recorded, the waiting
+// publications fail, the error is returned and the screen offers to record
+// it by hand (CanLock, Lock). A failed export fails the publications waiting
+// for it.
 func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, exportNo int, result domain.DeliveryExportResult) error {
 	if strings.TrimSpace(projectID) == "" {
 		return ErrNoProjectID
@@ -753,11 +816,11 @@ func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, expor
 	if err != nil {
 		return err
 	}
+	exports, err := d.store.DeliveryExports(ctx, projectID)
+	if err != nil {
+		return err
+	}
 	if res.Status == domain.BuildReady {
-		exports, err := d.store.DeliveryExports(ctx, projectID)
-		if err != nil {
-			return err
-		}
 		for _, e := range exports {
 			if e.ExportNo != exportNo {
 				continue
@@ -770,11 +833,24 @@ func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, expor
 	if err := d.store.FinishDeliveryExport(ctx, projectID, exportNo, res); err != nil {
 		return err
 	}
+	version := exportVersion(exports, exportNo)
 	if res.Status != domain.BuildReady {
+		if version > 0 {
+			if _, err := d.store.EndAwaitingDeliveryPublications(ctx, projectID, version, domain.PublishFailed, deliveryWaitFailedText(res.Error)); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	if _, err := d.Lock(ctx, projectID, ""); err != nil {
-		return fmt.Errorf("lượt xuất #%d xong nhưng chưa ghi được bản bàn giao: %w", exportNo, err)
+		lockErr := fmt.Errorf("lượt xuất #%d xong nhưng chưa ghi được bản bàn giao: %w", exportNo, err)
+		if version > 0 {
+			if _, ferr := d.store.EndAwaitingDeliveryPublications(ctx, projectID, version, domain.PublishFailed,
+				deliveryWaitFailedText(lockErr.Error())); ferr != nil {
+				return fmt.Errorf("%w (và không ghi được lỗi vào lượt đăng chờ gói: %v)", lockErr, ferr)
+			}
+		}
+		return lockErr
 	}
 	return nil
 }
@@ -783,7 +859,8 @@ func (d *DeliveryDesk) ExportResult(ctx context.Context, projectID string, expor
 // export: the export ExportResult just recorded, or one whose lock failed
 // then. It is domain.ErrDeliveryExportRunning while an export runs and
 // domain.ErrDeliveryNothingExported when the draft has no whole export of its
-// current data.
+// current data. The publications waiting for that version are then handed to
+// the publisher (sendWaiting).
 func (d *DeliveryDesk) Lock(ctx context.Context, projectID, note string) (*DeliveryState, error) {
 	st, err := d.draftScreen(ctx, projectID)
 	if err != nil {
@@ -801,6 +878,17 @@ func (d *DeliveryDesk) Lock(ctx context.Context, projectID, note string) (*Deliv
 	doc := domain.LockDelivery(*st.Document, at)
 	if err := d.store.LockDeliveryDraft(ctx, rec, doc); err != nil {
 		return nil, err
+	}
+	pubs, err := d.store.DeliveryPublications(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pubs {
+		if p.Waiting() && p.ManifestVersion == rec.Version {
+			if err := d.sendWaiting(ctx, projectID, p); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return d.State(ctx, projectID)
 }
@@ -864,13 +952,36 @@ func selectedOutput(doc domain.DeliveryManifest, id string) bool {
 	return false
 }
 
-// Publish records a pending publication of the latest locked version and
-// hands it to the orchestrator. A bad request or an output the locked
-// version did not select is domain.ErrInvalidEdit; the release rules are
-// those of releasable; a publication with no outcome yet is
-// domain.ErrDeliveryPublishRunning; a second publication after one
-// published needs ConfirmRepublish (domain.ErrDeliveryRepublishNotConfirmed);
-// it is domain.ErrDeliveryPublishRequestFailed (with the publication recorded
+// publicationUnfinished reports whether a publication has no outcome yet.
+func publicationUnfinished(pubs []domain.DeliveryPublication) bool {
+	for _, p := range pubs {
+		if p.Unfinished() {
+			return true
+		}
+	}
+	return false
+}
+
+// publishRules refuses a publication while another has no outcome
+// (domain.ErrDeliveryPublishRunning) and a second publication after one
+// published that the Creator did not confirm (domain.ErrDeliveryRepublishNotConfirmed).
+func publishRules(w *deliveryWorld, req domain.DeliveryPublishRequest) error {
+	if publicationUnfinished(w.publications) {
+		return domain.ErrDeliveryPublishRunning
+	}
+	if domain.DeliveryPublishedBefore(w.publications) && !req.ConfirmRepublish {
+		return domain.ErrDeliveryRepublishNotConfirmed
+	}
+	return nil
+}
+
+// Publish publishes the video. With the latest locked version releasable it
+// records a pending publication of it and hands it to the orchestrator. With
+// a draft open instead (nothing exported yet, or a change after the delivery
+// version) it exports the draft first (publishAfterExport). A bad request or
+// an output the locked version did not select is domain.ErrInvalidEdit; the
+// other release rules are those of releasable and publishRules; it is
+// domain.ErrDeliveryPublishRequestFailed (with the publication recorded
 // failed) when the orchestrator does not take it.
 func (d *DeliveryDesk) Publish(ctx context.Context, projectID string, req domain.DeliveryPublishRequest) (*DeliveryState, error) {
 	if err := req.Validate(); err != nil {
@@ -882,18 +993,16 @@ func (d *DeliveryDesk) Publish(ctx context.Context, projectID string, req domain
 	}
 	rec, err := d.releasable(w, 0)
 	if err != nil {
+		if w.hasDraft && (errors.Is(err, domain.ErrDeliveryUnexported) || errors.Is(err, domain.ErrDeliveryNotLocked)) {
+			return d.publishAfterExport(ctx, projectID, w, req)
+		}
 		return nil, err
 	}
 	if !selectedOutput(rec.Doc, req.OutputID) {
 		return nil, fmt.Errorf("%w: bản chốt v%d không chọn nền tảng %s", domain.ErrInvalidEdit, rec.Version, req.OutputID)
 	}
-	for _, p := range w.publications {
-		if p.Unfinished() {
-			return nil, domain.ErrDeliveryPublishRunning
-		}
-	}
-	if domain.DeliveryPublishedBefore(w.publications) && !req.ConfirmRepublish {
-		return nil, domain.ErrDeliveryRepublishNotConfirmed
+	if err := publishRules(w, req); err != nil {
+		return nil, err
 	}
 	p, err := d.store.InsertDeliveryPublication(ctx, projectID, rec.Version, req)
 	if err != nil {
@@ -909,7 +1018,138 @@ func (d *DeliveryDesk) Publish(ctx context.Context, projectID string, req domain
 	return d.State(ctx, projectID)
 }
 
-// CancelPublish drops a publication that has not reached the publisher.
+// publishAfterExport publishes draft w.draft through its export: the draft
+// is made to select req.OutputID (its other choices and the zip kept), an
+// export of it is requested unless one already runs, and a pending
+// publication of the draft version that waits for it is recorded. The
+// orchestrator gets the publication only when that export locks the version
+// (Lock); a failed, cancelled or timed-out export ends it (ExportResult,
+// CancelExport, settleWaiting). It is a *domain.DeliveryChecksError while
+// something would break the package, and carries Export's errors otherwise;
+// a refused export records no publication.
+func (d *DeliveryDesk) publishAfterExport(ctx context.Context, projectID string, w *deliveryWorld,
+	req domain.DeliveryPublishRequest) (*DeliveryState, error) {
+	if err := publishRules(w, req); err != nil {
+		return nil, err
+	}
+	draft := w.draft.Draft.Copy()
+	draft.Normalize()
+	if !draft.PlatformOutputs[req.OutputID] {
+		if _, err := d.change(ctx, projectID, nil, func(_ *DeliveryState, dr *domain.DeliveryDraft) error {
+			return domain.SetDeliveryOutputs(dr, map[string]bool{req.OutputID: true}, nil)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	st, err := d.draftScreen(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if !st.exportRunning {
+		if len(st.eval.Blockers) > 0 {
+			return nil, &domain.DeliveryChecksError{Checks: st.eval.Blockers}
+		}
+		if _, err := d.Export(ctx, projectID); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := d.store.InsertAwaitingDeliveryPublication(ctx, projectID, st.draft.Version, req); err != nil {
+		return nil, err
+	}
+	return d.State(ctx, projectID)
+}
+
+// Reasons a publication waiting for its export ends with.
+const (
+	deliveryWaitTimedOutText  = "Xuất gói không xong trong thời hạn"
+	deliveryWaitCancelledText = "Đã huỷ lượt xuất gói nên không đăng"
+)
+
+// deliveryWaitFailedText is the reason of a publication whose export failed.
+func deliveryWaitFailedText(reason string) string {
+	if strings.TrimSpace(reason) == "" {
+		reason = "không rõ lý do"
+	}
+	return "Xuất gói lỗi: " + reason
+}
+
+// sendWaiting hands waiting publication p to the orchestrator once its
+// version is locked. Only the caller that clears its wait sends it, so it is
+// sent once; when the orchestrator does not take it, it is recorded failed.
+// Only a store error is returned.
+func (d *DeliveryDesk) sendWaiting(ctx context.Context, projectID string, p domain.DeliveryPublication) error {
+	claimed, err := d.store.ClaimAwaitingDeliveryPublication(ctx, projectID, p.PublishNo)
+	if err != nil || !claimed {
+		return err
+	}
+	p.AwaitsExport = false
+	if err := d.orch.RequestDeliveryPublish(ctx, projectID, p); err != nil {
+		reason := "Không gửi được lệnh đăng: " + err.Error()
+		if ferr := d.store.FinishDeliveryPublication(ctx, projectID, p.PublishNo, domain.DeliveryPublishResult{Status: domain.PublishFailed, Error: reason}); ferr != nil {
+			return fmt.Errorf("%w: %v (và không ghi được lỗi vào lượt đăng #%d: %v)", domain.ErrDeliveryPublishRequestFailed, err, p.PublishNo, ferr)
+		}
+	}
+	return nil
+}
+
+// settleWaiting moves on the publications waiting for an export, so none
+// stays pending for ever: one whose version is now the delivery version is
+// sent (sendWaiting); one whose export failed, was cancelled, or did not
+// lock its version within the export timeout ends with the reason
+// (waitOutcome). It reports whether it changed any.
+func (d *DeliveryDesk) settleWaiting(ctx context.Context, projectID string, w *deliveryWorld) (bool, error) {
+	changed := false
+	for _, p := range w.publications {
+		if !p.Waiting() {
+			continue
+		}
+		if w.latestLocked != nil && !w.hasDraft && w.latestLocked.Version == p.ManifestVersion {
+			if err := d.sendWaiting(ctx, projectID, p); err != nil {
+				return changed, err
+			}
+			changed = true
+			continue
+		}
+		status, reason := d.waitOutcome(w, p.ManifestVersion)
+		if status == "" {
+			continue
+		}
+		if _, err := d.store.EndAwaitingDeliveryPublications(ctx, projectID, p.ManifestVersion, status, reason); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// waitOutcome is how a publication waiting for an export of version ends
+// now, judged by the newest export of that version; "" while it may still
+// lock the version.
+func (d *DeliveryDesk) waitOutcome(w *deliveryWorld, version int) (status, reason string) {
+	if _, locked := w.versionsByNum[version]; locked {
+		return domain.PublishFailed, deliveryWaitFailedText(domain.ErrDeliveryNotLocked.Error())
+	}
+	exports := exportsOf(w.exports, version)
+	if len(exports) == 0 {
+		return domain.PublishFailed, deliveryWaitFailedText(fmt.Sprintf("bản v%d không có lượt xuất nào", version))
+	}
+	e, now := exports[0], d.now()
+	switch {
+	case e.Running(now, d.timeout):
+		return "", ""
+	case e.Status == domain.BuildCancelled:
+		return domain.PublishCancelled, deliveryWaitCancelledText
+	case e.Status == domain.BuildFailed:
+		return domain.PublishFailed, deliveryWaitFailedText(e.Error)
+	case now.Sub(e.RequestedAt) > d.timeout:
+		return domain.PublishFailed, deliveryWaitTimedOutText
+	}
+	return "", ""
+}
+
+// CancelPublish drops a publication that has not reached the publisher, a
+// publication waiting for its export included; that export keeps running
+// and still locks its version.
 func (d *DeliveryDesk) CancelPublish(ctx context.Context, projectID string, publishNo int) (*DeliveryState, error) {
 	if err := d.gateOpen(ctx, projectID); err != nil {
 		return nil, err

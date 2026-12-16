@@ -1,7 +1,7 @@
 # ADR-0076: Bước 21 chỉ xuất bản và bàn giao: không máy kiểm, xuất gói là chốt, AI viết metadata và prompt thumbnail
 
 ## Status
-Accepted (Creator chốt 2026-12-16). Thay phần máy kiểm, duyệt metadata, chốt tay và mở khoá của ADR-0068. Phần còn lại của ADR-0068 giữ nguyên: video-assembly ghi gói từ video QC đúng byte, publisher chỉ đăng bản bàn giao và tự kiểm SHA-256, cổng `FinalQCGate` của ADR-0067.
+Accepted (Creator chốt 2026-12-16). Mục 5 "Màn hình" được thay bởi [ADR-0077](ADR-0077-step21-one-publish-screen-publish-exports-first.md). Thay phần máy kiểm, duyệt metadata, chốt tay và mở khoá của ADR-0068. Phần còn lại của ADR-0068 giữ nguyên: video-assembly ghi gói từ video QC đúng byte, publisher chỉ đăng bản bàn giao và tự kiểm SHA-256, cổng `FinalQCGate` của ADR-0067.
 
 ## Date
 2026-12-16
@@ -64,3 +64,4 @@ Bước 20 là chỗ Creator quyết định video có phát hành được khô
 ## Related
 - Contracts: `docs/contracts/delivery-manifest-v1.md`, `docs/contracts/ai-runs-v1.md`.
 - ADR-0068 (phần được thay), ADR-0067, ADR-0073, ADR-0052, ADR-0063.
+- ADR-0077 (thay mục 5 "Màn hình").

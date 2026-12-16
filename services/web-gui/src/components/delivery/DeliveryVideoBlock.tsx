@@ -107,7 +107,7 @@ export function DeliveryVideoBlock({
           )}
           <li>Tiêu đề, mô tả, tag, dòng ghi công và chữ phụ đề đã sửa được giữ; câu không còn trong video mới bị bỏ.</li>
           <li>Khung thumbnail trở về mặc định nếu video đổi.</li>
-          <li>Phải xuất gói lại rồi mới đăng được.</li>
+          <li>Lần đăng sau tự xuất gói mới trước rồi mới tải lên YouTube.</li>
         </ul>
       </FormDialog>
     </div>

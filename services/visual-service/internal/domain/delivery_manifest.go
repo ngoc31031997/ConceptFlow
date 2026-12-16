@@ -1319,7 +1319,9 @@ func (r DeliveryPublishRequest) Validate() error {
 	return nil
 }
 
-// DeliveryPublication is one row of delivery_publishes.
+// DeliveryPublication is one row of delivery_publishes. AwaitsExport marks a
+// pending publication of a draft version that waits for its export to lock
+// that version before it is handed to the publisher.
 type DeliveryPublication struct {
 	PublishNo       int        `json:"publish_no"`
 	ManifestVersion int        `json:"manifest_version"`
@@ -1333,9 +1335,15 @@ type DeliveryPublication struct {
 	Error           string     `json:"error"`
 	RequestedAt     time.Time  `json:"requested_at"`
 	FinishedAt      *time.Time `json:"finished_at"`
+	AwaitsExport    bool       `json:"awaits_export"`
 }
 
-// Unfinished reports whether the publication has no outcome yet.
+// Waiting reports whether the publication is pending until its export locks its version.
+func (p DeliveryPublication) Waiting() bool {
+	return p.Status == PublishPending && p.AwaitsExport
+}
+
+// Unfinished reports whether the publication has no outcome yet; a waiting one is unfinished.
 func (p DeliveryPublication) Unfinished() bool {
 	return p.Status == PublishPending || p.Status == PublishRunning
 }

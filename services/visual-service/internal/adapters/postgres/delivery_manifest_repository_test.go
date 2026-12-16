@@ -157,4 +157,43 @@ func TestDeliveryRepositoryDraftExportsPublicationsAndLock(t *testing.T) {
 	if _, err := repo.InsertDeliveryPublication(ctx, p, 1, req); !errors.Is(err, domain.ErrDeliveryNotLocked) {
 		t.Errorf("publication with a draft open: %v", err)
 	}
+
+	// A publication of the draft waits for its export; it is claimed once, or ended with a reason.
+	if _, err := repo.InsertAwaitingDeliveryPublication(ctx, p, 1, req); !errors.Is(err, domain.ErrDeliveryDraftChanged) {
+		t.Errorf("a waiting publication of a version that is not the draft: %v", err)
+	}
+	w2, err := repo.InsertAwaitingDeliveryPublication(ctx, p, 2, req)
+	if err != nil || w2.PublishNo != 2 || w2.ManifestVersion != 2 || w2.Status != domain.PublishPending || !w2.AwaitsExport {
+		t.Fatalf("waiting publication %+v %v", w2, err)
+	}
+	if _, err := repo.InsertAwaitingDeliveryPublication(ctx, p, 2, req); !errors.Is(err, domain.ErrDeliveryPublishRunning) {
+		t.Errorf("a second waiting publication: %v", err)
+	}
+	if ok, err := repo.ClaimAwaitingDeliveryPublication(ctx, p, 2); err != nil || !ok {
+		t.Fatalf("claim %v %v", ok, err)
+	}
+	if ok, err := repo.ClaimAwaitingDeliveryPublication(ctx, p, 2); err != nil || ok {
+		t.Errorf("claim twice %v %v", ok, err)
+	}
+	if n, err := repo.EndAwaitingDeliveryPublications(ctx, p, 2, domain.PublishFailed, "x"); err != nil || n != 0 {
+		t.Errorf("end a claimed publication %d %v", n, err)
+	}
+	if err := repo.CancelDeliveryPublication(ctx, p, 2); err != nil {
+		t.Fatal(err)
+	}
+	w3, err := repo.InsertAwaitingDeliveryPublication(ctx, p, 2, req)
+	if err != nil || w3.PublishNo != 3 {
+		t.Fatalf("waiting publication 3 %+v %v", w3, err)
+	}
+	if _, err := repo.EndAwaitingDeliveryPublications(ctx, p, 2, domain.PublishPublished, "x"); err == nil {
+		t.Errorf("end with a published status went through")
+	}
+	if n, err := repo.EndAwaitingDeliveryPublications(ctx, p, 2, domain.PublishFailed, "Xuất gói lỗi: x"); err != nil || n != 1 {
+		t.Fatalf("end %d %v", n, err)
+	}
+	pubs, err = repo.DeliveryPublications(ctx, p)
+	if err != nil || len(pubs) != 3 || pubs[0].Status != domain.PublishFailed || pubs[0].Error != "Xuất gói lỗi: x" || pubs[0].AwaitsExport ||
+		pubs[1].Status != domain.PublishCancelled || pubs[1].AwaitsExport {
+		t.Errorf("publications after the waits %+v %v", pubs, err)
+	}
 }

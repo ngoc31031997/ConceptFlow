@@ -1,17 +1,32 @@
 import { useState } from "react";
-import { deliveryFileUrl, editFileUrl, getProjectThumbnailUrl, type DeliveryState } from "../../api/client";
+import {
+  deliveryThumbnailPromptPath,
+  deliveryFileUrl,
+  editFileUrl,
+  getProjectThumbnailUrl,
+  type DeliveryState,
+} from "../../api/client";
 import type { DeliveryControls } from "../../hooks/useDelivery";
+import { AiRunPill } from "../airun/AiRunDialog";
 import { seconds } from "../animationproduction/animationModel";
+import { Disclosure } from "../Disclosure";
 import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
-import { Foldable } from "../storyboard/Foldable";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { ThumbnailUpload } from "../ThumbnailUpload";
 import { Button, CopyBox, Dialog, Dropdown, TextArea, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
+import { ThumbnailPromptDialog, thumbnailPromptDisabled } from "./DeliveryAiBar";
 import styles from "./delivery.module.css";
-import { captionElementId, captionLines, changeImpact, clock, editable, type CaptionLine } from "./deliveryModel";
+import {
+  captionElementId,
+  captionLines,
+  changeImpact,
+  clock,
+  editable,
+  type CaptionLine,
+} from "./deliveryModel";
 
 /** The value of the shot dropdown when the Creator types the position in seconds instead. */
 const AT_SECONDS = "";
@@ -66,24 +81,21 @@ function Impact({ state, keeps }: { state: DeliveryState; keeps: string }) {
 }
 
 /**
- * The subtitles that go out with the video, whose text the Creator may correct, and the thumbnail:
- * a frame of the video or an uploaded image, with the image prompt the AI wrote for it.
+ * The thumbnail and the subtitles that go out with the video. The thumbnail comes first: the image
+ * prompt the AI wrote for it (copied into an image tool, or written again), then the image itself, an
+ * uploaded one or a frame of the video. The subtitles sit folded below; each line's text can be
+ * corrected. Needs an AiRunsProvider above it.
  */
 export function DeliveryMediaBlock({
   delivery,
   state,
   projectId,
   readOnly,
-  captionsOpen,
-  onToggleCaptions,
 }: {
   delivery: DeliveryControls;
   state: DeliveryState;
   projectId: string;
   readOnly: boolean;
-  /** Whether the subtitle table is open; the page opens it for a check that points at a line. */
-  captionsOpen: boolean;
-  onToggleCaptions: () => void;
 }) {
   const [editingLine, setEditingLine] = useState<CaptionLine | null>(null);
   const [lineText, setLineText] = useState("");
@@ -92,6 +104,7 @@ export function DeliveryMediaBlock({
   const [shotId, setShotId] = useState(AT_SECONDS);
   const [atSeconds, setAtSeconds] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
   const doc = state.document;
   if (!doc) return null;
   const locked = !editable(state, readOnly);
@@ -103,113 +116,132 @@ export function DeliveryMediaBlock({
   const source = doc.publishing.thumbnail.source;
   const thumbnailError = delivery.errorFor("thumbnail");
   const at = Number(atSeconds.replace(",", "."));
-  const frameReady = shotId !== AT_SECONDS || (atSeconds.trim() !== "" && Number.isFinite(at) && at >= 0);
+  const frameReady =
+    shotId !== AT_SECONDS || (atSeconds.trim() !== "" && Number.isFinite(at) && at >= 0);
 
   return (
     <>
-      <div className={styles.pair}>
-        <div className={styles.column}>
-          {captions && (
-            <div className={motionStyles.row}>
-              <span>
-                <strong>Phụ đề {captions.language} (SRT)</strong> · {captions.cue_count} cue, lấy từ kịch bản đã chốt
-              </span>
-              {state.captions_preview && (
-                <Button variant="view" onClick={onToggleCaptions} data-testid="dl-captions-toggle">
-                  {captionsOpen ? "Ẩn phụ đề" : "Xem phụ đề"}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-        <div className={styles.column}>
-          <h4>Thumbnail</h4>
-          <ThumbnailPreview state={state} projectId={projectId} />
-          <span className={researchStyles.hint} data-testid="dl-thumbnail-source">
-            {source.kind === "upload"
-              ? "Ảnh tải lên riêng."
-              : `Khung ở ${seconds(source.at_seconds ?? 0)}${source.shot_id ? ` (${source.shot_id})` : ""} của video.`}
+      <div className={styles.column} data-testid="dl-thumbnail-block">
+        <h4>Thumbnail</h4>
+        {state.thumbnail_prompt ? (
+          <CopyBox
+            text={state.thumbnail_prompt}
+            what="prompt thumbnail"
+            copyTestId="dl-copy-thumbnail-prompt"
+          >
+            <pre className={styles.text} data-testid="dl-thumbnail-prompt">
+              {state.thumbnail_prompt}
+            </pre>
+          </CopyBox>
+        ) : (
+          <span className={researchStyles.hint} data-testid="dl-thumbnail-prompt-empty">
+            Chưa có prompt sinh ảnh. “AI viết giúp” viết nó sau tiêu đề và mô tả.
           </span>
-          {state.status !== "empty" && (
-            <div className={motionStyles.row}>
-              <Button
-                variant="ghost"
-                disabled={locked}
-                onClick={() => {
-                  setShotId(source.kind === "frame" ? (source.shot_id ?? AT_SECONDS) : AT_SECONDS);
-                  setAtSeconds(String(source.at_seconds ?? ""));
-                  setPickingFrame(true);
-                }}
-                data-testid="dl-thumbnail-frame"
-              >
-                Chọn khung hình
-              </Button>
-              <Button variant="ghost" disabled={locked} onClick={() => setUploading(true)} data-testid="dl-thumbnail-upload">
-                Tải ảnh riêng
-              </Button>
-            </div>
-          )}
-          {state.thumbnail_prompt && (
-            <CopyBox text={state.thumbnail_prompt} what="prompt thumbnail" copyTestId="dl-copy-thumbnail-prompt">
-              <pre className={styles.text} data-testid="dl-thumbnail-prompt">
-                {state.thumbnail_prompt}
-              </pre>
-            </CopyBox>
-          )}
+        )}
+        <div className={motionStyles.row}>
+          <Button
+            variant="run"
+            disabled={thumbnailPromptDisabled(state, readOnly)}
+            onClick={() => setPromptOpen(true)}
+            data-testid="dl-thumbnail-prompt-rewrite"
+          >
+            Viết lại prompt thumbnail
+          </Button>
+          <AiRunPill
+            runPath={deliveryThumbnailPromptPath(projectId)}
+            onOpen={() => setPromptOpen(true)}
+            testId="dl-thumbnail-prompt-pill"
+          />
         </div>
+        <ThumbnailPreview state={state} projectId={projectId} />
+        <span className={researchStyles.hint} data-testid="dl-thumbnail-source">
+          {source.kind === "upload"
+            ? "Ảnh tải lên."
+            : `Khung ở ${seconds(source.at_seconds ?? 0)}${source.shot_id ? ` (${source.shot_id})` : ""} của video.`}
+        </span>
+        {state.status !== "empty" && (
+          <div className={motionStyles.row}>
+            <Button
+              variant="ghost"
+              disabled={locked}
+              onClick={() => setUploading(true)}
+              data-testid="dl-thumbnail-upload"
+            >
+              Tải ảnh lên
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={locked}
+              onClick={() => {
+                setShotId(source.kind === "frame" ? (source.shot_id ?? AT_SECONDS) : AT_SECONDS);
+                setAtSeconds(String(source.at_seconds ?? ""));
+                setPickingFrame(true);
+              }}
+              data-testid="dl-thumbnail-frame"
+            >
+              Chọn khung hình
+            </Button>
+          </div>
+        )}
       </div>
-      <Foldable folded={!captionsOpen} summary={null}>
-        <div className={styles.scroll}>
-          <table className={styles.table} data-testid="dl-captions">
-            <thead>
-              <tr>
-                <th>Câu</th>
-                <th>Thời điểm</th>
-                <th>Chữ phụ đề</th>
-                <th aria-label="Thao tác" />
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((line) => (
-                <tr key={line.lineId} id={captionElementId(line.lineId)}>
-                  <td className={storyboardStyles.mono}>{line.lineId}</td>
-                  <td>
-                    {clock(line.start)}–{clock(line.end)}
-                  </td>
-                  <td>
-                    {line.text} {line.edited && <span className={chip("wait")}>đã sửa</span>}
-                  </td>
-                  <td>
-                    <div className={motionStyles.row}>
-                      <Button
-                        variant="ghost"
-                        disabled={locked}
-                        onClick={() => {
-                          setLineText(line.text);
-                          setEditingLine(line);
-                        }}
-                        data-testid={`dl-caption-edit-${line.lineId}`}
-                      >
-                        Sửa
-                      </Button>
-                      {line.edited && (
-                        <Button
-                          variant="dangerGhost"
-                          disabled={locked}
-                          onClick={() => setRevertingLine(line)}
-                          data-testid={`dl-caption-revert-${line.lineId}`}
-                        >
-                          Bỏ sửa
-                        </Button>
-                      )}
-                    </div>
-                  </td>
+      {captions && state.captions_preview && (
+        <Disclosure
+          title="Sửa phụ đề…"
+          hint={`Phụ đề ${captions.language} (SRT) · ${captions.cue_count} cue, lấy từ kịch bản đã chốt.`}
+          testId="dl-captions-disclosure"
+        >
+          <div className={styles.scroll}>
+            <table className={styles.table} data-testid="dl-captions">
+              <thead>
+                <tr>
+                  <th>Câu</th>
+                  <th>Thời điểm</th>
+                  <th>Chữ phụ đề</th>
+                  <th aria-label="Thao tác" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Foldable>
+              </thead>
+              <tbody>
+                {lines.map((line) => (
+                  <tr key={line.lineId} id={captionElementId(line.lineId)}>
+                    <td className={storyboardStyles.mono}>{line.lineId}</td>
+                    <td>
+                      {clock(line.start)}–{clock(line.end)}
+                    </td>
+                    <td>
+                      {line.text} {line.edited && <span className={chip("wait")}>đã sửa</span>}
+                    </td>
+                    <td>
+                      <div className={motionStyles.row}>
+                        <Button
+                          variant="ghost"
+                          disabled={locked}
+                          onClick={() => {
+                            setLineText(line.text);
+                            setEditingLine(line);
+                          }}
+                          data-testid={`dl-caption-edit-${line.lineId}`}
+                        >
+                          Sửa
+                        </Button>
+                        {line.edited && (
+                          <Button
+                            variant="dangerGhost"
+                            disabled={locked}
+                            onClick={() => setRevertingLine(line)}
+                            data-testid={`dl-caption-revert-${line.lineId}`}
+                          >
+                            Bỏ sửa
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Disclosure>
+      )}
       <FormDialog
         open={editingLine !== null}
         onClose={() => setEditingLine(null)}
@@ -253,7 +285,9 @@ export function DeliveryMediaBlock({
         confirmDisabled={!frameReady}
         onConfirm={() =>
           delivery.saveThumbnail(
-            shotId === AT_SECONDS ? { kind: "frame", at_seconds: at } : { kind: "frame", shot_id: shotId },
+            shotId === AT_SECONDS
+              ? { kind: "frame", at_seconds: at }
+              : { kind: "frame", shot_id: shotId },
           )
         }
         testId="dl-frame-dialog"
@@ -291,7 +325,7 @@ export function DeliveryMediaBlock({
       <Dialog
         open={uploading}
         onClose={() => setUploading(false)}
-        title="Tải ảnh thumbnail riêng"
+        title="Tải ảnh thumbnail lên"
         testId="dl-upload-dialog"
         footer={
           <Button variant="ghost" onClick={() => setUploading(false)} data-testid="dl-upload-close">
@@ -303,7 +337,10 @@ export function DeliveryMediaBlock({
           Ảnh JPEG hoặc PNG, tối đa 2 MB. Tải xong là ảnh này được chọn làm thumbnail.
         </p>
         <Impact state={state} keeps="Ảnh tải lên thay khung hình đang chọn." />
-        <ThumbnailUpload projectId={projectId} onUploaded={(path) => void delivery.selectUploadedThumbnail(path)} />
+        <ThumbnailUpload
+          projectId={projectId}
+          onUploaded={(path) => void delivery.selectUploadedThumbnail(path)}
+        />
         {delivery.isPending("thumbnail") && (
           <p className={researchStyles.hint} role="status">
             Đang chọn ảnh làm thumbnail…
@@ -315,6 +352,12 @@ export function DeliveryMediaBlock({
           </p>
         )}
       </Dialog>
+      <ThumbnailPromptDialog
+        delivery={delivery}
+        projectId={projectId}
+        open={promptOpen}
+        onClose={() => setPromptOpen(false)}
+      />
     </>
   );
 }

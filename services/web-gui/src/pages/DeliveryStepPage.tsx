@@ -3,73 +3,77 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { ApiError, deleteProject, type DeliveryState } from "../api/client";
 import { AiRunsProvider } from "../components/airun/AiRunsContext";
 import { AppShell } from "../components/AppShell";
-import { countChip } from "../components/assetdesign/AssetDesignBlocks";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { DeleteProgressCard } from "../components/DeleteProgressCard";
 import { DeliveryAiBar } from "../components/delivery/DeliveryAiBar";
 import { DeliveryMediaBlock } from "../components/delivery/DeliveryMediaBlock";
-import { DeliveryMetadataBlock } from "../components/delivery/DeliveryMetadataBlock";
-import {
-  exportRunning,
-  metadataBlockers,
-  packageStanding,
-  publishing,
-  sectionStates,
-} from "../components/delivery/deliveryModel";
-import { DeliveryPackageBlock } from "../components/delivery/DeliveryPackageBlock";
+import { DeliveryMetadataBlock, METADATA_ID } from "../components/delivery/DeliveryMetadataBlock";
+import { awaitingExport, exportRunning, publishing } from "../components/delivery/deliveryModel";
 import { DeliveryPublishBlock } from "../components/delivery/DeliveryPublishBlock";
 import { DeliveryVideoBlock } from "../components/delivery/DeliveryVideoBlock";
+import styles from "../components/delivery/delivery.module.css";
 import motionStyles from "../components/motion/motion.module.css";
 import researchStyles from "../components/research/research.module.css";
 import type { StepStripProps } from "../components/StepStrip";
-import { StoryboardSection } from "../components/storyboard/StoryboardSection";
 import { Button } from "../components/ui";
 import { WizardNav } from "../components/WizardNav";
+import { YoutubeChannels } from "../components/YoutubeChannels";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
 import { useProjectFlow } from "../context/ProjectFlowContext";
 import { useDelivery } from "../hooks/useDelivery";
+import glass from "../styles/glass.module.css";
 import { FLOW_VIEW, VIEW_DELIVERY, finalQcRoute, readOnlyReason, screenRoute } from "../utils/flow";
 import { revealElement } from "../utils/revealElement";
 
-const SUBTITLE = "Xuất gói bàn giao của video đã qua QC cuối và đăng lên YouTube.";
+const SUBTITLE = "Đăng video đã qua QC cuối lên YouTube và tải gói bàn giao về máy.";
 
-const ROLE = "Bạn soạn tiêu đề, mô tả, tag và thumbnail (AI viết giúp được), xuất gói rồi đăng. Máy không kiểm lại video.";
-
-/** The block the page opens and scrolls to when an export blocker is fixed there. */
-const CONTENT_BLOCK = 0;
-const CONTENT_ID = "dl-section-content";
-
-const PACKAGE_CHIPS = {
-  none: "chưa xuất",
-  running: "đang xuất",
-  stale: "có thay đổi chưa xuất",
-  failed: "lỗi xuất",
-  done: "đã xuất",
-} as const;
+const ROLE =
+  "Bạn chọn kênh, soạn tiêu đề, mô tả, tag và thumbnail (AI viết giúp được) rồi bấm Đăng. Máy tự xuất gói khi cần và không kiểm lại video.";
 
 /** Where the step stands and what comes next, for the line under the heading. */
 function stripOf(s: DeliveryState): StepStripProps {
-  if (publishing(s)) return { tone: "run", label: "Đang đăng", message: "Video đang được tải lên YouTube." };
+  if (awaitingExport(s)) {
+    return {
+      tone: "run",
+      label: "Đang xuất gói rồi đăng",
+      message: "Xuất gói xong, máy tự tải video lên YouTube.",
+    };
+  }
+  if (publishing(s))
+    return { tone: "run", label: "Đang đăng", message: "Video đang được tải lên YouTube." };
   if (!s.can_run) return { tone: "todo", label: "Chưa chạy được", message: s.run_blocker };
-  if (s.status === "empty") return { tone: "todo", label: "Chưa có bản nháp", message: "Tạo bản nháp để bắt đầu." };
-  if (exportRunning(s)) return { tone: "run", label: "Đang xuất", message: "Máy đang ghi gói bàn giao." };
+  if (s.status === "empty")
+    return { tone: "todo", label: "Chưa có bản nháp", message: "Tạo bản nháp để bắt đầu." };
+  if (exportRunning(s))
+    return { tone: "run", label: "Đang xuất gói", message: "Máy đang ghi gói bàn giao." };
+  const published = s.publications.some((p) => p.status === "published");
   if (s.status === "locked") {
-    const published = s.publications.some((p) => p.status === "published");
     return {
       tone: "ok",
       label: `Bản bàn giao v${s.locked_version}`,
-      message: published ? "Đã đăng lên YouTube." : "Tải gói hoặc đăng lên YouTube.",
+      message: published ? "Đã đăng lên YouTube." : "Chọn kênh rồi bấm Đăng.",
     };
   }
-  if (s.can_export) return { tone: "wait", label: `Bản nháp v${s.version}`, message: "Xuất gói bàn giao." };
-  return { tone: "wait", label: `Bản nháp v${s.version}`, message: "Xem khối Gói bàn giao: còn điều chặn xuất." };
+  if (s.can_publish) {
+    return {
+      tone: "wait",
+      label: `Bản nháp v${s.version}`,
+      message: "Chọn kênh rồi bấm Đăng; máy xuất gói trước rồi tải lên.",
+    };
+  }
+  return {
+    tone: "wait",
+    label: `Bản nháp v${s.version}`,
+    message: `Chưa đăng được: ${s.publish_blocker}`,
+  };
 }
 
 /**
- * Step 21 of the 21-step flow, the last one: publishing and handing over the video that passed the
- * final QC. The video sits on top; below it the Creator writes what goes out with it (the AI can
- * write the metadata and an image prompt for the thumbnail), exports the package, which becomes the
- * delivery version at once, and publishes it.
+ * Step 21 of the 21-step flow, the last one: publishing the video that passed the final QC. The video
+ * stays on the left; on the right one "Đăng lên YouTube" column reads top to bottom: the channel, the
+ * AI that writes the metadata and the thumbnail prompt, the title, description and tags, the
+ * thumbnail, the subtitles (folded), the visibility and the "Đăng" button. Publishing exports the
+ * package first when it is missing or out of date; the zip of the delivered package is offered last.
  */
 export function DeliveryStepPage() {
   const params = useParams<{ id?: string }>();
@@ -78,48 +82,21 @@ export function DeliveryStepPage() {
   const navigate = useNavigate();
   const projectId = params.id ?? draft.projectId;
   const delivery = useDelivery(projectId ?? "");
-  const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
-  const [captionsOpen, setCaptionsOpen] = useState(false);
+  const [channelId, setChannelId] = useState<string | null>(null);
   const [askingDelete, setAskingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const toggle = useCallback((i: number) => {
-    setToggled((prev) => {
-      const next = new Set(prev);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  }, []);
   const deleted = useCallback(() => navigate("/videos"), [navigate]);
 
   if (!projectId) return <Navigate to="/" replace />;
 
   const state = delivery.state;
   const readOnly = !flow.editable;
-  const states = state ? sectionStates(state) : [];
-
-  /** A done block starts folded and an open one starts open; the Creator's click flips it. */
-  const section = (i: number) => {
-    const st = states[i] ?? "locked";
-    const open = st !== "done";
-    return {
-      number: i + 1,
-      state: st,
-      note: st === "locked" ? "Tạo bản nháp trước." : undefined,
-      expanded: toggled.has(i) ? !open : open,
-      onToggle: () => toggle(i),
-    };
-  };
 
   const openStep = (step: number) => {
     const view = FLOW_VIEW[step - 1];
     if (view) navigate(screenRoute(view, projectId));
-  };
-  const openContent = () => {
-    if (!section(CONTENT_BLOCK).expanded) toggle(CONTENT_BLOCK);
-    revealElement(CONTENT_ID);
   };
 
   /** Starts the deletion; the progress card follows it and leaves the page when it ends. */
@@ -133,10 +110,6 @@ export function DeliveryStepPage() {
       setDeleting(false);
     }
   }
-
-  const standing = state ? packageStanding(state) : "none";
-  const published = state?.publications.filter((p) => p.status === "published").length ?? 0;
-  const metaProblems = state ? metadataBlockers(state).length : 0;
 
   return (
     <div data-testid="delivery-page">
@@ -159,7 +132,11 @@ export function DeliveryStepPage() {
               Không tải được bước Xuất & bàn giao: {delivery.loadError}
             </p>
             <div className={researchStyles.actions}>
-              <Button variant="ghost" onClick={() => void delivery.reload()} data-testid="dl-reload">
+              <Button
+                variant="ghost"
+                onClick={() => void delivery.reload()}
+                data-testid="dl-reload"
+              >
                 Tải lại
               </Button>
             </div>
@@ -172,62 +149,70 @@ export function DeliveryStepPage() {
         )}
         {state && (
           <AiRunsProvider projectId={projectId} step="visual_delivery" service="visual">
-            <div className={researchStyles.body}>
-              <DeliveryVideoBlock delivery={delivery} state={state} readOnly={readOnly} onOpenStep={openStep} />
-              <StoryboardSection
-                {...section(CONTENT_BLOCK)}
-                title="Nội dung đăng"
-                intro="Tiêu đề, mô tả, tag, credits, phụ đề và thumbnail đi kèm video. AI viết giúp metadata và prompt tạo thumbnail."
-                chip={countChip(
-                  metaProblems === 0,
-                  metaProblems === 0 ? (state.document?.metadata.title ?? "chưa có tiêu đề") : `${metaProblems} điều YouTube không nhận`,
-                  "dl-chip-content",
-                )}
-                testId={CONTENT_ID}
-              >
-                <DeliveryAiBar delivery={delivery} state={state} projectId={projectId} readOnly={readOnly} />
-                <DeliveryMetadataBlock delivery={delivery} state={state} readOnly={readOnly} />
-                <DeliveryMediaBlock
+            <div className={styles.layout}>
+              <div className={styles.videoColumn}>
+                <DeliveryVideoBlock
                   delivery={delivery}
                   state={state}
-                  projectId={projectId}
-                  readOnly={readOnly}
-                  captionsOpen={captionsOpen}
-                  onToggleCaptions={() => setCaptionsOpen((v) => !v)}
-                />
-              </StoryboardSection>
-              <StoryboardSection
-                {...section(1)}
-                title="Gói bàn giao"
-                intro="Chọn đầu ra rồi xuất gói. Gói xuất xong là bản bàn giao, đăng được ngay; sửa nội dung sau đó thì xuất lại."
-                chip={countChip(standing === "done", PACKAGE_CHIPS[standing], "dl-chip-package")}
-                testId="dl-section-package"
-              >
-                <DeliveryPackageBlock
-                  delivery={delivery}
-                  state={state}
-                  projectId={projectId}
                   readOnly={readOnly}
                   onOpenStep={openStep}
-                  onOpenContent={openContent}
                 />
-              </StoryboardSection>
-              <StoryboardSection
-                {...section(2)}
-                title="Đăng YouTube"
-                intro="Đăng bản bàn giao lên kênh bạn chọn. Đây là việc ra ngoài ứng dụng nên luôn hỏi lại."
-                chip={countChip(published > 0, published > 0 ? `đã đăng ${published} lần` : "chưa đăng", "dl-chip-publish")}
-                testId="dl-section-publish"
+              </div>
+              <section
+                className={`${glass.card} ${styles.publishCard}`}
+                data-testid="dl-publish-card"
               >
-                <DeliveryPublishBlock delivery={delivery} state={state} projectId={projectId} readOnly={readOnly} />
-              </StoryboardSection>
+                <h3 className={`${glass.cardTitle} ${styles.publishTitle}`}>Đăng lên YouTube</h3>
+                {state.status === "empty" ? (
+                  <p className={researchStyles.hint} data-testid="dl-publish-empty">
+                    Tạo bản nháp ở cột video trước.
+                  </p>
+                ) : (
+                  <>
+                    <YoutubeChannels
+                      compact
+                      projectId={projectId}
+                      onSelectedChannelChange={setChannelId}
+                    />
+                    <DeliveryAiBar
+                      delivery={delivery}
+                      state={state}
+                      projectId={projectId}
+                      readOnly={readOnly}
+                    />
+                    <DeliveryMetadataBlock delivery={delivery} state={state} readOnly={readOnly} />
+                    <DeliveryMediaBlock
+                      delivery={delivery}
+                      state={state}
+                      projectId={projectId}
+                      readOnly={readOnly}
+                    />
+                    <DeliveryPublishBlock
+                      delivery={delivery}
+                      state={state}
+                      projectId={projectId}
+                      readOnly={readOnly}
+                      channelId={channelId}
+                      onOpenStep={openStep}
+                      onOpenContent={() => revealElement(METADATA_ID)}
+                    />
+                  </>
+                )}
+              </section>
             </div>
           </AiRunsProvider>
         )}
         <div className={motionStyles.bar}>
-          <span className={researchStyles.hint}>Thao tác khác: xóa vĩnh viễn video này và dữ liệu liên quan.</span>
+          <span className={researchStyles.hint}>
+            Thao tác khác: xóa vĩnh viễn video này và dữ liệu liên quan.
+          </span>
           <span className={motionStyles.grow} />
-          <Button variant="dangerGhost" disabled={deleting} onClick={() => setAskingDelete(true)} data-testid="dl-delete">
+          <Button
+            variant="dangerGhost"
+            disabled={deleting}
+            onClick={() => setAskingDelete(true)}
+            data-testid="dl-delete"
+          >
             {deleting ? "Đang xóa…" : "Xóa video"}
           </Button>
         </div>
@@ -253,7 +238,7 @@ export function DeliveryStepPage() {
         hint={
           state?.status === "locked"
             ? `Bản bàn giao v${state.locked_version}. Đây là bước cuối.`
-            : "Đây là bước cuối: xuất gói rồi đăng YouTube."
+            : "Đây là bước cuối: bấm Đăng để đăng lên YouTube."
         }
         onBack={() => navigate(finalQcRoute(projectId))}
         onNext={deleted}

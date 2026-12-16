@@ -319,12 +319,12 @@ func (r *DeliveryRepository) rowMissingOrFinished(ctx context.Context, query, pr
 // --- publications ----------------------------------------------------------------------------
 
 const deliveryPublishColumns = `publish_no, manifest_version, output_id, channel_id, visibility, publish_at, status, youtube_video_url,
-	caption_status, error, requested_at, finished_at`
+	caption_status, error, requested_at, finished_at, awaits_export`
 
 func scanDeliveryPublish(row pgx.Row) (domain.DeliveryPublication, error) {
 	var p domain.DeliveryPublication
 	err := row.Scan(&p.PublishNo, &p.ManifestVersion, &p.OutputID, &p.ChannelID, &p.Visibility, &p.PublishAt, &p.Status, &p.YoutubeVideoURL,
-		&p.CaptionStatus, &p.Error, &p.RequestedAt, &p.FinishedAt)
+		&p.CaptionStatus, &p.Error, &p.RequestedAt, &p.FinishedAt, &p.AwaitsExport)
 	return p, err
 }
 
@@ -392,6 +392,80 @@ func (r *DeliveryRepository) InsertDeliveryPublication(ctx context.Context, proj
 	return p, nil
 }
 
+// InsertAwaitingDeliveryPublication adds a pending publication of version
+// that waits for its export, in one transaction under the same advisory lock
+// as InsertDeliveryPublication: version must be the open draft, or the
+// latest locked version with no draft open (its export locked it meanwhile),
+// otherwise domain.ErrDeliveryDraftChanged; no publication may be unfinished.
+func (r *DeliveryRepository) InsertAwaitingDeliveryPublication(ctx context.Context, projectID string, version int,
+	req domain.DeliveryPublishRequest) (domain.DeliveryPublication, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("begin awaiting delivery publication: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('delivery_publishes:' || $1))`, projectID); err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("lock delivery publications: %w", err)
+	}
+	var latest, draft int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version) FILTER (WHERE status = 'locked'), 0), COALESCE(MAX(version) FILTER (WHERE status = 'draft'), 0)
+		FROM delivery_manifest_versions WHERE project_id = $1`, projectID).Scan(&latest, &draft); err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("read delivery-manifest versions: %w", err)
+	}
+	if version != draft && (draft != 0 || version != latest) {
+		return domain.DeliveryPublication{}, domain.ErrDeliveryDraftChanged
+	}
+	var running bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM delivery_publishes WHERE project_id = $1 AND status IN ('pending', 'running'))`,
+		projectID).Scan(&running); err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("read running delivery publications: %w", err)
+	}
+	if running {
+		return domain.DeliveryPublication{}, domain.ErrDeliveryPublishRunning
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(publish_no), 0) + 1 FROM delivery_publishes WHERE project_id = $1`, projectID).Scan(&n); err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("next delivery publication: %w", err)
+	}
+	p, err := scanDeliveryPublish(tx.QueryRow(ctx, `INSERT INTO delivery_publishes (project_id, publish_no, manifest_version, output_id, channel_id,
+		visibility, publish_at, status, awaits_export) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', true) RETURNING `+deliveryPublishColumns,
+		projectID, n, version, req.OutputID, req.ChannelID, req.Visibility, req.PublishAt))
+	if err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("insert awaiting delivery publication %d: %w", n, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.DeliveryPublication{}, fmt.Errorf("commit awaiting delivery publication %d: %w", n, err)
+	}
+	return p, nil
+}
+
+// ClaimAwaitingDeliveryPublication clears awaits_export of publication
+// publishNo when it is still pending and waiting; it reports whether it did,
+// so only one caller hands the publication to the publisher.
+func (r *DeliveryRepository) ClaimAwaitingDeliveryPublication(ctx context.Context, projectID string, publishNo int) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE delivery_publishes SET awaits_export = false
+		WHERE project_id = $1 AND publish_no = $2 AND status = 'pending' AND awaits_export`, projectID, publishNo)
+	if err != nil {
+		return false, fmt.Errorf("claim awaiting delivery publication %d: %w", publishNo, err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// EndAwaitingDeliveryPublications gives the pending publications of version
+// that still wait for their export the outcome status (failed or cancelled)
+// with reason, and returns how many it ended.
+func (r *DeliveryRepository) EndAwaitingDeliveryPublications(ctx context.Context, projectID string, version int, status, reason string) (int, error) {
+	if status != domain.PublishFailed && status != domain.PublishCancelled {
+		return 0, fmt.Errorf("end awaiting delivery publications: status %q is neither failed nor cancelled", status)
+	}
+	tag, err := r.pool.Exec(ctx, `UPDATE delivery_publishes SET status = $3, error = $4, awaits_export = false, finished_at = now()
+		WHERE project_id = $1 AND manifest_version = $2 AND status = 'pending' AND awaits_export`, projectID, version, status, reason)
+	if err != nil {
+		return 0, fmt.Errorf("end awaiting delivery publications of v%d: %w", version, err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // FinishDeliveryPublication records publication publishNo's outcome. A
 // published outcome of a cancelled publication is still recorded: the video
 // is public on the channel.
@@ -418,7 +492,8 @@ func (r *DeliveryRepository) FinishDeliveryPublication(ctx context.Context, proj
 func (r *DeliveryRepository) CancelDeliveryPublication(ctx context.Context, projectID string, publishNo int) error {
 	var status string
 	err := r.pool.QueryRow(ctx, `UPDATE delivery_publishes SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END,
-		finished_at = CASE WHEN status = 'pending' THEN now() ELSE finished_at END
+		finished_at = CASE WHEN status = 'pending' THEN now() ELSE finished_at END,
+		awaits_export = CASE WHEN status = 'pending' THEN false ELSE awaits_export END
 		WHERE project_id = $1 AND publish_no = $2 RETURNING (SELECT status FROM delivery_publishes WHERE project_id = $1 AND publish_no = $2)`,
 		projectID, publishNo).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {

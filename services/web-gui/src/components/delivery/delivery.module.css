@@ -1,4 +1,38 @@
-/* Step 21 "Xuất & bàn giao": metadata, thumbnail, the package table and the publication. */
+/* Step 21 "Xuất & bàn giao": the video beside one "Đăng lên YouTube" column. */
+
+/* Video on the left, kept in view while the publish column scrolls; stacked on a narrow window. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-md);
+}
+
+.videoColumn {
+  position: sticky;
+  top: var(--space-md);
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .videoColumn {
+    position: static;
+  }
+}
+
+.publishCard {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.publishTitle {
+  margin: 0;
+}
 
 .scroll {
   overflow-x: auto;
@@ -16,23 +50,6 @@
   border-bottom: 1px solid var(--border-color);
   text-align: left;
   vertical-align: top;
-}
-
-.path {
-  overflow-wrap: anywhere;
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-@media (max-width: 640px) {
-  .pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .column {

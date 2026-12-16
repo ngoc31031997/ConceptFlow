@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  cancelDeliveryExport,
   cancelDeliveryPublish,
-  exportDelivery,
   getDelivery,
-  lockDelivery,
   publishDelivery,
   refreshDeliveryInputs,
   setDeliveryCaption,
-  setDeliveryCredits,
   setDeliveryMetadata,
-  setDeliveryOutputs,
   setDeliveryThumbnail,
   type DeliveryMetadataPatch,
   type DeliveryPublishRequest,
@@ -23,39 +18,27 @@ import { visualErrorText } from "./useVisualConcept";
 /** How often the screen is read again while an export or a publication is under way. */
 export const DELIVERY_POLL_MS = 3000;
 
-/** What goes into the package: the platform outputs and the zip. */
-export type DeliveryOutputs = Parameters<typeof setDeliveryOutputs>[1];
-
 /** What the step 21 screen gets from useDelivery. */
 export interface DeliveryControls {
   /** null until the server answers. */
   state: DeliveryState | null;
   loadError: string | null;
-  /** Whether the action under `key` (`refresh`, `export`, `lock`, `publish`, `thumbnail`, `outputs`) is in flight. */
+  /** Whether the action under `key` (`refresh`, `publish`, `thumbnail`) is in flight. */
   isPending: (key: string) => boolean;
   /** Why the last action under `key` failed; null when it did not. */
   errorFor: (key: string) => string | null;
   reload: () => Promise<void>;
-  /** The zip choice last saved from this screen; null when none was. */
-  zipChosen: boolean | null;
   /** Creates the first draft. */
   start: () => Promise<void>;
-  /** Saves the package contents straight from a control; a refusal is kept under `outputs`. */
-  setOutputs: (outputs: DeliveryOutputs) => Promise<void>;
-  /** Records a ready export whose recording failed as the delivery version; a refusal is kept under `lock`. */
-  lock: () => Promise<void>;
-  cancelExport: (exportNo: number) => Promise<void>;
   cancelPublish: (publishNo: number) => Promise<void>;
   /** Records the uploaded image at `path` as the thumbnail. */
   selectUploadedThumbnail: (path: string) => Promise<void>;
   /** The changes below answer a dialog: a refusal is thrown so the dialog can show it. */
   refresh: () => Promise<void>;
   saveMetadata: (patch: DeliveryMetadataPatch) => Promise<void>;
-  saveCredits: (extraLines: string[]) => Promise<void>;
   saveCaption: (lineId: string, text: string | null) => Promise<void>;
   saveThumbnail: (choice: DeliveryThumbnailChoice) => Promise<void>;
-  saveOutputs: (outputs: DeliveryOutputs) => Promise<void>;
-  startExport: () => Promise<void>;
+  /** Publishes; with a draft open the server exports it first and the publication waits for that. */
   publish: (request: DeliveryPublishRequest) => Promise<void>;
 }
 
@@ -63,14 +46,13 @@ export interface DeliveryControls {
  * Loads and changes step 21 "Xuất & bàn giao". Every change answers with the whole screen, which
  * replaces what is shown. A write carries the draft's revision, and a refused one reads the screen
  * again, so a draft written elsewhere is picked up. While an export or a publication is under way
- * the screen is read again on a timer.
+ * the screen is read again on a timer, including a publication that waits for its export.
  */
 export function useDelivery(projectId: string): DeliveryControls {
   const [state, setState] = useState<DeliveryState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const [zipChosen, setZipChosen] = useState<boolean | null>(null);
   // Only the newest answer may land: an older read must not overwrite a newer one.
   const seq = useRef(0);
 
@@ -89,7 +71,6 @@ export function useDelivery(projectId: string): DeliveryControls {
 
   useEffect(() => {
     setState(null);
-    setZipChosen(null);
     void reload();
   }, [reload]);
 
@@ -135,34 +116,22 @@ export function useDelivery(projectId: string): DeliveryControls {
 
   const revision = state?.revision ?? 0;
 
-  /** Saves the package contents and remembers the zip choice once the server took it. */
-  async function writeOutputs(outputs: DeliveryOutputs) {
-    const next = await setDeliveryOutputs(projectId, outputs, revision);
-    if (outputs.zip !== undefined) setZipChosen(outputs.zip);
-    return next;
-  }
-
   return {
     state,
     loadError,
     isPending: (key) => pending.has(key),
     errorFor: (key) => errors[key] ?? null,
     reload,
-    zipChosen,
-    setOutputs: (outputs) => item("outputs", () => writeOutputs(outputs)),
-    start:() => item("refresh", () => refreshDeliveryInputs(projectId)),
-    lock: () => item("lock", () => lockDelivery(projectId, "")),
-    cancelExport: (exportNo) => item("export", () => cancelDeliveryExport(projectId, exportNo)),
-    cancelPublish: (publishNo) => item("publish", () => cancelDeliveryPublish(projectId, publishNo)),
+    start: () => item("refresh", () => refreshDeliveryInputs(projectId)),
+    cancelPublish: (publishNo) =>
+      item("publish", () => cancelDeliveryPublish(projectId, publishNo)),
     selectUploadedThumbnail: (path) =>
       item("thumbnail", () => setDeliveryThumbnail(projectId, { kind: "upload", path }, revision)),
     refresh: () => change(() => refreshDeliveryInputs(projectId)),
     saveMetadata: (patch) => change(() => setDeliveryMetadata(projectId, patch, revision)),
-    saveCredits: (lines) => change(() => setDeliveryCredits(projectId, lines, revision)),
-    saveCaption: (lineId, text) => change(() => setDeliveryCaption(projectId, lineId, text, revision)),
+    saveCaption: (lineId, text) =>
+      change(() => setDeliveryCaption(projectId, lineId, text, revision)),
     saveThumbnail: (choice) => change(() => setDeliveryThumbnail(projectId, choice, revision)),
-    saveOutputs: (outputs) => change(() => writeOutputs(outputs)),
-    startExport: () => change(() => exportDelivery(projectId)),
     publish: (request) => change(() => publishDelivery(projectId, request)),
   };
 }
