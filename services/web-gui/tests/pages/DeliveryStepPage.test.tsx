@@ -311,7 +311,7 @@ describe("step 21 screen", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("dl-start"));
     await waitFor(() => expect(refresh).toHaveBeenCalledWith("p1"));
-    expect(await screen.findByTestId("dl-meta-title")).toHaveTextContent("Rơi vào hố đen");
+    expect(await screen.findByTestId("dl-meta-title-input")).toHaveValue("Rơi vào hố đen");
   });
 
   it("shows the reason a load failed and reads again on request", async () => {
@@ -519,15 +519,52 @@ describe("step 21 screen", () => {
       .spyOn(apiClient, "setDeliveryMetadata")
       .mockImplementation(async () => (current = screenState({ version: 2, locked_version: 1 })));
     renderPage();
-    fireEvent.click(await screen.findByTestId("dl-meta-edit"));
-    expect(screen.getByTestId("dl-meta-dialog")).toHaveTextContent("Tạo bản nháp v2 từ v1");
+    expect(await screen.findByTestId("dl-meta-description-input")).toHaveValue(
+      current.document?.metadata.description,
+    );
+    expect(screen.queryByTestId("dl-meta-save")).not.toBeInTheDocument();
     fireEvent.change(screen.getByTestId("dl-meta-title-input"), {
       target: { value: "Tiêu đề mới" },
     });
+    fireEvent.click(screen.getByTestId("dl-meta-save"));
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dl-meta-dialog")).toHaveTextContent("Tạo bản nháp v2 từ v1");
     fireEvent.click(screen.getByTestId("dl-meta-dialog-confirm"));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith("p1", expect.objectContaining({ title: "Tiêu đề mới" }), 0),
     );
+  });
+
+  it("saves the title, description and tags of a draft in place, without a dialog", async () => {
+    const save = vi
+      .spyOn(apiClient, "setDeliveryMetadata")
+      .mockImplementation(async (_p, patch) => {
+        current = screenState({
+          document: manifest({
+            metadata: { ...current.document!.metadata, ...patch },
+          }),
+        });
+        return current;
+      });
+    renderPage();
+    fireEvent.change(await screen.findByTestId("dl-meta-description-input"), {
+      target: { value: "Mô tả mới" },
+    });
+    fireEvent.change(screen.getByTestId("dl-meta-tags-input"), {
+      target: { value: "hố đen, vũ trụ" },
+    });
+    fireEvent.click(screen.getByTestId("dl-meta-save"));
+    expect(screen.queryByTestId("dl-meta-dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("dl-meta-save")).toHaveAttribute("aria-busy", "true");
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ description: "Mô tả mới", tags: ["hố đen", "vũ trụ"] }),
+        expect.any(Number),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByTestId("dl-meta-save")).not.toBeInTheDocument());
+    expect(screen.getByTestId("dl-meta-description-input")).toHaveValue("Mô tả mới");
   });
 
   it("publishes a draft after one confirmation that says the package is exported first", async () => {
@@ -560,6 +597,9 @@ describe("step 21 screen", () => {
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(await screen.findByTestId("dl-publication-chip-1")).toHaveTextContent("đang xuất gói");
     expect(screen.getByTestId("dl-publish-cancel-1")).toBeInTheDocument();
+    const button = screen.getByTestId("dl-publish");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveTextContent("Đang xuất gói…");
   });
 
   it("publishes the delivery version to the chosen channel only after the confirmation", async () => {

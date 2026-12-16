@@ -17,7 +17,7 @@ import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Select, TextInput } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import styles from "./delivery.module.css";
-import { VISIBILITIES, deliveredZip } from "./deliveryModel";
+import { VISIBILITIES, awaitingExport, deliveredZip, publishing } from "./deliveryModel";
 
 const PUBLICATION_CHIPS = {
   pending: { text: "đang chờ gửi", tone: "run" },
@@ -157,6 +157,8 @@ export function DeliveryPublishBlock({
   const republish = state.publications.some((p) => p.status === "published");
   const retry = state.publications[0]?.status === "failed";
   const label = republish ? "Đăng thêm video mới" : retry ? "Thử đăng lại" : "Đăng lên YouTube";
+  const running = publishing(state);
+  const runningLabel = awaitingExport(state) ? "Đang xuất gói…" : "Đang tải lên YouTube…";
   const blockers = state.status === "empty" ? [] : state.export_blockers;
   const blocker =
     state.status === "empty" || state.can_publish || blockers.length > 0
@@ -258,10 +260,11 @@ export function DeliveryPublishBlock({
         <Button
           variant="impact"
           disabled={readOnly || !state.can_publish || !channelId}
+          loading={running}
           onClick={() => setAsking(true)}
           data-testid="dl-publish"
         >
-          {label}
+          {running ? runningLabel : label}
         </Button>
       </div>
       {error && (

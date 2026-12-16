@@ -99,3 +99,11 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* The video description, edited in place: tall enough to read a full YouTube description. */
+.description {
+  min-height: 340px;
+  resize: vertical;
+  font-size: 13.5px;
+  line-height: 1.55;
+}

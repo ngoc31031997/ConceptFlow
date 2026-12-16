@@ -74,7 +74,8 @@ export function FormDialog({
           <Button
             variant={confirmVariant}
             onClick={() => void confirm()}
-            disabled={saving || confirmDisabled}
+            disabled={confirmDisabled}
+            loading={saving}
             data-testid={`${testId}-confirm`}
           >
             {confirmLabel}
