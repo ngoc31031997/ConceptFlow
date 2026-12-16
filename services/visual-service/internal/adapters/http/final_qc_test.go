@@ -60,11 +60,11 @@ func (f *fakeFinalQC) UpdateIssue(_ context.Context, _, id string, p domain.Fina
 	f.patch = p
 	return f.st("update", fmt.Sprintf("%s %d", id, rev))
 }
-func (f *fakeFinalQC) AcceptIssue(_ context.Context, _, id, note string, rev int) (*application.FinalQCState, error) {
-	return f.st("accept", fmt.Sprintf("%s %s %d", id, note, rev))
+func (f *fakeFinalQC) AcceptIssue(_ context.Context, _, id string, rev int) (*application.FinalQCState, error) {
+	return f.st("accept", fmt.Sprintf("%s %d", id, rev))
 }
-func (f *fakeFinalQC) AcceptItem(_ context.Context, _, id, note string, rev int) (*application.FinalQCState, error) {
-	return f.st("accept-item", fmt.Sprintf("%s %s %d", id, note, rev))
+func (f *fakeFinalQC) AcceptItem(_ context.Context, _, id string, rev int) (*application.FinalQCState, error) {
+	return f.st("accept-item", fmt.Sprintf("%s %d", id, rev))
 }
 func (f *fakeFinalQC) UnacceptItem(_ context.Context, _, id string, rev int) (*application.FinalQCState, error) {
 	return f.st("unaccept-item", fmt.Sprintf("%s %d", id, rev))
@@ -113,8 +113,8 @@ func TestFinalQCRoutesReadTheirBodies(t *testing.T) {
 		{"PUT", base + "/items/P-02", `{"result":"pass","note":"đẹp","revision":2}`, "item", "P-02 pass đẹp 2", 200},
 		{"POST", base + "/issues", `{"group":"picture","item_id":"P-03","severity":"minor","issue":"x","action":"y","fix_step":18,"at_seconds":19,"revision":3}`, "add", "picture 3", 201},
 		{"PUT", base + "/issues/QC-ISSUE-001", `{"fix_step":null,"status":"resolved","revision":4}`, "update", "QC-ISSUE-001 4", 200},
-		{"POST", base + "/issues/QC-ISSUE-001/accept", `{"note":"ok","revision":5}`, "accept", "QC-ISSUE-001 ok 5", 200},
-		{"POST", base + "/items/T-03/accept", `{"note":"phát được","revision":5}`, "accept-item", "T-03 phát được 5", 200},
+		{"POST", base + "/issues/QC-ISSUE-001/accept", `{"revision":5}`, "accept", "QC-ISSUE-001 5", 200},
+		{"POST", base + "/items/T-03/accept", `{"revision":5}`, "accept-item", "T-03 5", 200},
 		{"POST", base + "/items/T-03/unaccept", `{"revision":5}`, "unaccept-item", "T-03 5", 200},
 		{"DELETE", base + "/issues/QC-ISSUE-001", `{"revision":6}`, "delete", "QC-ISSUE-001 6", 200},
 		{"POST", base + "/lock", `{"gate":"pass_with_notes","note":"n"}`, "lock", "pass_with_notes n", 200},
@@ -154,6 +154,8 @@ func TestFinalQCRoutesRefuseBadBodies(t *testing.T) {
 		{"PUT", base + "/issues/QC-ISSUE-001", `{"item_id":"P-01","revision":1}`},
 		{"POST", base + "/issues/QC-ISSUE-001/accept", `{"note":"x"}`},
 		{"POST", base + "/items/T-03/accept", `{"note":"x"}`},
+		{"POST", base + "/issues/QC-ISSUE-001/accept", `{"note":"x","revision":5}`},
+		{"POST", base + "/items/T-03/accept", `{"note":"x","revision":5}`},
 		{"POST", base + "/items/T-03/unaccept", `{"revision":5,"note":"x"}`},
 		{"DELETE", base + "/issues/QC-ISSUE-001", `{}`},
 		{"POST", base + "/lock", `{"note":"x"}`},
@@ -231,7 +233,6 @@ func TestFinalQCErrorsMapToTheContract(t *testing.T) {
 		{&domain.FinalQCLockError{Blockers: []string{"b"}}, http.StatusConflict, "checks_failed"},
 		{domain.ValidFinalQCDecision(domain.FQGateHold), http.StatusBadRequest, ""},
 		{domain.ErrFinalQCMachineItem, http.StatusBadRequest, ""},
-		{domain.ErrFinalQCNoteRequired, http.StatusBadRequest, ""},
 		{domain.ErrUnknownFinalQCItem, http.StatusNotFound, ""},
 		{domain.ErrUnknownFinalQCIssue, http.StatusNotFound, ""},
 		{domain.ErrFinalQCMeasureRequestFailed, http.StatusBadGateway, ""},

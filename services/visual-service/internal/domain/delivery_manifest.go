@@ -644,7 +644,8 @@ type DeliveryArchive struct {
 	FinalQCReport DeliveryFile   `json:"final_qc_report"`
 }
 
-// DeliveryAcceptedIssue is a minor final-qc issue accepted with a note.
+// DeliveryAcceptedIssue is a final-qc issue the Creator accepted, of any
+// severity; Note is empty since acceptance carries no note (See ADR-0075).
 type DeliveryAcceptedIssue struct {
 	IssueID  string `json:"issue_id"`
 	Severity string `json:"severity"`

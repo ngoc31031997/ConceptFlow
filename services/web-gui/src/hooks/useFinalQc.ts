@@ -50,9 +50,10 @@ export interface FinalQcControls {
     issueId: string,
     fields: Partial<FinalQcIssueFields> & { status?: "open" | "resolved" },
   ) => Promise<void>;
-  acceptIssue: (issueId: string, note: string) => Promise<void>;
-  /** Accepts a failing machine item with a note. */
-  acceptItem: (itemId: string, note: string) => Promise<void>;
+  /** Accepts an open issue in one click. A refusal is kept under `issue:<issue>`. */
+  acceptIssue: (issueId: string) => Promise<void>;
+  /** Accepts a failing machine item in one click. A refusal is kept under `tick:<item>`. */
+  acceptItem: (itemId: string) => Promise<void>;
   /** Takes back the acceptance of a machine item. A refusal is kept under `tick:<item>`. */
   unacceptItem: (itemId: string) => Promise<void>;
   deleteIssue: (issueId: string) => Promise<void>;
@@ -155,8 +156,8 @@ export function useFinalQc(projectId: string): FinalQcControls {
     failItem: (itemId, note, issue) => change(() => setFinalQcItem(projectId, itemId, "fail", note, revision, issue)),
     addIssue: (fields) => change(() => addFinalQcIssue(projectId, fields, revision)),
     editIssue: (id, fields) => change(() => editFinalQcIssue(projectId, id, fields, revision)),
-    acceptIssue: (id, note) => change(() => acceptFinalQcIssue(projectId, id, note, revision)),
-    acceptItem: (itemId, note) => change(() => acceptFinalQcItem(projectId, itemId, note, revision)),
+    acceptIssue: (id) => item(`issue:${id}`, () => acceptFinalQcIssue(projectId, id, revision)),
+    acceptItem: (itemId) => item(`tick:${itemId}`, () => acceptFinalQcItem(projectId, itemId, revision)),
     unacceptItem: (itemId) => item(`tick:${itemId}`, () => unacceptFinalQcItem(projectId, itemId, revision)),
     deleteIssue: (id) => change(() => deleteFinalQcIssue(projectId, id, revision)),
     lock: (gate, note) => change(() => lockFinalQc(projectId, gate, note)),

@@ -277,10 +277,7 @@ func TestFinalQCBlackFrames(t *testing.T) {
 	if !strings.Contains(is.Issue, "Khung đen 12–12,4 s ở SH-002") || strings.Contains(is.Issue, "50") || ev.Gate != FQGateFail {
 		t.Fatalf("only the stretch at least 0,1 s long counts: %q gate %s", is.Issue, ev.Gate)
 	}
-	accepted, err := AcceptFinalQCIssue(is, "Cảnh vũ trụ tối, chủ ý.", fqNow)
-	if err != nil {
-		t.Fatal(err)
-	}
+	accepted := AcceptFinalQCIssue(is, fqNow)
 	in.Draft = ev.Draft
 	in.Draft.Issues[FinalQCIssueIndex(in.Draft.Issues, is.IssueID)] = accepted
 	ev = EvaluateFinalQC(in)
@@ -303,7 +300,7 @@ func TestFinalQCBlackFrames(t *testing.T) {
 }
 
 func TestFinalQCAudioRules(t *testing.T) {
-	t.Run("true peak over the ceiling is major and can be accepted with a note", func(t *testing.T) {
+	t.Run("true peak over the ceiling is major and can be accepted", func(t *testing.T) {
 		in := fqInput(t)
 		in.Measures[0].Measurements.Loudness.TruePeakDBTP = fqF(-0.4)
 		ev := EvaluateFinalQC(in)
@@ -312,24 +309,21 @@ func TestFinalQCAudioRules(t *testing.T) {
 		if is.Severity != FQSeverityMajor || *is.FixStep != 19 {
 			t.Errorf("issue %+v", is)
 		}
-		accepted, err := AcceptFinalQCIssue(is, "Nghe thử không méo.", fqNow)
-		if err != nil {
-			t.Fatalf("accept a major issue: %v", err)
-		}
+		accepted := AcceptFinalQCIssue(is, fqNow)
 		in.Draft = ev.Draft
 		in.Draft.Issues[FinalQCIssueIndex(in.Draft.Issues, is.IssueID)] = accepted
 		ev = EvaluateFinalQC(in)
-		if a := fqItem(t, ev.Doc, "A-02"); a.Result != FQResultAccepted || a.Note != "Nghe thử không méo." || ev.Gate != FQGatePassWithNotes {
+		if a := fqItem(t, ev.Doc, "A-02"); a.Result != FQResultAccepted || a.Note != "" || ev.Gate != FQGatePassWithNotes {
 			t.Errorf("A-02 %+v gate %s", a, ev.Gate)
 		}
 		if p := finalQCIssueProblems(ev.Draft.Issues[0]); len(p) != 0 {
-			t.Errorf("an accepted major issue with a note is valid: %v", p)
+			t.Errorf("an accepted major issue with no note is valid: %v", p)
 		}
 		// Measured again with another peak: the Creator accepted another message.
 		in.Draft = ev.Draft
 		in.Measures[0].Measurements.Loudness.TruePeakDBTP = fqF(-0.2)
 		ev = EvaluateFinalQC(in)
-		if is := fqMachineIssue(t, ev, "A-02"); is.Status != FQIssueOpen || is.Note != "Nghe thử không méo." || ev.Gate != FQGateFail {
+		if is := fqMachineIssue(t, ev, "A-02"); is.Status != FQIssueOpen || ev.Gate != FQGateFail {
 			t.Errorf("issue %+v gate %s", is, ev.Gate)
 		}
 	})
@@ -532,22 +526,18 @@ func TestFinalQCCreatorItemsAndIssues(t *testing.T) {
 		if ev.Gate != FQGateHold {
 			t.Errorf("gate %s", ev.Gate)
 		}
-		in.Draft.Issues[0], err = AcceptFinalQCIssue(is, "Chấp nhận cho bản đầu.", fqNow)
-		if err != nil {
-			t.Fatal(err)
-		}
+		in.Draft.Issues[0] = AcceptFinalQCIssue(is, fqNow)
 		ev = EvaluateFinalQC(in)
 		if p := fqItem(t, ev.Doc, "P-03"); p.Result != FQResultAccepted || ev.Gate != FQGatePassWithNotes {
 			t.Errorf("P-03 %s gate %s", p.Result, ev.Gate)
 		}
 	})
-	t.Run("an accepted issue without a note is invalid", func(t *testing.T) {
+	t.Run("an accepted issue needs no note", func(t *testing.T) {
 		in := fqInput(t)
 		in.Draft.Issues = []FinalQCIssue{{IssueID: "QC-ISSUE-001", Group: FQGroupPicture, Severity: FQSeverityMinor, Issue: "x", Source: FQSourceCreator, Status: FQIssueAccepted}}
 		ev := EvaluateFinalQC(in)
-		fqHas(t, fqCodes(ev.Checks, FQLevelError)[FQIssueInvalid], "QC-ISSUE-001 được chấp nhận nhưng chưa có ghi chú.")
-		if ev.Gate != FQGateFail {
-			t.Errorf("gate %s", ev.Gate)
+		if p := fqCodes(ev.Checks, FQLevelError)[FQIssueInvalid]; p != nil {
+			t.Errorf("an accepted issue with no note is valid: %v", p)
 		}
 	})
 	t.Run("gate order", func(t *testing.T) {
@@ -601,8 +591,9 @@ func TestFinalQCCreatorWritesAreChecked(t *testing.T) {
 	if is, err := EditFinalQCIssue(machine, FinalQCIssuePatch{Status: &open}, EditManifest{}, fqNow); err != nil || is.Status != FQIssueOpen {
 		t.Errorf("an accepted machine issue goes back to open: %+v %v", is, err)
 	}
-	if _, err := AcceptFinalQCIssue(machine, "  ", fqNow); !errors.Is(err, ErrFinalQCNoteRequired) {
-		t.Errorf("accept without a note: %v", err)
+	machine.Status, machine.Note = FQIssueOpen, "ghi chú cũ"
+	if is := AcceptFinalQCIssue(machine, fqNow); is.Status != FQIssueAccepted || is.Note != "" {
+		t.Errorf("accept clears an earlier note: %+v", is)
 	}
 }
 
@@ -712,6 +703,10 @@ func TestFinalQCLockBlockersAndReport(t *testing.T) {
 	if r := FinalQCReport(prev); !strings.HasSuffix(r, "\nNotes:\n- QC-ISSUE-002 (minor): SH-005 giật nhẹ. — Chấp nhận.\n") {
 		t.Errorf("notes block:\n%s", r)
 	}
+	prev.Issues[0].Note = ""
+	if r := FinalQCReport(prev); !strings.HasSuffix(r, "\nNotes:\n- QC-ISSUE-002 (minor): SH-005 giật nhẹ.\n") {
+		t.Errorf("an acceptance with no note has no dash:\n%s", r)
+	}
 }
 
 func TestFinalQCCreatorDecidesTheGate(t *testing.T) {
@@ -788,22 +783,19 @@ func TestFinalQCCreatorAcceptsAFailedMachineItem(t *testing.T) {
 		ev := EvaluateFinalQC(in)
 		draft := ev.Draft.Copy()
 		item := fqItem(t, ev.Doc, "T-03")
-		if err := AcceptFinalQCMachineItem(&draft, item, "  ", fqNow); !errors.Is(err, ErrFinalQCNoteRequired) {
-			t.Errorf("an empty note: %v", err)
-		}
-		if err := AcceptFinalQCMachineItem(&draft, item, "YouTube phát được yuvj420p.", fqNow); err != nil {
+		if err := AcceptFinalQCMachineItem(&draft, item, fqNow); err != nil {
 			t.Fatal(err)
 		}
 		in.Draft = draft
 		ev = EvaluateFinalQC(in)
 		t03 := fqItem(t, ev.Doc, "T-03")
-		if t03.Result != FQResultAccepted || !t03.Checked || t03.Note != "YouTube phát được yuvj420p." || ev.Gate != FQGatePassWithNotes {
+		if t03.Result != FQResultAccepted || !t03.Checked || t03.Note != "" || ev.Gate != FQGatePassWithNotes {
 			t.Errorf("T-03 %+v gate %s", t03, ev.Gate)
 		}
 		if is := fqMachineIssue(t, ev, "T-03"); is.Severity != FQSeverityMajor || is.Status != FQIssueAccepted {
 			t.Errorf("the major machine issue is accepted: %+v", is)
 		}
-		if err := AcceptFinalQCMachineItem(&draft, t03, "lần nữa", fqNow); !errors.Is(err, ErrFinalQCItemNotFailed) {
+		if err := AcceptFinalQCMachineItem(&draft, t03, fqNow); !errors.Is(err, ErrFinalQCItemNotFailed) {
 			t.Errorf("accept an accepted item: %v", err)
 		}
 		if err := UnacceptFinalQCMachineItem(&draft, t03, fqNow); err != nil {
@@ -823,7 +815,7 @@ func TestFinalQCCreatorAcceptsAFailedMachineItem(t *testing.T) {
 		in.Measures[0].Measurements.Format.DurationSeconds = fqF(320)
 		ev := EvaluateFinalQC(in)
 		draft := ev.Draft.Copy()
-		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-04"), "Dài hơn 20 s vẫn ổn.", fqNow); err != nil {
+		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-04"), fqNow); err != nil {
 			t.Fatal(err)
 		}
 		if len(draft.Issues) != 0 {
@@ -832,12 +824,12 @@ func TestFinalQCCreatorAcceptsAFailedMachineItem(t *testing.T) {
 		in.Draft = draft
 		ev = EvaluateFinalQC(in)
 		t04 := fqItem(t, ev.Doc, "T-04")
-		if t04.Result != FQResultAccepted || !t04.Checked || t04.Note != "Dài hơn 20 s vẫn ổn." || t04.CheckedBy == nil || *t04.CheckedBy != FinalQCApprover || ev.Gate != FQGatePass {
+		if t04.Result != FQResultAccepted || !t04.Checked || t04.Note != "" || t04.CheckedBy == nil || *t04.CheckedBy != FinalQCApprover || ev.Gate != FQGatePass {
 			t.Errorf("T-04 %+v gate %s", t04, ev.Gate)
 		}
 		report := FinalQCReport(LockFinalQC(ev.Doc, FQGatePass, "", fqNow))
 		if !strings.Contains(report, "- [x] Thời lượng nằm trong khoảng của định dạng video\n") ||
-			!strings.HasSuffix(report, "\nNotes:\n- T-04: "+t04.Message+" — Dài hơn 20 s vẫn ổn.\n") {
+			!strings.HasSuffix(report, "\nNotes:\n- T-04: "+t04.Message+"\n") {
 			t.Errorf("report:\n%s", report)
 		}
 		// Measured again at another length: the acceptance named another message.
@@ -858,7 +850,7 @@ func TestFinalQCCreatorAcceptsAFailedMachineItem(t *testing.T) {
 		in.Measures[0].Measurements.Format.DurationSeconds = fqF(320)
 		ev := EvaluateFinalQC(in)
 		draft := ev.Draft.Copy()
-		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-04"), "ổn", fqNow); err != nil {
+		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-04"), fqNow); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := RefreshFinalQCDraft(draft, true, in.CurrentSpec, fqNow).Items["T-04"]; ok {
@@ -872,13 +864,13 @@ func TestFinalQCCreatorAcceptsAFailedMachineItem(t *testing.T) {
 		in := fqInput(t)
 		ev := EvaluateFinalQC(in)
 		draft := ev.Draft.Copy()
-		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "P-02"), "ghi chú", fqNow); !errors.Is(err, ErrFinalQCNotMachineItem) || !errors.Is(err, ErrInvalidEdit) {
+		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "P-02"), fqNow); !errors.Is(err, ErrFinalQCNotMachineItem) || !errors.Is(err, ErrInvalidEdit) {
 			t.Errorf("a creator item: %v", err)
 		}
-		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-01"), "ghi chú", fqNow); !errors.Is(err, ErrFinalQCItemNotFailed) {
+		if err := AcceptFinalQCMachineItem(&draft, fqItem(t, ev.Doc, "T-01"), fqNow); !errors.Is(err, ErrFinalQCItemNotFailed) {
 			t.Errorf("a passing item: %v", err)
 		}
-		if err := AcceptFinalQCMachineItem(&draft, FinalQCItem{ItemID: "X-99"}, "ghi chú", fqNow); !errors.Is(err, ErrUnknownFinalQCItem) {
+		if err := AcceptFinalQCMachineItem(&draft, FinalQCItem{ItemID: "X-99"}, fqNow); !errors.Is(err, ErrUnknownFinalQCItem) {
 			t.Errorf("an unknown item: %v", err)
 		}
 	})

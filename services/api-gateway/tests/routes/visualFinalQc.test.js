@@ -29,6 +29,8 @@ describe('final QC routing', () => {
     ['post', `${base}/measure`],
     ['post', `${base}/measures/2/cancel`],
     ['put', `${base}/items/C-01`],
+    ['post', `${base}/items/T-03/accept`],
+    ['post', `${base}/items/T-03/unaccept`],
     ['post', `${base}/issues`],
     ['put', `${base}/issues/QC-ISSUE-001`],
     ['post', `${base}/issues/QC-ISSUE-001/accept`],

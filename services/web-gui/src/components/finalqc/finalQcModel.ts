@@ -93,7 +93,7 @@ export const FIX_STEPS = [7, 13, 16, 17, 18, 19] as const;
 export const ISSUE_STATUS: Record<FinalQcIssue["status"], { text: string; tone: Tone }> = {
   open: { text: "mở", tone: "bad" },
   resolved: { text: "đã xử lý", tone: "ok" },
-  accepted: { text: "chấp nhận kèm ghi chú", tone: "wait" },
+  accepted: { text: "đã chấp nhận", tone: "wait" },
 };
 
 export const LEVELS = {

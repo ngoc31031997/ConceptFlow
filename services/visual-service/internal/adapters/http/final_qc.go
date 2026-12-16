@@ -24,8 +24,8 @@ type finalQCDesk interface {
 	SetItem(ctx context.Context, projectID, itemID, result, note string, issue *domain.FinalQCIssueInput, revision int) (*application.FinalQCState, error)
 	AddIssue(ctx context.Context, projectID string, in domain.FinalQCIssueInput, revision int) (*application.FinalQCState, error)
 	UpdateIssue(ctx context.Context, projectID, issueID string, p domain.FinalQCIssuePatch, revision int) (*application.FinalQCState, error)
-	AcceptIssue(ctx context.Context, projectID, issueID, note string, revision int) (*application.FinalQCState, error)
-	AcceptItem(ctx context.Context, projectID, itemID, note string, revision int) (*application.FinalQCState, error)
+	AcceptIssue(ctx context.Context, projectID, issueID string, revision int) (*application.FinalQCState, error)
+	AcceptItem(ctx context.Context, projectID, itemID string, revision int) (*application.FinalQCState, error)
 	UnacceptItem(ctx context.Context, projectID, itemID string, revision int) (*application.FinalQCState, error)
 	DeleteIssue(ctx context.Context, projectID, issueID string, revision int) (*application.FinalQCState, error)
 	Lock(ctx context.Context, projectID, gate, note string) (*application.FinalQCState, error)
@@ -304,28 +304,22 @@ func (rt *Router) finalQCUpdateIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Router) finalQCAcceptIssue(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Note     string `json:"note"`
-		Revision *int   `json:"revision"`
-	}
+	var in revisionBody
 	if err := decodeStrict(w, r, &in); err != nil || in.Revision == nil {
-		writeError(w, http.StatusBadRequest, "thân phải là {note, revision} không có khoá lạ")
+		writeError(w, http.StatusBadRequest, "thân phải là {revision} không có khoá lạ")
 		return
 	}
-	st, err := rt.finalQC.AcceptIssue(r.Context(), pid(r), chi.URLParam(r, "issue_id"), in.Note, *in.Revision)
+	st, err := rt.finalQC.AcceptIssue(r.Context(), pid(r), chi.URLParam(r, "issue_id"), *in.Revision)
 	writeFinalQC(w, st, err)
 }
 
 func (rt *Router) finalQCAcceptItem(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Note     string `json:"note"`
-		Revision *int   `json:"revision"`
-	}
+	var in revisionBody
 	if err := decodeStrict(w, r, &in); err != nil || in.Revision == nil {
-		writeError(w, http.StatusBadRequest, "thân phải là {note, revision} không có khoá lạ")
+		writeError(w, http.StatusBadRequest, "thân phải là {revision} không có khoá lạ")
 		return
 	}
-	st, err := rt.finalQC.AcceptItem(r.Context(), pid(r), chi.URLParam(r, "item_id"), in.Note, *in.Revision)
+	st, err := rt.finalQC.AcceptItem(r.Context(), pid(r), chi.URLParam(r, "item_id"), *in.Revision)
 	writeFinalQC(w, st, err)
 }
 

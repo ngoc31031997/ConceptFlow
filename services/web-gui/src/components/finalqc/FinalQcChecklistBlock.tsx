@@ -12,7 +12,7 @@ import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button, TextArea } from "../ui";
+import { Button } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { FinalQcIssueForm } from "./FinalQcIssueForm";
 import {
@@ -30,7 +30,7 @@ import styles from "./finalQc.module.css";
 
 const RESULT: Record<FinalQcResult, { text: string; tone: "ok" | "wait" | "bad" | "todo" }> = {
   pass: { text: "Đạt", tone: "ok" },
-  accepted: { text: "Đạt kèm ghi chú", tone: "ok" },
+  accepted: { text: "Đã chấp nhận", tone: "ok" },
   fail: { text: "Không đạt", tone: "bad" },
   pending: { text: "chờ", tone: "wait" },
 };
@@ -156,7 +156,7 @@ function Evidence({ item, review }: { item: FinalQcItem; review: FinalQcContentR
 
 /**
  * One checklist item: a mark for the machine's, a checkbox for the Creator's. A machine item that
- * fails can be accepted with a note, and the acceptance taken back.
+ * fails is accepted in one click, with no note, and the acceptance can be taken back.
  */
 function ItemRow({
   qc,
@@ -164,7 +164,6 @@ function ItemRow({
   item,
   locked,
   onFail,
-  onAccept,
 }: {
   qc: FinalQcControls;
   state: FinalQcState;
@@ -172,7 +171,6 @@ function ItemRow({
   /** Nothing of the draft may be written now. */
   locked: boolean;
   onFail: (item: FinalQcItem) => void;
-  onAccept: (item: FinalQcItem) => void;
 }) {
   const review = state.document?.content_review ?? null;
   const id = item.item_id;
@@ -250,8 +248,14 @@ function ItemRow({
           </Button>
         )}
         {machine && item.result === "fail" && (
-          <Button variant="ghost" disabled={locked} onClick={() => onAccept(item)} data-testid={`fq-accept-${id}`}>
-            Chấp nhận…
+          <Button
+            variant="ghost"
+            disabled={locked}
+            loading={qc.isPending(`tick:${id}`)}
+            onClick={() => void qc.acceptItem(id)}
+            data-testid={`fq-accept-${id}`}
+          >
+            Chấp nhận
           </Button>
         )}
         {machine && item.result === "accepted" && (
@@ -295,51 +299,6 @@ function FailDialog({ qc, item, onClose }: { qc: FinalQcControls; item: FinalQcI
   );
 }
 
-/** Dialog that accepts a failing machine item with the Creator's note. */
-function AcceptDialog({ qc, item, onClose }: { qc: FinalQcControls; item: FinalQcItem; onClose: () => void }) {
-  const [note, setNote] = useState("");
-  const measured = factsText(item.measured);
-  const expected = factsText(item.expected);
-  return (
-    <FormDialog
-      open
-      onClose={onClose}
-      title={`Chấp nhận ${item.item_id} kèm ghi chú`}
-      confirmLabel="Chấp nhận"
-      confirmDisabled={note.trim() === ""}
-      onConfirm={() => qc.acceptItem(item.item_id, note.trim())}
-      hasInput
-      size="md"
-      testId="fq-accept-dialog"
-    >
-      <p>{item.text}</p>
-      {(measured || expected) && (
-        <p className={researchStyles.hint}>
-          {measured && <>Đo được: {measured}</>}
-          {measured && expected && " · "}
-          {expected && <>Yêu cầu: {expected}</>}
-        </p>
-      )}
-      {item.message && <p className={researchStyles.error}>{item.message}</p>}
-      <label className={styles.field} htmlFor="fq-accept-item-note">
-        Ghi chú (bắt buộc)
-        <TextArea
-          id="fq-accept-item-note"
-          value={note}
-          rows={3}
-          onChange={(e) => setNote(e.target.value)}
-          data-testid="fq-accept-item-note"
-        />
-      </label>
-      <ul className={storyboardStyles.noticeList}>
-        <li>Mục thành “Đạt kèm ghi chú”; vấn đề máy của mục (nếu có) chuyển “chấp nhận kèm ghi chú”.</li>
-        <li>Ghi chú đi vào final-qc.json và final-qc-report.md.</li>
-        <li>Đo lại ra kết quả khác hoặc video cuối đổi thì mục về “Không đạt”.</li>
-      </ul>
-    </FormDialog>
-  );
-}
-
 /** Block 3 of step 20: the four groups of the checklist. */
 export function FinalQcChecklistBlock({
   qc,
@@ -351,7 +310,6 @@ export function FinalQcChecklistBlock({
   readOnly: boolean;
 }) {
   const [failing, setFailing] = useState<FinalQcItem | null>(null);
-  const [accepting, setAccepting] = useState<FinalQcItem | null>(null);
   const draft = state.status === "draft";
   const locked = readOnly || !draft || busy(state) || outdated(state);
   const spec = state.platform_spec;
@@ -378,7 +336,6 @@ export function FinalQcChecklistBlock({
                 item={item}
                 locked={locked}
                 onFail={setFailing}
-                onAccept={setAccepting}
               />
             ))}
           </div>
@@ -395,7 +352,6 @@ export function FinalQcChecklistBlock({
         </p>
       )}
       {failing && <FailDialog qc={qc} item={failing} onClose={() => setFailing(null)} />}
-      {accepting && <AcceptDialog qc={qc} item={accepting} onClose={() => setAccepting(null)} />}
     </>
   );
 }

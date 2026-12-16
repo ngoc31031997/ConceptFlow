@@ -265,13 +265,13 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("fq-tick-C-01")).toBeEnabled();
   });
 
-  it("accepts a failing machine item only with a note and takes the acceptance back", async () => {
-    /** The screen with A-02 failing, or accepted with a note. */
+  it("accepts a failing machine item in one click, with no dialog, and takes the acceptance back", async () => {
+    /** The screen with A-02 failing, or accepted. */
     const withA02 = (accepted: boolean) => {
       const d = screenState().document;
       if (!d) throw new Error("document");
       const a02 = (d.checklist.audio ?? []).map((i) =>
-        i.item_id === "A-02" && accepted ? { ...i, result: "accepted" as const, checked: true, note: "Nghe thử không méo." } : i,
+        i.item_id === "A-02" && accepted ? { ...i, result: "accepted" as const, checked: true, note: "" } : i,
       );
       return screenState({ document: { ...d, checklist: { ...d.checklist, audio: a02 } } });
     };
@@ -280,14 +280,12 @@ describe("step 20 screen", () => {
     const unaccept = vi.spyOn(apiClient, "unacceptFinalQcItem").mockImplementation(async () => (current = withA02(false)));
     renderPage();
     expect(screen.queryByTestId("fq-accept-C-03")).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByTestId("fq-accept-A-02"));
-    expect(screen.getByTestId("fq-accept-dialog")).toHaveTextContent("True peak 0,2 dBTP");
-    expect(screen.getByTestId("fq-accept-dialog-confirm")).toBeDisabled();
-    fireEvent.change(screen.getByTestId("fq-accept-item-note"), { target: { value: "Nghe thử không méo." } });
-    fireEvent.click(screen.getByTestId("fq-accept-dialog-confirm"));
-    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "A-02", "Nghe thử không méo.", 7));
-    expect(await screen.findByTestId("fq-note-A-02")).toHaveTextContent("Ghi chú: Nghe thử không méo.");
-    expect(screen.getByTestId("fq-result-A-02")).toHaveTextContent("Đạt kèm ghi chú");
+    expect(await screen.findByTestId("fq-accept-A-02")).toHaveTextContent("Chấp nhận");
+    fireEvent.click(screen.getByTestId("fq-accept-A-02"));
+    expect(screen.queryByTestId("fq-accept-dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "A-02", 7));
+    expect(await screen.findByTestId("fq-result-A-02")).toHaveTextContent("Đã chấp nhận");
+    expect(screen.queryByTestId("fq-note-A-02")).not.toBeInTheDocument();
     expect(screen.queryByTestId("fq-accept-A-02")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("fq-unaccept-A-02"));
     await waitFor(() => expect(unaccept).toHaveBeenCalledWith("p1", "A-02", 7));
@@ -440,7 +438,7 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("fq-measure")).toHaveTextContent("Đo lại");
   });
 
-  it("accepts an issue of any severity only with a note", async () => {
+  it("accepts an issue of any severity in one click, with no dialog", async () => {
     const doc = screenState().document;
     if (!doc) throw new Error("document");
     current = screenState({
@@ -452,12 +450,20 @@ describe("step 20 screen", () => {
     expect(screen.getByTestId("fq-issue-accept-QC-ISSUE-002")).toBeEnabled();
     expect(screen.queryByTestId("fq-issue-edit-QC-ISSUE-002")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("fq-issue-accept-QC-ISSUE-001"));
-    expect(screen.getByTestId("fq-act-dialog-confirm")).toBeDisabled();
-    fireEvent.change(screen.getByTestId("fq-accept-note"), { target: { value: "Chấp nhận cho bản đầu." } });
-    fireEvent.click(screen.getByTestId("fq-act-dialog-confirm"));
-    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "QC-ISSUE-001", "Chấp nhận cho bản đầu.", 7));
+    expect(screen.queryByTestId("fq-act-dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(accept).toHaveBeenCalledWith("p1", "QC-ISSUE-001", 7));
     fireEvent.click(screen.getByTestId("fq-issue-open-QC-ISSUE-002"));
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/sound-mix");
+  });
+
+  it("shows a refused issue acceptance on its row", async () => {
+    const doc = screenState().document;
+    if (!doc) throw new Error("document");
+    current = screenState({ document: { ...doc, issues: [issue()] } });
+    vi.spyOn(apiClient, "acceptFinalQcIssue").mockRejectedValue(new Error("bản nháp đã đổi"));
+    renderPage();
+    fireEvent.click(await screen.findByTestId("fq-issue-accept-QC-ISSUE-001"));
+    expect(await screen.findByTestId("fq-issue-accept-error-QC-ISSUE-001")).toBeInTheDocument();
   });
 
   it("adds an issue to a group and item", async () => {

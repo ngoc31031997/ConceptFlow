@@ -118,7 +118,7 @@ Riêng từng file:
 | `status` | `pending` (bản nháp), `approved_after_final_qc` (bản chốt) |
 | `text` | câu của mẫu, máy viết: `"Approved after final QC."` (gate `pass`) / `"Approved after final QC with notes: {ids}."` (gate `pass_with_notes`) / `"Pending: not locked."` (bản nháp) |
 | `final_qc_version`, `final_qc_gate` | **mở rộng**: bản QC đã dùng và gate của nó |
-| `accepted_issues` | **mở rộng**: `[{issue_id, severity, issue, note}]` các lỗi `accepted` của final-qc ghim |
+| `accepted_issues` | **mở rộng**: `[{issue_id, severity, issue, note}]` các lỗi `accepted` của final-qc ghim; `note` rỗng khi chấp nhận không ghi chú (ADR-0075) |
 | `approved_by`, `approved_at` | **mở rộng**: `"creator"`, lúc chốt; `null` ở bản nháp |
 
 ### Nền tảng (`platform_outputs[]`, mở rộng)

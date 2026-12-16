@@ -989,17 +989,12 @@ func finalQCItemChecks(in FinalQCCheckInput, d FinalQCDraft, c FinalQCChecklist,
 	return out
 }
 
-// finalQCIssueProblems lists what makes an issue invalid: no text, accepted
-// without a note.
+// finalQCIssueProblems lists what makes an issue invalid: no text. An
+// accepted issue needs no note (See ADR-0075).
 func finalQCIssueProblems(is FinalQCIssue) []string {
 	out := []string{}
 	if strings.TrimSpace(is.Issue) == "" {
 		out = append(out, fmt.Sprintf("%s thiếu mô tả.", is.IssueID))
-	}
-	if is.Status == FQIssueAccepted {
-		if strings.TrimSpace(is.Note) == "" {
-			out = append(out, fmt.Sprintf("%s được chấp nhận nhưng chưa có ghi chú.", is.IssueID))
-		}
 	}
 	return out
 }

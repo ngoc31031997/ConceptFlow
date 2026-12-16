@@ -7,7 +7,7 @@ import motionStyles from "../motion/motion.module.css";
 import researchStyles from "../research/research.module.css";
 import { chip } from "../shotreview/shotReviewModel";
 import storyboardStyles from "../storyboard/storyboard.module.css";
-import { Button, Dropdown, TextArea } from "../ui";
+import { Button, Dropdown } from "../ui";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { FinalQcIssueForm } from "./FinalQcIssueForm";
 import {
@@ -99,62 +99,28 @@ function IssueDialog({
       <FinalQcIssueForm fields={fields} onChange={setFields} testPrefix="fq-issue" />
       <p className={storyboardStyles.notice}>
         <strong>Ảnh hưởng:</strong> chỉ đổi bản nháp final-qc. Vấn đề còn mở thì máy đề xuất “Không đạt”; vấn đề ở mức nào
-        cũng chấp nhận kèm ghi chú được.
+        cũng chấp nhận được bằng một lần bấm.
       </p>
     </FormDialog>
   );
 }
 
-/** Which of the status changes of an issue a dialog confirms. */
-type Act = "accept" | "delete";
-
-function ActDialog({
-  qc,
-  act,
-  issue,
-  onClose,
-}: {
-  qc: FinalQcControls;
-  act: Act;
-  issue: FinalQcIssue;
-  onClose: () => void;
-}) {
-  const [note, setNote] = useState(issue.note);
+/** Confirms deleting a Creator issue. */
+function DeleteDialog({ qc, issue, onClose }: { qc: FinalQcControls; issue: FinalQcIssue; onClose: () => void }) {
   return (
     <FormDialog
       open
       onClose={onClose}
-      title={act === "accept" ? `Chấp nhận ${issue.issue_id} kèm ghi chú` : `Xoá ${issue.issue_id}`}
-      confirmLabel={act === "accept" ? "Chấp nhận" : "Xoá"}
-      confirmVariant={act === "accept" ? "primary" : "danger"}
-      confirmDisabled={act === "accept" && note.trim() === ""}
-      onConfirm={() => (act === "accept" ? qc.acceptIssue(issue.issue_id, note.trim()) : qc.deleteIssue(issue.issue_id))}
-      hasInput={act === "accept"}
+      title={`Xoá ${issue.issue_id}`}
+      confirmLabel="Xoá"
+      confirmVariant="danger"
+      onConfirm={() => qc.deleteIssue(issue.issue_id)}
       size="md"
       testId="fq-act-dialog"
     >
       <p>{issue.issue}</p>
-      {act === "accept" && (
-        <label className={styles.field} htmlFor="fq-accept-note">
-          Ghi chú (bắt buộc)
-          <TextArea
-            id="fq-accept-note"
-            value={note}
-            rows={3}
-            onChange={(e) => setNote(e.target.value)}
-            data-testid="fq-accept-note"
-          />
-        </label>
-      )}
       <ul className={storyboardStyles.noticeList}>
-        {act === "accept" ? (
-          <>
-            <li>Vấn đề chuyển “chấp nhận kèm ghi chú” và không còn chặn.</li>
-            <li>Quyết định có thể là “Đạt kèm ghi chú”; ghi chú đi vào final-qc.json và final-qc-report.md.</li>
-          </>
-        ) : (
-          <li>Xoá hẳn vấn đề khỏi bản nháp, kể cả liên kết với mục kiểm.</li>
-        )}
+        <li>Xoá hẳn vấn đề khỏi bản nháp, kể cả liên kết với mục kiểm.</li>
       </ul>
     </FormDialog>
   );
@@ -173,7 +139,7 @@ export function FinalQcIssuesBlock({
   onOpenStep: (step: number) => void;
 }) {
   const [editing, setEditing] = useState<{ issue: FinalQcIssue | null } | null>(null);
-  const [act, setAct] = useState<{ act: Act; issue: FinalQcIssue } | null>(null);
+  const [deleting, setDeleting] = useState<FinalQcIssue | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
   const issues = issuesOf(state);
   const off = readOnly || state.status !== "draft";
@@ -233,6 +199,11 @@ export function FinalQcIssuesBlock({
                         Ghi chú: “{i.note}”
                       </div>
                     )}
+                    {qc.errorFor(`issue:${i.issue_id}`) && (
+                      <div className={researchStyles.error} role="alert" data-testid={`fq-issue-accept-error-${i.issue_id}`}>
+                        {qc.errorFor(`issue:${i.issue_id}`)}
+                      </div>
+                    )}
                   </td>
                   <td>{i.source === "machine" ? "máy" : "bạn"}</td>
                   <td>
@@ -254,10 +225,11 @@ export function FinalQcIssuesBlock({
                         <Button
                           variant="ghost"
                           disabled={off}
-                          onClick={() => setAct({ act: "accept", issue: i })}
+                          loading={qc.isPending(`issue:${i.issue_id}`)}
+                          onClick={() => void qc.acceptIssue(i.issue_id)}
                           data-testid={`fq-issue-accept-${i.issue_id}`}
                         >
-                          Chấp nhận kèm ghi chú
+                          Chấp nhận
                         </Button>
                       )}
                       {i.source === "creator" && i.status === "open" && (
@@ -275,7 +247,7 @@ export function FinalQcIssuesBlock({
                           <Button variant="ghost" disabled={off} onClick={() => setEditing({ issue: i })} data-testid={`fq-issue-edit-${i.issue_id}`}>
                             Sửa
                           </Button>
-                          <Button variant="danger" disabled={off} onClick={() => setAct({ act: "delete", issue: i })} data-testid={`fq-issue-delete-${i.issue_id}`}>
+                          <Button variant="danger" disabled={off} onClick={() => setDeleting(i)} data-testid={`fq-issue-delete-${i.issue_id}`}>
                             Xoá
                           </Button>
                         </>
@@ -303,7 +275,7 @@ export function FinalQcIssuesBlock({
         </span>
       </div>
       {editing && <IssueDialog qc={qc} state={state} issue={editing.issue} onClose={() => setEditing(null)} />}
-      {act && <ActDialog qc={qc} act={act.act} issue={act.issue} onClose={() => setAct(null)} />}
+      {deleting && <DeleteDialog qc={qc} issue={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }

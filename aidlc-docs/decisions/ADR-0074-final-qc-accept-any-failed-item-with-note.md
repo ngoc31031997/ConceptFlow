@@ -1,7 +1,7 @@
 # ADR-0074: Bước 20 QC cuối: Creator chấp nhận kèm ghi chú mọi mục và mọi lỗi
 
 ## Status
-Accepted (Creator chốt 2026-12-15). Sửa luật "chỉ lỗi `minor` được chấp nhận kèm ghi chú" của ADR-0067 và `final-qc-v1`; ADR-0073 giữ nguyên.
+Accepted (Creator chốt 2026-12-15); ghi chú bắt buộc (mục 2 phần Context, ghi chú trong Decision 1, 2, 6) được ADR-0075 thay: chấp nhận một lần bấm, không ghi chú. Sửa luật "chỉ lỗi `minor` được chấp nhận kèm ghi chú" của ADR-0067 và `final-qc-v1`; ADR-0073 giữ nguyên.
 
 ## Date
 2026-12-15

@@ -24,6 +24,8 @@ function visualFinalQcRouter(visualClient, visualAiClient) {
   router.post(`${base}/measure`, plain);
   router.post(`${base}/measures/:measure/cancel`, plain);
   router.put(`${base}/items/:item`, plain);
+  router.post(`${base}/items/:item/accept`, plain);
+  router.post(`${base}/items/:item/unaccept`, plain);
   router.post(`${base}/issues`, plain);
   router.put(`${base}/issues/:issue`, plain);
   router.post(`${base}/issues/:issue/accept`, plain);

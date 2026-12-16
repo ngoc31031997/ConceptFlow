@@ -773,19 +773,17 @@ func (d *FinalQCDesk) UpdateIssue(ctx context.Context, projectID, issueID string
 	})
 }
 
-// AcceptIssue accepts an issue, of any severity, with the Creator's note.
-func (d *FinalQCDesk) AcceptIssue(ctx context.Context, projectID, issueID, note string, revision int) (*FinalQCState, error) {
+// AcceptIssue accepts an issue, of any severity, in one step with no note.
+func (d *FinalQCDesk) AcceptIssue(ctx context.Context, projectID, issueID string, revision int) (*FinalQCState, error) {
 	return d.changeIssue(ctx, projectID, issueID, revision, func(is domain.FinalQCIssue, _ domain.EditManifest, now time.Time) (domain.FinalQCIssue, error) {
-		return domain.AcceptFinalQCIssue(is, note, now)
+		return domain.AcceptFinalQCIssue(is, now), nil
 	})
 }
 
-// AcceptItem accepts, with the Creator's note, a machine item the checklist
-// shows failing now (domain.AcceptFinalQCMachineItem).
-func (d *FinalQCDesk) AcceptItem(ctx context.Context, projectID, itemID, note string, revision int) (*FinalQCState, error) {
-	return d.changeMachineItem(ctx, projectID, itemID, revision, func(draft *domain.FinalQCDraft, it domain.FinalQCItem, now time.Time) error {
-		return domain.AcceptFinalQCMachineItem(draft, it, note, now)
-	})
+// AcceptItem accepts, with no note, a machine item the checklist shows
+// failing now (domain.AcceptFinalQCMachineItem).
+func (d *FinalQCDesk) AcceptItem(ctx context.Context, projectID, itemID string, revision int) (*FinalQCState, error) {
+	return d.changeMachineItem(ctx, projectID, itemID, revision, domain.AcceptFinalQCMachineItem)
 }
 
 // UnacceptItem takes back the Creator's acceptance of a machine item

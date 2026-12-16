@@ -475,13 +475,10 @@ func TestFinalQCDeskIssuesAndRefusals(t *testing.T) {
 		t.Fatalf("a failed item with its issue: gate %s issues %+v", st.Gate, st.Document.Issues)
 	}
 	id := st.Document.Issues[0].IssueID
-	if _, err := d.AcceptIssue(ctx, "p1", id, "", st.Revision); !errors.Is(err, domain.ErrFinalQCNoteRequired) {
-		t.Errorf("accept without a note: %v", err)
-	}
-	if _, err := d.AcceptIssue(ctx, "p1", id, "ok", st.Revision-1); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
+	if _, err := d.AcceptIssue(ctx, "p1", id, st.Revision-1); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
 		t.Errorf("an old revision: %v", err)
 	}
-	st, err = d.AcceptIssue(ctx, "p1", id, "Chấp nhận cho bản đầu.", st.Revision)
+	st, err = d.AcceptIssue(ctx, "p1", id, st.Revision)
 	if err != nil || st.Gate != domain.FQGatePassWithNotes {
 		t.Fatalf("accepted: %v gate %s", err, st.Gate)
 	}
@@ -534,16 +531,16 @@ func TestFinalQCDeskIssuesAndRefusals(t *testing.T) {
 		t.Error("a read with nothing to bring in line writes nothing")
 	}
 	// The Creator accepts the failed machine item, then takes the acceptance back.
-	if _, err := d.AcceptItem(ctx, "p1", "P-02", "ok", st.Revision); !errors.Is(err, domain.ErrFinalQCNotMachineItem) {
+	if _, err := d.AcceptItem(ctx, "p1", "P-02", st.Revision); !errors.Is(err, domain.ErrFinalQCNotMachineItem) {
 		t.Errorf("accept a creator item: %v", err)
 	}
-	if _, err := d.AcceptItem(ctx, "p1", "X-1", "ok", st.Revision); !errors.Is(err, domain.ErrUnknownFinalQCItem) {
+	if _, err := d.AcceptItem(ctx, "p1", "X-1", st.Revision); !errors.Is(err, domain.ErrUnknownFinalQCItem) {
 		t.Errorf("accept an unknown item: %v", err)
 	}
-	if _, err := d.AcceptItem(ctx, "p1", "A-02", "ok", st.Revision-1); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
+	if _, err := d.AcceptItem(ctx, "p1", "A-02", st.Revision-1); !errors.Is(err, domain.ErrFinalQCDraftChanged) {
 		t.Errorf("accept on an old revision: %v", err)
 	}
-	st, err = d.AcceptItem(ctx, "p1", "A-02", "Nghe thử không méo.", st.Revision)
+	st, err = d.AcceptItem(ctx, "p1", "A-02", st.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}

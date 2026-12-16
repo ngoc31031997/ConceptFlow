@@ -85,7 +85,7 @@ Mỗi mục `checklist.<nhóm>[]`:
 | `item_id` | chuỗi | máy | mã cố định ở §Danh mục |
 | `text` | chuỗi | máy | câu của mục (câu mẫu Creator khi mẫu có) |
 | `required` | bool | máy | mục bắt buộc |
-| `kind` | chuỗi | máy | `machine` (máy kiểm, không tick được; Creator chấp nhận kèm ghi chú khi `fail`, ADR-0074), `ai` (AI gợi ý, Creator tick), `creator` (Creator tick) |
+| `kind` | chuỗi | máy | `machine` (máy kiểm, không tick được; Creator bấm chấp nhận khi `fail`, ADR-0074, ADR-0075), `ai` (AI gợi ý, Creator tick), `creator` (Creator tick) |
 | `checked` | bool | máy | `[x]` của mẫu: `true` khi `result` ∈ `pass`, `accepted` |
 | `result` | chuỗi | máy / Creator | `pending`, `pass`, `fail`, `accepted` (`fail` mà mọi issue nối với mục đều `accepted`, ít nhất một; hoặc mục máy không sinh issue (T-04) mà Creator đã chấp nhận đúng câu báo lỗi hiện tại); mục máy do máy tính, mục `ai`/`creator` do Creator đặt `pending`/`pass`/`fail` |
 | `rule_code` | chuỗi hoặc `null` | máy | mã luật của mục máy (§Máy kiểm) |
@@ -113,7 +113,7 @@ Mỗi phần tử `issues[]`:
 | `source` | chuỗi | máy | `machine` (sinh từ luật đo) hoặc `creator` |
 | `rule_code` | chuỗi hoặc `null` | máy | luật sinh ra issue máy |
 | `status` | chuỗi | Creator / máy | `open`, `resolved`, `accepted` |
-| `note` | chuỗi | Creator | bắt buộc khi `accepted` ("Đạt kèm ghi chú"), ở mọi mức (ADR-0074) |
+| `note` | chuỗi | Creator | ghi chú cũ nếu có; chấp nhận không ghi chú và xoá ghi chú cũ, ở mọi mức (ADR-0074, ADR-0075) |
 | `created_at`, `updated_at` | RFC 3339 | máy | |
 
 `decision`:
@@ -199,9 +199,9 @@ Chạy mỗi lần đọc toàn màn và mỗi lần ghi. Mục `{code, level, i
 
 ### Luật của mục máy
 
-Mục máy `fail` sinh (hoặc giữ) một issue `source: machine` theo khoá `(item_id, rule_code)` với mức và bước sửa dưới; đo lại mà đạt thì issue đó thành `resolved` (máy ghi). Creator không sửa chữ, mức hay trạng thái `resolved` của issue máy; chấp nhận kèm ghi chú được ở mọi mức (ADR-0074), và issue `accepted` về `open` khi đo lại ra câu báo lỗi hay mức khác.
+Mục máy `fail` sinh (hoặc giữ) một issue `source: machine` theo khoá `(item_id, rule_code)` với mức và bước sửa dưới; đo lại mà đạt thì issue đó thành `resolved` (máy ghi). Creator không sửa chữ, mức hay trạng thái `resolved` của issue máy; chấp nhận được ở mọi mức bằng một lần bấm, không ghi chú (ADR-0074, ADR-0075), và issue `accepted` về `open` khi đo lại ra câu báo lỗi hay mức khác.
 
-Mục máy không có mức (T-04) không sinh issue. Creator chấp nhận nó qua `POST /items/T-04/accept`: bản nháp lưu `items["T-04"] = {result: "accepted", note, checked_at, accepted_message}`, và mục chỉ đọc là `accepted` khi đo lại vẫn ra đúng câu `accepted_message`.
+Mục máy không có mức (T-04) không sinh issue. Creator chấp nhận nó qua `POST /items/T-04/accept`: bản nháp lưu `items["T-04"] = {result: "accepted", note: "", checked_at, accepted_message}`, và mục chỉ đọc là `accepted` khi đo lại vẫn ra đúng câu `accepted_message`.
 
 | Mã | Mục | Mức issue | Sửa ở | Luật | Thông điệp |
 |---|---|---|---|---|---|
@@ -231,7 +231,7 @@ Mục máy không có mức (T-04) không sinh issue. Creator chấp nhận nó 
 | `FQ-ITEM-NO-ISSUE` | lỗi | mục `ai`/`creator` `fail` có ít nhất một issue nối | "{item} không đạt nhưng chưa ghi vấn đề. Thêm vấn đề để biết sửa ở đâu." |
 | `FQ-ITEM-RECHECK` | chưa xong | mục `fail` mà mọi issue nối đã `resolved` | "{item}: vấn đề đã xử lý; xem lại video và tick lại." |
 | `FQ-ISSUE-OPEN` | lỗi | không issue `open` | "{issue} ({severity}) còn mở: {issue_text}." |
-| `FQ-ISSUE-INVALID` | lỗi | issue có `issue` khác rỗng; `accepted` có `note` | "{issue} thiếu mô tả." / "{issue} được chấp nhận nhưng chưa có ghi chú." |
+| `FQ-ISSUE-INVALID` | lỗi | issue có `issue` khác rỗng (issue `accepted` không cần `note`, ADR-0075) | "{issue} thiếu mô tả." |
 | `FQ-AI-NOT-RUN` | cảnh báo | — (báo khi `content_review = null`) | "Chưa chạy AI đối chiếu nội dung; C-01, C-02 đang tick không có gợi ý." |
 | `FQ-AI-STALE` | cảnh báo | — (`content_review.input_hash` khác băm input AI hiện tại) | "Gợi ý AI là của kịch bản v{a}; nên chạy lại." |
 | `FQ-AI-CHECK` | cảnh báo | — (báo khi C-02 `pass` mà còn claim `check`/`unsupported`) | "Còn {k} claim AI đánh “cần xem”: {ids}. Anh đã tick C-02; kiểm lại nếu chưa đọc." |
@@ -250,7 +250,7 @@ Máy chỉ đề xuất (`machine_gate`); Creator là người quyết định c
 4. Có issue `accepted` → `pass_with_notes`.
 5. Còn lại → `pass`.
 
-Mục không bắt buộc (T-04) không vào gate. Máy đề xuất "Đạt kèm ghi chú" khi mọi lỗi còn lại đã được Creator chấp nhận kèm ghi chú, ở mức nào cũng vậy (ADR-0074); Creator vẫn chốt "Đạt" hay "Đạt kèm ghi chú" khi còn issue mở.
+Mục không bắt buộc (T-04) không vào gate. Máy đề xuất "Đạt kèm ghi chú" khi mọi lỗi còn lại đã được Creator chấp nhận, ở mức nào cũng vậy (ADR-0074, ADR-0075); Creator vẫn chốt "Đạt" hay "Đạt kèm ghi chú" khi còn issue mở.
 
 Điều kiện chốt (`blockers[]`): có bản nháp; không lượt đo hay lượt AI đang chạy (kết quả của chúng sẽ không còn bản nháp để ghi). Lỗi máy kiểm, mục `pending`, issue còn mở, input cũ, đo hỏng và đề xuất `hold`/`fail` **không** chặn chốt. `gate` trong thân `POST /lock` ∈ `pass`, `pass_with_notes`, `fail` (khác → `400`). Bản sắp chốt giống bản chốt trước ở cả nội dung (`video_path`, `input_refs`, kết quả mục, `issues`) lẫn `gate` → `409 nothing_changed`; màn cho biết trước bằng `unchanged_gate`. Ngày hết hạn giấy phép kiểm lại **lúc chốt**. Web-gui hỏi xác nhận khi `gate` khác đề xuất của máy, liệt kê issue mở, lỗi và mục chưa xong bị bỏ qua.
 
@@ -331,8 +331,8 @@ Mọi route ghi trả toàn màn như `GET /`. Route ghi bản nháp nhận `rev
 | PUT | `/items/{item_id}` | `{result: "pending"\|"pass"\|"fail", note, issue?: {severity, issue, action, fix_step, at_seconds}, revision}` | `200`; `fail` kèm `issue` thì tạo issue nối với mục | `400` mục máy, giá trị lạ; `404`; `409 final_qc_locked`, `final_qc_no_draft`, `draft_changed`, `inputs_outdated` |
 | POST | `/issues` | `{group, item_id?, severity, issue, action, fix_step?, at_seconds?, revision}` | `201` | `400`; `409` như trên |
 | PUT | `/issues/{issue_id}` | trường Creator ghi được, `status: "open"\|"resolved"`, `revision` | `200` | `400` (issue máy: chỉ được đặt lại `open` từ `accepted`); `404`; `409` như trên |
-| POST | `/issues/{issue_id}/accept` | `{note, revision}` | `200`; `status = accepted` (mọi mức) | `400` ghi chú rỗng; `404`; `409` như trên |
-| POST | `/items/{item_id}/accept` | `{note, revision}` | `200`; mục máy đang `fail`: mọi issue máy `open` nối với mục thành `accepted` với ghi chú này; mục máy không sinh issue (T-04) lưu chấp nhận ở `items` | `400` ghi chú rỗng, mục không phải máy; `404`; `409 item_not_failed`, như trên |
+| POST | `/issues/{issue_id}/accept` | `{revision}` | `200`; `status = accepted` (mọi mức), `note` về rỗng | `400` thân có khoá lạ (kể cả `note`); `404`; `409` như trên |
+| POST | `/items/{item_id}/accept` | `{revision}` | `200`; mục máy đang `fail`: mọi issue máy `open` nối với mục thành `accepted`, không ghi chú; mục máy không sinh issue (T-04) lưu chấp nhận ở `items` | `400` thân có khoá lạ (kể cả `note`), mục không phải máy; `404`; `409 item_not_failed`, như trên |
 | POST | `/items/{item_id}/unaccept` | `{revision}` | `200`; issue máy `accepted` nối với mục về `open`; T-04 bỏ chấp nhận | `400` mục không phải máy; `404`; `409 item_not_accepted`, như trên |
 | DELETE | `/issues/{issue_id}` | `{revision}` | `200`; bỏ khỏi `issue_ids` của mục | `400` issue máy; `404`; `409` như trên |
 | POST | `/content/review` | `{note}` | lượt AI (qua `/visual/ai-runs`, xem trước rồi áp dụng) | `409 inputs_outdated`, `final_qc_locked`, `final_qc_no_draft`, `unit_running`, `draft_changed_since_preview`, `run_cancelled`; `502` |
@@ -346,7 +346,7 @@ Toàn màn (`GET /`): `inputs[]` (`{input, file, step, version, latest_version, 
 ### Xuất file
 
 - `GET /v1/projects/{id}/documents/final-qc.json`: bản chốt mới nhất (`attachment`); `?version={n}`; `?draft=true` bản nháp dựng như lúc chốt. `404` khi không có.
-- `GET /v1/projects/{id}/documents/final-qc-report.md`: cùng tham số; đúng khuôn mẫu Creator: dòng `# Final QC Report`, bốn khối `Content:`, `Picture:`, `Audio:`, `Technical:` (mỗi mục `- [x] {text}` hoặc `- [ ] {text}`), dòng `Decision: {HOLD|PASS|PASS WITH NOTES|FAIL} …` (`decision.text`); **mở rộng**: khối `Notes:` liệt kê issue `accepted` kèm ghi chú (`- {issue_id} ({severity}): {issue} — {note}`) và mục máy chấp nhận không qua issue (`- {item_id}: {câu báo lỗi} — {note}`) khi có. Bước 21 đưa file này vào gói lưu trữ ("Archive: final-qc-report.md" của mẫu bàn giao).
+- `GET /v1/projects/{id}/documents/final-qc-report.md`: cùng tham số; đúng khuôn mẫu Creator: dòng `# Final QC Report`, bốn khối `Content:`, `Picture:`, `Audio:`, `Technical:` (mỗi mục `- [x] {text}` hoặc `- [ ] {text}`), dòng `Decision: {HOLD|PASS|PASS WITH NOTES|FAIL} …` (`decision.text`); **mở rộng**: khối `Notes:` liệt kê issue `accepted` (`- {issue_id} ({severity}): {issue}`) và mục máy chấp nhận không qua issue (`- {item_id}: {câu báo lỗi}`) khi có; dòng có ghi chú (bản cũ) thêm ` — {note}`. Bước 21 đưa file này vào gói lưu trữ ("Archive: final-qc-report.md" của mẫu bàn giao).
 - Video cuối phát qua route của bước 19 (`/v1/projects/{id}/sound/v{n}/m{m}/video-with-final-audio.mp4`); bước 20 không thêm route phát file.
 
 ## Route nội bộ

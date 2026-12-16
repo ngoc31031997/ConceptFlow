@@ -928,12 +928,12 @@ func FinalQCReport(doc FinalQC) string {
 	notes := []string{}
 	for _, is := range doc.Issues {
 		if is.Status == FQIssueAccepted {
-			notes = append(notes, fmt.Sprintf("- %s (%s): %s — %s", is.IssueID, is.Severity, oneLine(is.Issue), oneLine(is.Note)))
+			notes = append(notes, fmt.Sprintf("- %s (%s): %s", is.IssueID, is.Severity, oneLine(is.Issue))+noteSuffix(is.Note))
 		}
 	}
 	for _, it := range doc.Checklist.All() {
 		if it.Kind == FQKindMachine && it.Result == FQResultAccepted && len(it.IssueIDs) == 0 {
-			notes = append(notes, fmt.Sprintf("- %s: %s — %s", it.ItemID, oneLine(it.Message), oneLine(it.Note)))
+			notes = append(notes, fmt.Sprintf("- %s: %s", it.ItemID, oneLine(it.Message))+noteSuffix(it.Note))
 		}
 	}
 	if len(notes) > 0 {
@@ -944,6 +944,15 @@ func FinalQCReport(doc FinalQC) string {
 
 // oneLine keeps a text on one line of the report.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// noteSuffix is " — note" for a report line, or nothing when the note is
+// empty (an acceptance carries no note, See ADR-0075).
+func noteSuffix(note string) string {
+	if strings.TrimSpace(note) == "" {
+		return ""
+	}
+	return " — " + oneLine(note)
+}
 
 // --- the Creator's writes ----------------------------------------------------------------------
 
@@ -1090,7 +1099,7 @@ func EditFinalQCIssue(is FinalQCIssue, p FinalQCIssuePatch, m EditManifest, now 
 	}
 	if p.Status != nil {
 		if *p.Status != FQIssueOpen && *p.Status != FQIssueResolved {
-			return is, shapeError("status chỉ đặt được open hoặc resolved; chấp nhận kèm ghi chú dùng /accept")
+			return is, shapeError("status chỉ đặt được open hoặc resolved; chấp nhận dùng /accept")
 		}
 		is.Status = *p.Status
 	}
@@ -1102,29 +1111,12 @@ func EditFinalQCIssue(is FinalQCIssue, p FinalQCIssuePatch, m EditManifest, now 
 	return is, nil
 }
 
-// AcceptFinalQCIssue accepts an issue of any severity with the Creator's note
-// ("Đạt kèm ghi chú"); the Creator decides what is released (See ADR-0074).
-// An empty note is ErrFinalQCNoteRequired.
-func AcceptFinalQCIssue(is FinalQCIssue, note string, now time.Time) (FinalQCIssue, error) {
-	note, err := acceptanceNote(note)
-	if err != nil {
-		return is, err
-	}
-	is.Status, is.Note, is.UpdatedAt = FQIssueAccepted, note, now
-	return is, nil
-}
-
-// acceptanceNote trims the Creator's note of an acceptance: it is
-// ErrFinalQCNoteRequired when empty and ErrInvalidEdit when too long.
-func acceptanceNote(note string) (string, error) {
-	note = strings.TrimSpace(note)
-	switch {
-	case note == "":
-		return "", ErrFinalQCNoteRequired
-	case len([]rune(note)) > finalQCMaxIssueText:
-		return "", shapeError("note tối đa %d ký tự", finalQCMaxIssueText)
-	}
-	return note, nil
+// AcceptFinalQCIssue accepts an issue of any severity in one step, with no
+// note; the Creator decides what is released (See ADR-0074, ADR-0075). A note
+// left by an earlier acceptance is cleared.
+func AcceptFinalQCIssue(is FinalQCIssue, now time.Time) FinalQCIssue {
+	is.Status, is.Note, is.UpdatedAt = FQIssueAccepted, "", now
+	return is
 }
 
 // machineItemSpec returns the catalog entry of a machine item: an unknown item
@@ -1140,13 +1132,12 @@ func machineItemSpec(itemID string) (FinalQCItemSpec, error) {
 	return s, nil
 }
 
-// AcceptFinalQCMachineItem records the Creator's acceptance, with a note, of
+// AcceptFinalQCMachineItem records the Creator's acceptance, with no note, of
 // the failed machine item it as the checklist shows it now. Every open issue
-// linked to the item is accepted with the note; an item with no issue rule
-// keeps the acceptance in d.Items, tied to the machine's current message.
-// An empty note is ErrFinalQCNoteRequired, an item that is not failing now
-// ErrFinalQCItemNotFailed. See ADR-0074.
-func AcceptFinalQCMachineItem(d *FinalQCDraft, it FinalQCItem, note string, now time.Time) error {
+// linked to the item is accepted; an item with no issue rule keeps the
+// acceptance in d.Items, tied to the machine's current message. An item that
+// is not failing now is ErrFinalQCItemNotFailed. See ADR-0074, ADR-0075.
+func AcceptFinalQCMachineItem(d *FinalQCDraft, it FinalQCItem, now time.Time) error {
 	s, err := machineItemSpec(it.ItemID)
 	if err != nil {
 		return err
@@ -1154,20 +1145,16 @@ func AcceptFinalQCMachineItem(d *FinalQCDraft, it FinalQCItem, note string, now 
 	if it.Result != FQResultFail {
 		return ErrFinalQCItemNotFailed
 	}
-	note, err = acceptanceNote(note)
-	if err != nil {
-		return err
-	}
 	d.Normalize()
 	if s.Severity == "" {
 		t := now
-		d.Items[it.ItemID] = FinalQCItemState{Result: FQResultAccepted, Note: note, CheckedAt: &t, AcceptedMessage: it.Message}
+		d.Items[it.ItemID] = FinalQCItemState{Result: FQResultAccepted, CheckedAt: &t, AcceptedMessage: it.Message}
 		return nil
 	}
 	accepted := 0
 	for i, is := range d.Issues {
 		if is.ItemIs(it.ItemID) && is.Status == FQIssueOpen {
-			d.Issues[i].Status, d.Issues[i].Note, d.Issues[i].UpdatedAt = FQIssueAccepted, note, now
+			d.Issues[i].Status, d.Issues[i].Note, d.Issues[i].UpdatedAt = FQIssueAccepted, "", now
 			accepted++
 		}
 	}
@@ -1257,9 +1244,7 @@ var (
 	// ErrFinalQCMachineItem: a machine item is judged by the machine and cannot be ticked.
 	ErrFinalQCMachineItem = fmt.Errorf("%w: mục máy kiểm không tick được", ErrInvalidEdit)
 	// ErrFinalQCMachineIssue: a machine issue is written by the machine.
-	ErrFinalQCMachineIssue = fmt.Errorf("%w: vấn đề do máy sinh không sửa hay xoá được; chỉ chấp nhận kèm ghi chú (minor) hoặc mở lại", ErrInvalidEdit)
-	// ErrFinalQCNoteRequired: an issue is accepted without a note.
-	ErrFinalQCNoteRequired = fmt.Errorf("%w: chấp nhận kèm ghi chú cần ghi chú", ErrInvalidEdit)
+	ErrFinalQCMachineIssue = fmt.Errorf("%w: vấn đề do máy sinh không sửa hay xoá được; chỉ chấp nhận hoặc mở lại", ErrInvalidEdit)
 )
 
 // FinalQCLockError lists the reasons a lock was refused. It matches
