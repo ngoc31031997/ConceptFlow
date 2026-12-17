@@ -133,7 +133,7 @@ func TestFreshStepAsksForAReviewAndCannotLock(t *testing.T) {
 		}
 	}
 	if review == nil || review.State != domain.FindingOpen || st.CanLock {
-		t.Fatalf("review finding %+v canLock %v; a script nobody reviewed must hold the lock back", review, st.CanLock)
+		t.Fatalf("review finding %+v canLock %v; want the review asked for and the unapproved handoff holding the lock back", review, st.CanLock)
 	}
 }
 
@@ -328,14 +328,14 @@ func TestScriptEditMakesTheHandoffNoteStaleAndHoldsTheLock(t *testing.T) {
 	if !b1.Stale {
 		t.Fatalf("b1 note = %+v; a note built from older dialogue must be stale", b1)
 	}
-	if st.CanLock || st.Conditions[2].OK {
+	if st.CanLock || st.Conditions[3].OK {
 		t.Error("a stale handoff note must hold the lock back")
 	}
 	if err := f.uc2.ConfirmHandoff(ctx, "p1", "b1"); err != nil {
 		t.Fatal(err)
 	}
 	st, _ = f.uc2.State(ctx, "p1")
-	if st.Conditions[2].OK == false {
+	if st.Conditions[3].OK == false {
 		t.Errorf("confirming the note must clear the condition: %+v", st.Conditions)
 	}
 }
@@ -470,8 +470,11 @@ func TestAcceptedFindingNeedsNoReasonTextAndIsFrozenWithTheVersion(t *testing.T)
 	}
 	st, _ := f.uc2.State(ctx, "p1")
 	ids := openFindingIDs(st)
-	if len(ids) == 0 || st.CanLock {
+	if len(ids) == 0 {
 		t.Fatalf("a long line must leave an open machine finding, open = %v", ids)
+	}
+	if !st.CanLock {
+		t.Fatalf("open findings must only warn, conditions = %+v", st.Conditions)
 	}
 	for _, id := range ids {
 		if err := f.uc2.Accept(ctx, "p1", id, " "); err != nil {
@@ -659,5 +662,59 @@ func TestRepeatedSentenceAcrossBeatsIsAnOpenMachineFindingAndReachesThePrompt(t 
 	}
 	if !found {
 		t.Error("an engagement finding from the AI must be stored")
+	}
+}
+
+// condition returns the lock condition whose text starts with prefix.
+func condition(t *testing.T, s ScriptLockState, prefix string) LockCondition {
+	t.Helper()
+	for _, c := range s.Conditions {
+		if strings.HasPrefix(c.Text, prefix) {
+			return c
+		}
+	}
+	t.Fatalf("no condition starts with %q in %+v", prefix, s.Conditions)
+	return LockCondition{}
+}
+
+func TestReviewOnlyWarnsAndTheVersionNoteSaysWhatWasLockedPast(t *testing.T) {
+	f := newLockFixture(t)
+	ctx := context.Background()
+	f.approveAllHandoff(t)
+	st, err := f.uc2.State(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, ai := condition(t, st, "Rà soát:"), condition(t, st, "Rà soát bằng AI")
+	if review.OK || review.Blocking || ai.OK || ai.Blocking || ai.Text != "Rà soát bằng AI: chưa chạy" {
+		t.Fatalf("review %+v ai %+v; want both unmet warnings", review, ai)
+	}
+	if !condition(t, st, "Lời thoại").Blocking || !condition(t, st, "Ghi chú bàn giao").Blocking {
+		t.Fatalf("the dialogue and handoff approvals must still block: %+v", st.Conditions)
+	}
+	if st.OpenCount == 0 || !st.CanLock {
+		t.Fatalf("open %d canLock %v; an unreviewed script must lock with a warning", st.OpenCount, st.CanLock)
+	}
+	v, err := f.uc2.Lock(ctx, "p1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("Chốt lần đầu · chốt khi còn %d mục rà soát chưa xử lý, AI chưa rà soát bản lời thoại này", st.OpenCount)
+	if v.Note != want {
+		t.Errorf("note = %q, want %q", v.Note, want)
+	}
+}
+
+func TestAIReviewConditionIsMetOnceTheAIReviewedTheCurrentDialogue(t *testing.T) {
+	f := newLockFixture(t)
+	f.reviewClean(t)
+	f.approveAllHandoff(t)
+	st, _ := f.uc2.State(context.Background(), "p1")
+	if ai := condition(t, st, "Rà soát bằng AI"); !ai.OK {
+		t.Fatalf("ai condition = %+v after a clean review", ai)
+	}
+	v, err := f.uc2.Lock(context.Background(), "p1", "")
+	if err != nil || v.Note != "Chốt lần đầu" {
+		t.Fatalf("lock = %+v err %v; a clean lock adds no warning", v, err)
 	}
 }

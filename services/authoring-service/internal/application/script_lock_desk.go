@@ -212,6 +212,9 @@ type LockBeatView struct {
 type LockCondition struct {
 	OK   bool   `json:"ok"`
 	Text string `json:"text"`
+	// Blocking conditions hold the lock back until they are OK; the others
+	// only warn, and the Creator may lock with them unmet. See ADR-0078.
+	Blocking bool `json:"blocking"`
 }
 
 // ChainStep is one beat in the order and joins the script runs.
@@ -543,12 +546,15 @@ func (uc *ScriptLockDeskUseCase) State(ctx context.Context, projectID string) (S
 	}
 	state.Conditions = []LockCondition{
 		{OK: state.OpenCount == 0 && in.ready, Text: "Rà soát: không còn mục cần xử lý" + countSuffix(state.OpenCount, "")},
-		{OK: scriptPending == 0 && in.ready, Text: "Lời thoại: mọi beat đã duyệt" + countSuffix(scriptPending, "beat")},
-		{OK: staleOrOpen == 0 && in.ready, Text: "Ghi chú bàn giao: mọi beat đã duyệt" + countSuffix(staleOrOpen, "beat")},
+		aiReviewCondition(state.Findings, in.ready),
+		{OK: scriptPending == 0 && in.ready, Text: "Lời thoại: mọi beat đã duyệt" + countSuffix(scriptPending, "beat"), Blocking: true},
+		{OK: staleOrOpen == 0 && in.ready, Text: "Ghi chú bàn giao: mọi beat đã duyệt" + countSuffix(staleOrOpen, "beat"), Blocking: true},
 	}
 	state.CanLock = in.ready
 	for _, c := range state.Conditions {
-		state.CanLock = state.CanLock && c.OK
+		if c.Blocking {
+			state.CanLock = state.CanLock && c.OK
+		}
 	}
 
 	if err := uc.fillPackage(ctx, projectID, in, &state); err != nil {
@@ -571,6 +577,41 @@ func (h *HandoffCounts) countSection(key string, n int) {
 		h.Sections = map[string]int{}
 	}
 	h.Sections[key] += n
+}
+
+// aiReviewCondition is the warning line for the AI review, read from the
+// machine finding that says whether the AI has reviewed the dialogue as it
+// stands. The Creator accepting that finding counts as met.
+func aiReviewCondition(findings []FindingView, ready bool) LockCondition {
+	c := LockCondition{Text: "Rà soát bằng AI: chưa chạy"}
+	if !ready {
+		return c
+	}
+	for _, f := range findings {
+		if f.ID != domain.ReviewFindingAI {
+			continue
+		}
+		switch {
+		case f.State != domain.FindingOpen:
+			c.OK, c.Text = true, "Rà soát bằng AI: đã xử lý"
+		case f.Title == domain.ReviewTitleAIStale:
+			c.Text = "Rà soát bằng AI: lời thoại đã đổi sau lần rà soát gần nhất"
+		}
+	}
+	return c
+}
+
+// lockWarnings names, for the version history, the warnings a version was
+// locked with; empty when none is left.
+func lockWarnings(state ScriptLockState) string {
+	var out []string
+	if state.OpenCount > 0 {
+		out = append(out, fmt.Sprintf("còn %d mục rà soát chưa xử lý", state.OpenCount))
+	}
+	if !aiReviewCondition(state.Findings, state.ScriptReady).OK {
+		out = append(out, "AI chưa rà soát bản lời thoại này")
+	}
+	return strings.Join(out, ", ")
 }
 
 func countSuffix(n int, unit string) string {
@@ -804,8 +845,10 @@ func (uc *ScriptLockDeskUseCase) ConfirmHandoff(ctx context.Context, projectID, 
 // --- locking -------------------------------------------------------------------
 
 // Lock freezes the script, its facts and its handoff as the next version. It
-// refuses unless every condition holds, and refuses a draft that changes
-// nothing against the latest version.
+// refuses unless every blocking condition holds (the dialogue and the handoff
+// approved), and refuses a draft that changes nothing against the latest
+// version. Open review findings and a missing AI review only warn: the version
+// is locked with them and its note says so. See ADR-0078.
 func (uc *ScriptLockDeskUseCase) Lock(ctx context.Context, projectID, note string) (VersionView, error) {
 	if err := checkAuthoringUnlocked(ctx, uc.locks, projectID); err != nil {
 		return VersionView{}, err
@@ -830,6 +873,10 @@ func (uc *ScriptLockDeskUseCase) Lock(ctx context.Context, projectID, note strin
 	}
 	if len([]rune(note)) > domain.MaxVersionNoteRunes {
 		return VersionView{}, fmt.Errorf("%w: ghi chú dài quá %d ký tự", domain.ErrInvalidUnitEdit, domain.MaxVersionNoteRunes)
+	}
+	// The history keeps what the Creator locked past; the limit above bounds only their own words.
+	if warnings := lockWarnings(state); warnings != "" {
+		note += " · chốt khi " + warnings
 	}
 	in, err := uc.inputs(ctx, projectID)
 	if err != nil {

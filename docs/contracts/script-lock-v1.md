@@ -40,11 +40,14 @@ Lần AI rà soát lại: mục cũ mà AI không báo nữa thành `fixed`; m�
 
 ### Điều kiện chốt (`conditions[]`, `can_lock`)
 
-1. Không còn mục `open` (kể cả “AI chưa rà soát” khi chưa rà soát; chưa cấu hình AI thì chấp nhận kèm lý do).
-2. Lời thoại mọi beat đã duyệt.
-3. Ghi chú bàn giao mọi beat đã có, đã duyệt và không `stale`.
+Mỗi dòng là `{ok, text, blocking}`. Dòng `blocking: true` chặn chốt tới khi `ok`; dòng `blocking: false` chỉ cảnh báo (ADR-0078). `can_lock` chỉ xét các dòng chặn.
 
-Chốt khi không đủ điều kiện: 409. Chốt khi bản nháp không đổi gì so với phiên bản mới nhất: 409. `draft[]` liệt kê phần đổi so với phiên bản mới nhất (“Lời thoại · B2”).
+1. Cảnh báo: không còn mục `open` (kể cả “AI chưa rà soát”).
+2. Cảnh báo: AI đã rà soát đúng bản lời thoại hiện tại (`Rà soát bằng AI: chưa chạy`, `…: lời thoại đã đổi sau lần rà soát gần nhất`, hoặc `…: đã xử lý` khi đã rà soát hay Creator chấp nhận mục `m-review`).
+3. Chặn: lời thoại mọi beat đã duyệt.
+4. Chặn: ghi chú bàn giao mọi beat đã có, đã duyệt và không `stale`.
+
+Chốt khi còn cảnh báo vẫn được: ghi chú của phiên bản thêm `· chốt khi còn N mục rà soát chưa xử lý, AI chưa rà soát bản lời thoại này` (phần nào đúng thì có), giới hạn 200 ký tự chỉ áp cho phần Creator gõ. Chốt khi còn dòng chặn chưa đạt: 409. Chốt khi bản nháp không đổi gì so với phiên bản mới nhất: 409. `draft[]` liệt kê phần đổi so với phiên bản mới nhất (“Lời thoại · B2”).
 
 ## Đường nội bộ
 

@@ -32,8 +32,11 @@ function factLabel(f: ScriptLockState["package"]["facts"][number], noSource: boo
 /**
  * The third tab: the conditions to lock, the two sets the later steps read
  * (A the script, B the handoff notes), what each later step reads, and the
- * history of locked versions. Locking the first version is immediate; locking
- * a later one is confirmed with the changes it records.
+ * history of locked versions. Only the blocking conditions (dialogue and
+ * handoff approved) keep the lock button off; an unmet review condition is a
+ * warning the Creator may lock past. Locking the first version with nothing to
+ * warn about is immediate; locking past a warning, or locking a later version,
+ * is confirmed first and names what the lock goes past.
  */
 export function LockPackageTab({ lock, locked, onOpenHandoff, onOpenScript }: LockPackageTabProps) {
   const state = lock.state;
@@ -46,6 +49,8 @@ export function LockPackageTab({ lock, locked, onOpenHandoff, onOpenScript }: Lo
   const hasLocked = state.lockedVersion > 0;
   const showLock = !hasLocked || state.draft.length > 0;
   const sectionCount = (key: string) => state.handoff.sections[key] ?? 0;
+  const warnings = state.conditions.filter((c) => !c.blocking && !c.ok);
+  const asksFirst = hasLocked || warnings.length > 0;
 
   const doLock = () => void lock.lock(note).then((ok) => ok && setNote(""));
 
@@ -56,9 +61,10 @@ export function LockPackageTab({ lock, locked, onOpenHandoff, onOpenScript }: Lo
           <h3>Điều kiện chốt</h3>
           <div className={styles.cond}>
             {state.conditions.map((c) => (
-              <span className={c.ok ? styles.condOk : styles.condWarn} key={c.text}>
+              <span className={c.ok ? styles.condOk : styles.condWarn} key={c.text} data-testid={c.blocking ? "lock-condition-blocking" : "lock-condition-warning"}>
                 {c.ok ? "✓ " : "! "}
                 {c.text}
+                {!c.ok && !c.blocking && " · cảnh báo, không chặn chốt"}
               </span>
             ))}
           </div>
@@ -229,10 +235,16 @@ export function LockPackageTab({ lock, locked, onOpenHandoff, onOpenScript }: Lo
                 <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder={hasLocked ? "" : "Chốt lần đầu"} data-testid="lock-note" />
               </FormField>
               <div className={researchStyles.actions}>
-                <span className={researchStyles.hint}>{state.canLock ? "Đủ điều kiện chốt." : "Chưa đủ điều kiện chốt: xem mục Điều kiện chốt."}</span>
+                <span className={researchStyles.hint} data-testid="lock-run-hint">
+                  {!state.canLock
+                    ? "Chưa đủ điều kiện chốt: xem mục Điều kiện chốt."
+                    : warnings.length > 0
+                      ? "Chốt được, nhưng còn cảnh báo ở mục Điều kiện chốt."
+                      : "Đủ điều kiện chốt."}
+                </span>
                 <Button
-                  variant={hasLocked ? "impact" : "primary"}
-                  onClick={() => (hasLocked ? setConfirming(true) : doLock())}
+                  variant={asksFirst ? "impact" : "primary"}
+                  onClick={() => (asksFirst ? setConfirming(true) : doLock())}
                   disabled={busy || !state.canLock}
                   data-testid="lock-run"
                 >
@@ -254,17 +266,32 @@ export function LockPackageTab({ lock, locked, onOpenHandoff, onOpenScript }: Lo
         title={`Chốt phiên bản v${next}?`}
         message={
           <>
-            <p>
-              Bản nháp có {state.draft.length} thay đổi so với v{state.lockedVersion}:
-            </p>
-            <ul>
-              {state.draft.map((d) => (
-                <li key={d}>{d}</li>
-              ))}
-            </ul>
-            <p>
-              v{state.lockedVersion} vẫn lưu trong lịch sử phiên bản. Các bước sau chưa đọc phiên bản kịch bản nên chưa cảnh nào phải làm lại; từng bước sẽ đọc bản đã chốt khi nó được nối.
-            </p>
+            {warnings.length > 0 && (
+              <div data-testid="lock-confirm-warnings">
+                <p>Chốt khi còn cảnh báo:</p>
+                <ul>
+                  {warnings.map((c) => (
+                    <li key={c.text}>{c.text}</li>
+                  ))}
+                </ul>
+                <p>Lịch sử phiên bản ghi lại các cảnh báo này. Bạn vẫn rà soát được sau đó và chốt bản mới.</p>
+              </div>
+            )}
+            {hasLocked && (
+              <>
+                <p>
+                  Bản nháp có {state.draft.length} thay đổi so với v{state.lockedVersion}:
+                </p>
+                <ul>
+                  {state.draft.map((d) => (
+                    <li key={d}>{d}</li>
+                  ))}
+                </ul>
+                <p>
+                  v{state.lockedVersion} vẫn lưu trong lịch sử phiên bản. Các bước sau chưa đọc phiên bản kịch bản nên chưa cảnh nào phải làm lại; từng bước sẽ đọc bản đã chốt khi nó được nối.
+                </p>
+              </>
+            )}
           </>
         }
         confirmLabel={`Chốt v${next}`}

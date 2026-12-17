@@ -367,15 +367,23 @@ func MachineFindings(in ReviewInput) []ReviewFinding {
 	return out
 }
 
+// ReviewFindingAI is the id of the machine finding that says whether the AI
+// has reviewed the dialogue as it stands.
+const ReviewFindingAI = "m-review"
+
+// ReviewTitleAIStale is the title of that finding when the dialogue changed
+// after the last AI review.
+const ReviewTitleAIStale = "Lời thoại đã đổi sau lần AI rà soát gần nhất"
+
 // reviewFinal says whether the AI has reviewed the script as it stands.
 func reviewFinal(in ReviewInput) ReviewFinding {
-	f := ReviewFinding{ID: "m-review", Source: FindingByMachine, Group: ReviewGroupFinal}
+	f := ReviewFinding{ID: ReviewFindingAI, Source: FindingByMachine, Group: ReviewGroupFinal}
 	switch {
 	case in.ReviewedSHA == "":
 		f.Title = "AI chưa rà soát kịch bản này"
-		f.Detail = "Bấm “AI rà soát”, hoặc chấp nhận và ghi lý do nếu không dùng AI."
+		f.Detail = "Bấm “Rà soát bằng AI” để AI đọc cả kịch bản. Bỏ qua vẫn chốt được, chỉ có cảnh báo."
 	case in.ReviewedSHA != in.ScriptSHA:
-		f.Title = "Lời thoại đã đổi sau lần AI rà soát gần nhất"
+		f.Title = ReviewTitleAIStale
 		f.Detail = "Bấm “Rà soát lại” để AI so bản hiện tại với các mục đã phát hiện."
 	default:
 		f.Pass = true

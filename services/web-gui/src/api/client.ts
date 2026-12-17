@@ -3300,9 +3300,11 @@ export interface GlossaryTerm {
   mine: boolean;
 }
 
+/** One line of the lock conditions. A blocking one holds the lock back until it is met; the others only warn. */
 export interface LockCondition {
   ok: boolean;
   text: string;
+  blocking: boolean;
 }
 
 export interface LockFact {

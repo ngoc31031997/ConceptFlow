@@ -75,9 +75,10 @@ function baseState(over: Partial<ScriptLockState> = {}): ScriptLockState {
     glossary: [{ term: "ficin", say: "phi-xin", draw: "quầng sáng", avoid: "cảnh tiêu hoá", mine: false }],
     beats: [beat("b1", 1, { fn: "Hook", status: "approved" }), beat("b2", 2), beat("b3", 3, { fn: "Payoff", written: false })],
     conditions: [
-      { ok: false, text: "Rà soát: không còn mục cần xử lý (còn 4)" },
-      { ok: true, text: "Lời thoại: mọi beat đã duyệt" },
-      { ok: false, text: "Ghi chú bàn giao: mọi beat đã duyệt (còn 2 beat)" },
+      { ok: false, text: "Rà soát: không còn mục cần xử lý (còn 4)", blocking: false },
+      { ok: true, text: "Rà soát bằng AI: đã xử lý", blocking: false },
+      { ok: true, text: "Lời thoại: mọi beat đã duyệt", blocking: true },
+      { ok: false, text: "Ghi chú bàn giao: mọi beat đã duyệt (còn 2 beat)", blocking: true },
     ],
     canLock: false,
     package: {
@@ -103,6 +104,14 @@ function baseState(over: Partial<ScriptLockState> = {}): ScriptLockState {
     ...over,
   };
 }
+
+/** Lock conditions with every line met: nothing to warn about, nothing blocking. */
+const ALL_MET: apiClient.LockCondition[] = [
+  { ok: true, text: "Rà soát: không còn mục cần xử lý", blocking: false },
+  { ok: true, text: "Rà soát bằng AI: đã xử lý", blocking: false },
+  { ok: true, text: "Lời thoại: mọi beat đã duyệt", blocking: true },
+  { ok: true, text: "Ghi chú bàn giao: mọi beat đã duyệt", blocking: true },
+];
 
 let state: ScriptLockState;
 let project: Project;
@@ -417,7 +426,7 @@ describe("LockStepPage", () => {
     await waitFor(() => expect(add).toHaveBeenCalledWith("p1", { term: "ostiole", say: "cửa quả", draw: "", avoid: "" }));
   });
 
-  it("keeps the lock button off, and says what is missing, until every condition holds", async () => {
+  it("keeps the lock button off, and says what is missing, until every blocking condition holds", async () => {
     await ready();
     fireEvent.click(screen.getByTestId("lock-tab-package"));
     expect(await screen.findByTestId("lock-conditions-card")).toHaveTextContent("còn 4");
@@ -429,8 +438,38 @@ describe("LockStepPage", () => {
     expect(screen.getByTestId("lock-next")).toBeDisabled();
   });
 
+  it("lets the Creator lock past open review findings after a confirm that names the warnings", async () => {
+    state = baseState({
+      canLock: true,
+      openCount: 4,
+      conditions: [
+        { ok: false, text: "Rà soát: không còn mục cần xử lý (còn 4)", blocking: false },
+        { ok: false, text: "Rà soát bằng AI: chưa chạy", blocking: false },
+        { ok: true, text: "Lời thoại: mọi beat đã duyệt", blocking: true },
+        { ok: true, text: "Ghi chú bàn giao: mọi beat đã duyệt", blocking: true },
+      ],
+    });
+    const lock = vi.spyOn(apiClient, "lockScript").mockImplementation(async () => state);
+    await ready();
+    expect(screen.getByTestId("step-strip")).toHaveTextContent("chỉ cảnh báo, không chặn chốt");
+    fireEvent.click(screen.getByTestId("lock-tab-package"));
+    const warnings = await screen.findAllByTestId("lock-condition-warning");
+    expect(warnings[0]).toHaveTextContent("cảnh báo, không chặn chốt");
+    expect(warnings[1]).toHaveTextContent("Rà soát bằng AI: chưa chạy");
+    expect(screen.getByTestId("lock-run-hint")).toHaveTextContent("Chốt được, nhưng còn cảnh báo");
+    const run = screen.getByTestId("lock-run");
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    expect(lock).not.toHaveBeenCalled();
+    const listed = await screen.findByTestId("lock-confirm-warnings");
+    expect(listed).toHaveTextContent("(còn 4)");
+    expect(listed).toHaveTextContent("Rà soát bằng AI: chưa chạy");
+    fireEvent.click(screen.getByTestId("confirm-modal-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
+  });
+
   it("locks the first version straight away with the note typed", async () => {
-    state = baseState({ canLock: true, openCount: 0 });
+    state = baseState({ canLock: true, openCount: 0, conditions: ALL_MET });
     const lock = vi.spyOn(apiClient, "lockScript").mockImplementation(async () => state);
     await ready();
     fireEvent.click(screen.getByTestId("lock-tab-package"));
@@ -443,6 +482,7 @@ describe("LockStepPage", () => {
     state = baseState({
       canLock: true,
       openCount: 0,
+      conditions: ALL_MET,
       lockedVersion: 1,
       nextVersion: 2,
       draft: ["Lời thoại · B2"],
@@ -472,7 +512,7 @@ describe("LockStepPage", () => {
 
   it("shows the reason an action failed", async () => {
     vi.spyOn(apiClient, "lockScript").mockRejectedValue(new apiClient.ApiError("chưa đủ điều kiện chốt", undefined, undefined, 409));
-    state = baseState({ canLock: true, openCount: 0 });
+    state = baseState({ canLock: true, openCount: 0, conditions: ALL_MET });
     await ready();
     fireEvent.click(screen.getByTestId("lock-tab-package"));
     fireEvent.click(await screen.findByTestId("lock-run"));

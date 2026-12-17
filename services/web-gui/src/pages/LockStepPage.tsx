@@ -18,7 +18,7 @@ import { useScriptLock } from "../hooks/useScriptLock";
 import { VIEW_LOCK, readOnlyReason, scriptRoute, visualConceptRoute } from "../utils/flow";
 
 const SUBTITLE =
-  "Máy và AI rà soát kịch bản; bạn xử lý từng mục. Viết ghi chú bàn giao cho các vai AI phía sau rồi chốt một phiên bản.";
+  "Máy và AI rà soát kịch bản; bạn xử lý từng mục, hoặc bỏ qua vì rà soát chỉ cảnh báo, không chặn chốt. Viết ghi chú bàn giao cho các vai AI phía sau rồi chốt một phiên bản.";
 
 const ROLE =
   "Rà soát nội dung, logic, thời lượng và khả năng sản xuất; viết ghi chú bàn giao cho các vai AI phía sau; chốt một phiên bản kịch bản.";
@@ -34,8 +34,11 @@ function stripOf(s: ScriptLockState, running: boolean): StepStripProps {
   if (s.lockedVersion === 0) {
     return {
       tone: "wait",
-      label: `Chưa chốt · ${s.openCount} mục rà soát cần xử lý`,
-      message: "Chốt khi rà soát xong, lời thoại và ghi chú bàn giao đã duyệt.",
+      label: s.openCount > 0 ? `Chưa chốt · ${s.openCount} mục rà soát cần xử lý` : "Chưa chốt",
+      message:
+        s.openCount > 0
+          ? "Chốt khi lời thoại và ghi chú bàn giao đã duyệt. Mục rà soát còn mở chỉ cảnh báo, không chặn chốt."
+          : "Chốt khi lời thoại và ghi chú bàn giao đã duyệt.",
     };
   }
   if (s.draft.length > 0) {
