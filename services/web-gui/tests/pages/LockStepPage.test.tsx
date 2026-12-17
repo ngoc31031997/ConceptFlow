@@ -239,10 +239,45 @@ describe("LockStepPage", () => {
       state = baseState({ findings: state.findings.map((f) => (f.id === "r1" ? { ...f, state: "fixed" as const } : f)), openCount: 3 });
       return state;
     });
+    vi.spyOn(apiClient, "getUnitImpact").mockResolvedValue([]);
     await ready();
     fireEvent.click(screen.getByTestId("finding-apply-r1"));
+    fireEvent.click(await screen.findByTestId("lock-apply-dialog-confirm"));
     await waitFor(() => expect(apply).toHaveBeenCalledWith("p1", "r1"));
     await waitFor(() => expect(screen.getByTestId("finding-r1")).toHaveAttribute("data-state", "fixed"));
+  });
+
+  it("asks before applying a suggestion, saying the beat goes back to review, and sends nothing on cancel", async () => {
+    const apply = vi.spyOn(apiClient, "applyFinding").mockImplementation(async () => state);
+    const impact = vi.spyOn(apiClient, "getUnitImpact").mockResolvedValue(["Ghi chú bàn giao của beat b2"]);
+    await ready();
+    fireEvent.click(screen.getByTestId("finding-apply-r1"));
+    const dialog = await screen.findByTestId("lock-apply-dialog");
+    expect(dialog).toHaveTextContent("Thay câu b2.1 bằng gợi ý?");
+    expect(screen.getByTestId("lock-apply-dialog-fix")).toHaveTextContent("Câu thay thế.");
+    expect(screen.getByTestId("lock-apply-dialog-effect")).toHaveTextContent("beat b2 quay về chờ duyệt");
+    expect(await screen.findByTestId("lock-apply-dialog-impact")).toHaveTextContent("Ghi chú bàn giao của beat b2");
+    expect(impact).toHaveBeenCalledWith("p1", { kind: "script_beat", key: "b2" });
+    fireEvent.click(screen.getByTestId("lock-apply-dialog-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("lock-apply-dialog")).not.toBeInTheDocument());
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("after a suggestion closes the step, says which beat waits for review and links to the line", async () => {
+    vi.spyOn(apiClient, "applyFinding").mockImplementation(async () => {
+      state = baseState({ scriptReady: false, findings: [] });
+      return state;
+    });
+    vi.spyOn(apiClient, "getUnitImpact").mockResolvedValue([]);
+    await ready();
+    fireEvent.click(screen.getByTestId("finding-apply-r1"));
+    fireEvent.click(await screen.findByTestId("lock-apply-dialog-confirm"));
+    const notice = await screen.findByTestId("lock-applied-notice");
+    expect(notice).toHaveTextContent("Đã thay câu b2.1 bằng gợi ý");
+    expect(notice).toHaveTextContent("beat b2 đang chờ duyệt lại");
+    expect(screen.getByTestId("lock-not-open")).toBeInTheDocument();
+    fireEvent.click(within(notice).getByText("Mở câu đó"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/script?line=b2.1"));
   });
 
   it("accepts a finding in one click, with no dialog and no reason", async () => {

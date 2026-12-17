@@ -44,7 +44,15 @@ export interface ScriptLockControls {
   /** Keeps a stale note as it is and approves it. */
   confirm: (beat: string) => Promise<boolean>;
   approveAll: () => Promise<boolean>;
-  applyFix: (findingId: string) => Promise<boolean>;
+  /**
+   * Replaces the line a finding is about with its suggestion. The beat's
+   * dialogue then waits for review again at the script step, which closes this
+   * step until it is approved; `appliedLine` keeps the line for the notice.
+   */
+  applyFix: (findingId: string, line: string) => Promise<boolean>;
+  /** The line the last applied suggestion replaced, until the Creator closes its notice; null when there is none. */
+  appliedLine: string | null;
+  clearApplied: () => void;
   toHandoff: (findingId: string) => Promise<boolean>;
   accept: (findingId: string, why: string) => Promise<boolean>;
   addNote: (text: string) => Promise<boolean>;
@@ -68,6 +76,7 @@ export function useScriptLock(projectId: string, enabled: boolean): ScriptLockCo
   const [running, setRunning] = useState<LockRunning>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [appliedLine, setAppliedLine] = useState<string | null>(null);
   // Only the newest load may land: an older answer must not overwrite a newer one.
   const loadSeq = useRef(0);
 
@@ -91,6 +100,7 @@ export function useScriptLock(projectId: string, enabled: boolean): ScriptLockCo
     setState(null);
     setLoadError(null);
     setActionError(null);
+    setAppliedLine(null);
     if (enabled) void load();
   }, [enabled, load]);
 
@@ -162,7 +172,13 @@ export function useScriptLock(projectId: string, enabled: boolean): ScriptLockCo
           else if (beat.status === "pending") await approveUnit(projectId, handoffBeatUnit(beat.key));
         }
       }),
-    applyFix: (id) => act(() => applyFinding(projectId, id)),
+    applyFix: async (id, line) => {
+      const ok = await act(() => applyFinding(projectId, id));
+      if (ok) setAppliedLine(line);
+      return ok;
+    },
+    appliedLine,
+    clearApplied: () => setAppliedLine(null),
     toHandoff: (id) => act(() => addFindingToHandoff(projectId, id)),
     accept: (id, why) => act(() => acceptFinding(projectId, id, why)),
     addNote: (text) => act(() => addReviewNote(projectId, text)),

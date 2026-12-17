@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { describeAiRequest, reviewScript, type FindingState, type ReviewFinding } from "../../api/client";
 import type { ScriptLockControls } from "../../hooks/useScriptLock";
-import { scriptRoute } from "../../utils/flow";
+import { scriptLineRoute } from "../../utils/flow";
 import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
 import researchStyles from "../research/research.module.css";
 import { Button, Card, FormField, TextArea } from "../ui";
+import { LockApplyFixDialog, type ApplyFixTarget } from "./LockApplyFixDialog";
 import styles from "./lock.module.css";
 import { LockRunPreview } from "./LockRunPreview";
 import { REVIEW_GROUP_LABELS, REVIEW_GROUP_ORDER } from "./roles";
@@ -65,16 +66,12 @@ function toggleGroup(current: Set<string> | null, key: string): Set<string> | nu
   return next.size === 0 ? null : next;
 }
 
-/** The first line of the script a finding is about, as the script screen takes it in the address. */
-function lineLink(projectId: string, line: string): string {
-  return `${scriptRoute(projectId)}?line=${encodeURIComponent(line)}`;
-}
-
 /**
  * The first tab: what the machine and the AI found over the whole script. A
  * finding offers what fits it: open the line, open research, apply the AI's
- * replacement line, add its note to a beat's handoff, or accept it as it
- * stands in one click. "Rà soát lại" has the AI compare the script as it stands with the
+ * replacement line after a confirmation (the beat's dialogue then waits for
+ * review again), add its note to a beat's handoff, or accept it as it stands
+ * in one click. "Rà soát lại" has the AI compare the script as it stands with the
  * findings it made before.
  */
 export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockReviewTabProps) {
@@ -83,6 +80,10 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
   const [reviewOpen, setReviewOpen] = useState(false);
   /** The groups shown; null shows every group. */
   const [groupFilter, setGroupFilter] = useState<Set<string> | null>(null);
+  /** The finding whose suggestion waits for confirmation. */
+  const [applyTarget, setApplyTarget] = useState<ApplyFixTarget | null>(null);
+  /** The finding whose suggestion the server is applying, for its button's loading. */
+  const [applyingId, setApplyingId] = useState<string | null>(null);
   if (!state) return null;
   const busy = locked || lock.busy || lock.running !== null;
   const reviewed = state.reviewed;
@@ -112,7 +113,7 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
         {open && (
           <div className={styles.findingActions}>
             {f.line && (
-              <Link to={lineLink(projectId, f.line)} data-testid={`finding-open-line-${f.id}`}>
+              <Link to={scriptLineRoute(projectId, f.line)} data-testid={`finding-open-line-${f.id}`}>
                 <Button variant="view" className={researchStyles.sm} type="button">
                   Mở câu đó
                 </Button>
@@ -125,8 +126,15 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
                 </Button>
               </Link>
             )}
-            {f.fix && (
-              <Button variant="primary" className={researchStyles.sm} onClick={() => void lock.applyFix(f.id)} disabled={busy} data-testid={`finding-apply-${f.id}`}>
+            {f.fix && f.line && (
+              <Button
+                variant="impact"
+                className={researchStyles.sm}
+                onClick={() => setApplyTarget({ id: f.id, line: f.line, fix: f.fix })}
+                disabled={busy}
+                loading={applyingId === f.id}
+                data-testid={`finding-apply-${f.id}`}
+              >
                 Áp dụng gợi ý
               </Button>
             )}
@@ -224,6 +232,18 @@ export function LockReviewTab({ projectId, lock, aiAvailable, locked }: LockRevi
           </div>
         </div>
       </Card>
+
+      <LockApplyFixDialog
+        projectId={projectId}
+        target={applyTarget}
+        lockedVersion={state.lockedVersion}
+        onClose={() => setApplyTarget(null)}
+        onConfirm={(target) => {
+          setApplyTarget(null);
+          setApplyingId(target.id);
+          void lock.applyFix(target.id, target.line).finally(() => setApplyingId(null));
+        }}
+      />
 
       <AiRunDialog
         open={reviewOpen}

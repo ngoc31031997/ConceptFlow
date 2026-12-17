@@ -562,6 +562,16 @@ export function scriptRoute(projectId: string): string {
   return `/projects/${projectId}/script`;
 }
 
+/** The script screen opened on one line ("b2.4"), which it scrolls to and lights up. */
+export function scriptLineRoute(projectId: string, line: string): string {
+  return `${scriptRoute(projectId)}?line=${encodeURIComponent(line)}`;
+}
+
+/** The beat a line id belongs to ("b2.4" → "b2"). */
+export function beatOfLine(lineId: string): string {
+  return lineId.split(".")[0];
+}
+
 /** The screen of the beat sheet step. */
 export function beatsRoute(projectId: string): string {
   return `/projects/${projectId}/beats`;

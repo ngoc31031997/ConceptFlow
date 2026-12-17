@@ -1,5 +1,7 @@
 import type { PlanMethod, PlanRelationship, VisualPlanState, VisualPlanUnit } from "../../api/client";
 
+export { beatOfLine } from "../../utils/flow";
+
 /** How each approach is named on the screen; the keys are the contract's list. */
 export const METHOD_LABELS: Record<PlanMethod, string> = {
   spatial_composition: "Bố cục không gian",
@@ -75,11 +77,6 @@ export function filterCounts(state: VisualPlanState): Record<PlanFilter, number>
   const out = {} as Record<PlanFilter, number>;
   for (const f of Object.keys(FILTERS) as PlanFilter[]) out[f] = units.filter(FILTERS[f]).length;
   return out;
-}
-
-/** The beat a line id belongs to ("b2.4" → "b2"). */
-export function beatOfLine(lineId: string): string {
-  return lineId.split(".")[0];
 }
 
 /** Units the checks refuse only for a time below the narration minimum or a risk note off their lines. */

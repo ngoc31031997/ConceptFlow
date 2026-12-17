@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import type { ScriptLockState } from "../api/client";
 import { AiRunsProvider } from "../components/airun/AiRunsContext";
 import { AppShell } from "../components/AppShell";
+import { LockAppliedNotice } from "../components/lock/LockAppliedNotice";
 import { LockHandoffTab } from "../components/lock/LockHandoffTab";
 import { LockPackageTab } from "../components/lock/LockPackageTab";
 import { LockReviewTab } from "../components/lock/LockReviewTab";
@@ -105,6 +106,7 @@ export function LockStepPage() {
             Đang tải…
           </p>
         )}
+        <LockAppliedNotice projectId={projectId} line={lock.appliedLine} onClose={lock.clearApplied} />
         {state && !state.scriptReady && (
           <p className={researchStyles.hint} data-testid="lock-not-open">
             Duyệt lời thoại của mọi beat ở bước Viết kịch bản trước.
