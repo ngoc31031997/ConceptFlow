@@ -84,10 +84,10 @@ NGÔN NGỮ: {{brief_language}}
 ## GHI CHÚ HIỆN CÓ CỦA BEAT NÀY
 {{current_note}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## BẢNG THUẬT NGỮ HIỆN CÓ
+{{/redo_note}}## BẢNG THUẬT NGỮ HIỆN CÓ
 {{glossary}}
 
 ## NĂM MỤC

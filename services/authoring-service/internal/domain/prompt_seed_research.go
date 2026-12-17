@@ -38,15 +38,15 @@ Bạn đang thực hiện phần lập kế hoạch của Bước 3 trong quy tr
 
 {{brief_language}}
 
-## CÂU HỎI CREATOR ĐÃ GIỮ LẠI
+{{#kept_questions}}## CÂU HỎI CREATOR ĐÃ GIỮ LẠI
 
 {{kept_questions}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_questions}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 
 {{redo_note}}
 
-# TASK
+{{/redo_note}}# TASK
 
 Tạo danh sách từ **4 đến 8 câu hỏi nghiên cứu**, đủ để người thực hiện phần thu thập nguồn có thể tìm bằng chứng nhằm đáp ứng mục tiêu kiến thức của Creative Brief và có đủ chất liệu để kể thành chuyện.
 
@@ -144,7 +144,7 @@ Giữ nguyên ngôn ngữ của các câu hỏi đã được Creator giữ lạ
 
 # OUTPUT CONTRACT
 
-Trả về DUY NHẤT một khối JSON hợp lệ, không có Markdown fence, lời mở đầu hay giải thích bổ sung.
+Trả về DUY NHẤT một khối ` + "```json" + ` chứa JSON hợp lệ, không thêm chữ nào ngoài khối đó.
 
 Schema:
 

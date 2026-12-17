@@ -213,6 +213,25 @@ func TestParseResearchPasteReadsTextCopiedWithMarkdownEscapes(t *testing.T) {
 	}
 }
 
+func TestParseResearchPasteReadsAnswerCopiedAsMarkdownParagraphs(t *testing.T) {
+	pasted := "{\\\n" +
+		"&#x20; \"schema\": \"conceptflow\\.research.v1\",\\\n" +
+		"&#x20; \"claims\": [\\\n" +
+		"&#x20;   {\"id\": \"F01\", \"question\": \"Q1\", \"claim_vi\": \"Một ý.\", \"type\": \"fact\", \"source_title\": \"Why\", \"publisher\": \"NASA\", \"year\": null, \"url\": \"https\\://nasa.gov/a\", \"quote\": \"Câu trích.\", \"confidence\": \"high\", \"note\": \"\"}\\\n" +
+		"&#x20; ]\\\n" +
+		"}"
+	got, err := ParseResearchPaste(pasted, anyQuestion)
+	if err != nil {
+		t.Fatalf("a paste copied as markdown paragraphs should be read: %v", err)
+	}
+	if len(got.Claims) != 1 || len(got.Rejected) != 0 {
+		t.Fatalf("claims = %d, rejected = %v, want 1 claim and none rejected", len(got.Claims), got.Rejected)
+	}
+	if got.Claims[0].Fact.URL != "https://nasa.gov/a" {
+		t.Errorf("url = %q, want the link without backslashes", got.Claims[0].Fact.URL)
+	}
+}
+
 func TestStripMarkdownEscapesLeavesValidJSONUnchanged(t *testing.T) {
 	in := `{"a":"x\"y\\z\/w\n\t\u00e9","b":"C:\Users"}`
 	if got := stripMarkdownEscapes(in); got != in {

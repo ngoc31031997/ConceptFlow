@@ -45,10 +45,10 @@ Công dụng: explain (giải thích), case (sự cố hay chuyện có thật),
 ## LỜI DẪN HIỆN CÓ CỦA BEAT NÀY (kèm mã câu)
 {{current_lines}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## VIỆC CẦN LÀM
+{{/redo_note}}## VIỆC CẦN LÀM
 {{task}}
 
 ## TỪ DÀN BEAT THÀNH LỜI DẪN

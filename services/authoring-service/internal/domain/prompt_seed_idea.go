@@ -13,16 +13,16 @@ const ideaVI = `Bạn là BIÊN TẬP NỘI DUNG của một kênh video phổ b
 NGÔN NGỮ CỦA Ý TƯỞNG: {{idea_language}}
 ======================================================
 
-## Ý TƯỞNG HIỆN CÓ
+{{#current_idea}}## Ý TƯỞNG HIỆN CÓ
 {{current_idea}}
 
-## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
+{{/current_idea}}{{#kept_fields}}## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
 {{kept_fields}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_fields}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## VIẾT BỐN Ô
+{{/redo_note}}## VIẾT BỐN Ô
 1. question — CÂU HỎI TRUNG TÂM của video: một câu hỏi cụ thể, có thật, người xem chưa tự trả lời được. Không phải tên đề tài viết lại thành câu hỏi.
 2. why — VÌ SAO câu hỏi này thú vị: điều gì khiến người ta muốn biết đáp án (một ngộ nhận phổ biến, một nghịch lý, một điều gần gũi mà ít ai để ý).
 3. known — ĐIỀU ĐÃ BIẾT: những gì có thể coi là đã rõ về đề tài, nói gọn.

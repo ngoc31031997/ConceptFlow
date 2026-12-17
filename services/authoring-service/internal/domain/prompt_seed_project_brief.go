@@ -51,7 +51,7 @@ Creative Brief cụ thể hóa ý tưởng thành mục tiêu sản xuất, khô
 
 Nếu một chi tiết chuyên môn chưa được xác minh, ghi nó thành điều cần tránh (không trình bày như sự thật đã xác lập) để bước Nghiên cứu kiểm chứng, thay vì tự khẳng định.
 
-======================================================
+{{#current_brief}}======================================================
 ## BRIEF HIỆN CÓ
 
 {{current_brief}}
@@ -60,7 +60,7 @@ Nếu một chi tiết chuyên môn chưa được xác minh, ghi nó thành đi
 
 Khi không có yêu cầu sửa đổi, dùng bản nháp làm nền để hoàn thiện. Không thay đổi những nội dung đã phù hợp chỉ để tạo ra một phiên bản khác.
 
-======================================================
+{{/current_brief}}{{#kept_fields}}======================================================
 ## CÁC Ô CREATOR ĐÃ KHÓA
 
 {{kept_fields}}
@@ -71,7 +71,7 @@ Không diễn giải lại, sửa ngữ pháp, rút gọn, mở rộng hoặc th
 
 Các ô còn lại phải viết sao cho nhất quán với những ô đã khóa. Nếu một ô đã khóa có vẻ mâu thuẫn với ô khác, giữ nguyên ô đã khóa và điều chỉnh các ô chưa khóa.
 
-======================================================
+{{/kept_fields}}{{#redo_note}}======================================================
 ## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 
 {{redo_note}}
@@ -90,7 +90,7 @@ Ví dụ: nếu Creator đổi khán giả từ người đã có kiến thức 
 
 Nếu ghi chú có thể hiểu theo nhiều cách, chọn cách hợp lý nhất trong ngữ cảnh và tạo thay đổi cụ thể theo hướng Creator yêu cầu. Không bỏ qua ghi chú hoặc chỉ đổi câu chữ mà giữ nguyên định hướng cũ.
 
-======================================================
+{{/redo_note}}======================================================
 ## NHIỆM VỤ — VIẾT NĂM Ô
 
 ### 1. audience — Khán giả

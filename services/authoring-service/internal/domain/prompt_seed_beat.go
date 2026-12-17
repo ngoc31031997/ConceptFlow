@@ -30,16 +30,16 @@ THỜI LƯỢNG MỤC TIÊU: {{target}}
 Công dụng: explain (giải thích), case (sự cố hay chuyện có thật), everyday (ví dụ đời thường), surprising_number (con số bất ngờ), analogy (phép ví).
 {{facts}}
 
-## CÁC BEAT HIỆN CÓ (theo thứ tự, kèm khoá)
+{{#current_beats}}## CÁC BEAT HIỆN CÓ (theo thứ tự, kèm khoá)
 {{current_beats}}
 
-## PHẦN CREATOR ĐÃ VIẾT (giữ nguyên từng chữ)
+{{/current_beats}}{{#kept_beats}}## PHẦN CREATOR ĐÃ VIẾT (giữ nguyên từng chữ)
 {{kept_beats}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_beats}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## VIỆC CẦN LÀM
+{{/redo_note}}## VIỆC CẦN LÀM
 {{task}}
 
 ## MỖI BEAT GỒM

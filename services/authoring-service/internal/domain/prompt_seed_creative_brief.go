@@ -19,16 +19,16 @@ NGÔN NGỮ CỦA BRIEF: {{brief_language}}
 ## Ý TƯỞNG ĐÃ DUYỆT (điểm tựa của brief; không viết lại)
 {{idea}}
 
-## BRIEF HIỆN CÓ
+{{#current_brief}}## BRIEF HIỆN CÓ
 {{current_brief}}
 
-## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
+{{/current_brief}}{{#kept_fields}}## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
 {{kept_fields}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_fields}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## VIẾT SÁU Ô
+{{/redo_note}}## VIẾT SÁU Ô
 1. audience — KHÁN GIẢ và kiến thức nền: họ là ai, đã biết gì, có niềm tin hay ngộ nhận gì về đề tài này.
 2. know — sau video người xem sẽ BIẾT điều gì (một sự thật nhớ được).
 3. understand — sau video người xem sẽ HIỂU điều gì (một cơ chế, một quan hệ nhân quả, không chỉ một sự thật).

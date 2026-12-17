@@ -81,12 +81,54 @@ type PromptTemplate struct {
 	UpdatedAt    string     `json:"updated_at,omitempty"` // RFC3339, set by the repository
 }
 
-// RenderPromptTemplate does plain-string placeholder substitution — the
-// simplest option available given no templating engine is otherwise used in
-// this codebase. Placeholders that have no entry in values are left as-is,
-// which surfaces missing data instead of silently deleting the token.
+// noValuePrefixes start the parenthesised text a prompt variable holds when it
+// has nothing to say ("(không có)", "(chưa có)", "(chưa có beat nào)"); an
+// optional section whose variable holds one (or is blank) is left out.
+var noValuePrefixes = []string{"(không có", "(chưa có"}
+
+// holdsNothing reports whether a prompt variable's value is blank or one of the
+// single-line parenthesised "nothing here" texts.
+func holdsNothing(value string) bool {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return true
+	}
+	for _, prefix := range noValuePrefixes {
+		if strings.HasPrefix(v, prefix) && strings.HasSuffix(v, ")") && !strings.Contains(v, "\n") {
+			return true
+		}
+	}
+	return false
+}
+
+// RenderPromptTemplate fills a prompt template. A section wrapped in
+// {{#name}} ... {{/name}} is kept, without the markers, only when values[name]
+// holds something (see holdsNothing); otherwise the whole
+// section is dropped, so a prompt never carries a heading with nothing under
+// it. The remaining {{name}} placeholders are then replaced by plain string
+// substitution; one with no entry in values is left as-is, which surfaces
+// missing data instead of silently deleting the token.
 func RenderPromptTemplate(templateText string, values map[string]string) string {
 	out := templateText
+	for key, value := range values {
+		open, closing := "{{#"+key+"}}", "{{/"+key+"}}"
+		for {
+			start := strings.Index(out, open)
+			if start < 0 {
+				break
+			}
+			end := strings.Index(out[start:], closing)
+			if end < 0 {
+				break
+			}
+			end += start
+			body := ""
+			if !holdsNothing(value) {
+				body = out[start+len(open) : end]
+			}
+			out = out[:start] + body + out[end+len(closing):]
+		}
+	}
 	for key, value := range values {
 		out = strings.ReplaceAll(out, "{{"+key+"}}", value)
 	}

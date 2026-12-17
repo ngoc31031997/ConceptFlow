@@ -28,21 +28,21 @@ Bạn đang xác định hướng khám phá, không viết lời giải, kịch
 NGÔN NGỮ CỦA Ý TƯỞNG:
 {{idea_language}}
 
-## Ý TƯỞNG HIỆN CÓ
+{{#current_idea}}## Ý TƯỞNG HIỆN CÓ
 
 {{current_idea}}
 
-## Ô CREATOR ĐÃ VIẾT
+{{/current_idea}}{{#kept_fields}}## Ô CREATOR ĐÃ VIẾT
 
 {{kept_fields}}
 
 Các ô được liệt kê trong mục này đã được Creator khóa. Phải giữ nguyên từng ký tự và không tự ý sửa đổi.
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_fields}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 
 {{redo_note}}
 
-# EDITING RULES
+{{/redo_note}}# EDITING RULES
 
 ## 1. Xác định ý định chỉnh sửa
 

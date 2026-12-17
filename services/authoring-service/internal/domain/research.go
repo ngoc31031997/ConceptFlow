@@ -369,12 +369,18 @@ func ParseResearchPaste(raw string, validQuestion func(id string) bool) (PastePa
 	return out, nil
 }
 
-// stripMarkdownEscapes removes the backslash a chat page puts before a
-// punctuation mark when it renders markdown (`https\://`, `research\.v1`), which
-// copying the rendered text carries along. A backslash that starts a JSON
+// copiedSpaceEntity matches the space a chat page writes as an HTML entity
+// (`&#x20;`, `&#32;`, `&nbsp;`) for the leading spaces of a pasted line.
+var copiedSpaceEntity = regexp.MustCompile(`(?i)&(?:#x0*20|#0*32|#x0*a0|#0*160|nbsp);`)
+
+// stripMarkdownEscapes undoes what copying a chat page's rendered markdown adds
+// to a JSON answer: a backslash before a punctuation mark (`https\://`,
+// `research\.v1`), a backslash that ends a line (markdown's hard line break),
+// and a space written as an HTML entity. A backslash that starts a JSON
 // escape (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\u`) is kept with the
 // character it escapes, so valid JSON is returned unchanged.
 func stripMarkdownEscapes(s string) string {
+	s = copiedSpaceEntity.ReplaceAllString(s, " ")
 	if !strings.Contains(s, `\`) {
 		return s
 	}
@@ -394,6 +400,9 @@ func stripMarkdownEscapes(s string) string {
 			continue
 		}
 		if next > ' ' && next < 0x7f && !isASCIIAlnum(next) {
+			continue
+		}
+		if next == '\n' || (next == '\r' && i+2 < len(s) && s[i+2] == '\n') {
 			continue
 		}
 		b.WriteByte(c)

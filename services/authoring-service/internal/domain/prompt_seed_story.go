@@ -24,16 +24,16 @@ NGÔN NGỮ: {{brief_language}}
 Loại là mức chắc chắn (fact, hypothesis, unknown, misconception). Công dụng là việc dữ kiện làm trong câu chuyện: explain (giải thích), case (sự cố hay chuyện có thật), everyday (ví dụ đời thường), surprising_number (con số bất ngờ), analogy (phép ví).
 {{research}}
 
-## CÂU CHUYỆN HIỆN CÓ
+{{#current_story}}## CÂU CHUYỆN HIỆN CÓ
 {{current_story}}
 
-## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
+{{/current_story}}{{#kept_fields}}## Ô CREATOR ĐÃ VIẾT (giữ nguyên từng chữ, viết các ô khác cho khớp với chúng)
 {{kept_fields}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{/kept_fields}}{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## CÁC Ô CẦN VIẾT
+{{/redo_note}}## CÁC Ô CẦN VIẾT
 1. central_question — CÂU HỎI TRUNG TÂM của video, một câu, đúng với tò mò mà brief nêu và người xem mục tiêu của brief.
 2. core_answer — CÂU TRẢ LỜI CỐT LÕI: điều video sẽ chứng minh, một đến hai câu, trả lời đúng central_question. Không hứa quá điều dữ kiện cho phép.
 3. narrative_arc — MẠCH KỂ từ câu hỏi đến lời giải, gồm các nhịp theo thứ tự người xem sẽ gặp:
@@ -92,10 +92,10 @@ Loại là mức chắc chắn (fact, hypothesis, unknown, misconception). Công
 ## GÓC ĐANG CHỌN
 {{current_angle}}
 
-## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
+{{#redo_note}}## GHI CHÚ CỦA CREATOR CHO LẦN VIẾT NÀY
 {{redo_note}}
 
-## MỖI PHƯƠNG ÁN GỒM
+{{/redo_note}}## MỖI PHƯƠNG ÁN GỒM
 - "angle": góc kể, một đến hai câu: video kể chủ đề này qua cái gì.
 - "hook": tình huống mở, một đến hai câu: cảnh hay chuyện cụ thể đặt người xem vào chủ đề ở những giây đầu, gợi đúng câu hỏi trung tâm của brief.
 - "through_line": đường dây xuyên suốt, một đến hai câu: một hình ảnh, phép ví hay tình huống quay lại ở mỗi phần của video, để mỗi lời giải thích bám vào nó thay vì đứng riêng.

@@ -57,7 +57,7 @@ Chỉ dùng thông tin có trong video ở trên, không bịa số liệu.
 {{note}}
 
 ## OUTPUT
-Trả về đúng một object JSON với ba khoá "title", "description", "tags" (tags là mảng chuỗi). Không giải thích, không bọc code block.`
+Trả về đúng một object JSON với ba khoá "title", "description", "tags" (tags là mảng chuỗi). Không giải thích; đặt object trong một khối ` + "```json" + `.`
 
 const thumbnailDesignVI = `Bạn là một NHÀ THIẾT KẾ THUMBNAIL chuyên nghiệp cho video YouTube giáo dục, viết prompt cho công cụ AI sinh ảnh vẽ được chữ (Ideogram, GPT Image, Nano Banana, Midjourney...).
 
