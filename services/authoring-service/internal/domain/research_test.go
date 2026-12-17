@@ -232,6 +232,32 @@ func TestParseResearchPasteReadsAnswerCopiedAsMarkdownParagraphs(t *testing.T) {
 	}
 }
 
+func TestParseResearchPasteReadsDoubledQuoteEscapesAndLatexBackslashes(t *testing.T) {
+	pasted := "```json\\\n{\\\n" +
+		"&#x20; \"schema\": \"conceptflow\\.research.v1\",\\\n" +
+		"&#x20; \"claims\": [\\\n" +
+		"&#x20;   {\"id\": \"F03\", \"question\": \"Q1\", \"claim_vi\": \"Một ý.\", \"type\": \"fact\", \"source_title\": \"Why\", \"publisher\": \"UCR\", \"year\": 1995, \"url\": \"https\\://math.ucr.edu/a\", \"quote\": \"the \\\\\"proper time\\\\\" is finite.\", \"confidence\": \"high\", \"note\": \"\"},\\\n" +
+		"&#x20;   {\"id\": \"F10\", \"question\": \"Q4\", \"claim_vi\": \"Một ý.\", \"type\": \"fact\", \"source_title\": \"Why\", \"publisher\": \"MNRAS\", \"year\": 2023, \"url\": \"https\\://academic.oup.com/a\", \"quote\": \"a_T \\\\\\sim 1/M\\_\\\\\\bullet^2, \\\\\\quad r\", \"confidence\": \"high\", \"note\": \"\"}\\\n" +
+		"&#x20; ]\\\n}\\\n```"
+	got, err := ParseResearchPaste(pasted, anyQuestion)
+	if err != nil {
+		t.Fatalf("a paste with doubled quote escapes and LaTeX backslashes should be read: %v", err)
+	}
+	if len(got.Claims) != 2 || len(got.Rejected) != 0 {
+		t.Fatalf("claims = %d, rejected = %v, want 2 claims and none rejected", len(got.Claims), got.Rejected)
+	}
+	if want := `the "proper time" is finite.`; got.Claims[0].Fact.Quote != want {
+		t.Errorf("quote = %q, want %q", got.Claims[0].Fact.Quote, want)
+	}
+}
+
+func TestRepairCopiedEscapesLeavesValidEscapesAndTextOutsideStrings(t *testing.T) {
+	in := `{"a":"x\"y\\z\/w\né","b":[1,2]}`
+	if got := repairCopiedEscapes(in); got != in {
+		t.Errorf("valid JSON changed: %q", got)
+	}
+}
+
 func TestStripMarkdownEscapesLeavesValidJSONUnchanged(t *testing.T) {
 	in := `{"a":"x\"y\\z\/w\n\t\u00e9","b":"C:\Users"}`
 	if got := stripMarkdownEscapes(in); got != in {

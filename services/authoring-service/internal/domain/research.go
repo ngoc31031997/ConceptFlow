@@ -340,8 +340,13 @@ func ParseResearchPaste(raw string, validQuestion func(id string) bool) (PastePa
 			Claims []json.RawMessage `json:"claims"`
 		}
 		if err := json.Unmarshal([]byte(block), &doc); err != nil {
-			out.Rejected = append(out.Rejected, PasteRejected{Reason: fmt.Sprintf("khối JSON thứ %d không đọc được (%v)", bi+1, err)})
-			continue
+			// Copying rendered markdown can double a backslash or leave one that
+			// JSON has no escape for; the block is read once more with those
+			// repaired before it is given up on.
+			if json.Unmarshal([]byte(repairCopiedEscapes(block)), &doc) != nil {
+				out.Rejected = append(out.Rejected, PasteRejected{Reason: fmt.Sprintf("khối JSON thứ %d không đọc được (%v)", bi+1, err)})
+				continue
+			}
 		}
 		for _, item := range doc.Claims {
 			row++
@@ -406,6 +411,44 @@ func stripMarkdownEscapes(s string) string {
 			continue
 		}
 		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// repairCopiedEscapes repairs the backslashes inside the strings of a JSON text
+// that markdown copying damaged: `\\"` (an escaped quote whose backslash was
+// doubled) becomes `\"`, and a backslash that starts no JSON escape (a LaTeX
+// `\sim`) becomes a literal backslash. Everything outside strings and every
+// valid escape is left as it is. It is only meant for text that failed to parse
+// as it was: a string that really ends in an escaped backslash is misread.
+func repairCopiedEscapes(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	inString := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case !inString:
+			inString = c == '"'
+			b.WriteByte(c)
+		case c == '"':
+			inString = false
+			b.WriteByte(c)
+		case c != '\\' || i+1 == len(s):
+			b.WriteByte(c)
+		case s[i+1] == '\\' && i+2 < len(s) && s[i+2] == '"':
+			b.WriteString(`\"`)
+			i += 2
+		case s[i+1] == '\\':
+			b.WriteString(`\\`)
+			i++
+		case strings.IndexByte(`"/bfnrtu`, s[i+1]) >= 0:
+			b.WriteByte(c)
+			b.WriteByte(s[i+1])
+			i++
+		default:
+			b.WriteString(`\\`)
+		}
 	}
 	return b.String()
 }
