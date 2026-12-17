@@ -552,5 +552,31 @@ describe("StoryStepPage", () => {
       await ready();
       expect(screen.getByTestId("story-arc-angle")).toHaveTextContent("Góc a1");
     });
+
+    it("offers to write the story from the chosen angle while its three fields are still empty", async () => {
+      const o = option("a1");
+      state = baseState({ story: story(chosen(o, { centralQuestion: "", coreAnswer: "", narrativeArc: [], angleOptions: [o] })) });
+      await ready();
+      expect(screen.getByTestId("step-strip")).toHaveTextContent("Chưa có câu chuyện");
+      expect(screen.getByTestId("story-not-written")).toHaveTextContent("Đã chọn góc");
+      expect(screen.queryByTestId("story-redo-all")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("story-field-central_question")).not.toBeInTheDocument();
+      expect(screen.getByTestId("story-write-by-hand")).toBeInTheDocument();
+      expect(screen.getByTestId("story-approve")).toBeDisabled();
+      const write = screen.getByTestId("story-generate");
+      expect(write).toHaveTextContent("Viết câu chuyện theo góc này");
+      fireEvent.click(write);
+      const dialog = await screen.findByTestId("story-run-dialog");
+      expect(dialog).toHaveTextContent("Viết câu chuyện theo góc này");
+      expect(dialog).toHaveTextContent("theo góc kể đã chọn");
+    });
+
+    it("offers to write the story when only angle options were proposed", async () => {
+      state = baseState({ story: story({ centralQuestion: "", coreAnswer: "", narrativeArc: [], angleOptions: [option("a1")] }) });
+      await ready();
+      expect(screen.getByTestId("story-generate")).toHaveTextContent(/^Viết câu chuyện$/);
+      expect(screen.getByTestId("story-not-written")).toHaveTextContent("Chưa có câu chuyện");
+      expect(screen.getByTestId("story-approve")).toBeDisabled();
+    });
   });
 });

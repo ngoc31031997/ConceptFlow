@@ -15,6 +15,7 @@ import { StoryInputModal } from "./StoryInputModal";
 import { StoryRunPreview } from "./StoryRunPreview";
 import { StoryTextEditModal } from "./StoryTextEditModal";
 import styles from "./story.module.css";
+import { storyWritten } from "./storyWritten";
 
 interface StoryCardProps {
   projectId: string;
@@ -46,8 +47,10 @@ function Mine({ field, owned }: { field: StoryFieldKey; owned: boolean }) {
  * core answer and the narrative arc, the bar that writes the story, and the
  * approval at the foot. Each field reads as text with its own "Sửa tay"
  * (docs/ux-ui-design-rules.md, rule 4); one the Creator wrote is tagged and
- * kept by the AI. With no story yet the bar writes it on the engine picked
- * beside it; with one, "Làm lại kèm ghi chú" opens the redo dialog.
+ * kept by the AI. Until one of the three fields is written (a story record can
+ * hold only the angle) the bar writes the story on the engine picked beside it,
+ * from the chosen angle when there is one, and approval stays closed; after
+ * that, "Làm lại kèm ghi chú" opens the redo dialog.
  */
 export function StoryCard({ projectId, story, state, aiAvailable, locked }: StoryCardProps) {
   const [editing, setEditing] = useState<"central_question" | "core_answer" | "narrative_arc" | null>(null);
@@ -60,6 +63,9 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
   const busy = locked || story.busy || story.writing;
   const owns = (key: StoryFieldKey) => s?.creatorFields.includes(key) ?? false;
   const approved = s?.status === "approved";
+  const written = storyWritten(s);
+  const hasAngle = !!s && s.angle.trim() !== "";
+  const writeLabel = hasAngle ? "Viết câu chuyện theo góc này" : "Viết câu chuyện";
 
   const chip = story.writing ? (
     <UnitStatusChip state="running" testId="story-status" />
@@ -102,7 +108,7 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
           <h3>Câu chuyện</h3>
           {chip}
           <span className={researchStyles.grow} />
-          {open && !s && (
+          {open && !written && (
             <Button variant="ghost" className={researchStyles.sm} onClick={() => setEditing("central_question")} disabled={busy} data-testid="story-write-by-hand">
               Tự viết từng ô
             </Button>
@@ -128,23 +134,23 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
             {!state.briefApproved ? "Duyệt brief ở bước Creative brief trước." : "Duyệt bảng dữ kiện hoặc bỏ qua bước Nghiên cứu trước."}
           </p>
         )}
-        {open && !s && (
-          <>
-            <p className={researchStyles.hint}>
-              {aiAvailable
-                ? "Chưa có câu chuyện. AI chọn góc kể và xây mạch từ brief và dữ kiện, hoặc bạn tự viết từng ô."
-                : "Chưa có câu chuyện. Chưa cấu hình AI nên bạn tự viết từng ô rồi duyệt."}
-            </p>
-          </>
-        )}
-        {s && (state.briefStale || state.researchStale) && (
+        {written && (state.briefStale || state.researchStale) && (
           <p className={researchStyles.hint} data-testid="story-stale">
             ↻ {state.briefStale && state.researchStale ? "Brief và bảng dữ kiện" : state.briefStale ? "Brief" : "Bảng dữ kiện"} đã đổi sau khi câu chuyện được viết. Làm lại kèm ghi chú nếu cần viết lại.
           </p>
         )}
         {open && <StoryAngleCard projectId={projectId} story={story} state={state} aiAvailable={aiAvailable} locked={locked} />}
+        {open && !written && (
+          <p className={researchStyles.hint} data-testid="story-not-written">
+            {!aiAvailable
+              ? "Chưa có câu chuyện. Chưa cấu hình AI nên bạn tự viết từng ô rồi duyệt."
+              : hasAngle
+                ? "Đã chọn góc. Bấm “Viết câu chuyện theo góc này” để AI viết câu hỏi, câu trả lời và mạch kể theo góc này, hoặc bạn tự viết từng ô."
+                : "Chưa có câu chuyện. AI chọn góc kể và xây mạch từ brief và dữ kiện, hoặc bạn tự viết từng ô."}
+          </p>
+        )}
         <AiOperationCard run={story.run} active={story.writing} testId="story-progress" title="AI đang viết câu chuyện" />
-        {s && (
+        {s && written && (
           <>
             {textField("central_question", s.centralQuestion)}
             {textField("core_answer", s.coreAnswer)}
@@ -193,8 +199,8 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
             {!locked && <AiModelSelect projectId={projectId} step="story_frame" label="Model AI cho bước Câu chuyện" testId="story-model" />}
             <span className={researchStyles.grow} />
             <AiRunPill runPath={runPath} onOpen={() => setRunOpen(true)} testId="story-ai-run" />
-            <Button variant="run" onClick={() => setRunOpen(true)} disabled={busy || !aiAvailable} title={aiAvailable ? undefined : "Chưa cấu hình AI"} data-testid={s ? "story-redo-all" : "story-generate"}>
-              {s ? "Làm lại kèm ghi chú" : "Viết câu chuyện"}
+            <Button variant="run" onClick={() => setRunOpen(true)} disabled={busy || !aiAvailable} title={aiAvailable ? undefined : "Chưa cấu hình AI"} data-testid={written ? "story-redo-all" : "story-generate"}>
+              {written ? "Làm lại kèm ghi chú" : writeLabel}
             </Button>
           </div>
         )}
@@ -207,7 +213,7 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
           <span className={researchStyles.hint}>
             {approved
               ? "Bỏ duyệt để sửa hoặc làm lại."
-              : s
+              : written && s
                 ? `Duyệt khi cả câu chuyện ổn. Ô bạn tự viết được AI giữ nguyên.${s.angle.trim() ? "" : " Chưa chọn góc kể (không bắt buộc)."}`
                 : "Cần có câu chuyện mới duyệt được."}
           </span>
@@ -216,7 +222,7 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
               Bỏ duyệt
             </Button>
           ) : (
-            <Button variant="primary" onClick={() => void story.approve()} disabled={busy || !s} data-testid="story-approve">
+            <Button variant="primary" onClick={() => void story.approve()} disabled={busy || !written} data-testid="story-approve">
               Duyệt câu chuyện
             </Button>
           )}
@@ -234,14 +240,14 @@ export function StoryCard({ projectId, story, state, aiAvailable, locked }: Stor
       <AiRunDialog
         open={runOpen}
         onClose={() => setRunOpen(false)}
-        title={s ? "Làm lại kèm ghi chú · Câu chuyện" : "Viết câu chuyện"}
+        title={written ? "Làm lại kèm ghi chú · Câu chuyện" : writeLabel}
         runPath={runPath}
         describe={(note) => describeAiRequest((external) => generateStory(projectId, note, { external }))}
         renderPreview={(p) => <StoryRunPreview preview={p} />}
         impact={
           <p className={researchStyles.hint}>
-            AI viết lại câu hỏi, câu trả lời và mạch kể từ brief và dữ kiện đã duyệt. Ô bạn tự viết được giữ nguyên. Áp dụng
-            sẽ đưa câu chuyện về “Chờ duyệt”.
+            AI {written ? "viết lại" : "viết"} câu hỏi, câu trả lời và mạch kể từ brief và dữ kiện đã duyệt
+            {hasAngle ? ", theo góc kể đã chọn" : ""}. Ô bạn tự viết được giữ nguyên. Áp dụng sẽ đưa câu chuyện về “Chờ duyệt”.
           </p>
         }
         onApplied={story.reload}

@@ -6,6 +6,7 @@ import { AppShell } from "../components/AppShell";
 import { WizardNav } from "../components/WizardNav";
 import type { StepStripProps } from "../components/StepStrip";
 import { StoryCard } from "../components/story/StoryCard";
+import { storyWritten } from "../components/story/storyWritten";
 import researchStyles from "../components/research/research.module.css";
 import { Button } from "../components/ui";
 import { ProjectDraftContext } from "../context/ProjectDraftContext";
@@ -34,7 +35,7 @@ function stripOf(state: StoryState, writing: boolean): StepStripProps {
   if (writing) {
     return { tone: "run", label: "AI đang viết", message: "Ô bạn tự viết giữ nguyên." };
   }
-  if (!state.story) {
+  if (!storyWritten(state.story)) {
     return { tone: "todo", label: "Chưa có câu chuyện", message: "AI viết câu chuyện, hoặc bạn tự viết từng ô." };
   }
   if (state.status === "approved") {
