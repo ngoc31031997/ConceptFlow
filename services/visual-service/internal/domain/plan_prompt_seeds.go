@@ -94,7 +94,7 @@ Chia các câu của beat thành các unit và viết từng unit.
 - Viết bằng tiếng Việt; mã câu, mã dữ kiện, id quy tắc và giá trị liệt kê giữ nguyên dạng ASCII như đầu vào.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"units":[{"script_refs":["b1.1"],"narration_summary":"...","communication_goal":"...","essential_visual_info":[{"item":"...","priority":"must"}],"on_screen_text":["..."],"visual_approach":{"method":"diagram","description":"...","concept_rule_refs":["..."]},"narration_relationship":"direct_illustration","duration":{"planned_s":0,"extra_reason":""},"risk_notes":[{"fact_id":"F01","note":"..."}],"open_questions":[{"id":"Q1","question":"...","answer":""}]}]}`
 
 const planReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc toàn bộ KẾ HOẠCH HÌNH (các unit của mọi beat) cùng đầu vào của nó, rồi chỉ ra những chỗ Creator cần xử lý trước khi chốt. Bạn không viết lại kế hoạch.
@@ -142,5 +142,5 @@ const planReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh 
 - Viết bằng tiếng Việt.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"findings":[{"group":"clarity","unit_key":"VP-001","field":"communication_goal","text":"...","detail":"...","fix":"...","same_as":""}],"notes":["nhận xét ngắn của bạn về cả kế hoạch"]}`

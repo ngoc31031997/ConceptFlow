@@ -91,7 +91,7 @@ Công dụng: explain (giải thích), case (sự cố hay chuyện có thật),
 - Viết bằng {{brief_language}}.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu của việc cần làm, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.`
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu của việc cần làm, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.`
 
 // Tasks of the script writer prompt, the values of {{task}}.
 const (
@@ -171,5 +171,5 @@ Chỉ đề xuất đổi một câu khi nó thuộc một trong các trường 
 - Nếu có ghi chú của Creator, làm theo ghi chú trong giới hạn các luật trên.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. "spoken" có thể bỏ; "text" rỗng nghĩa là bỏ câu.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. "spoken" có thể bỏ; "text" rỗng nghĩa là bỏ câu.
 {"changes":[{"line_id":"b3.2","text":"...","why":"..."},{"line_id":"b6.1","text":"...","spoken":"...","why":"..."}]}`

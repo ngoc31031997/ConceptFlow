@@ -33,5 +33,5 @@ Viết bằng {{idea_language}}. Mỗi ô một đến ba câu ngắn, cụ th�
 Nếu có ghi chú của Creator, ghi chú đó ƯU TIÊN HƠN ý tưởng hiện có: ý tưởng hiện có chỉ là bản nháp cũ để sửa, không phải mẫu phải giữ. Làm theo ba bước: (1) đọc ghi chú và xác định nó đòi đổi ô nào; (2) viết lại ô đó theo đúng ghi chú, không giữ ý cũ trái với ghi chú; (3) viết lại mọi ô khác bị ảnh hưởng. Ý tưởng mới phải khác bản cũ ở đúng những chỗ ghi chú đòi; đừng chép lại nguyên văn ô bị ghi chú đụng tới. Ô Creator đã viết (mục "Ô CREATOR ĐÃ VIẾT") thì vẫn chép lại nguyên văn.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác. Trong nội dung các ô KHÔNG dùng dấu nháy kép thẳng ("): khi cần trích một từ hay một câu, dùng dấu « » hoặc dấu nháy đơn, và không xuống dòng giữa một ô, để khối JSON luôn đọc được:
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: khi cần trích một từ hay một câu, dùng dấu « » hoặc dấu nháy đơn, và không xuống dòng giữa một ô, để khối JSON luôn đọc được:
 {"question":"...","why":"...","known":"...","unknown":"..."}`

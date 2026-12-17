@@ -65,7 +65,7 @@ Loại là mức chắc chắn (fact, hypothesis, unknown, misconception). Công
 - Viết bằng {{brief_language}}.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác, luôn đủ ba khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. Mẫu:
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác, luôn đủ ba khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. Mẫu:
 {"central_question":"...","core_answer":"...","narrative_arc":[{"beat":"...","text":"...","facts":["F01"]},{"beat":"...","text":"...","facts":[]}]}`
 
 // --- Story angles ------------------------------------------------------------
@@ -116,5 +116,5 @@ Loại là mức chắc chắn (fact, hypothesis, unknown, misconception). Công
 - Viết bằng {{brief_language}}.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác, có hai hoặc ba phương án, mỗi phương án đủ sáu khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. Mẫu:
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác, có hai hoặc ba phương án, mỗi phương án đủ sáu khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. Mẫu:
 {"angle_options":[{"angle":"...","hook":"...","through_line":"...","promise":"...","turn":"...","facts":["F01"]},{"angle":"...","hook":"...","through_line":"...","promise":"...","turn":"...","facts":[]}]}`

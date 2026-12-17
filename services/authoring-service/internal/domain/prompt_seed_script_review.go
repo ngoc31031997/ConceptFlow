@@ -59,7 +59,7 @@ THỜI LƯỢNG MỤC TIÊU: {{target}}
 - Mỗi tiêu đề và mô tả không quá 300 ký tự, viết bằng tiếng Việt. "fix" và "handoff.text" viết bằng ngôn ngữ của kịch bản ({{brief_language}}).
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"findings":[{"group":"engagement","title":"...","detail":"...","line":"b4.5","fix":"...","handoff":null,"same_as":""}],"notes":["nhận xét ngắn của bạn về cả kịch bản, tối đa 5 ý"]}`
 
 const scriptHandoffVI = `Bạn là ĐẠO DIỄN bàn giao kịch bản của một kênh video phổ biến kiến thức. Việc của bạn: viết GHI CHÚ BÀN GIAO cho một beat, để các vai AI làm hình, storyboard, giọng và code phía sau hiểu đúng điều lời thoại cần.

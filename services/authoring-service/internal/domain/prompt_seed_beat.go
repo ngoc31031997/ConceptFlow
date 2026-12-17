@@ -69,7 +69,7 @@ Công dụng: explain (giải thích), case (sự cố hay chuyện có thật),
 - Phần Creator đã viết thì chép lại nguyên văn; beat Creator viết thì giữ nguyên khoá.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu dưới, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"beats":[{"key":"","fn":"Hook","title":"...","goal":"...","content":"...","facts":["F01"],"dur":15,"next":"...","viewer_question":"..."}]}`
 
 // Tasks of the beat sheet prompt, the values of {{task}}.

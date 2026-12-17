@@ -68,7 +68,7 @@ Chọn số motif vừa đủ cho video; mỗi motif phải thật sự giúp ng
 - Viết bằng tiếng Việt; mã unit, mã motif và đường dẫn giữ nguyên dạng ASCII như đầu vào.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"motifs":[{"same_as":"","name":"...","description":"...","anchor_ref":"...","role":"...","planned_units":["VP-001","VP-002"]}]}`
 
 const sequenceUnitVI = `Bạn là ĐẠO DIỄN HÌNH ẢNH của một kênh video phổ biến kiến thức. Kế hoạch hình đã chốt chia video thành các unit theo thứ tự; thứ tự đó giữ nguyên. Ở bước này bạn viết CHUỖI HÌNH: với mỗi unit, nó đóng vai trò gì trong mạch, đi với nhịp nào, chuyển cảnh từ unit trước ra sao, và mang motif nào. Lượt này bạn chỉ viết cho MỘT unit. Bạn không chọn shot, không chi tiết chuyển động từng shot.
@@ -130,7 +130,7 @@ Viết đúng một item cho unit đang viết.
 - Viết bằng tiếng Việt; mã unit, mã motif và giá trị tempo giữ nguyên dạng ASCII.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
 {"item":{"unit_id":"VP-001","purpose_in_flow":"...","pacing":{"name":"...","tempo":"medium","description":"..."},"transition_from_previous":{"type":"...","description":"...","via_motif":""},"motif_refs":["MOTIF-01"]}}`
 
 const sequenceReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc toàn bộ CHUỖI HÌNH (vai trò, nhịp, chuyển cảnh, motif của mọi unit) cùng đầu vào của nó, rồi chỉ ra những chỗ Creator cần xử lý trước khi chốt. Bạn không viết lại chuỗi.
@@ -181,5 +181,5 @@ const sequenceReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một k�
 - Viết bằng tiếng Việt.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"findings":[{"group":"clarity","unit_key":"VP-001","field":"purpose_in_flow","text":"...","detail":"...","fix":"...","same_as":""}],"notes":["nhận xét ngắn của bạn về cả chuỗi"]}`

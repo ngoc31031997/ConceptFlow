@@ -11,6 +11,12 @@ paragraphs, and the Copy button turns those back into markdown with a backslash
 at the end of each line, `&#x20;` for the leading spaces and a backslash before
 punctuation such as `_` or `*`. When the reply cannot be read as it is, it is read once more with
 that markdown undone; a reply that reads as it is never changes.
+
+A prompt that asks for « » instead of straight double quotes inside the text
+can lead a model to write the JSON's own quotes as « » too. When the reply
+still cannot be read, a « that opens a key or value (after `{`, `[`, `,` or
+`:`) and a » that closes one (before `:`, `}`, `]`, or a `,` followed by the
+next value) are read as `"`; a « » inside the text stays as it is.
 """
 
 from __future__ import annotations
@@ -29,6 +35,9 @@ _MARKDOWN_ESCAPE = re.compile(r"\\(\\|\r?\n|[!#()*+\-.<>\[\]_`{|}~])")
 _SPACE_ENTITY = re.compile(r"&(?:#x0*20|#0*32|#x0*a0|#0*160|nbsp);", re.IGNORECASE)
 _MARKUP_ENTITIES = {"&lt;": "<", "&gt;": ">", "&amp;": "&"}
 
+_OPENING_GUILLEMET = re.compile(r"([{\[,:]\s*)«")
+_CLOSING_GUILLEMET = re.compile(r"»(?=\s*(?:[:}\]]|,\s*(?:[«\"{\[\-0-9]|true\b|false\b|null\b)))")
+
 
 def _keep_pair_or_unescape(match: re.Match[str]) -> str:
     escaped = match.group(1)
@@ -42,6 +51,12 @@ def _undo_copied_markdown(text: str) -> str:
     for entity, char in _MARKUP_ENTITIES.items():
         text = text.replace(entity, char)
     return text
+
+
+def _guillemets_as_quotes(text: str) -> str:
+    """`text` with the « » that stand where JSON's own double quotes belong turned into `"`."""
+    text = _OPENING_GUILLEMET.sub(r'\1"', text)
+    return _CLOSING_GUILLEMET.sub('"', text)
 
 
 def _decode_from_first_brace(text: str) -> tuple[dict | None, str]:
@@ -59,16 +74,22 @@ def first_json_object(text: str) -> tuple[dict | None, str]:
     """(object, "") for the first JSON object in `text`, else (None, why it could not be read).
 
     The reply is read as it is first; only when that fails is it read again with the markdown of a
-    copied answer undone. The reason returned on failure is the one of the reply as it is.
+    copied answer undone, and then with « » written as JSON quotes read as `"`. The reason
+    returned on failure is the one of the reply as it is.
     """
     value, problem = _decode_from_first_brace(text)
     if value is not None or problem == _NO_OBJECT:
         return value, problem
-    unescaped = _undo_copied_markdown(text)
-    if unescaped == text:
-        return None, problem
-    value, _ = _decode_from_first_brace(unescaped)
-    return (value, "") if value is not None else (None, problem)
+    tried = text
+    for undo in (_undo_copied_markdown, _guillemets_as_quotes):
+        changed = undo(tried)
+        if changed == tried:
+            continue
+        tried = changed
+        value, _ = _decode_from_first_brace(tried)
+        if value is not None:
+            return value, ""
+    return None, problem
 
 
 def repair_prompt(reply: str, problem: str) -> str:

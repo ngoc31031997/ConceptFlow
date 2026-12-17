@@ -50,3 +50,34 @@ def test_a_broken_object_reports_the_reason_of_the_reply_as_it_is():
     obj, why = first_json_object('{\\\n&#x20; "a": ')
     assert obj is None
     assert "line 1 column 2" in why, f"reason should describe the reply as it was sent: {why}"
+
+
+def test_an_object_written_with_guillemets_for_quotes_is_read():
+    reply = (
+        "```\n{\n"
+        "  «style_name»: «Vũ trụ khoa học – Cinematic»,\n"
+        "  «tone»: [\n    «Kỳ bí nhưng không kinh dị»,\n    «Tò mò»\n  ],\n"
+        "  «refs_used»: [],\n"
+        "  «examples»: [\n    {\n      «do»: «Vẽ đồng hồ «riêng» vẫn chạy.»,\n"
+        "      «dont»: «Vẽ người rơi đứng yên.»\n    }\n  ]\n}\n```"
+    )
+    obj, why = first_json_object(reply)
+    assert why == "", f"guillemet-quoted reply was not read: {why}"
+    assert obj == {
+        "style_name": "Vũ trụ khoa học – Cinematic",
+        "tone": ["Kỳ bí nhưng không kinh dị", "Tò mò"],
+        "refs_used": [],
+        "examples": [{"do": "Vẽ đồng hồ «riêng» vẫn chạy.", "dont": "Vẽ người rơi đứng yên."}],
+    }
+
+
+def test_guillemets_inside_a_reply_that_reads_as_it_is_stay():
+    obj, why = first_json_object('{"a": "nói «x», [y]: z", "b": ["«p»"]}')
+    assert why == ""
+    assert obj == {"a": "nói «x», [y]: z", "b": ["«p»"]}
+
+
+def test_a_guillemet_reply_that_still_cannot_be_read_reports_the_reason_of_the_reply_as_it_is():
+    obj, why = first_json_object("{\n  «a»: «x»,\n  «b»: \n}")
+    assert obj is None
+    assert "line 2 column 3" in why, f"reason should describe the reply as it was sent: {why}"

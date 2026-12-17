@@ -52,5 +52,5 @@ line_ids ghi các câu mang câu trả lời (rỗng khi not_answered vì không
 - Mã câu, mã dữ kiện, mã claim và verdict giữ nguyên dạng ASCII như đầu vào và như mẫu.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ```json theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Số claim theo dữ liệu; mẫu có một claim chỉ để chỉ hình dạng, "..." là chỗ bạn điền. Lời đọc không có khẳng định nào thì claims là []. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
+Trả về DUY NHẤT một khối ```json theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Số claim theo dữ liệu; mẫu có một claim chỉ để chỉ hình dạng, "..." là chỗ bạn điền. Lời đọc không có khẳng định nào thì claims là []. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
 {"central_question":{"verdict":"answered","line_ids":["..."],"reason":"..."},"claims":[{"claim_id":"CL-01","line_ids":["..."],"text":"...","fact_ids":["..."],"verdict":"match","reason":""}]}

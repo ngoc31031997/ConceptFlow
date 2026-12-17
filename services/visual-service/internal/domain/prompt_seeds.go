@@ -68,7 +68,7 @@ const conceptCommonRules = `## LUẬT CHUNG
 - Viết bằng tiếng Việt; tên token, mã beat, mã dữ kiện và giá trị liệt kê giữ nguyên dạng ASCII như mẫu.`
 
 const conceptOutputRule = `## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.`
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.`
 
 const conceptCurrent = `## PHẦN NÀY HIỆN CÓ (rỗng nếu viết lần đầu)
 {{current}}
@@ -412,5 +412,5 @@ const conceptReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kê
 - Viết bằng tiếng Việt.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"findings":[{"group":"accuracy","unit_key":"representation_rules","field":"scientific_concepts","text":"...","detail":"...","fix":"...","replaces":"","same_as":""}],"notes":["nhận xét ngắn của bạn về cả bộ quy tắc"]}`

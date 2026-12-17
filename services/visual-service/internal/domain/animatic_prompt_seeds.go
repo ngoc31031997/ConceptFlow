@@ -67,5 +67,5 @@ Xem animatic từ đầu đến cuối như một người xem lần đầu, the
 - Viết summary, description và recommended_action bằng tiếng Việt; mã shot, mã câu, category và severity giữ nguyên dạng ASCII như đầu vào.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Số vấn đề theo dữ liệu; mẫu có một vấn đề chỉ để chỉ hình dạng. fix_step là số hoặc null. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Số vấn đề theo dữ liệu; mẫu có một vấn đề chỉ để chỉ hình dạng. fix_step là số hoặc null. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô. Trước khi trả, kiểm tra mọi dấu { và [ đều đã được đóng.
 {"summary":"...","issues":[{"severity":"major","category":"clarity","shot_ids":["SH-001"],"description":"...","recommended_action":"...","fix_step":13}]}`

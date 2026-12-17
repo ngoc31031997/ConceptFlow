@@ -124,7 +124,7 @@ Liệt kê các tài sản video thật sự cần. Một thứ thành tài sả
 - Viết bằng tiếng Việt; concept_id, name, type, parent, tier, closest_view, verb, target, part, ref, anchor, facing, góc nhìn, mã unit và id hình giữ nguyên dạng ASCII.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"assets":[{"same_as":"","concept_id":"...","name":"...","type":"...","parent":"","tier":"support","closest_view":"medium","interactions":[{"verb":"press","target":"...","part":"..."}],"views":["front"],"scale":{"ref":"...","ratio":0.5},"anchor":"bottom_center","facing":"right","base_illustration_id":"","units":["VP-001","VP-002"]}]}`
 
 const storyboardUnitVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Kế hoạch hình và chuỗi hình đã chốt; tài sản đã được vẽ và duyệt. Ở bước này bạn viết các SHOT của MỘT unit: mỗi shot là một khung hình cụ thể, nói rõ cái gì nằm ở đâu trên màn hình và xảy ra điều gì.
@@ -204,7 +204,7 @@ Viết một hoặc nhiều shot cho unit đang viết, theo đúng thứ tự x
 - Viết bằng tiếng Việt; mã câu, mã tài sản, state_id, vị trí, góc nhìn và góc máy giữ nguyên dạng ASCII như đầu vào.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"shots":[{"script_refs":["..."],"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","subject_angle":"...","main_object":"","main_object_position":"","main_object_angle":"","camera_view":"..."},"action_summary":"...","on_screen_text":[{"text":"...","target":"...","style":"..."}],"asset_refs":[{"asset_id":"...","state":"..."}],"notes":[]}]}`
 
 const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Một shot của storyboard bị lỗi ở phần BỐ CỤC: ảnh khung của nó vẽ không thành, hoặc máy kiểm tra tìm ra vấn đề trong bố cục. Việc của bạn ở lượt này là sửa DUY NHẤT bố cục của shot đó để khung vẽ được. Bạn không viết lại shot.
@@ -245,7 +245,7 @@ const storyboardShotFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kên
 - Không giải thích, không nhận xét, không viết gì ngoài khối JSON.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"composition":{"subject":"...","subject_position":"...","subject_angle":"...","main_object":"","main_object_position":"","main_object_angle":"","camera_view":"..."},"asset_refs":[{"asset_id":"...","state":"..."}]}`
 
 const storyboardFindingFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh video phổ biến kiến thức. Biên tập viên đã chỉ ra MỘT vấn đề ở một shot. Việc của bạn ở lượt này là sửa shot đó cho hết vấn đề, đổi càng ít càng tốt. Bạn không viết lại shot từ đầu.
@@ -285,7 +285,7 @@ const storyboardFindingFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một k
 - Không giải thích, không viết gì ngoài khối JSON.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"shot_purpose":"...","composition":{"subject":"...","subject_position":"...","subject_angle":"...","main_object":"","main_object_position":"","main_object_angle":"","camera_view":"..."},"action_summary":"...","on_screen_text":[{"text":"...","target":"...","style":"..."}],"asset_refs":[{"asset_id":"...","state":"..."}]}`
 
 const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Việc của bạn: đọc STORYBOARD của MỘT beat (các shot và tài sản chúng dùng) cùng đầu vào của nó, rồi chỉ ra những vấn đề thật sự để Creator sửa. Bạn không viết lại storyboard.
@@ -340,7 +340,7 @@ Chỉ nêu vấn đề của các shot và tài sản trong phạm vi này. Shot
 - Viết bằng tiếng Việt.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"findings":[{"group":"clarity","unit_key":"SH-001","field":"shot_purpose","text":"...","detail":"...","fix":"...","same_as":""}],"notes":["nhận xét ngắn của bạn về beat này"]}`
 
 const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH của một kênh video phổ biến kiến thức. Danh sách tài sản của video đã được lập. Ở lượt này bạn viết MÔ TẢ CHI TIẾT cho MỘT tài sản, đủ để người vẽ vẽ nó một lần rồi dùng lại ở mọi unit nó xuất hiện.
@@ -423,5 +423,5 @@ Viết chi tiết cho tài sản đang viết:
 - Viết bằng tiếng Việt; token màu, mã ref, state_id, tên bộ phận (part), góc nhìn, slot, layer, horizon và vùng trống giữ nguyên dạng ASCII như đầu vào. text của content viết đúng như chữ hiện trên hình.
 
 ## ĐẦU RA
-Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Trong nội dung KHÔNG dùng dấu nháy kép thẳng ("): dùng dấu « » hoặc nháy đơn, và không xuống dòng giữa một ô.
+Trả về DUY NHẤT một khối ` + "```json" + ` theo mẫu, không thêm chữ nào khác, không thêm hay bớt khoá. Khoá và giá trị chữ của JSON vẫn bọc bằng dấu nháy kép thẳng (") đúng như mẫu. Chỉ bên trong chữ của một ô mới không dùng dấu nháy kép thẳng: dùng « » hoặc nháy đơn, và không xuống dòng giữa một ô.
 {"detail":{"portrayal":"...","appearance":"...","must_not_imply":["..."],"palette_tokens":["..."],"visual_rule_refs":["..."],"states":[{"state_id":"...","description":"...","views":[]}],"articulation":[{"part":"...","pivot":"..."}],"content":[{"slot":"...","text":"..."}],"backdrop_layout":{"layers":[{"layer":"...","description":"..."}],"horizon":"middle","free_zones":["..."]}}}`
