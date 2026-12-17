@@ -14,6 +14,8 @@ import { messageOf } from "../../hooks/useQueuedExternalRun";
 import { providerName, type AiBridgeProvider } from "../../hooks/useAiBridge";
 import { Button, CopyBox, Dialog, Dropdown, FormField, TextArea } from "../ui";
 import { isOpen, useAiRuns } from "./AiRunsContext";
+import { usePresence } from "../../hooks/usePresence";
+import glass from "../../styles/glass.module.css";
 import styles from "./AiRun.module.css";
 
 /** How each channel is named on buttons, chips and the menu. */
@@ -71,6 +73,15 @@ export function statusOf(run: AiRun): { text: string; tone: "run" | "ok" | "warn
     default:
       return { text: "Đã huỷ", tone: "warn" };
   }
+}
+
+/** Why auto-apply dropped a run that failed or whose reply could not be read, for the notice by its button. */
+function droppedReason(run: AiRun): string {
+  const lead =
+    run.status === "unreadable"
+      ? "AI đã trả lời nhưng câu trả lời không dùng được nên chưa lưu gì."
+      : "Lượt chạy AI bị lỗi nên chưa lưu gì.";
+  return run.error ? `${lead} ${run.error}` : lead;
 }
 
 export function ChannelChip({ channel }: { channel: AiChannel }) {
@@ -340,8 +351,9 @@ export function AiRunDialog({
 
   // With "Tự áp dụng kết quả AI" on in the extension, a finished run of the system's model or the
   // extension is applied without the Creator pressing the button; a run that failed, cannot be read
-  // or cannot be applied is dropped without storing anything. Either way the dialog moves on. With
-  // keepUnreadable, a run that cannot be read stays open: a queue moves on, a lone dialog shows it.
+  // or cannot be applied is dropped without storing anything, and why is noted for the notice next to
+  // the action's button. Either way the dialog moves on. With keepUnreadable, a run that cannot be
+  // read stays open: a queue moves on, a lone dialog shows it.
   useEffect(() => {
     if (!open || !ai.queue.autoApply || applyOverride || composing || busy || !current || current.channel === "manual") return;
     if (autoHandled.current.has(current.id)) return;
@@ -353,7 +365,7 @@ export function AiRunDialog({
       onKeptUnreadable?.();
     } else if (current.status === "unreadable" || current.status === "failed") {
       autoHandled.current.add(current.id);
-      void skip();
+      void skip(false, droppedReason(current));
     }
     // apply and skip read the current run when they are called.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -422,7 +434,7 @@ export function AiRunDialog({
       settle();
     } catch (err) {
       if (auto) {
-        await skip(true);
+        await skip(true, `Không áp dụng được kết quả AI nên chưa lưu gì. ${reasonOf(err)}`);
         return;
       }
       setError(reasonOf(err));
@@ -433,14 +445,16 @@ export function AiRunDialog({
   }
 
   /**
-   * Drops a run the dialog cannot use on its own and moves on, storing nothing. A drop the server
-   * refuses still moves on: the run stays as it is and the Creator can open it from its pill.
+   * Drops a run the dialog cannot use on its own and moves on, storing nothing; `reason` is noted for
+   * the notice next to the action's button. A drop the server refuses still moves on: the run stays
+   * as it is and the Creator can open it from its pill.
    */
-  async function skip(holdingBusy = false) {
+  async function skip(holdingBusy: boolean, reason: string) {
     if (!current) return;
     if (!holdingBusy) setBusy(true);
     try {
       ai.put(await cancelAiRun(ai.service, ai.projectId, current.id));
+      ai.noteDropped(current.path, reason);
       onDropped?.();
     } catch {
       await ai.refresh().catch(() => undefined);
@@ -700,11 +714,26 @@ interface AiRunPillProps {
   testId: string;
 }
 
-/** Where the open run of an action stands, next to its button; a click opens its dialog again. */
+/**
+ * Where the open run of an action stands, next to its button; a click opens its dialog again. With no
+ * open run, a run that auto-apply dropped shows why in a small notice here instead.
+ */
 export function AiRunPill({ runPath, onOpen, testId }: AiRunPillProps) {
-  const { runs } = useAiRuns();
+  const { runs, dropped, clearDropped } = useAiRuns();
   const run = runs[runPath];
-  if (!isOpen(run)) return null;
+  if (!isOpen(run)) {
+    return (
+      <AiRunDroppedNotice
+        reason={dropped[runPath] ?? null}
+        onRetry={() => {
+          clearDropped(runPath);
+          onOpen();
+        }}
+        onClose={() => clearDropped(runPath)}
+        testId={`${testId}-dropped`}
+      />
+    );
+  }
   const st = statusOf(run);
   return (
     <button
@@ -717,5 +746,46 @@ export function AiRunPill({ runPath, onOpen, testId }: AiRunPillProps) {
       <span className={styles.dot} />
       {st.text} · {CHANNEL_LABEL[run.channel]}
     </button>
+  );
+}
+
+interface AiRunDroppedNoticeProps {
+  /** Why the run was dropped; null hides the notice. */
+  reason: string | null;
+  onRetry: () => void;
+  onClose: () => void;
+  testId: string;
+}
+
+/** A small banner that says a run was dropped without storing anything, and why; it slides in and out. */
+function AiRunDroppedNotice({ reason, onRetry, onClose, testId }: AiRunDroppedNoticeProps) {
+  // The last reason stays on screen while the notice slides out after it was cleared.
+  const [shown, setShown] = useState(reason);
+  if (reason !== null && reason !== shown) setShown(reason);
+  const { mounted, closing } = usePresence(reason !== null);
+  if (!mounted || shown === null) return null;
+  return (
+    <div
+      className={`${styles.dropped} ${closing ? glass.revealOut : glass.reveal}`}
+      role="alert"
+      data-testid={testId}
+    >
+      <span className={styles.droppedText}>{shown}</span>
+      <span className={styles.droppedActions}>
+        <Button variant="ghost" onClick={onRetry} data-testid={`${testId}-retry`}>
+          Chạy lại
+        </Button>
+        <button
+          type="button"
+          className={styles.droppedClose}
+          onClick={onClose}
+          aria-label="Đóng thông báo"
+          title="Đóng thông báo"
+          data-testid={`${testId}-close`}
+        >
+          ×
+        </button>
+      </span>
+    </div>
   );
 }

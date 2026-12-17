@@ -48,6 +48,16 @@ export interface AiRuns {
   /** Puts a run read back from the server in place. */
   put: (run: AiRun) => void;
   refresh: () => Promise<void>;
+  /**
+   * Why an action's run was dropped without the Creator pressing anything (auto-apply drops a run
+   * that failed, could not be read or could not be applied), by run path. It stays until the Creator
+   * closes the notice or a new run of that action starts.
+   */
+  dropped: Record<string, string>;
+  /** Records why the run at `path` was dropped on its own. */
+  noteDropped: (path: string, reason: string) => void;
+  /** Forgets why the run at `path` was dropped. */
+  clearDropped: (path: string) => void;
 }
 
 const AiRunsContext = createContext<AiRuns | null>(null);
@@ -78,6 +88,7 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
   const [runs, setRuns] = useState<Record<string, AiRun>>({});
   const [defaultChannel, setDefaultChannel] = useState<AiChannel>("api");
   const [queueItems, setQueueItems] = useState<Record<string, string>>({});
+  const [dropped, setDropped] = useState<Record<string, string>>({});
   const alive = useRef(true);
   const runsNow = useRef(runs);
   runsNow.current = runs;
@@ -86,6 +97,19 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
 
   const put = useCallback((run: AiRun) => {
     setRuns((before) => ({ ...before, [run.path]: run }));
+  }, []);
+
+  const noteDropped = useCallback((path: string, reason: string) => {
+    setDropped((before) => ({ ...before, [path]: reason }));
+  }, []);
+
+  const clearDropped = useCallback((path: string) => {
+    setDropped((before) => {
+      if (!(path in before)) return before;
+      const next = { ...before };
+      delete next[path];
+      return next;
+    });
   }, []);
 
 
@@ -173,10 +197,11 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
       }
       const run = await startAiRun(service, projectId, { label, request, channel });
       put(run);
+      clearDropped(run.path);
       if (channel === "extension") await queueOnExtension(run, provider);
       return run;
     },
-    [service, projectId, put, queue, queueOnExtension],
+    [service, projectId, put, clearDropped, queue, queueOnExtension],
   );
 
   const requeue = useCallback(
@@ -185,8 +210,36 @@ export function AiRunsProvider({ projectId, step, service, children }: AiRunsPro
   );
 
   const value = useMemo(
-    () => ({ service, projectId, defaultChannel, runs, queue, queueItems, start, requeue, put, refresh }),
-    [service, projectId, defaultChannel, runs, queue, queueItems, start, requeue, put, refresh],
+    () => ({
+      service,
+      projectId,
+      defaultChannel,
+      runs,
+      queue,
+      queueItems,
+      start,
+      requeue,
+      put,
+      refresh,
+      dropped,
+      noteDropped,
+      clearDropped,
+    }),
+    [
+      service,
+      projectId,
+      defaultChannel,
+      runs,
+      queue,
+      queueItems,
+      start,
+      requeue,
+      put,
+      refresh,
+      dropped,
+      noteDropped,
+      clearDropped,
+    ],
   );
   return <AiRunsContext.Provider value={value}>{children}</AiRunsContext.Provider>;
 }

@@ -132,17 +132,18 @@ Từ 2 đến 6 dòng. Mỗi dòng là một cách trình bày sai hoặc dễ g
 4. Các mục tiêu có trả lời được câu hỏi trung tâm, có động từ, kiểm tra được và không trùng ý nhau không?
 5. Mỗi dòng cần tránh có chỉ ra một cách trình bày sai cụ thể cho đề tài này không?
 6. Ghi chú của Creator đã thực hiện đủ chưa? Các ô đã khóa có giữ nguyên tuyệt đối không?
-7. Đầu ra có phải JSON hợp lệ, không chứa nội dung bên ngoài JSON không?
+7. Đầu ra có phải một khối ` + "```json" + ` chứa JSON hợp lệ, không có chữ nào bên ngoài khối đó không?
 
 Nếu phát hiện vấn đề, tự sửa trước khi trả kết quả.
 
 ======================================================
 ## OUTPUT CONTRACT
 
-Trả về DUY NHẤT một đối tượng JSON hợp lệ, không thêm lời dẫn, giải thích, Markdown hay code fence.
+Trả về DUY NHẤT một khối ` + "```json" + ` chứa một đối tượng JSON hợp lệ, không thêm chữ nào ngoài khối đó (không lời dẫn, không giải thích).
 
 Dùng chính xác năm key sau, không thêm hoặc đổi tên key:
 
+` + "```json" + `
 {
   "audience": "Khán giả phổ thông từ cấp 2 trở lên.",
   "duration_seconds": 270,
@@ -150,6 +151,7 @@ Dùng chính xác năm key sau, không thêm hoặc đổi tên key:
   "learning_objectives": ["Giải thích chân trời sự kiện ở mức khái niệm.", "Phân biệt trải nghiệm của người rơi và thông tin người ở xa nhận được."],
   "avoid": ["Mô tả chân trời sự kiện như một lớp vỏ cứng.", "Trình bày các chi tiết chưa chắc chắn như sự thật đã xác lập."]
 }
+` + "```" + `
 
 Ví dụ trên chỉ minh họa định dạng; nội dung phải viết cho ý tưởng hiện tại.
 
@@ -161,7 +163,7 @@ Yêu cầu định dạng:
 - Không dùng ` + "`null`" + `, comment, dấu phẩy thừa hoặc key bổ sung.
 - Các ô Creator đã khóa phải được sao chép nguyên văn.
 
-Chỉ xuất JSON cuối cùng.`
+Chỉ xuất khối ` + "```json" + ` cuối cùng.`
 
 const projectBriefReviewVI = `Bạn là BIÊN TẬP VIÊN kiểm tra một CREATIVE BRIEF trước khi Creator duyệt. Bạn chỉ đánh giá, không viết lại brief và không quyết định thay Creator.
 

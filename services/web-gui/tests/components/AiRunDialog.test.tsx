@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   cancel: vi.fn(),
   cancelWork: vi.fn(),
   requeue: vi.fn(),
+  noteDropped: vi.fn(),
+  clearDropped: vi.fn(),
 }));
 
 vi.mock("../../src/components/airun/AiRunsContext", () => ({
@@ -22,7 +24,7 @@ vi.mock("../../src/api/client", async (orig) => ({
   cancelRunningWork: h.cancelWork,
 }));
 
-import { AiRunDialog } from "../../src/components/airun/AiRunDialog";
+import { AiRunDialog, AiRunPill } from "../../src/components/airun/AiRunDialog";
 
 const PATH = "/v1/projects/p1/x";
 
@@ -37,13 +39,17 @@ function setup(
   runs: Record<string, AiRun>,
   queueItems: Record<string, string> = {},
   queue: Record<string, unknown> = { items: {} },
+  dropped: Record<string, string> = {},
 ) {
   const start = vi.fn().mockResolvedValue(runWith("running"));
   h.requeue.mockReset();
   h.requeue.mockResolvedValue(undefined);
+  h.noteDropped.mockReset();
+  h.clearDropped.mockReset();
   h.ai = {
     service: "authoring", projectId: "p1", defaultChannel: "api", runs,
     queue, queueItems, start, requeue: h.requeue, put: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined),
+    dropped, noteDropped: h.noteDropped, clearDropped: h.clearDropped,
   };
   return start;
 }
@@ -253,14 +259,27 @@ describe("AiRunDialog auto apply", () => {
     expect(h.apply).toHaveBeenCalledTimes(1);
   });
 
-  it("drops an unreadable run without applying it and moves on", async () => {
-    setup({ [PATH]: runWith("unreadable") }, {}, autoQueue);
+  it("drops an unreadable run without applying it, notes why and moves on", async () => {
+    setup({ [PATH]: { ...runWith("unreadable"), error: "khối JSON không đọc được" } }, {}, autoQueue);
     h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
     const onSettled = vi.fn();
     dialog({ onSettled });
     await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
     expect(h.cancel).toHaveBeenCalledTimes(1);
     expect(h.apply).not.toHaveBeenCalled();
+    expect(h.noteDropped).toHaveBeenCalledWith(
+      PATH,
+      "AI đã trả lời nhưng câu trả lời không dùng được nên chưa lưu gì. khối JSON không đọc được",
+    );
+  });
+
+  it("notes why a failed run was dropped", async () => {
+    setup({ [PATH]: { ...runWith("failed"), error: "hết thời gian chờ" } }, {}, autoQueue);
+    h.cancel.mockResolvedValue({ ...runWith("cancelled"), stopped: true });
+    dialog({ onSettled: vi.fn() });
+    await waitFor(() =>
+      expect(h.noteDropped).toHaveBeenCalledWith(PATH, "Lượt chạy AI bị lỗi nên chưa lưu gì. hết thời gian chờ"),
+    );
   });
 
   it("keeps an unreadable run open and moves on when the action keeps them", async () => {
@@ -302,6 +321,7 @@ describe("AiRunDialog auto apply", () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
     expect(h.cancel).toHaveBeenCalledTimes(1);
     expect(props.onApplied).not.toHaveBeenCalled();
+    expect(h.noteDropped).toHaveBeenCalledWith(PATH, "Không áp dụng được kết quả AI nên chưa lưu gì. Bước đã đổi");
   });
 
   it("waits for the Creator when the setting is off", async () => {
@@ -373,5 +393,39 @@ describe("AiRunDialog stopping a running AI command", () => {
     fireEvent.click(await screen.findByTestId("d-stop-holder"));
     expect(await screen.findByTestId("d-notice")).toHaveTextContent("chưa dừng hẳn");
     expect(screen.getByTestId("d-stop-holder")).toBeInTheDocument();
+  });
+});
+
+
+describe("AiRunPill dropped notice", () => {
+  it("shows nothing when no run is open and none was dropped", () => {
+    setup({});
+    render(<AiRunPill runPath={PATH} onOpen={vi.fn()} testId="pill" />);
+    expect(screen.queryByTestId("pill")).toBeNull();
+    expect(screen.queryByTestId("pill-dropped")).toBeNull();
+  });
+
+  it("says why a run was dropped, and closing it forgets the reason", () => {
+    setup({ [PATH]: runWith("cancelled") }, {}, { items: {} }, { [PATH]: "Lượt chạy AI bị lỗi nên chưa lưu gì." });
+    render(<AiRunPill runPath={PATH} onOpen={vi.fn()} testId="pill" />);
+    expect(screen.getByTestId("pill-dropped")).toHaveTextContent("Lượt chạy AI bị lỗi nên chưa lưu gì.");
+    fireEvent.click(screen.getByTestId("pill-dropped-close"));
+    expect(h.clearDropped).toHaveBeenCalledWith(PATH);
+  });
+
+  it("opens the action's dialog again from the notice", () => {
+    setup({}, {}, { items: {} }, { [PATH]: "Lượt chạy AI bị lỗi nên chưa lưu gì." });
+    const onOpen = vi.fn();
+    render(<AiRunPill runPath={PATH} onOpen={onOpen} testId="pill" />);
+    fireEvent.click(screen.getByTestId("pill-dropped-retry"));
+    expect(h.clearDropped).toHaveBeenCalledWith(PATH);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the open run's status, not the notice, while a run is open", () => {
+    setup({ [PATH]: runWith("running") }, {}, { items: {} }, { [PATH]: "cũ" });
+    render(<AiRunPill runPath={PATH} onOpen={vi.fn()} testId="pill" />);
+    expect(screen.getByTestId("pill")).toBeInTheDocument();
+    expect(screen.queryByTestId("pill-dropped")).toBeNull();
   });
 });

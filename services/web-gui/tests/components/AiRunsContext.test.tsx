@@ -3,16 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiRun } from "../../src/api/client";
 import { installFakeAiBridge, type FakeAiBridge } from "../helpers/fakeAiBridge";
 
-const h = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }));
+const h = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn(), start: vi.fn() }));
 
 vi.mock("../../src/api/client", async (orig) => ({
   ...(await orig<typeof import("../../src/api/client")>()),
   listAiRuns: h.list,
   cancelAiRun: h.cancel,
+  startAiRun: h.start,
   getAiChannelSetting: vi.fn().mockResolvedValue({ defaultChannel: "extension", stepChannels: {}, effective: {} }),
 }));
 
-import { AiRunsProvider } from "../../src/components/airun/AiRunsContext";
+import { AiRunsProvider, useAiRuns, type AiRuns } from "../../src/components/airun/AiRunsContext";
 
 function run(id: string, status: AiRun["status"], channel: AiRun["channel"] = "extension"): AiRun {
   return {
@@ -56,5 +57,37 @@ describe("AiRunsProvider and the extension queue", () => {
     act(() => fake?.send({ type: "queue_item", item_id: "q2", path: "/v1/projects/p1/ai-runs/r2/reply", status: "cancelled" }));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(h.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe("AiRunsProvider dropped notices", () => {
+  let ai: AiRuns | null = null;
+  function Probe() {
+    ai = useAiRuns();
+    return null;
+  }
+
+  async function mountProbe() {
+    h.list.mockResolvedValue([]);
+    render(<AiRunsProvider projectId="p1" step="idea" service="authoring"><Probe /></AiRunsProvider>);
+    await waitFor(() => expect(h.list).toHaveBeenCalled());
+  }
+
+  it("keeps why a run was dropped until it is cleared", async () => {
+    await mountProbe();
+    act(() => ai?.noteDropped("/v1/projects/p1/x/r1", "không đọc được"));
+    expect(ai?.dropped).toEqual({ "/v1/projects/p1/x/r1": "không đọc được" });
+    act(() => ai?.clearDropped("/v1/projects/p1/x/r1"));
+    expect(ai?.dropped).toEqual({});
+  });
+
+  it("forgets why a run was dropped once a new run of that action starts", async () => {
+    await mountProbe();
+    h.start.mockResolvedValue(run("r1", "running", "api"));
+    act(() => ai?.noteDropped("/v1/projects/p1/x/r1", "không đọc được"));
+    await act(async () => {
+      await ai?.start({ gateway: "", method: "POST", path: "/v1/projects/p1/x/r1" }, "api", "L");
+    });
+    expect(ai?.dropped).toEqual({});
   });
 });

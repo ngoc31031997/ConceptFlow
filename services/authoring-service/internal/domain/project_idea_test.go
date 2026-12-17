@@ -123,7 +123,7 @@ func TestProjectIdeaPromptsCarryTheirPlaceholders(t *testing.T) {
 
 func TestProjectIdeaPromptAsksForTheThreeFields(t *testing.T) {
 	tpl, _ := DefaultPromptTemplate(RoleProjectIdea, "vi")
-	for _, key := range []string{"`central_question`", "`curiosity_points`", "`scope`", "Chỉ xuất JSON cuối cùng."} {
+	for _, key := range []string{"`central_question`", "`curiosity_points`", "`scope`", "Chỉ xuất khối ```json cuối cùng."} {
 		if !strings.Contains(tpl.TemplateText, key) {
 			t.Errorf("the idea prompt lacks %s", key)
 		}

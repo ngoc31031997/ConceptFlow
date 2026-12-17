@@ -129,10 +129,11 @@ Mục tiêu là tạo một IDEA đủ rõ để Creator có thể duyệt và c
 
 # OUTPUT FORMAT
 
-Trả về DUY NHẤT một đối tượng JSON hợp lệ, không thêm lời dẫn, Markdown hay code fence.
+Trả về DUY NHẤT một khối ` + "```json" + ` chứa một đối tượng JSON hợp lệ, không thêm chữ nào ngoài khối đó (không lời dẫn, không giải thích).
 
 Schema bắt buộc:
 
+` + "```json" + `
 {
   "central_question": "Câu hỏi trung tâm của video",
   "curiosity_points": [
@@ -142,6 +143,7 @@ Schema bắt buộc:
   ],
   "scope": "Phạm vi của ý tưởng"
 }
+` + "```" + `
 
 Quy tắc:
 - Chỉ có đúng ba key: ` + "`" + `central_question` + "`" + `, ` + "`" + `curiosity_points` + "`" + `, ` + "`" + `scope` + "`" + `.
@@ -162,11 +164,11 @@ Trước khi trả kết quả, hãy tự kiểm tra:
 3. Phạm vi có xác định rõ giới hạn nội dung không?
 4. Ba phần có nhất quán không?
 5. Có tuân thủ ghi chú và giữ nguyên các ô đã khóa không?
-6. JSON có đúng schema và parse được không?
+6. JSON có nằm trong một khối ` + "```json" + `, đúng schema và parse được không?
 
 Nếu phát hiện lỗi, sửa trước khi trả kết quả.
 
-Chỉ xuất JSON cuối cùng.`
+Chỉ xuất khối ` + "```json" + ` cuối cùng.`
 
 const projectIdeaReviewVI = `Bạn là BIÊN TẬP VIÊN kiểm tra một Ý TƯỞNG video trước khi Creator duyệt. Bạn chỉ đánh giá, không viết lại ý tưởng và không quyết định thay Creator.
 
