@@ -215,8 +215,8 @@ Quyết định cách vẽ từng thứ quan trọng trong lời thoại sao cho
 ## CREATIVE BRIEF
 {{brief}}
 
-## GHI CHÚ BÀN GIAO THEO BEAT
-{{handoff}}
+## LỜI THOẠI ĐÃ CHỐT THEO BEAT (mã câu, câu, dữ kiện)
+{{script}}
 
 ## BẢNG THUẬT NGỮ CỦA KỊCH BẢN (thuật ngữ, cách nói, cách vẽ, tránh)
 {{glossary}}
@@ -224,7 +224,7 @@ Quyết định cách vẽ từng thứ quan trọng trong lời thoại sao cho
 ## FONT RENDERING VẼ ĐƯỢC
 {{fonts}}
 
-## CÁC PHẦN ĐÃ VIẾT
+## CÁC PHẦN ĐÃ VIẾT (chỉ những mục liên quan đến chữ trên hình)
 {{parts}}
 
 ` + conceptCurrent + `
@@ -251,7 +251,7 @@ Quyết định cách vẽ từng thứ quan trọng trong lời thoại sao cho
 ## BEAT SHEET (mã, chức năng, tiêu đề, mục tiêu, thời lượng)
 {{beats}}
 
-## CÁC PHẦN ĐÃ VIẾT
+## CÁC PHẦN ĐÃ VIẾT (chỉ những mục liên quan đến chuyển động)
 {{parts}}
 
 ` + conceptCurrent + `
@@ -280,10 +280,10 @@ Quyết định cách vẽ từng thứ quan trọng trong lời thoại sao cho
 ## LỜI THOẠI ĐÃ CHỐT THEO BEAT (mã câu, câu, dữ kiện)
 {{script}}
 
-## GHI CHÚ BÀN GIAO THEO BEAT
-{{handoff}}
+## GHI CHÚ BÀN GIAO THEO BEAT (chỉ phần phải giữ chính xác và điểm chưa chắc)
+{{handoff_accuracy}}
 
-## CÁC PHẦN ĐÃ VIẾT
+## CÁC PHẦN ĐÃ VIẾT (chỉ phong cách đã đặt và những điều hình không được gợi ra)
 {{parts}}
 
 ` + conceptCurrent + `
@@ -308,7 +308,7 @@ Liệt kê những cách thể hiện các bước sau không được dùng.
 ## BEAT SHEET (mã, chức năng, tiêu đề, mục tiêu, thời lượng)
 {{beats}}
 
-## CÁC PHẦN ĐÃ VIẾT
+## CÁC PHẦN ĐÃ VIẾT (chỉ những quy tắc ảnh hưởng đến khối lượng sản xuất)
 {{parts}}
 
 ` + conceptCurrent + `

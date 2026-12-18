@@ -51,6 +51,32 @@ func TestGenerate_WritesTheEmptyPartsInOrderEachReadingTheOnesBefore(t *testing.
 	}
 }
 
+func TestGenerate_PartsFiveToEightReadOnlyTheFieldsTheyNeedOfTheEarlierParts(t *testing.T) {
+	r := newRig(t)
+	r.queueAll()
+	mustState(t)(r.desk.Generate(ctx, project, "", false))
+	typography, motion, doNotUse, feasibility := r.llm.calls[4].System, r.llm.calls[5].System, r.llm.calls[6].System, r.llm.calls[7].System
+	if !strings.Contains(typography, `### 1 · Định hướng sáng tạo (creative_direction)`+"\n"+`{"description":"d","style_name":"Phẳng sáng","tone":["ấm"]}`) ||
+		!strings.Contains(typography, `"layout_rules":["ba lớp"]`) || strings.Contains(typography, `"principles"`) ||
+		strings.Contains(typography, "(representation_rules)") {
+		t.Errorf("typography reads the style, colours and layout only:\n%s", typography)
+	}
+	if !strings.Contains(motion, `{"characters":{"allowed_variations":[],"approach":"đơn giản"}}`) ||
+		!strings.Contains(motion, `### 5 · Chữ, nhãn, chú thích và công thức (typography)`+"\n"+`{"labels":`) ||
+		strings.Contains(motion, `"draw"`) || strings.Contains(motion, "(color_system)") {
+		t.Errorf("motion reads the characters' approach and the labels, not the drawings:\n%s", motion)
+	}
+	if !strings.Contains(doNotUse, `"must_not_imply"`) || strings.Contains(doNotUse, `"draw"`) || !strings.Contains(doNotUse, `{"avoid":["rung"]}`) {
+		t.Errorf("do-not-use reads what images must not imply and the motion to avoid:\n%s", doNotUse)
+	}
+	if !strings.Contains(feasibility, `"character_motion":"râu"`) || strings.Contains(feasibility, "(do_not_use)") || strings.Contains(feasibility, `"journey"`) {
+		t.Errorf("feasibility reads the production rules, not the colour journey nor the forbidden list:\n%s", feasibility)
+	}
+	if !strings.Contains(r.llm.calls[3].System, `"examples":[]`) {
+		t.Error("parts 1-4 still read the earlier parts whole")
+	}
+}
+
 func TestGenerateUnit_KeepsTheCreatorsFieldsAndStoresNothingOnABadReply(t *testing.T) {
 	r := newRig(t)
 	r.queueAll()

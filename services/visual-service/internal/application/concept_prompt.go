@@ -100,15 +100,44 @@ func handoffText(in domain.ConceptInput) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
+// handoffAccuracyText is the part of every beat's handoff note that bears on
+// scientific accuracy: what must stay exact and what is uncertain. A beat
+// with neither is left out.
+func handoffAccuracyText(in domain.ConceptInput) string {
+	var parts []string
+	for _, b := range in.Beats {
+		h := in.Handoff[b.Key]
+		if len(h.Exact) == 0 && len(h.Unsure) == 0 {
+			continue
+		}
+		parts = append(parts, handoffSections(b, []handoffSection{{"Phải giữ chính xác", h.Exact}, {"Điểm chưa chắc", h.Unsure}}))
+	}
+	if len(parts) == 0 {
+		return none
+	}
+	return strings.Join(parts, "\n")
+}
+
+// handoffSection is one labelled list of a beat's handoff note.
+type handoffSection struct {
+	label string
+	list  []string
+}
+
 // handoffOfBeat is the handoff note of one beat.
 func handoffOfBeat(in domain.ConceptInput, b domain.Beat) string {
-	var sb strings.Builder
 	h := in.Handoff[b.Key]
+	return handoffSections(b, []handoffSection{
+		{"Bắt buộc truyền đạt", h.Must}, {"Thuật ngữ", h.Terms}, {"Phải giữ chính xác", h.Exact},
+		{"Được phép sáng tạo", h.Free}, {"Điểm chưa chắc", h.Unsure},
+	})
+}
+
+// handoffSections writes the beat's heading and its non-empty sections.
+func handoffSections(b domain.Beat, sections []handoffSection) string {
+	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s · B%d · %s\n", b.Key, b.Number, b.Title)
-	for _, s := range []struct {
-		label string
-		list  []string
-	}{{"Bắt buộc truyền đạt", h.Must}, {"Thuật ngữ", h.Terms}, {"Phải giữ chính xác", h.Exact}, {"Được phép sáng tạo", h.Free}, {"Điểm chưa chắc", h.Unsure}} {
+	for _, s := range sections {
 		if len(s.list) == 0 {
 			continue
 		}
@@ -197,6 +226,33 @@ func partsText(units map[string]domain.ReviewUnit, skip string) string {
 	return strings.TrimSpace(sb.String())
 }
 
+// partsFor shows the written parts the prompt of part key carries: only the
+// fields domain.PartsReadBy names when key reads some fields of some parts,
+// else every written part but key, whole.
+func partsFor(units map[string]domain.ReviewUnit, key string) (string, error) {
+	reads, some := domain.PartsReadBy(key)
+	if !some {
+		return partsText(units, key), nil
+	}
+	var sb strings.Builder
+	for i, u := range domain.ConceptUnits {
+		fields, read := reads[u.Key]
+		ru, written := units[u.Key]
+		if !read || !written || len(ru.Content) == 0 {
+			continue
+		}
+		picked, err := domain.ProjectFields(ru.Content, fields)
+		if err != nil {
+			return "", fmt.Errorf("phần %s đã lưu không đọc được: %w", u.Key, err)
+		}
+		fmt.Fprintf(&sb, "### %d · %s (%s)\n%s\n\n", i+1, u.Title, u.Key, picked)
+	}
+	if sb.Len() == 0 {
+		return "(chưa có phần nào)", nil
+	}
+	return strings.TrimSpace(sb.String()), nil
+}
+
 func orNone(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return none
@@ -215,16 +271,17 @@ func renderTemplate(text string, vars map[string]string) string {
 // inputVars are the variables every prompt of the step can use.
 func inputVars(in domain.ConceptInput, fonts []string) map[string]string {
 	return map[string]string{
-		"brief":     briefText(in.Brief),
-		"facts":     factsText(in),
-		"story":     storyText(in.Story),
-		"beats":     beatsText(in),
-		"script":    scriptText(in),
-		"handoff":   handoffText(in),
-		"glossary":  glossaryText(in),
-		"refs":      refsText(in.Refs),
-		"fonts":     fontsText(fonts),
-		"beat_keys": strings.Join(in.BeatKeys(), ", "),
+		"brief":            briefText(in.Brief),
+		"facts":            factsText(in),
+		"story":            storyText(in.Story),
+		"beats":            beatsText(in),
+		"script":           scriptText(in),
+		"handoff":          handoffText(in),
+		"handoff_accuracy": handoffAccuracyText(in),
+		"glossary":         glossaryText(in),
+		"refs":             refsText(in.Refs),
+		"fonts":            fontsText(fonts),
+		"beat_keys":        strings.Join(in.BeatKeys(), ", "),
 	}
 }
 

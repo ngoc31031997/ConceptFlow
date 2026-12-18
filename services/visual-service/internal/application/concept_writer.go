@@ -72,7 +72,11 @@ func (d *ConceptDesk) writeUnit(ctx context.Context, projectID string, data *des
 	}
 	prev, had := data.units[key]
 	vars := inputVars(data.in, data.fonts)
-	vars["parts"] = partsText(data.units, key)
+	parts, err := partsFor(data.units, key)
+	if err != nil {
+		return err
+	}
+	vars["parts"] = parts
 	vars["current"], vars["creator_fields"] = "(chưa có)", none
 	if had && len(prev.Content) > 0 {
 		vars["current"] = string(prev.Content)
