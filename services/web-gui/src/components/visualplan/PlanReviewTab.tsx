@@ -35,7 +35,9 @@ interface PlanReviewTabProps {
 /**
  * "Rà soát và chốt": the machine checks that fail, the AI review's findings
  * with what to do on each, the completion criteria, and the lock of a version
- * with the versions already locked.
+ * with the versions already locked. The AI review is optional: not running it
+ * or leaving its findings open only warns, and the lock dialog names those
+ * warnings before the plan is locked past them. See ADR-0079.
  */
 export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, onGoUncovered }: PlanReviewTabProps) {
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -48,6 +50,8 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
   const failing = state.checks.filter((c) => !c.ok);
   const v2 = state.locked_version > 0;
   const criteria = planCriteria(state);
+  const warnings = state.warnings;
+  const lockVariant = v2 || warnings.length > 0 ? "impact" : "primary";
 
   async function openVersion(n: number) {
     setViewError(null);
@@ -66,7 +70,7 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
           <div className={researchStyles.head}>
             <h3>Vấn đề cần xử lý trước khi chốt</h3>
             <span className={researchStyles.hint}>
-              AI rà soát cả kế hoạch cùng kịch bản, ngôn ngữ hình ảnh và hồ sơ nghiên cứu
+              AI rà soát cả kế hoạch cùng kịch bản, ngôn ngữ hình ảnh và hồ sơ nghiên cứu · tuỳ chọn, không chặn chốt
             </span>
             <span className={researchStyles.grow} />
             <AiRunPill runPath={reviewRunPath} onOpen={() => setReviewOpen(true)} testId="plan-review-ai-run" />
@@ -81,7 +85,7 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
           </div>
           {!state.review.reviewed && failing.length === 0 && (
             <p className={researchStyles.hint} data-testid="plan-review-none">
-              AI chưa rà soát. Rà soát sau khi đã có kế hoạch của các beat.
+              AI chưa rà soát. Rà soát là tuỳ chọn, không chặn chốt; nếu chạy thì chạy sau khi đã có kế hoạch của các beat.
             </p>
           )}
           <div className={lockStyles.findings}>
@@ -180,10 +184,11 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
           <h3>Tiêu chí hoàn thành</h3>
           <ul className={visualStyles.criteria}>
             {criteria.map((c) => (
-              <li key={c.label}>
-                <span className={c.ok ? visualStyles.critOk : visualStyles.critNo}>{c.ok ? "✓" : "○"}</span>
+              <li key={c.label} data-testid={c.blocking ? "plan-criterion-blocking" : "plan-criterion-warning"}>
+                <span className={c.ok ? visualStyles.critOk : visualStyles.critNo}>{c.ok ? "✓" : c.blocking ? "○" : "!"}</span>
                 <span>
                   {c.label} {c.detail && <span className={researchStyles.hint}>· {c.detail}</span>}
+                  {!c.ok && !c.blocking && <span className={researchStyles.hint}> · cảnh báo, không chặn chốt</span>}
                 </span>
               </li>
             ))}
@@ -209,7 +214,7 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
               </span>
             ) : (
               <Button
-                variant={v2 ? "impact" : "primary"}
+                variant={lockVariant}
                 onClick={() => setLockOpen(true)}
                 disabled={disabled || !state.can_lock}
                 title={state.can_lock ? undefined : "Chưa đủ điều kiện chốt: xem các tiêu chí ở trên"}
@@ -272,7 +277,7 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
               Huỷ
             </Button>
             <Button
-              variant={v2 ? "impact" : "primary"}
+              variant={lockVariant}
               onClick={() => {
                 setLockOpen(false);
                 void plan.lock(lockNote.trim()).then((ok) => ok && setLockNote(""));
@@ -287,6 +292,17 @@ export function PlanReviewTab({ projectId, state, plan, readOnly, onOpenUnit, on
         <FormField label="Ghi chú phiên bản (không bắt buộc)">
           <TextInput value={lockNote} onChange={(e) => setLockNote(e.target.value)} maxLength={200} data-testid="plan-lock-note" />
         </FormField>
+        {warnings.length > 0 && (
+          <div className={researchStyles.banner} data-testid="plan-lock-warnings">
+            <b>Chốt khi còn cảnh báo:</b>
+            <ul className={visualStyles.list}>
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            Lịch sử phiên bản ghi lại các cảnh báo này. Bạn vẫn rà soát được sau đó và chốt bản mới.
+          </div>
+        )}
         {v2 && (
           <div className={researchStyles.banner} data-testid="plan-lock-draft">
             <b>Đổi so với v{state.locked_version}:</b>

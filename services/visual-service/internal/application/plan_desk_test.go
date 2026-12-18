@@ -253,8 +253,11 @@ func TestPlanDesk_StateShowsCoverageTimingAndBlockers(t *testing.T) {
 	if b1.Timing == nil || b1.Timing.BeatSheetS != 60 || b1.Timing.DeltaS != 30 || b1.Stale {
 		t.Errorf("beat timing wrong: %+v", b1.Timing)
 	}
-	if st.CanLock || !has(st.Blockers, "3 unit chưa duyệt") || !has(st.Blockers, "Chưa rà soát") {
+	if st.CanLock || !has(st.Blockers, "3 unit chưa duyệt") {
 		t.Errorf("a fresh plan cannot lock: %v", st.Blockers)
+	}
+	if has(st.Blockers, "rà soát") || !has(st.Warnings, "AI chưa rà soát") {
+		t.Errorf("a missing AI review must warn, not block: blockers %v warnings %v", st.Blockers, st.Warnings)
 	}
 }
 
@@ -426,12 +429,12 @@ func TestPlanDesk_LockNeedsEverythingAndVersionsAreImmutable(t *testing.T) {
 	f := newPlanFixture(t)
 	ctx := context.Background()
 	f.approveAll()
-	if _, err := f.desk.Lock(ctx, project, ""); !errors.Is(err, domain.ErrLockNotReady) || !strings.Contains(err.Error(), "Chưa rà soát") {
-		t.Fatalf("an unreviewed plan must not lock, got %v", err)
+	if st := f.must(f.desk.State(ctx, project)); !st.CanLock || !has(st.Warnings, "AI chưa rà soát") {
+		t.Fatalf("an unreviewed plan must be lockable with a warning: blockers %v warnings %v", st.Blockers, st.Warnings)
 	}
 	f.seedReview(domain.ReviewState{Rounds: 1, NextSeq: 2, Findings: []domain.Finding{{ID: "f1", Group: "flow", UnitKey: "VP-001", Field: "communication_goal", Text: "mờ", Fix: "hiểu rõ A", State: domain.FindingOpen}}})
-	if _, err := f.desk.Lock(ctx, project, ""); !errors.Is(err, domain.ErrLockNotReady) || !strings.Contains(err.Error(), "1 vấn đề rà soát") {
-		t.Fatalf("an open finding must block the lock, got %v", err)
+	if st := f.must(f.desk.State(ctx, project)); !st.CanLock || !has(st.Warnings, "1 vấn đề rà soát") || has(st.Warnings, "AI chưa rà soát") {
+		t.Fatalf("an open finding must warn, not block: blockers %v warnings %v", st.Blockers, st.Warnings)
 	}
 	st := f.must(f.desk.ApplyFinding(ctx, project, "f1"))
 	u := f.unit(st, "VP-001")
@@ -478,6 +481,32 @@ func TestPlanDesk_LockNeedsEverythingAndVersionsAreImmutable(t *testing.T) {
 	}
 	if _, err := f.desk.Version(ctx, project, 9); !errors.Is(err, domain.ErrNoVersion) {
 		t.Errorf("unknown version, got %v", err)
+	}
+}
+
+func TestPlanDesk_LockPastReviewWarningsRecordsThemInTheNote(t *testing.T) {
+	f := newPlanFixture(t)
+	ctx := context.Background()
+	f.approveAll()
+	st := f.must(f.desk.Lock(ctx, project, ""))
+	rec, err := f.desk.Version(ctx, project, st.LockedVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Note != "Chốt lần đầu · chốt khi AI chưa rà soát kế hoạch này" {
+		t.Errorf("an unreviewed lock must say so in the note, got %q", rec.Note)
+	}
+
+	f.seedReview(domain.ReviewState{Rounds: 1, NextSeq: 2, Findings: []domain.Finding{{ID: "f1", Group: "flow", UnitKey: "VP-001", Field: "communication_goal", Text: "mờ", Fix: "hiểu rõ A", State: domain.FindingOpen}}})
+	f.must(f.desk.Edit(ctx, project, "VP-003", map[string]json.RawMessage{"narration_summary": json.RawMessage(`"khác"`)}))
+	f.approveAll()
+	st = f.must(f.desk.Lock(ctx, project, "bản nhanh"))
+	rec, err = f.desk.Version(ctx, project, st.LockedVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Note != "bản nhanh · chốt khi còn 1 vấn đề rà soát chưa xử lý" {
+		t.Errorf("an open finding must be named after the Creator's note, got %q", rec.Note)
 	}
 }
 

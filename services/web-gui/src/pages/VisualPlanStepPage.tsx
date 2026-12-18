@@ -53,7 +53,7 @@ function stripOf(s: VisualPlanState, running: boolean): StepStripProps {
   return {
     tone: "wait",
     label: `Đã duyệt ${s.units_total}/${s.units_total}`,
-    message: "Xử lý các vấn đề ở tab Rà soát và chốt rồi chốt.",
+    message: "Xử lý các máy kiểm ở tab Rà soát và chốt rồi chốt. AI rà soát là tuỳ chọn, không chặn chốt.",
   };
 }
 
@@ -61,8 +61,8 @@ function stripOf(s: VisualPlanState, running: boolean): StepStripProps {
  * Step 9 of the 21-step flow: the visual plan. The AI turns each beat's lines
  * into visual units (what the viewer must take away, how it is shown, how long
  * it is held); the Creator edits, splits, merges, answers the open questions,
- * approves, has the whole plan reviewed and locks a version the later visual
- * steps read.
+ * approves, may have the whole plan reviewed by the AI and locks a version the
+ * later visual steps read.
  */
 export function VisualPlanStepPage() {
   const params = useParams<{ id?: string }>();

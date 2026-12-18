@@ -99,9 +99,14 @@ export interface PlanCriterion {
   label: string;
   ok: boolean;
   detail: string;
+  /** False for a criterion that only warns: the plan locks with it unmet. */
+  blocking: boolean;
 }
 
-/** What must hold before the plan can be locked, read off the screen's state. */
+/**
+ * What the plan is checked against before it is locked, read off the screen's
+ * state. The AI review criteria only warn; every other one blocks the lock.
+ */
 export function planCriteria(state: VisualPlanState): PlanCriterion[] {
   const units = allUnits(state);
   const { lines_total: total, lines_covered: covered, duplicated } = state.coverage;
@@ -110,20 +115,38 @@ export function planCriteria(state: VisualPlanState): PlanCriterion[] {
   const failing = state.checks.filter((c) => !c.ok && !c.accepted);
   const openFindings = state.review.open_count;
   return [
-    { label: "Phủ 100% câu kịch bản", ok: total > 0 && covered === total, detail: `${covered}/${total} câu` },
-    { label: "Không câu nào thuộc hai unit", ok: duplicated.length === 0, detail: duplicated.join(", ") },
+    { label: "Phủ 100% câu kịch bản", ok: total > 0 && covered === total, detail: `${covered}/${total} câu`, blocking: true },
+    { label: "Không câu nào thuộc hai unit", ok: duplicated.length === 0, detail: duplicated.join(", "), blocking: true },
     {
       label: "Mọi unit đã duyệt",
       ok: state.units_total > 0 && state.units_approved === state.units_total,
       detail: `${state.units_approved}/${state.units_total}`,
+      blocking: true,
     },
-    { label: "Không beat nào lỗi thời so với kịch bản", ok: stale.length === 0, detail: stale.map((b) => b.key).join(", ") },
-    { label: "Mọi câu hỏi mở đã trả lời", ok: openQuestions === 0, detail: openQuestions > 0 ? `${openQuestions} unit còn câu hỏi` : "" },
-    { label: "Đã rà soát ít nhất một lần", ok: state.review.reviewed, detail: `${state.review.rounds} lượt` },
     {
-      label: "Không còn vấn đề mở",
-      ok: failing.length === 0 && openFindings === 0,
-      detail: `${failing.length} máy kiểm, ${openFindings} của AI`,
+      label: "Không beat nào lỗi thời so với kịch bản",
+      ok: stale.length === 0,
+      detail: stale.map((b) => b.key).join(", "),
+      blocking: true,
+    },
+    {
+      label: "Mọi câu hỏi mở đã trả lời",
+      ok: openQuestions === 0,
+      detail: openQuestions > 0 ? `${openQuestions} unit còn câu hỏi` : "",
+      blocking: true,
+    },
+    {
+      label: "Máy kiểm đạt hoặc đã chấp nhận",
+      ok: failing.length === 0,
+      detail: failing.length > 0 ? `${failing.length} chưa đạt` : "",
+      blocking: true,
+    },
+    { label: "Đã rà soát bằng AI", ok: state.review.reviewed, detail: `${state.review.rounds} lượt`, blocking: false },
+    {
+      label: "Không còn vấn đề AI chưa xử lý",
+      ok: openFindings === 0,
+      detail: openFindings > 0 ? `${openFindings} vấn đề` : "",
+      blocking: false,
     },
   ];
 }

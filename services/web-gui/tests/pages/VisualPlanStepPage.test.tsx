@@ -129,6 +129,7 @@ function baseState(over: Partial<VisualPlanState> = {}): VisualPlanState {
       ],
     },
     blockers: ["Còn 2 câu chưa phủ"],
+    warnings: ["Còn 2 vấn đề rà soát chưa xử lý."],
     can_lock: false,
     versions: [],
     locked_version: 0,
@@ -561,7 +562,30 @@ describe("VisualPlanStepPage", () => {
     expect(criteria).toHaveTextContent("Phủ 100% câu kịch bản · 4/6 câu");
     expect(criteria).toHaveTextContent("Mọi unit đã duyệt · 1/3");
     expect(criteria).toHaveTextContent("Mọi câu hỏi mở đã trả lời · 1 unit còn câu hỏi");
+    expect(criteria).toHaveTextContent("Không còn vấn đề AI chưa xử lý · 2 vấn đề · cảnh báo, không chặn chốt");
     expect(screen.getByTestId("plan-over-brief")).toHaveTextContent("vượt thời lượng creative brief");
+  });
+
+  it("locks past the AI review warnings after naming them in the lock dialog", async () => {
+    const lock = vi.spyOn(apiClient, "lockVisualPlan").mockResolvedValue(baseState());
+    state = baseState({
+      can_lock: true,
+      blockers: [],
+      warnings: ["AI chưa rà soát kế hoạch hình."],
+      review: { reviewed: false, rounds: 0, notes: [], open_count: 0, findings: [] },
+      checks: baseState().checks.map((c) => ({ ...c, ok: true })),
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("plan-tab-review"));
+    expect(screen.getByTestId("plan-review-none")).toHaveTextContent("tuỳ chọn, không chặn chốt");
+    expect(screen.getByTestId("plan-criteria")).toHaveTextContent("Đã rà soát bằng AI · 0 lượt · cảnh báo, không chặn chốt");
+    const button = screen.getByTestId("plan-lock");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    const dialog = await screen.findByTestId("plan-lock-dialog");
+    expect(within(dialog).getByTestId("plan-lock-warnings")).toHaveTextContent("AI chưa rà soát kế hoạch hình.");
+    fireEvent.click(within(dialog).getByTestId("plan-lock-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
   });
 
   it("locks a version with a note, and the second lock lists what changed", async () => {
@@ -586,7 +610,7 @@ describe("VisualPlanStepPage", () => {
   });
 
   it("shows a locked plan and opens the next step", async () => {
-    state = baseState({ locked_version: 1, next_version: 2, draft: [], can_lock: true, blockers: [] });
+    state = baseState({ locked_version: 1, next_version: 2, draft: [], can_lock: true, blockers: [], warnings: [] });
     renderPage();
     fireEvent.click(await screen.findByTestId("plan-tab-review"));
     expect(screen.getByTestId("plan-locked")).toHaveTextContent("Đã chốt kế hoạch hình v1");

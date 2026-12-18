@@ -196,6 +196,7 @@ type PlanState struct {
 	Checks        []CheckView         `json:"checks"`
 	Review        PlanReviewView      `json:"review"`
 	Blockers      []string            `json:"blockers"`
+	Warnings      []string            `json:"warnings"`
 	CanLock       bool                `json:"can_lock"`
 	Versions      []PlanVersionRecord `json:"versions"`
 	LockedVersion int                 `json:"locked_version"`
@@ -319,11 +320,14 @@ func (d *PlanDesk) state(ctx context.Context, projectID string, data *planData) 
 	if len(problemUnits) > 0 {
 		st.Blockers = append(st.Blockers, "Unit chưa đạt điều kiện kiểm: "+strings.Join(problemUnits, ", ")+".")
 	}
+	// The AI review only warns: the Creator may lock without running it or
+	// with its findings still open, and the version note records it. See ADR-0079.
+	st.Warnings = []string{}
 	if !st.Review.Reviewed {
-		st.Blockers = append(st.Blockers, "Chưa rà soát kế hoạch hình.")
+		st.Warnings = append(st.Warnings, "AI chưa rà soát kế hoạch hình.")
 	}
 	if st.Review.OpenCount > 0 {
-		st.Blockers = append(st.Blockers, fmt.Sprintf("Còn %d vấn đề rà soát cần xử lý.", st.Review.OpenCount))
+		st.Warnings = append(st.Warnings, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý.", st.Review.OpenCount))
 	}
 	for _, c := range st.Checks {
 		if !c.OK && !c.Accepted {
@@ -441,6 +445,9 @@ func (d *PlanDesk) Lock(ctx context.Context, projectID, note string) (*PlanState
 			note = fmt.Sprintf("Chốt %d thay đổi", len(st.Draft))
 		}
 	}
+	if w := lockWarningNote(st.Review); w != "" {
+		note += " · " + w
+	}
 	lockedAt := d.now().UTC()
 	doc, err := domain.BuildPlanDocument(projectID, st.NextVersion, lockedAt, data.in, data.plans, data.review)
 	if err != nil {
@@ -455,6 +462,22 @@ func (d *PlanDesk) Lock(ctx context.Context, projectID, note string) (*PlanState
 		return nil, err
 	}
 	return d.State(ctx, projectID)
+}
+
+// lockWarningNote names, for the version history, the review warnings a
+// version was locked past, or "" when there were none.
+func lockWarningNote(r PlanReviewView) string {
+	var parts []string
+	if r.OpenCount > 0 {
+		parts = append(parts, fmt.Sprintf("còn %d vấn đề rà soát chưa xử lý", r.OpenCount))
+	}
+	if !r.Reviewed {
+		parts = append(parts, "AI chưa rà soát kế hoạch này")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "chốt khi " + strings.Join(parts, ", ")
 }
 
 // Version returns a locked version with its document.

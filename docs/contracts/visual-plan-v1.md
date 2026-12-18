@@ -93,7 +93,7 @@ Kết quả rà soát lưu ở `review_units` `kind = visual_plan_review`, `unit
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| GET | `/v1/projects/{id}/visual-plan` | Toàn màn: `input`, `beats[]` (mỗi beat: `stale`, `stale_sources[]`, `timing`, `units[]`), `units_total`, `units_approved`, `coverage`, `timing`, `checks[]`, `review`, `blockers[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]` |
+| GET | `/v1/projects/{id}/visual-plan` | Toàn màn: `input`, `beats[]` (mỗi beat: `stale`, `stale_sources[]`, `timing`, `units[]`), `units_total`, `units_approved`, `coverage`, `timing`, `checks[]`, `review`, `blockers[]`, `warnings[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]` |
 | PUT | `…/model` | `{"model":"…"}` model của bước 9 cho video này; `""` là mặc định của bước. Model ngoài danh mục `400`. Toàn màn thêm `model`, `default_model`, `models[]` |
 | POST | `…/generate` | `{"note":"…"}` AI lập các beat còn trống, lần lượt. Có thể chạy lâu: api-gateway không đặt hạn thời gian |
 | POST | `…/beats/{k}/generate` | `{"note":"…"}` AI lập (hoặc lập lại) các unit của beat `k`. Beat lạ `404`; reply không dùng được `502`. Có `X-External-AI` |
@@ -107,10 +107,10 @@ Kết quả rà soát lưu ở `review_units` `kind = visual_plan_review`, `unit
 | POST | `…/auto-fix` | Nâng thời lượng dự kiến thấp hơn mức tối thiểu của lời thoại lên đúng mức đó và bỏ ghi chú rủi ro gắn vào dữ kiện không nằm trong câu của unit (bỏ qua trường Creator đã sửa tay và beat stale); trả state với `auto_fixes` liệt kê từng thay đổi, các lời gọi khác trả `auto_fixes: []` |
 | POST | `…/findings/{fid}/apply` | Ghi `fix` của vấn đề vào `field` của unit; chỉ trường văn bản hoặc danh sách văn bản cấp ngoài; unit về `pending` |
 | POST | `…/findings/{fid}/accept` | `{"why":"…"}` chấp nhận vấn đề, hoặc máy kiểm `m-plan-*` đang không đạt |
-| POST | `…/lock` | `{"note":"…"}` chốt phiên bản. `409` kèm `blockers` khi chưa đủ điều kiện; `409` khi không đổi gì so với bản chốt |
+| POST | `…/lock` | `{"note":"…"}` chốt phiên bản. `409` kèm `blockers` khi chưa đủ điều kiện; chốt khi còn `warnings` thì ghi chú phiên bản thêm `· chốt khi còn N vấn đề rà soát chưa xử lý, AI chưa rà soát kế hoạch này` (giới hạn 200 ký tự chỉ áp cho phần Creator gõ); `409` khi không đổi gì so với bản chốt |
 | GET | `…/versions/{n}` | Phiên bản đã chốt kèm `document` |
 
-Điều kiện chốt: có unit; độ phủ đầy đủ; mọi unit đã duyệt và hết `problems`; không beat nào stale; **đã rà soát ít nhất một lần** và không còn vấn đề mở; mọi máy kiểm của cả kế hoạch đạt hoặc đã chấp nhận kèm lý do; có thay đổi so với bản chốt trước.
+Điều kiện chốt (`blockers`): có unit; độ phủ đầy đủ; mọi unit đã duyệt và hết `problems`; không beat nào stale; mọi máy kiểm của cả kế hoạch đạt hoặc đã chấp nhận; có thay đổi so với bản chốt trước. AI rà soát là tuỳ chọn (ADR-0079): chưa rà soát lần nào và còn vấn đề rà soát mở chỉ là `warnings`, không chặn chốt.
 
 ## API nội bộ
 
