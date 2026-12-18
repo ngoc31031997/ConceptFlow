@@ -39,7 +39,6 @@ func TestParsePlanBeatReply_RefusesWhatCannotBeStored(t *testing.T) {
 		"a machine's key":        {[]byte(strings.Replace(string(replyOf(good)), `"script_refs"`, `"fact_refs":[],"script_refs"`, 1)), "fact_refs"},
 		"a wrong type":           {[]byte(strings.Replace(string(replyOf(good)), `"planned_s":0`, `"planned_s":"dài"`, 1)), ""},
 		"a strange method":       {[]byte(strings.Replace(string(replyOf(good)), `"diagram"`, `"hologram"`, 1)), "hologram"},
-		"a strange relation":     {[]byte(strings.Replace(string(replyOf(good)), `"contrast"`, `"echo"`, 1)), "echo"},
 		"a strange priority":     {[]byte(strings.Replace(string(replyOf(good)), `"must"`, `"urgent"`, 1)), "urgent"},
 		"a unit with no line":    {replyOf(replyUnit(``)), "không có câu"},
 		"a line left out":        {replyOf(replyUnit(`"b1.1","b1.2"`)), "phủ 2 câu"},
@@ -51,6 +50,17 @@ func TestParsePlanBeatReply_RefusesWhatCannotBeStored(t *testing.T) {
 		if !errors.Is(err, ErrUnreadableReply) || (c.want != "" && !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: want an unreadable reply mentioning %q, got %v", name, c.want, err)
 		}
+	}
+}
+
+func TestParsePlanBeatReply_KeepsARelationshipOutsideItsListForTheUnitChecks(t *testing.T) {
+	raw := strings.Replace(string(replyOf(replyUnit(`"b1.1","b1.2","b1.3"`))), `"contrast"`, `"analogy"`, 1)
+	units, err := ParsePlanBeatReply([]byte(raw), replyLines)
+	if err != nil || len(units) != 1 {
+		t.Fatalf("a relationship outside its list must not make the reply unusable: %v", err)
+	}
+	if units[0].NarrationRelationship != "analogy" {
+		t.Errorf("the relationship must be kept as written so the unit checks can name it, got %q", units[0].NarrationRelationship)
 	}
 }
 

@@ -296,6 +296,26 @@ describe("VisualPlanStepPage", () => {
     await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "VP-003", { communication_goal: "Mục tiêu mới" }));
   });
 
+  it("marks a relationship outside the list as one to pick again and sends the one picked", async () => {
+    state = baseState({
+      beats: baseState().beats.map((b) => ({
+        ...b,
+        units: b.units.map((u) =>
+          u.unit_id === "VP-003" ? { ...u, narration_relationship: "analogy" as apiClient.PlanRelationship } : u,
+        ),
+      })),
+    });
+    const edit = vi.spyOn(apiClient, "editVisualPlanUnit").mockResolvedValue(baseState());
+    renderPage();
+    fireEvent.click(await screen.findByTestId("plan-unit-VP-003-edit"));
+    const dialog = await screen.findByTestId("plan-edit-dialog");
+    const select = within(dialog).getByTestId("plan-edit-relationship");
+    expect(within(select).getByRole("option", { name: "«analogy» không hợp lệ, chọn lại" })).toBeDisabled();
+    fireEvent.change(select, { target: { value: "metaphor" } });
+    fireEvent.click(within(dialog).getByTestId("plan-edit-dialog-confirm"));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "VP-003", { narration_relationship: "metaphor" }));
+  });
+
   it("asks for a reason when the planned time is longer than the narration, and blocks saving without one", async () => {
     const edit = vi.spyOn(apiClient, "editVisualPlanUnit").mockResolvedValue(baseState());
     renderPage();

@@ -212,6 +212,11 @@ export function PlanEditDialog({ open, onClose, unit, onSave }: EditDialogProps)
           onChange={(e) => setRelationship(e.target.value as PlanRelationship)}
           data-testid="plan-edit-relationship"
         >
+          {!RELATIONSHIPS.includes(relationship) && (
+            <option value={relationship} disabled>
+              «{relationship}» không hợp lệ, chọn lại
+            </option>
+          )}
           {RELATIONSHIPS.map((r) => (
             <option key={r} value={r}>
               {RELATIONSHIP_LABELS[r]}

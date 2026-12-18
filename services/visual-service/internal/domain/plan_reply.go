@@ -31,7 +31,10 @@ type planBeatReply struct {
 // and nothing is stored, when a key or value has the wrong shape, an enum
 // takes a value outside its list, or the units do not cover the beat's lines
 // once each, in order. What else fails (a missing rule, a risk note, the
-// duration) is left to the unit's own checks. The units come back without ids.
+// duration, a narration relationship outside its list) is left to the unit's
+// own checks, which keep the unit from approval until the Creator corrects it:
+// a relationship the Creator picks again in the edit dialog is no reason to
+// lose the whole beat. The units come back without ids.
 func ParsePlanBeatReply(raw []byte, lines []Line) ([]PlanUnit, error) {
 	var r planBeatReply
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -54,9 +57,6 @@ func ParsePlanBeatReply(raw []byte, lines []Line) ([]PlanUnit, error) {
 		}
 		if !contains(PlanMethods, ru.VisualApproach.Method) {
 			return nil, bad("unit %d có cách hiển thị lạ «%s»", n, ru.VisualApproach.Method)
-		}
-		if !contains(NarrationRelationships, ru.NarrationRelationship) {
-			return nil, bad("unit %d có quan hệ với lời thoại lạ «%s»", n, ru.NarrationRelationship)
 		}
 		for _, it := range ru.EssentialVisualInfo {
 			if it.Priority != PriorityMust && it.Priority != PriorityNice {
