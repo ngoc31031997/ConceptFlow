@@ -81,3 +81,36 @@ def test_a_guillemet_reply_that_still_cannot_be_read_reports_the_reason_of_the_r
     obj, why = first_json_object("{\n  «a»: «x»,\n  «b»: \n}")
     assert obj is None
     assert "line 2 column 3" in why, f"reason should describe the reply as it was sent: {why}"
+
+
+def test_a_comma_left_before_a_closing_brace_or_bracket_is_dropped():
+    reply = (
+        "```\n{\n"
+        '  "item": {\n'
+        '    "pacing": {\n'
+        '      "tempo": "medium",\n'
+        '      "description": "Mở đầu chậm, rồi nhanh dần.",\n'
+        "    },\n"
+        '    "motif_refs": [\n      "MOTIF-02",\n      "MOTIF-05",\n    ],\n'
+        "  }\n}\n```"
+    )
+    obj, why = first_json_object(reply)
+    assert why == "", f"reply with commas before closing brackets was not read: {why}"
+    assert obj == {
+        "item": {
+            "pacing": {"tempo": "medium", "description": "Mở đầu chậm, rồi nhanh dần."},
+            "motif_refs": ["MOTIF-02", "MOTIF-05"],
+        }
+    }
+
+
+def test_a_comma_before_a_bracket_inside_the_text_stays():
+    obj, why = first_json_object('{"a": "x, }, ], \\", ]", "b": [1,],}')
+    assert why == ""
+    assert obj == {"a": 'x, }, ], ", ]', "b": [1]}
+
+
+def test_a_reply_with_a_trailing_comma_that_still_cannot_be_read_reports_the_reason_of_the_reply_as_it_is():
+    obj, why = first_json_object('{\n  "a": "x",\n  "b": ,\n}')
+    assert obj is None
+    assert "line 3 column 8" in why, f"reason should describe the reply as it was sent: {why}"

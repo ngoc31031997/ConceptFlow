@@ -124,7 +124,7 @@ async def test_a_log_that_cannot_be_written_does_not_fail_the_call(no_sleep, cal
     ('{"a": 1}\n\nGhi chú: dùng {x} và }', True),
     ('Đây là kết quả:\n{"a": {"b": 2}} xong', True),
     ("không có gì ở đây", False),
-    ('{"a": 1,}', False),
+    ('{"a": 1,}', True),
     ('Ghi chú {x} rồi {"a": 1}', False),
 ])
 def test_first_json_object(text, ok):
@@ -164,7 +164,7 @@ async def test_expect_json_ignores_what_follows_the_object(call_log):
 
 @respx.mock
 async def test_expect_json_asks_the_model_to_fix_an_unreadable_reply_once(call_log):
-    route = respx.post(HIVE).mock(side_effect=[reply('{"title": "T",}'), reply('{"title": "T"}')])
+    route = respx.post(HIVE).mock(side_effect=[reply('{"title": T}'), reply('{"title": "T"}')])
     ev = events(await app_client(call_log).post("/v1/chat", json={
         "user": "U", "expect_json": True, "role": "story_frame"}))
     result = ev[-1]
@@ -172,7 +172,7 @@ async def test_expect_json_asks_the_model_to_fix_an_unreadable_reply_once(call_l
     assert [(r.phase, r.ok, r.role) for r in call_log.rows] == [
         ("", True, "story_frame"), ("json_repair", True, "story_frame")]
     assert result["call_id"] == call_log.rows[1].call_id
-    assert '{"title": "T",}' in json.loads(route.calls.last.request.content)["messages"][-1]["content"]
+    assert '{"title": T}' in json.loads(route.calls.last.request.content)["messages"][-1]["content"]
 
 
 @respx.mock

@@ -17,6 +17,11 @@ can lead a model to write the JSON's own quotes as « » too. When the reply
 still cannot be read, a « that opens a key or value (after `{`, `[`, `,` or
 `:`) and a » that closes one (before `:`, `}`, `]`, or a `,` followed by the
 next value) are read as `"`; a « » inside the text stays as it is.
+
+A model also leaves a comma after the last member of an object or array
+(`"b": "x",\n}`), which JSON forbids. When the reply still cannot be read, a
+comma outside any string that is followed only by white space and then `}` or
+`]` is dropped; a comma inside the text stays as it is.
 """
 
 from __future__ import annotations
@@ -59,6 +64,34 @@ def _guillemets_as_quotes(text: str) -> str:
     return _CLOSING_GUILLEMET.sub('"', text)
 
 
+def _without_trailing_commas(text: str) -> str:
+    """`text` with each comma outside a string that only white space separates from a `}` or `]` dropped."""
+    kept: list[str] = []
+    in_string = False
+    escaped = False
+    pending_comma = -1
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            kept.append(char)
+            continue
+        if pending_comma >= 0 and not char.isspace():
+            if char in "}]":
+                del kept[pending_comma]
+            pending_comma = -1
+        if char == '"':
+            in_string = True
+        elif char == ",":
+            pending_comma = len(kept)
+        kept.append(char)
+    return "".join(kept)
+
+
 def _decode_from_first_brace(text: str) -> tuple[dict | None, str]:
     start = text.find("{")
     if start < 0:
@@ -74,14 +107,15 @@ def first_json_object(text: str) -> tuple[dict | None, str]:
     """(object, "") for the first JSON object in `text`, else (None, why it could not be read).
 
     The reply is read as it is first; only when that fails is it read again with the markdown of a
-    copied answer undone, and then with « » written as JSON quotes read as `"`. The reason
+    copied answer undone, then with « » written as JSON quotes read as `"`, then with the commas
+    left before a closing `}` or `]` dropped. The reason
     returned on failure is the one of the reply as it is.
     """
     value, problem = _decode_from_first_brace(text)
     if value is not None or problem == _NO_OBJECT:
         return value, problem
     tried = text
-    for undo in (_undo_copied_markdown, _guillemets_as_quotes):
+    for undo in (_undo_copied_markdown, _guillemets_as_quotes, _without_trailing_commas):
         changed = undo(tried)
         if changed == tried:
             continue
