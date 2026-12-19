@@ -15,8 +15,6 @@ import {
   editStoryboardAsset,
   editStoryboardShot,
   fixStoryboardShot,
-  generateStoryboardAssetDetail,
-  generateStoryboardAssetDetails,
   generateStoryboardAssets,
   generateStoryboardUnit,
   getStoryboard,
@@ -33,14 +31,12 @@ import {
 import { visualErrorText } from "./useVisualConcept";
 
 /**
- * What the system's AI or drawer is doing now: the asset list, the detail of every asset
- * without one, one unit's shots, one asset's detail, or one shot's frame.
+ * What the system's AI or drawer is doing now: the asset list, one unit's shots, or one
+ * shot's frame.
  */
 export type StoryboardRunning =
   | "assets"
-  | "details"
   | { unit: string }
-  | { detail: string }
   | { shot: string }
   | null;
 
@@ -95,8 +91,6 @@ export interface StoryboardControls {
   stop: () => void;
   setModel: (model: string) => Promise<boolean>;
   generateAssets: (note: string) => Promise<boolean>;
-  generateAssetDetail: (assetId: string, note: string) => Promise<boolean>;
-  generateAssetDetails: (note: string) => Promise<boolean>;
   generateUnit: (unitId: string, note: string) => Promise<boolean>;
   fixShot: (unitId: string, shotId: string, note: string) => Promise<boolean>;
   redrawFrame: (unitId: string, shotId: string) => Promise<boolean>;
@@ -293,10 +287,6 @@ export function useStoryboard(projectId: string): StoryboardControls {
     stop: () => abort.current?.abort(),
     setModel: (model) => act(() => setStoryboardModel(projectId, model)),
     generateAssets: (note) => runAi("assets", (op) => generateStoryboardAssets(projectId, note, op)),
-    generateAssetDetail: (assetId, note) =>
-      runAi({ detail: assetId }, (op) => generateStoryboardAssetDetail(projectId, assetId, note, op)),
-    generateAssetDetails: (note) =>
-      runAi("details", (op) => generateStoryboardAssetDetails(projectId, note, op)),
     generateUnit: (unitId, note) =>
       runAi({ unit: unitId }, (op) => generateStoryboardUnit(projectId, unitId, note, op)),
     fixShot: (unitId, shotId, note) =>

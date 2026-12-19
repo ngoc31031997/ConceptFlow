@@ -17,7 +17,7 @@ import { AiRunDialog, AiRunPill } from "../airun/AiRunDialog";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { BulkShotActions } from "./BulkShotActions";
-import { useShotsRunQueue } from "./ShotsRunQueue";
+import { useShotsRunQueue } from "./RunQueue";
 import { ShotDialog } from "./ShotDialog";
 import {
   CAMERA_LABELS,
@@ -559,7 +559,7 @@ function UnitBlock({ projectId, state, unit, storyboard, readOnly, onOpenShot }:
   const [aiOpen, setAiOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const queue = useShotsRunQueue();
-  const queued = queue?.session?.unitId === unit.unit_id ? queue.session : null;
+  const queued = queue?.session?.itemId === unit.unit_id ? queue.session : null;
   const testId = `sb-unit-${unit.unit_id}`;
   const running = unitRunning(storyboard, unit);
   const aiDisabled = readOnly || storyboard.busy || storyboard.running !== null || (queue?.session ?? null) !== null;

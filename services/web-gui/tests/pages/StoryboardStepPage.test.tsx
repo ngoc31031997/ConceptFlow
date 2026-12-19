@@ -1419,68 +1419,118 @@ describe("StoryboardStepPage", () => {
         s2.assets = { ...s2.assets, ...detailCounts(s2.assets.items) };
         return s2;
       }
+      const detailPath = (id: string) => `/v1/projects/p1/storyboard/assets/${id}/detail`;
+      const detailDialog = (id: string) => `sb-asset-${id}-detail-dialog`;
 
-      it("counts the assets with and without detail and writes every missing one on the system's AI", async () => {
+      /** Every asset's run is described to its dialog and starts with the given status on its own path. */
+      function fakeDetailRuns(status: apiClient.AiRun["status"] = "ready") {
+        vi.spyOn(apiClient, "generateStoryboardAssetDetail").mockImplementation(async (_p, id) => {
+          throw new apiClient.ExternalRequestDescribed({ gateway: "g", method: "POST", path: detailPath(id), body: "{}" });
+        });
+        const start = vi.spyOn(apiClient, "startAiRun").mockImplementation(async (_s, _p, input) =>
+          aiRun({
+            id: `run-${input.request.path}`,
+            label: input.label,
+            path: input.request.path,
+            channel: input.channel,
+            status,
+            preview: status === "ready" ? {} : null,
+          }),
+        );
+        const apply = vi.spyOn(apiClient, "applyAiRun").mockImplementation(async (_s, _p, runId) => ({
+          run: aiRun({ id: runId, status: "applied" }),
+          state,
+        }));
+        const cancel = vi.spyOn(apiClient, "cancelAiRun").mockImplementation(async (_s, _p, runId) =>
+          aiRun({ id: runId, status: "cancelled" }),
+        );
+        return { start, apply, cancel };
+      }
+
+      it("writes the first asset without detail in its own dialog on the default channel and marks the queue on the rows", async () => {
         state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
-        const gen = vi.spyOn(apiClient, "generateStoryboardAssetDetails").mockResolvedValue(state);
+        const { start } = fakeDetailRuns();
         renderPage();
         expect(await screen.findByTestId("sb-detail-counts")).toHaveTextContent("1/3 tài sản đã có chi tiết");
-        expect(screen.getByTestId("sb-detail-generate")).toHaveTextContent("Viết chi tiết cho 2 tài sản");
+        expect(screen.getByTestId("sb-detail-generate")).toHaveTextContent("Viết chi tiết cho 2 tài sản (API)");
         fireEvent.click(screen.getByTestId("sb-detail-generate"));
-        expect(await screen.findByTestId("sb-detail-dialog")).toHaveTextContent("AST-OBSERVER-001, AST-DISK-001");
-        fireEvent.change(screen.getByTestId("sb-detail-note"), { target: { value: " ngắn " } });
-        fireEvent.click(screen.getByTestId("sb-detail-confirm"));
+        expect(await screen.findByTestId(detailDialog("AST-OBSERVER-001"))).toBeInTheDocument();
         await waitFor(() =>
-          expect(gen).toHaveBeenCalledWith("p1", "ngắn", expect.objectContaining({ id: expect.any(String) })),
+          expect(start).toHaveBeenCalledWith("visual", "p1", {
+            label: expect.any(String),
+            request: expect.objectContaining({ method: "POST", path: detailPath("AST-OBSERVER-001") }),
+            channel: "api",
+          }),
         );
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId(detailDialog("AST-DISK-001"))).toBeNull();
+        expect(screen.getByTestId("sb-detail-progress")).toHaveTextContent("Đang viết chi tiết 1/2 · AST-OBSERVER-001 (API)");
+        expect(screen.getByTestId("sb-asset-AST-OBSERVER-001-detail-state")).toHaveTextContent("Đang viết");
+        expect(screen.getByTestId("sb-asset-AST-DISK-001-detail-state")).toHaveTextContent("Chờ lượt");
+        expect(screen.getByTestId("sb-detail-generate")).toBeDisabled();
+        expect(screen.getByTestId("sb-assets-generate")).toBeDisabled();
+      });
+
+      it("opens the next asset without detail once the run was applied", async () => {
+        state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
+        const { start, apply } = fakeDetailRuns();
+        renderPage();
+        fireEvent.click(await screen.findByTestId("sb-detail-generate"));
+        fireEvent.click(await screen.findByTestId(`${detailDialog("AST-OBSERVER-001")}-apply`));
+        await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+        expect(await screen.findByTestId(detailDialog("AST-DISK-001"))).toBeInTheDocument();
+        await waitFor(() =>
+          expect(start).toHaveBeenLastCalledWith(
+            "visual",
+            "p1",
+            expect.objectContaining({ request: expect.objectContaining({ path: detailPath("AST-DISK-001") }), channel: "api" }),
+          ),
+        );
+        expect(screen.getByTestId("sb-detail-progress")).toHaveTextContent("2/2 · AST-DISK-001");
+      });
+
+      it("stops the queue from the card and cancels the run still waiting for its reply", async () => {
+        state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
+        const { start, cancel } = fakeDetailRuns("running");
+        renderPage();
+        fireEvent.click(await screen.findByTestId("sb-detail-generate"));
+        await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+        fireEvent.click(await screen.findByTestId("sb-detail-stop"));
+        await waitFor(() => expect(cancel).toHaveBeenCalledWith("visual", "p1", `run-${detailPath("AST-OBSERVER-001")}`));
+        expect(await screen.findByTestId("sb-detail-notice")).toHaveTextContent("Đã dừng ở tài sản 1/2 · AST-OBSERVER-001");
+        await waitFor(() => expect(screen.queryByTestId(detailDialog("AST-OBSERVER-001"))).toBeNull());
+        expect(screen.queryByTestId(detailDialog("AST-DISK-001"))).toBeNull();
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("sb-detail-generate")).toBeEnabled();
+      });
+
+      it("ends the queue when the asset's dialog is closed, without cancelling its run", async () => {
+        state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
+        const { start, cancel } = fakeDetailRuns();
+        renderPage();
+        fireEvent.click(await screen.findByTestId("sb-detail-generate"));
+        fireEvent.click(await screen.findByTestId(`${detailDialog("AST-OBSERVER-001")}-done`));
+        await waitFor(() => expect(screen.queryByTestId(detailDialog("AST-OBSERVER-001"))).toBeNull());
+        expect(screen.queryByTestId(detailDialog("AST-DISK-001"))).toBeNull();
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(cancel).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByTestId("sb-detail-progress")).toBeNull());
       });
 
       it("has nothing to write once every asset has its detail", async () => {
         renderPage();
         expect(await screen.findByTestId("sb-detail-generate")).toBeDisabled();
         expect(screen.getByTestId("sb-detail-generate")).toHaveTextContent("Mọi tài sản đã có chi tiết");
-        expect(screen.queryByTestId("sb-detail-queue")).toBeNull();
       });
 
-      it("queues one AI item per asset without detail, in list order, and shows the queue counts", async () => {
-        state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
-        const request = { gateway: "http://gw", method: "POST", path: "/v1/projects/p1/storyboard/assets/AST-OBSERVER-001/detail", body: "{}" };
-        const describe = vi
-          .spyOn(apiClient, "generateStoryboardAssetDetail")
-          .mockRejectedValue(new apiClient.ExternalRequestDescribed(request));
-        queueAdd.mockResolvedValue({ ok: true, added: true });
-        renderPage();
-        expect(await screen.findByTestId("sb-detail-queue-counts")).toHaveTextContent("1 đang chạy · 2 chờ · 0 lỗi");
-        const button = screen.getByTestId("sb-detail-queue");
-        expect(button).toHaveTextContent("Chạy tất cả qua hàng đợi AI (2)");
-        fireEvent.click(button);
-        await waitFor(() => expect(queueAdd).toHaveBeenCalledTimes(2));
-        expect(queueAdd.mock.calls.map((c) => c[0].label)).toEqual([
-          "Chi tiết tài sản · AST-OBSERVER-001",
-          "Chi tiết tài sản · AST-DISK-001",
-        ]);
-        expect(describe.mock.calls.map((c) => c[1])).toEqual(["AST-OBSERVER-001", "AST-DISK-001"]);
-        expect(describe.mock.calls.every((c) => (c[3] as { external: { mode: string } }).external.mode === "describe")).toBe(true);
-        expect(await screen.findByTestId("sb-detail-queue-note")).toHaveTextContent("Đã thêm 2 tài sản vào hàng đợi AI");
-      });
-
-      it("stops queueing at the asset the extension refuses and says which one", async () => {
-        state = withoutDetail(["AST-OBSERVER-001", "AST-DISK-001"]);
-        vi.spyOn(apiClient, "generateStoryboardAssetDetail").mockRejectedValue(
-          new apiClient.ExternalRequestDescribed({ gateway: "g", method: "POST", path: "/p" }),
-        );
-        queueAdd.mockResolvedValueOnce({ ok: true, added: true }).mockResolvedValueOnce({ ok: false, message: "Extension không phản hồi" });
-        renderPage();
-        fireEvent.click(await screen.findByTestId("sb-detail-queue"));
-        expect(await screen.findByTestId("sb-detail-queue-note")).toHaveTextContent("Dừng ở tài sản 2/2: Extension không phản hồi");
-      });
-
-      it("hides the AI button when the extension has no queue", async () => {
+      it("offers the system's model and manual without the extension and disables only the extension", async () => {
         state = withoutDetail(["AST-DISK-001"]);
         queueAvailable = false;
         renderPage();
-        await screen.findByTestId("sb-detail-generate");
-        expect(screen.queryByTestId("sb-detail-queue")).toBeNull();
+        fireEvent.click(await screen.findByTestId("sb-detail-generate-more"));
+        expect(screen.getByTestId("sb-detail-generate-extension")).toBeDisabled();
+        expect(screen.getByTestId("sb-detail-generate-manual")).toBeEnabled();
+        expect(screen.getByTestId("sb-detail-generate-api")).toBeEnabled();
       });
     });
 

@@ -694,11 +694,11 @@ func TestStoryboardAI_RewritingADetailKeepsTheFieldsTheCreatorWroteAndReopensADr
 	}
 }
 
-func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesBefore(t *testing.T) {
+func TestStoryboardAI_AssetsWrittenOneAfterAnotherReadTheDetailsWrittenBefore(t *testing.T) {
 	f := newSbFixture(t)
 	f.listedAssets()
 	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("phi hành gia tò mò", "ink"), detailReply("phông", "navy"))
-	st := f.must(f.desk.GenerateAllAssetDetails(f.ctx, project, ""))
+	st := f.writeMissingDetails()
 	if st.Assets.WithDetail != 2 || st.Assets.WithoutDetail != 0 {
 		t.Fatalf("counts %d/%d", st.Assets.WithDetail, st.Assets.WithoutDetail)
 	}
@@ -711,26 +711,6 @@ func TestStoryboardAI_EveryAssetWithoutDetailIsWrittenInOrderEachReadingTheOnesB
 	}
 	if strings.Contains(second, "phi hành gia tò mò") {
 		t.Error("another asset's description stays out of the detail prompt")
-	}
-	// Nothing is left to write: no further turn runs.
-	f.llm.calls = nil
-	f.must(f.desk.GenerateAllAssetDetails(f.ctx, project, ""))
-	if len(f.llm.calls) != 0 {
-		t.Error("an asset with detail is not written again")
-	}
-}
-
-func TestStoryboardAI_AFailedAssetStopsTheRunAndKeepsTheDetailsWritten(t *testing.T) {
-	f := newSbFixture(t)
-	f.listedAssets()
-	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("nhân vật", "ink"), detailReply("phông", "pink"))
-	_, err := f.desk.GenerateAllAssetDetails(f.ctx, project, "")
-	if !errors.Is(err, domain.ErrUnreadableReply) || !strings.Contains(err.Error(), "AST-SPACE-001") {
-		t.Fatalf("want ErrUnreadableReply naming the asset, got %v", err)
-	}
-	st := f.must(f.desk.State(f.ctx, project))
-	if !st.Assets.Items[0].HasDetail || st.Assets.Items[1].HasDetail {
-		t.Error("the first detail stays, the failed one is not written")
 	}
 }
 
@@ -762,12 +742,30 @@ func TestStoryboardAI_EditingTheUnitsOfAnAssetReopensTheListAndIsTheCreators(t *
 	f := newSbFixture(t)
 	f.listedAssets()
 	f.queue(domain.PromptRoleStoryboardAssetDetail, detailReply("p", "ink"), detailReply("q", "navy"))
-	f.must(f.desk.GenerateAllAssetDetails(f.ctx, project, ""))
+	f.writeMissingDetails()
 	f.must(f.desk.ApproveAssets(f.ctx, project))
 	st := f.must(f.desk.EditAsset(f.ctx, project, "AST-ASTRO-001", jfields(t, map[string]any{"units": []string{"VP-003"}})))
 	if st.Assets.Approved || !containsStr(st.Assets.Items[0].CreatorFields, "units") || st.Assets.Items[0].Units[0] != "VP-003" {
 		t.Errorf("assets %+v approved %v", st.Assets.Items[0], st.Assets.Approved)
 	}
+}
+
+// writeMissingDetails has the AI write the detail of each asset that has none,
+// one call per asset in list order as the web-gui's run queue makes them, and
+// returns the screen after the last.
+func (f *sbFixture) writeMissingDetails() *StoryboardScreen {
+	f.t.Helper()
+	st := f.must(f.desk.State(f.ctx, project))
+	var todo []string
+	for _, a := range st.Assets.Items {
+		if !a.HasDetail {
+			todo = append(todo, a.AssetID)
+		}
+	}
+	for _, id := range todo {
+		st = f.must(f.desk.GenerateAssetDetail(f.ctx, project, id, ""))
+	}
+	return st
 }
 
 // generateEmptyUnits writes the given units one after the other, each reading

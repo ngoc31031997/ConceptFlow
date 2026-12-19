@@ -4,7 +4,7 @@ import { useAiRuns } from "../airun/AiRunsContext";
 import type { StoryboardControls } from "../../hooks/useStoryboard";
 import researchStyles from "../research/research.module.css";
 import { Card, Dropdown } from "../ui";
-import { useShotsRunQueue } from "./ShotsRunQueue";
+import { useShotsRunQueue } from "./RunQueue";
 import { unitsToWrite, writeBlocker } from "./storyboardModel";
 
 interface StoryboardRunCardProps {

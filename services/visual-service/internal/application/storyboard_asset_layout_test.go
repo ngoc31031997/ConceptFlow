@@ -126,7 +126,7 @@ func TestAssetLayout_TheDetailReplyWritesTheNewFieldsAndTheViewsOfStatesInFull(t
 		`{"detail":{"portrayal":"rộng","appearance":"trời đêm","must_not_imply":[],"palette_tokens":["navy"],"visual_rule_refs":[],`+
 			`"states":[{"state_id":"idle","description":"tĩnh","views":[]}],"articulation":[{"part":"sky","pivot":"trên"},{"part":"near","pivot":"dưới"}],`+
 			`"content":[],"backdrop_layout":{"layers":[{"layer":"sky","description":"sao"},{"layer":"near","description":"đá"}],"horizon":"low","free_zones":["center"]}}}`)
-	st := f.must(f.desk.GenerateAllAssetDetails(f.ctx, project, ""))
+	st := f.writeMissingDetails()
 	astro, space := f.asset("Astro"), f.asset("Space")
 	if astro.Appearance != "tròn" || !reflect.DeepEqual(astro.States[0].Views, []string{"front", "side", "back"}) ||
 		!reflect.DeepEqual(astro.States[1].Views, []string{"back", "side"}) || !reflect.DeepEqual(astro.States[2].Views, []string{"front"}) {

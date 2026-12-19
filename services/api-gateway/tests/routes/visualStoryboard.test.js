@@ -58,7 +58,6 @@ describe('storyboard routing', () => {
 
   test.each([
     ['post', `${base}/assets/generate`],
-    ['post', `${base}/assets/detail`],
     ['post', `${base}/assets/AST-HERO-001/detail`],
     ['post', `${base}/assets/AST-HERO-001/draw`],
     ['post', `${base}/assets/AST-HERO-001/redraw`],
