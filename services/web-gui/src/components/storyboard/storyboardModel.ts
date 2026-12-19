@@ -151,6 +151,11 @@ export function assetsWithoutDetail(state: StoryboardState): StoryboardAsset[] {
   return state.assets.items.filter((a) => !a.has_detail);
 }
 
+/** The path of the AI run that writes one asset's detail, as its dialog, its pill and the detail queue know it. */
+export function assetDetailRunPath(projectId: string, assetId: string): string {
+  return `/v1/projects/${projectId}/storyboard/assets/${assetId}/detail`;
+}
+
 /** Why an asset cannot be drawn or redrawn yet; "" when it can. */
 export function drawBlocker(asset: StoryboardAsset, state: StoryboardState, catalog: AssetTypeCatalog | null = null): string {
   if (state.kit.missing) return state.kit.message || "Dự án chưa có kit vẽ";

@@ -26,6 +26,7 @@ import { FormDialog } from "../visualplan/PlanDialogs";
 import { AssetDialog } from "./AssetDialog";
 import { AssetSpecList, AssetSpecWarning } from "./AssetSpecList";
 import { StoryboardAssetDetailCard } from "./StoryboardAssetDetailCard";
+import { AssetDetailRunQueueProvider, useAssetDetailRunQueue, type RunQueueSession } from "./RunQueue";
 import {
   ASSET_DETAIL_LEVEL_LABELS,
   ASSET_KIND_LABELS,
@@ -36,6 +37,7 @@ import {
   DEFAULT_LIBRARY_FOLDER,
   PROJECT_FOLDER_ID,
   allUnits,
+  assetDetailRunPath,
   assetsToDraw,
   drawBlocker,
   gridCountText,
@@ -120,12 +122,11 @@ function previewShape(asset: StoryboardAsset): string {
   return sheet ? styles.thumb : `${styles.thumb} ${styles.thumbSquare}`;
 }
 
-/** Whether the system's AI is busy writing this asset's detail. */
-function runningOn(storyboard: StoryboardControls, id: string): "detail" | null {
-  const r = storyboard.running;
-  if (typeof r !== "object" || r === null) return null;
-  if ("detail" in r && r.detail === id) return "detail";
-  return null;
+/** Where an asset stands in the detail queue: its run is open now, it waits for its turn, or it is not queued. */
+function queuedState(session: RunQueueSession | null, id: string): "writing" | "waiting" | null {
+  if (!session) return null;
+  if (session.itemId === id) return "writing";
+  return session.rest.includes(id) ? "waiting" : null;
 }
 
 interface AssetRowProps {
@@ -147,11 +148,15 @@ interface AssetRowProps {
  */
 function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onEdit, onDelete }: AssetRowProps) {
   const [detailing, setDetailing] = useState(false);
+  const queue = useAssetDetailRunQueue();
+  const session = queue?.session ?? null;
   const id = asset.asset_id;
   const testId = `sb-asset-${id}`;
-  const busyOn = runningOn(storyboard, id);
-  const disabled = readOnly || storyboard.busy || storyboard.running !== null;
-  const editDisabled = readOnly || storyboard.busy || busyOn !== null;
+  const runPath = assetDetailRunPath(projectId, id);
+  const inQueue = queuedState(session, id);
+  const queued = inQueue === "writing" ? session : null;
+  const disabled = readOnly || storyboard.busy || storyboard.running !== null || session !== null;
+  const editDisabled = readOnly || storyboard.busy || inQueue === "writing";
   const inUse = asset.used_by.length > 0;
   const typeInfo = typeLine(asset, catalog, assets);
   const requirement = typeRequirementText(asset, catalog);
@@ -201,8 +206,14 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
         </span>
       </td>
       <td>
-        {busyOn === "detail" ? (
-          <span className={`${researchStyles.chip} ${researchStyles.chipRun}`}>● Đang viết</span>
+        {inQueue === "writing" ? (
+          <span className={`${researchStyles.chip} ${researchStyles.chipRun}`} data-testid={`${testId}-detail-state`}>
+            ● Đang viết
+          </span>
+        ) : inQueue === "waiting" ? (
+          <span className={`${researchStyles.chip} ${researchStyles.chipWait}`} data-testid={`${testId}-detail-state`}>
+            Chờ lượt
+          </span>
         ) : (
           <span
             className={`${researchStyles.chip} ${asset.has_detail ? researchStyles.chipOk : researchStyles.chipWait}`}
@@ -233,7 +244,7 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
           >
             {asset.has_detail ? "AI viết lại chi tiết" : "AI viết chi tiết"}
           </Button>
-          <AiRunPill runPath={`/v1/projects/${projectId}/storyboard/assets/${id}/detail`} onOpen={() => setDetailing(true)} testId={`${testId}-detail-run`} />
+          <AiRunPill runPath={runPath} onOpen={() => setDetailing(true)} testId={`${testId}-detail-run`} />
           <Button
             variant="dangerGhost"
             onClick={onDelete}
@@ -245,14 +256,20 @@ function AssetRow({ projectId, asset, assets, catalog, storyboard, readOnly, onE
           </Button>
         </div>
         <AiRunDialog
-          open={detailing}
-          onClose={() => setDetailing(false)}
+          key={queued ? `queue-${queued.seq}` : "own"}
+          open={detailing || queued !== null}
+          onClose={() => {
+            setDetailing(false);
+            if (queued) queue?.stop();
+          }}
+          autoChannel={queued?.channel}
+          onSettled={queued ? queue?.settled : undefined}
           title={
             asset.has_detail
               ? `Viết lại chi tiết của ${asset.name} kèm ghi chú`
               : `Viết chi tiết cho ${asset.name}`
           }
-          runPath={`/v1/projects/${projectId}/storyboard/assets/${id}/detail`}
+          runPath={runPath}
           describe={(note) => describeAiRequest((external) => generateStoryboardAssetDetail(projectId, id, note, { external }))}
           renderPreview={(p) => <StoryboardRunPreview kind="asset_detail" preview={p} />}
           impact={
@@ -286,18 +303,23 @@ interface AssetListSectionProps {
  * assets, the AI writes each one's detail, and the Creator approves the list,
  * which opens the drawing in section 2.
  */
-export function StoryboardAssetListSection({
-  projectId,
-  state,
-  storyboard,
-  readOnly,
-}: AssetListSectionProps) {
+export function StoryboardAssetListSection(props: AssetListSectionProps) {
+  return (
+    <AssetDetailRunQueueProvider state={props.state}>
+      <AssetListBody {...props} />
+    </AssetDetailRunQueueProvider>
+  );
+}
+
+/** The asset list's actions, detail card, table and dialogs; the list-wide actions wait while the detail queue runs. */
+function AssetListBody({ projectId, state, storyboard, readOnly }: AssetListSectionProps) {
   const [editing, setEditing] = useState<StoryboardAsset | "new" | null>(null);
   const [deleting, setDeleting] = useState<StoryboardAsset | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const { catalog, error: catalogError } = useAssetTypes();
+  const queueRunning = (useAssetDetailRunQueue()?.session ?? null) !== null;
   const items = state.assets.items;
-  const disabled = readOnly || storyboard.busy || storyboard.running !== null;
+  const disabled = readOnly || storyboard.busy || storyboard.running !== null || queueRunning;
   const approveBlocker = listApproveBlocker(state);
 
   return (
@@ -491,11 +513,10 @@ function AssetCard({
   // the old picture stays as a reference until the redraw, and is never approvable.
   const stale = asset.status === "planned" && asset.preview_path !== "";
   const [detailOpen, setDetailOpen] = useState(false);
-  const busyOn = runningOn(storyboard, id);
   const pendingKey = `asset:${id}`;
   const itemPending = storyboard.isPending(pendingKey);
   const disabled = readOnly || storyboard.busy || storyboard.running !== null || itemPending;
-  const editDisabled = readOnly || storyboard.busy || busyOn !== null || itemPending;
+  const editDisabled = readOnly || storyboard.busy || itemPending;
   const drawReason = drawBlocker(asset, state, catalog);
   const typeInfo = typeLine(asset, catalog, state.assets.items);
   const ai = useAiRuns();

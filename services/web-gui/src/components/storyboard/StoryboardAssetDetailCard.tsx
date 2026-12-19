@@ -1,26 +1,19 @@
 import { useState } from "react";
-import {
-  ExternalRequestDescribed,
-  generateStoryboardAssetDetail,
-  type ExternalRequest,
-  type StoryboardAsset,
-  type StoryboardState,
-} from "../../api/client";
-import { useAiQueue } from "../../hooks/useAiQueue";
+import { cancelAiRun, type AiChannel, type StoryboardState } from "../../api/client";
 import type { StoryboardControls } from "../../hooks/useStoryboard";
+import { usePresence } from "../../hooks/usePresence";
+import glass from "../../styles/glass.module.css";
+import { CHANNEL_LABEL, ChannelButton } from "../airun/AiRunDialog";
+import { useAiRuns } from "../airun/AiRunsContext";
 import researchStyles from "../research/research.module.css";
-import { Button, Card, Dialog, FormField, TextArea } from "../ui";
-import { assetsWithoutDetail } from "./storyboardModel";
+import { Button, Card } from "../ui";
+import { UnitStatusChip } from "../units/UnitStatusChip";
+import { useAssetDetailRunQueue, type RunQueueSession } from "./RunQueue";
+import { assetDetailRunPath, assetsWithoutDetail } from "./storyboardModel";
 
-/** The request that has the AI write one asset's detail, described and not sent, so the extension can make it later. */
-async function describeDetail(projectId: string, asset: StoryboardAsset): Promise<ExternalRequest> {
-  try {
-    await generateStoryboardAssetDetail(projectId, asset.asset_id, "", { external: { mode: "describe" } });
-  } catch (err) {
-    if (err instanceof ExternalRequestDescribed) return err.request;
-    throw err;
-  }
-  throw new Error("Không dựng được yêu cầu viết chi tiết cho tài sản này.");
+/** Where the queue stands, as "3/33 · AST-…". */
+function placeOf(session: RunQueueSession): string {
+  return `${session.total - session.rest.length}/${session.total} · ${session.itemId}`;
 }
 
 interface StoryboardAssetDetailCardProps {
@@ -31,10 +24,10 @@ interface StoryboardAssetDetailCardProps {
 }
 
 /**
- * The second phase of the asset list: writing the detail of each asset the list named.
- * One run on the system's AI writes every asset without detail, one turn per asset; the
- * same work can be queued on DeepSeek, Gemini or Grok through the extension, one item per asset without
- * detail. One asset's detail is written from its own card.
+ * The second phase of the asset list: writing the detail of each asset the list named. One button
+ * runs every asset without detail on the step's channel (▾ for another), one AI run per asset in list
+ * order, each previewed in that asset's own dialog before it is stored; the card shows which asset is
+ * being written and stops the queue and the run in flight. One asset's detail is written from its row.
  */
 export function StoryboardAssetDetailCard({
   projectId,
@@ -42,52 +35,62 @@ export function StoryboardAssetDetailCard({
   storyboard,
   readOnly,
 }: StoryboardAssetDetailCardProps) {
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
-  const [queueing, setQueueing] = useState(false);
-  const [queueNote, setQueueNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const queue = useAiQueue((path) => {
-    if (path.startsWith(`/v1/projects/${projectId}/storyboard`)) void storyboard.reload();
-  });
+  const ai = useAiRuns();
+  const queue = useAssetDetailRunQueue();
+  const session = queue?.session ?? null;
+  const [stopping, setStopping] = useState<RunQueueSession | null>(null);
+  const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const shown = session ?? stopping;
+  const presence = usePresence(shown !== null);
   const missing = assetsWithoutDetail(state);
   const total = state.assets.items.length;
-  const disabled = readOnly || storyboard.busy || storyboard.running !== null;
+  const disabled =
+    readOnly ||
+    storyboard.busy ||
+    storyboard.running !== null ||
+    queue === null ||
+    session !== null;
 
-  // One queue item per asset without detail, in list order, so each reads the details written before it.
-  async function queueAll() {
-    setQueueing(true);
-    setQueueNote(null);
-    let added = 0;
-    let already = 0;
-    try {
-      for (const [i, asset] of missing.entries()) {
-        const outcome = await queue.add({
-          label: `Chi tiết tài sản · ${asset.asset_id}`,
-          project: projectId,
-          request: await describeDetail(projectId, asset),
-          modes: { deepThink: true, search: false },
-        });
-        if (!outcome.ok) {
-          setQueueNote({
-            tone: "error",
-            text: `Dừng ở tài sản ${i + 1}/${missing.length}: ${outcome.message}`,
-          });
-          return;
-        }
-        if (outcome.added) added += 1;
-        else already += 1;
-      }
-      setQueueNote({
+  function start(channel: AiChannel) {
+    setNotice(null);
+    queue?.start(channel);
+  }
+
+  /** Ends the queue, then cancels the current asset's run while it still waits for its reply. */
+  async function stop() {
+    if (!queue || !session) return;
+    const run = ai.runs[assetDetailRunPath(projectId, session.itemId)];
+    queue.stop();
+    const where = `Đã dừng ở tài sản ${placeOf(session)}. Chi tiết đã áp dụng được giữ.`;
+    if (!run || (run.status !== "running" && run.status !== "waiting")) {
+      setNotice({
         tone: "ok",
-        text: `Đã thêm ${added} tài sản vào hàng đợi AI${already > 0 ? `, ${already} tài sản đã có trong hàng đợi` : ""}. Extension chạy lần lượt, mỗi tài sản một prompt; bấm icon extension để xem.`,
+        text:
+          run?.status === "ready" || run?.status === "unreadable"
+            ? `${where} Lượt AI của ${session.itemId} chưa áp dụng; mở nó ở nút trạng thái cạnh tài sản đó.`
+            : where,
       });
+      return;
+    }
+    setStopping(session);
+    try {
+      const { stopped, ...cancelled } = await cancelAiRun(ai.service, ai.projectId, run.id);
+      ai.put(cancelled);
+      setNotice(
+        stopped === false
+          ? {
+              tone: "error",
+              text: `Lượt AI của ${session.itemId} chưa dừng hẳn sau thời gian chờ. Đợi vài giây rồi xem lại.`,
+            }
+          : { tone: "ok", text: `${where} Lượt AI của ${session.itemId} đã huỷ.` },
+      );
     } catch (err) {
-      setQueueNote({
+      setNotice({
         tone: "error",
-        text: err instanceof Error ? err.message : "Không thêm được vào hàng đợi.",
+        text: `Không huỷ được lượt AI của ${session.itemId}: ${err instanceof Error ? err.message : "lỗi không rõ"}`,
       });
     } finally {
-      setQueueing(false);
+      setStopping(null);
     }
   }
 
@@ -101,92 +104,62 @@ export function StoryboardAssetDetailCard({
           </span>
         </div>
         <div className={researchStyles.actions}>
-          <Button
-            variant="run"
-            onClick={() => setOpen(true)}
+          <ChannelButton
+            channel={ai.defaultChannel}
+            label={
+              missing.length > 0
+                ? `Viết chi tiết cho ${missing.length} tài sản`
+                : "Mọi tài sản đã có chi tiết"
+            }
+            onRun={start}
             disabled={disabled || missing.length === 0}
-            title={total === 0 ? "Lập danh sách tài sản trước" : undefined}
-            data-testid="sb-detail-generate"
-          >
-            {missing.length > 0
-              ? `Viết chi tiết cho ${missing.length} tài sản`
-              : "Mọi tài sản đã có chi tiết"}
-          </Button>
-          {queue.available && missing.length > 0 && (
-            <Button
-              variant="run"
-              onClick={() => void queueAll()}
-              disabled={disabled || queueing}
-              data-testid="sb-detail-queue"
-            >
-              Chạy tất cả qua hàng đợi AI ({missing.length})
-            </Button>
-          )}
+            unavailable={
+              ai.queue.available
+                ? {}
+                : { extension: "Chưa có extension AI Bridge trên trình duyệt này" }
+            }
+            testId="sb-detail-generate"
+          />
         </div>
-        {queueNote && (
-          <p
-            className={queueNote.tone === "ok" ? researchStyles.hint : researchStyles.error}
+        {presence.mounted && shown && (
+          <div
+            className={`${researchStyles.actions} ${presence.closing ? glass.revealOut : glass.reveal}`}
             role="status"
-            data-testid="sb-detail-queue-note"
+            data-testid="sb-detail-progress"
           >
-            {queueNote.text}
+            <UnitStatusChip state="running" />
+            <span>
+              {stopping
+                ? `Đang dừng lượt AI của ${stopping.itemId}…`
+                : `Đang viết chi tiết ${placeOf(shown)} (${CHANNEL_LABEL[shown.channel]})`}
+            </span>
+            <Button
+              variant="ghost"
+              onClick={() => void stop()}
+              loading={stopping !== null}
+              disabled={session === null}
+              data-testid="sb-detail-stop"
+            >
+              {stopping ? "Đang dừng…" : "Dừng"}
+            </Button>
+          </div>
+        )}
+        {notice && (
+          <p
+            className={notice.tone === "ok" ? researchStyles.hint : researchStyles.error}
+            role="status"
+            data-testid="sb-detail-notice"
+          >
+            {notice.text}
           </p>
         )}
-        {queue.counts &&
-          (queue.counts.waiting > 0 || queue.counts.running > 0 || queue.counts.failed > 0) && (
-            <p className={researchStyles.hint} data-testid="sb-detail-queue-counts">
-              Hàng đợi AI: {queue.counts.running} đang chạy · {queue.counts.waiting} chờ ·{" "}
-              {queue.counts.failed} lỗi
-              {queue.counts.paused ? " · đang tạm dừng" : ""}.
-            </p>
-          )}
         <p className={researchStyles.hint}>
-          Mỗi tài sản một lượt: AI chỉ đọc mục khái niệm của tài sản, bảng màu, các unit tài sản xuất
-          hiện và tóm tắt các tài sản khác. Từng tài sản cũng viết riêng được ở thẻ của nó, kể cả bằng
-          AI ngoài.
+          Mỗi tài sản một lượt, theo thứ tự danh sách: AI chỉ đọc mục khái niệm của tài sản, bảng
+          màu, các unit tài sản xuất hiện và tóm tắt các tài sản khác (có màu của tài sản đã viết
+          trước). Mỗi tài sản cho xem trước rồi mới lưu; áp dụng hoặc bỏ lượt thì tài sản kế tiếp
+          mở, đóng hộp thoại hoặc bấm Dừng là dừng. Từng tài sản cũng viết riêng được ở dòng của nó.
         </p>
       </div>
-
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Viết chi tiết cho mọi tài sản chưa có"
-        hasInput
-        testId="sb-detail-dialog"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setOpen(false)}>
-              Huỷ
-            </Button>
-            <Button
-              variant="run"
-              onClick={() => {
-                const n = note.trim();
-                setOpen(false);
-                setNote("");
-                void storyboard.generateAssetDetails(n);
-              }}
-              data-testid="sb-detail-confirm"
-            >
-              Chạy {missing.length} tài sản
-            </Button>
-          </>
-        }
-      >
-        <p>
-          {missing.length} tài sản chưa có chi tiết: {missing.map((a) => a.asset_id).join(", ")}. AI
-          chạy lần lượt theo thứ tự danh sách, mỗi tài sản một lượt; tài sản đã có chi tiết và trường
-          bạn đã sửa tay giữ nguyên.
-        </p>
-        <FormField label="Ghi chú cho AI (không bắt buộc)">
-          <TextArea
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            rows={3}
-            data-testid="sb-detail-note"
-          />
-        </FormField>
-      </Dialog>
     </Card>
   );
 }

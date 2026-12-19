@@ -38,9 +38,6 @@ func (f *fakeStoryboard) GenerateAssets(_ context.Context, _ string, note string
 func (f *fakeStoryboard) GenerateAssetDetail(_ context.Context, _ string, id, note string) (*application.StoryboardScreen, error) {
 	return f.ret("detail " + id + " " + note)
 }
-func (f *fakeStoryboard) GenerateAllAssetDetails(_ context.Context, _ string, note string) (*application.StoryboardScreen, error) {
-	return f.ret("details " + note)
-}
 func (f *fakeStoryboard) AddAsset(_ context.Context, _ string, fields map[string]json.RawMessage) (*application.StoryboardScreen, error) {
 	return f.ret(fmt.Sprintf("add-asset:%d", len(fields)))
 }
@@ -167,7 +164,6 @@ func TestStoryboardRoutesReachTheDesk(t *testing.T) {
 		{"PUT", base + "/model", `{"model":"deepseek-chat"}`, "model deepseek-chat"},
 		{"POST", base + "/assets/generate", `{"note":"n"}`, "assets n"},
 		{"POST", base + "/assets/AST-ASTRO-001/detail", `{"note":"n"}`, "detail AST-ASTRO-001 n"},
-		{"POST", base + "/assets/detail", `{"note":"n"}`, "details n"},
 		{"POST", base + "/assets", `{"fields":{"name":"Astro"}}`, "add-asset:1"},
 		{"POST", base + "/assets/approve", "", "approve-assets"},
 		{"POST", base + "/assets/unapprove", "", "unapprove-assets"},
@@ -326,15 +322,6 @@ func TestStoryboardAIRoutesTakeTheExternalAIHeader(t *testing.T) {
 	NewRouter(&fakeDelete{}).WithStoryboard(f).Handler().ServeHTTP(rec, req)
 	if rec.Code != 200 || f.last == "" {
 		t.Errorf("drawing a frame has no external mode: %d %q", rec.Code, f.last)
-	}
-	// Writing every detail at once is the system's too: one external prompt cannot answer many turns.
-	f = &fakeStoryboard{}
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest("POST", base+"/assets/detail", strings.NewReader(`{}`))
-	req.Header.Set("X-External-AI", "nope")
-	NewRouter(&fakeDelete{}).WithStoryboard(f).Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 || f.last != "details " {
-		t.Errorf("writing every detail has no external mode: %d %q", rec.Code, f.last)
 	}
 }
 

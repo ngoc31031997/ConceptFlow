@@ -463,40 +463,6 @@ func (d *StoryboardDesk) GenerateAssetDetail(ctx context.Context, projectID, ass
 	return d.State(ctx, projectID)
 }
 
-// GenerateAllAssetDetails has the AI write the detail of every asset that has
-// none, one model turn per asset in list order, each reading the details written
-// before it. A failure stops the run; the details already written stay.
-func (d *StoryboardDesk) GenerateAllAssetDetails(ctx context.Context, projectID, note string) (*StoryboardScreen, error) {
-	if err := d.aiReady(); err != nil {
-		return nil, err
-	}
-	data, err := d.load(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	if err := d.running.busy(projectID, assetsRunKey); err != nil {
-		return nil, err
-	}
-	var todo []string
-	for _, a := range data.assets {
-		if err := d.running.busy(projectID, a.AssetID); err != nil {
-			return nil, err
-		}
-		if !a.HasDetail() {
-			todo = append(todo, a.AssetID)
-		}
-	}
-	runCtx, finish := d.running.start(ctx, projectID, todo...)
-	defer finish()
-	for _, id := range todo {
-		if err := d.writeAssetDetail(runCtx, projectID, data, id, note); err != nil {
-			return nil, fmt.Errorf("%s: %w", id, err)
-		}
-		d.running.done(projectID, id)
-	}
-	return d.State(ctx, projectID)
-}
-
 // fieldPaths are the Creator's field paths of id in row.
 func fieldPaths(row domain.ReviewUnit, id string) []string {
 	var out []string

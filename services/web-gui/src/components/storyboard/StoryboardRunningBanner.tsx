@@ -6,9 +6,6 @@ import styles from "./storyboard.module.css";
 
 const RUNNING_TEXT = {
   assets: "AI đang lập danh sách tài sản. Tài sản bạn đã sửa tay giữ nguyên.",
-  details:
-    "AI đang viết chi tiết cho các tài sản chưa có, mỗi tài sản một lượt. Trường bạn đã sửa tay giữ nguyên.",
-  detail: "AI đang viết chi tiết của một tài sản. Trường bạn đã sửa tay giữ nguyên.",
   review: "AI đang rà soát cả storyboard.",
   unit: "AI đang viết shot của một unit rồi dựng khung. Trường bạn đã sửa tay giữ nguyên.",
   shot: "Đang dựng lại khung của shot.",
@@ -29,7 +26,6 @@ export function StoryboardRunningBanner({ storyboard }: StoryboardRunningBannerP
   let text: string;
   if (typeof running !== "object") text = RUNNING_TEXT[running];
   else if ("unit" in running) text = `${RUNNING_TEXT.unit} (${running.unit})`;
-  else if ("detail" in running) text = `${RUNNING_TEXT.detail} (${running.detail})`;
   else text = `${RUNNING_TEXT.shot} (${running.shot})`;
   return (
     <div

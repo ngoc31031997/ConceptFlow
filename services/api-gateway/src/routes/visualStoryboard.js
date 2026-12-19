@@ -25,7 +25,6 @@ function visualStoryboardRouter(visualClient, visualAiClient) {
 
   // Assets.
   router.post(`${base}/assets/generate`, ai);
-  router.post(`${base}/assets/detail`, ai);
   router.post(`${base}/assets/:asset/detail`, ai);
   router.post(`${base}/assets/approve`, plain);
   router.post(`${base}/assets/unapprove`, plain);

@@ -4922,15 +4922,6 @@ export function generateStoryboardAssetDetail(
   return sendStoryboard(projectId, "POST", `/assets/${assetId}/detail`, { note }, call);
 }
 
-/** Has the AI write the detail of every asset that has none, one asset per turn. */
-export function generateStoryboardAssetDetails(
-  projectId: string,
-  note: string,
-  call?: OperationCall,
-): Promise<StoryboardState> {
-  return sendStoryboard(projectId, "POST", "/assets/detail", { note }, call);
-}
-
 /** Adds an asset by hand. */
 export function addStoryboardAsset(projectId: string, fields: Record<string, unknown>): Promise<StoryboardState> {
   return sendStoryboard(projectId, "POST", "/assets", { fields });

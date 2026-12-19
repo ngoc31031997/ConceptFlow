@@ -14,7 +14,7 @@ import { StoryboardRunCard } from "../components/storyboard/StoryboardRunCard";
 import { StoryboardRunningBanner } from "../components/storyboard/StoryboardRunningBanner";
 import { StoryboardSection, type SectionState } from "../components/storyboard/StoryboardSection";
 import { StoryboardShotsTab } from "../components/storyboard/StoryboardShotsTab";
-import { ShotsRunQueueProvider } from "../components/storyboard/ShotsRunQueue";
+import { ShotsRunQueueProvider } from "../components/storyboard/RunQueue";
 import {
   blockersSummary,
   blockersTooltip,
