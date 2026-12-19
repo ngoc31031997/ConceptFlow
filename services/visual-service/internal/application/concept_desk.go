@@ -256,6 +256,7 @@ type ConceptState struct {
 	Review        ReviewView      `json:"review"`
 	Criteria      []Criterion     `json:"criteria"`
 	Blockers      []string        `json:"blockers"`
+	Warnings      []string        `json:"warnings"`
 	CanLock       bool            `json:"can_lock"`
 	Versions      []VersionRecord `json:"versions"`
 	LockedVersion int             `json:"locked_version"`
@@ -411,9 +412,6 @@ func (d *ConceptDesk) state(ctx context.Context, projectID string, data *deskDat
 	if !allApprovedFresh {
 		st.Blockers = append(st.Blockers, "Duyệt hết 8 phần, không phần nào cần làm lại.")
 	}
-	if st.Review.OpenCount > 0 {
-		st.Blockers = append(st.Blockers, fmt.Sprintf("Còn %d vấn đề rà soát cần xử lý.", st.Review.OpenCount))
-	}
 	for _, c := range st.Checks {
 		if !c.OK && !c.Accepted {
 			st.Blockers = append(st.Blockers, "Máy kiểm chưa đạt: "+c.Label+".")
@@ -427,6 +425,15 @@ func (d *ConceptDesk) state(ctx context.Context, projectID string, data *deskDat
 		st.Blockers = append(st.Blockers, "Không có thay đổi so với v"+fmt.Sprint(st.LockedVersion)+".")
 	}
 	st.CanLock = len(st.Blockers) == 0
+	// The AI review only warns: the Creator may lock without running it or
+	// with its findings still open, and the version note records it. See ADR-0081.
+	st.Warnings = []string{}
+	if !st.Review.Reviewed {
+		st.Warnings = append(st.Warnings, "AI chưa rà soát ngôn ngữ hình ảnh.")
+	}
+	if st.Review.OpenCount > 0 {
+		st.Warnings = append(st.Warnings, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý.", st.Review.OpenCount))
+	}
 
 	if st.Model, err = d.store.ConceptModel(ctx, projectID); err != nil {
 		return nil, err
@@ -700,6 +707,9 @@ func (d *ConceptDesk) Lock(ctx context.Context, projectID, note string) (*Concep
 		} else {
 			note = fmt.Sprintf("Chốt %d thay đổi", len(st.Draft))
 		}
+	}
+	if w := lockWarningNote(st.Review.Reviewed, st.Review.OpenCount, "bộ quy tắc này"); w != "" {
+		note += " · " + w
 	}
 	lockedAt := d.now().UTC()
 	doc, err := domain.BuildDocument(projectID, st.NextVersion, data.in.ScriptVersion, lockedAt, data.parts, data.in.Refs, data.review)

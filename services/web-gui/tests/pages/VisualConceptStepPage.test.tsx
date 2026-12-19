@@ -240,6 +240,7 @@ function baseState(over: Partial<VisualConceptState> = {}): VisualConceptState {
       { label: "Được người phụ trách sáng tạo duyệt", ok: false, detail: "x" },
     ],
     blockers: ["Duyệt hết 8 phần, không phần nào cần làm lại."],
+    warnings: [],
     can_lock: false,
     versions: [],
     locked_version: 0,
@@ -531,6 +532,24 @@ describe("VisualConceptStepPage", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("concept-generate-more"));
     expect(screen.getByRole("menuitem", { name: /thủ công/i })).toBeDisabled();
+  });
+
+  it("locks past open AI findings: the dialog names the warnings and the button turns orange", async () => {
+    state = baseState({
+      can_lock: true,
+      blockers: [],
+      warnings: ["Còn 1 vấn đề rà soát chưa xử lý."],
+    });
+    const lock = vi
+      .spyOn(apiClient, "lockVisualConcept")
+      .mockResolvedValue({ ...state, locked_version: 1, next_version: 2 });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("concept-tab-review"));
+    expect(screen.getByTestId("concept-lock")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("concept-lock"));
+    expect(await screen.findByTestId("concept-lock-warnings")).toHaveTextContent("Còn 1 vấn đề rà soát chưa xử lý.");
+    fireEvent.click(screen.getByTestId("concept-lock-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
   });
 
   it("locks v2 with the changes listed, and opens the next step once locked", async () => {

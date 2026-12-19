@@ -215,14 +215,15 @@ func TestLock_ConditionsThenV1ThenV2(t *testing.T) {
 		t.Fatalf("not approved: %v", err)
 	}
 	st := approveEverything(t, r)
-	if st.ApprovedCount != 8 || !st.CanLock {
-		t.Fatalf("ready: %+v %v", st.Blockers, st.ApprovedCount)
+	if st.ApprovedCount != 8 || !st.CanLock || strings.Join(st.Warnings, "|") != "AI chưa rà soát ngôn ngữ hình ảnh." {
+		t.Fatalf("ready, with an unreviewed warning: %+v %+v %v", st.Blockers, st.Warnings, st.ApprovedCount)
 	}
 
 	r.llm.replies[domain.PromptRoleReview] = []string{`{"findings":[{"group":"accuracy","unit_key":"typography","field":"captions","text":"mơ hồ","detail":"d","fix":"Chú thích chỉ cho số liệu","same_as":""},{"group":"feasibility","unit_key":"feasibility","field":"","text":"nặng","detail":"d","fix":"","same_as":""}],"notes":["ổn"]}`}
 	st = mustState(t)(r.desk.Review(ctx, project, ""))
-	if st.Review.OpenCount != 2 || st.CanLock || st.Criteria[2].OK || st.Criteria[3].OK {
-		t.Fatalf("open findings block: %+v", st.Review)
+	if st.Review.OpenCount != 2 || !st.CanLock || st.Criteria[2].OK || st.Criteria[3].OK ||
+		strings.Join(st.Warnings, "|") != "Còn 2 vấn đề rà soát chưa xử lý." {
+		t.Fatalf("open findings warn, not block: %+v blockers %v warnings %v", st.Review, st.Blockers, st.Warnings)
 	}
 	if _, err := r.desk.ApplyFinding(ctx, project, "f2"); !errors.Is(err, domain.ErrFindingNotApplicable) {
 		t.Error("a finding without a field cannot be applied")
@@ -270,6 +271,26 @@ func TestLock_ConditionsThenV1ThenV2(t *testing.T) {
 	v1, _ := r.desk.Version(ctx, project, 1)
 	if strings.Contains(string(v1.Document), "mới") {
 		t.Error("v1 stays as it was locked")
+	}
+}
+
+func TestLock_PastReviewWarningsRecordsThemInTheNote(t *testing.T) {
+	r := newRig(t)
+	r.queueAll()
+	mustState(t)(r.desk.Generate(ctx, project, "", false))
+	approveEverything(t, r)
+	st := mustState(t)(r.desk.Lock(ctx, project, ""))
+	if note := st.Versions[0].Note; note != "Chốt lần đầu · chốt khi AI chưa rà soát bộ quy tắc này" {
+		t.Errorf("an unreviewed lock must say so in the note, got %q", note)
+	}
+
+	r.llm.replies[domain.PromptRoleReview] = []string{`{"findings":[{"group":"feasibility","unit_key":"feasibility","field":"","text":"nặng","detail":"d","fix":"","same_as":""}],"notes":[]}`}
+	mustState(t)(r.desk.Review(ctx, project, ""))
+	mustState(t)(r.desk.Edit(ctx, project, domain.UnitVisualLanguage, map[string]json.RawMessage{"examples": json.RawMessage(`["mới"]`)}))
+	approveEverything(t, r)
+	st = mustState(t)(r.desk.Lock(ctx, project, "bản nhanh"))
+	if note := st.Versions[1].Note; note != "bản nhanh · chốt khi còn 1 vấn đề rà soát chưa xử lý" {
+		t.Errorf("an open finding must be named after the Creator's note, got %q", note)
 	}
 }
 

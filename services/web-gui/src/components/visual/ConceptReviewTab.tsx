@@ -39,7 +39,9 @@ interface ConceptReviewTabProps {
 /**
  * "Rà soát và chốt": the machine checks that fail, the AI review's findings
  * with what to do on each, the five completion criteria, and the lock of a
- * version with the versions already locked.
+ * version with the versions already locked. The AI review is optional: not
+ * running it or leaving its findings open only warns, and the lock dialog names
+ * those warnings before the set is locked past them. See ADR-0081.
  */
 export function ConceptReviewTab({
   projectId,
@@ -57,6 +59,8 @@ export function ConceptReviewTab({
   const disabled = readOnly || concept.busy || concept.running !== null;
   const failing = state.checks.filter((c) => !c.ok);
   const v2 = state.locked_version > 0;
+  const warnings = state.warnings;
+  const lockVariant = v2 || warnings.length > 0 ? "impact" : "primary";
   const reviewPath = `/v1/projects/${projectId}/visual-concept/review`;
 
   async function openVersion(n: number) {
@@ -76,7 +80,7 @@ export function ConceptReviewTab({
           <div className={researchStyles.head}>
             <h3>Vấn đề cần xử lý trước khi duyệt</h3>
             <span className={researchStyles.hint}>
-              AI rà soát cả bộ quy tắc với hồ sơ nghiên cứu, brief và kịch bản
+              AI rà soát cả bộ quy tắc với hồ sơ nghiên cứu, brief và kịch bản · tuỳ chọn, không chặn chốt
             </span>
             <span className={researchStyles.grow} />
             <Button
@@ -91,7 +95,7 @@ export function ConceptReviewTab({
           </div>
           {!state.review.reviewed && failing.length === 0 && (
             <p className={researchStyles.hint} data-testid="concept-review-none">
-              AI chưa rà soát. Rà soát sau khi đã có các phần.
+              AI chưa rà soát. Rà soát là tuỳ chọn, không chặn chốt; nếu chạy thì chạy sau khi đã có các phần.
             </p>
           )}
           <div className={lockStyles.findings}>
@@ -222,7 +226,7 @@ export function ConceptReviewTab({
               </span>
             ) : (
               <Button
-                variant={v2 ? "impact" : "primary"}
+                variant={lockVariant}
                 onClick={() => setLockOpen(true)}
                 disabled={disabled || !state.can_lock}
                 data-testid="concept-lock"
@@ -316,7 +320,7 @@ export function ConceptReviewTab({
               Huỷ
             </Button>
             <Button
-              variant={v2 ? "impact" : "primary"}
+              variant={lockVariant}
               onClick={() => {
                 setLockOpen(false);
                 void concept.lock(lockNote.trim()).then((ok) => ok && setLockNote(""));
@@ -336,6 +340,17 @@ export function ConceptReviewTab({
             data-testid="concept-lock-note"
           />
         </FormField>
+        {warnings.length > 0 && (
+          <div className={researchStyles.banner} data-testid="concept-lock-warnings">
+            <b>Chốt khi còn cảnh báo:</b>
+            <ul className={styles.list}>
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            Lịch sử phiên bản ghi lại các cảnh báo này. Bạn vẫn rà soát được sau đó và chốt bản mới.
+          </div>
+        )}
         {v2 && (
           <div className={researchStyles.banner} data-testid="concept-lock-draft">
             <b>Đổi so với v{state.locked_version}:</b>

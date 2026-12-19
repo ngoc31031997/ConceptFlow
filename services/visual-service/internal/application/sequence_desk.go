@@ -503,7 +503,7 @@ func (d *SequenceDesk) Lock(ctx context.Context, projectID, note string) (*Seque
 		return nil, fmt.Errorf("%w: %s", domain.ErrLockNotReady, strings.Join(st.Blockers, " "))
 	}
 	note = lockNote(note, st.LockedVersion, len(st.Draft))
-	if w := lockWarningNote(st.Review, "chuỗi này"); w != "" {
+	if w := lockWarningNote(st.Review.Reviewed, st.Review.OpenCount, "chuỗi này"); w != "" {
 		note += " · " + w
 	}
 	lockedAt := d.now().UTC()

@@ -3645,6 +3645,8 @@ export interface VisualConceptState {
   };
   criteria: { label: string; ok: boolean; detail: string }[];
   blockers: string[];
+  /** Unmet conditions that only warn: the set locks past them and the version note names them. */
+  warnings: string[];
   can_lock: boolean;
   versions: VisualConceptVersion[];
   locked_version: number;

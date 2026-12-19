@@ -46,7 +46,7 @@ Mọi lời gọi trả lại toàn màn như GET.
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| GET | `/v1/projects/{id}/visual-concept` | Toàn màn: `input`, `input_view[]` (văn bản AI đọc), `refs[]` (thư viện, `picked`), `units[]`, `approved_count`, `checks[]`, `fonts[]`, `fonts_error` (lý do rendering không liệt kê được font, `""` khi được), `review`, `criteria[]` (5 tiêu chí), `blockers[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]`, `model`, `default_model`, `models[]` |
+| GET | `/v1/projects/{id}/visual-concept` | Toàn màn: `input`, `input_view[]` (văn bản AI đọc), `refs[]` (thư viện, `picked`), `units[]`, `approved_count`, `checks[]`, `fonts[]`, `fonts_error` (lý do rendering không liệt kê được font, `""` khi được), `review`, `criteria[]` (5 tiêu chí), `blockers[]`, `warnings[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]`, `model`, `default_model`, `models[]` |
 | PUT | `…/refs` | `{ref_ids[]}` thay lượt chọn: rỗng là bỏ chọn, một mã là chọn phong cách đó (thay cái cũ); hơn một mã → `400 {"error":"mỗi dự án chỉ chọn được một phong cách tham chiếu"}`; mã không có trong thư viện → `400`; cả hai trường hợp không ghi gì |
 | PUT | `…/model` | `{model}`; `''` = mặc định của bước `visual_concept` ở llm-service; model ngoài danh mục → `400` |
 | POST | `…/generate` | `{note, rewrite_all}`: AI viết lần lượt 1→8 các phần chưa có (hoặc mọi phần khi `rewrite_all`), phần sau đọc phần trước; mỗi phần lưu ngay khi có kết quả; lỗi thì dừng, phần đã viết giữ lại. Không nhận `X-External-AI` |
@@ -57,7 +57,7 @@ Mọi lời gọi trả lại toàn màn như GET.
 | POST | `…/review` | `{note}`; một lượt AI vai `visual_concept_review`; nhận `X-External-AI` |
 | POST | `…/findings/{fid}/apply` | Ghi `fix` vào `field` của phần (trường chữ: thay; danh sách chữ: thêm dòng); trường thành của Creator; phần về `pending`; vấn đề thành `applied`. Không có `field`/`fix` hoặc trường có cấu trúc → `400` |
 | POST | `…/findings/{fid}/accept` | `{why}` (rỗng = “không ghi lý do”); `fid` là mã vấn đề (`f1`…) hoặc mã máy kiểm (`m-…`) đang chưa đạt |
-| POST | `…/lock` | `{note}` (≤ 200 ký tự; rỗng = “Chốt lần đầu” / “Chốt N thay đổi”) |
+| POST | `…/lock` | `{note}` (≤ 200 ký tự; rỗng = “Chốt lần đầu” / “Chốt N thay đổi”); chốt khi còn `warnings` thì ghi chú thêm `· chốt khi còn N vấn đề rà soát chưa xử lý, AI chưa rà soát bộ quy tắc này` (giới hạn 200 ký tự chỉ áp cho phần Creator gõ) |
 | GET | `…/versions/{n}` | `{version, script_version, document, note, locked_at}` |
 
 ### Rà soát
@@ -66,12 +66,15 @@ AI trả `{"findings":[{group, unit_key, field, text, detail, fix, same_as}], "n
 
 ### Điều kiện chốt
 
+Các điều kiện chặn (`blockers`):
+
 1. Đủ 8 phần, đã duyệt, không phần nào stale.
-2. Không còn vấn đề `open`.
-3. Mỗi máy kiểm cả bộ đạt hoặc đã chấp nhận kèm lý do.
-4. Có thay đổi so với phiên bản mới nhất (`draft[]` liệt kê phần đổi, kịch bản chốt đổi số, mô tả tham chiếu đổi); không đổi gì → `409`.
+2. Mỗi máy kiểm cả bộ đạt hoặc đã chấp nhận kèm lý do.
+3. Có thay đổi so với phiên bản mới nhất (`draft[]` liệt kê phần đổi, kịch bản chốt đổi số, mô tả tham chiếu đổi); không đổi gì → `409`.
 
 Chưa đủ → `409` kèm lý do. Trùng số phiên bản → `409`.
+
+AI rà soát là tuỳ chọn (ADR-0081): chưa rà soát lần nào và còn vấn đề `open` chỉ là `warnings`, không chặn chốt. 5 tiêu chí `criteria[]` là tiêu chí nội dung để Creator xem, không quyết định `can_lock`.
 
 ## Tài liệu bản chốt (`visual_concept_versions.document`)
 

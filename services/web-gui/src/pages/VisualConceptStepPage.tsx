@@ -59,7 +59,7 @@ function stripOf(s: VisualConceptState, running: boolean): StepStripProps {
   return {
     tone: "wait",
     label: `Đã duyệt ${total}/${total}`,
-    message: "Xử lý các vấn đề ở tab Rà soát rồi chốt.",
+    message: "Xử lý các máy kiểm ở tab Rà soát rồi chốt. AI rà soát là tuỳ chọn, không chặn chốt.",
   };
 }
 
@@ -67,8 +67,8 @@ function stripOf(s: VisualConceptState, running: boolean): StepStripProps {
  * Step 8 of the 21-step flow: the visual concept. The AI writes eight parts
  * (direction, colour, shape and light, how things are drawn, text, motion, what
  * not to use, feasibility) from the locked script and the reference
- * descriptions the Creator picked; the Creator edits, approves, has the whole
- * set reviewed and locks a version the later visual steps read.
+ * descriptions the Creator picked; the Creator edits, approves, may have the
+ * whole set reviewed by the AI and locks a version the later visual steps read.
  */
 export function VisualConceptStepPage() {
   const params = useParams<{ id?: string }>();
