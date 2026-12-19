@@ -581,7 +581,8 @@ type assetDrawing struct {
 // drawContext is what rendering draws an asset with. A video with no kit cannot
 // draw, and nothing is drawn before the Creator approved the asset list, so the
 // drawings follow a list the Creator agreed to. A first drawing needs the
-// asset's detail, which its description is made of.
+// asset's detail, which its description is made of. The palette is the locked
+// visual concept's, the one the asset's palette tokens were picked from.
 func (data *storyboardData) drawContext(asset ProjectAsset, redraw bool) (AssetDrawContext, error) {
 	if !redraw && !asset.HasDetail() {
 		return AssetDrawContext{}, fmt.Errorf("%w: %s", domain.ErrAssetNoDetail, asset.AssetID)
@@ -592,7 +593,7 @@ func (data *storyboardData) drawContext(asset ProjectAsset, redraw bool) (AssetD
 	if !data.list.AllApproved() {
 		return AssetDrawContext{}, domain.ErrAssetListNotApproved
 	}
-	return AssetDrawContext{Kit: data.kit, RefID: data.refID}, nil
+	return AssetDrawContext{Kit: data.kit, RefID: data.refID, Palette: drawPalette(data.in.Seq.Concept.ColorSystem)}, nil
 }
 
 // drawAsset runs one drawing turn of an asset on the step's model: rendering

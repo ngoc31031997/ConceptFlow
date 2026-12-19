@@ -712,7 +712,26 @@ def ensure_can_approve(asset: ProjectAsset) -> None:
         raise AssetStateError("tài sản chưa được vẽ — vẽ xong mới duyệt được")
 
 
-def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) -> str:
+def _palette_text(tokens: tuple[str, ...], palette: Mapping[str, str]) -> str:
+    """Dòng màu của mô tả: mỗi màu tài sản dùng kèm mã hex trong bảng màu dự án.
+
+    Màu không có trong bảng thì ghi rõ là không có và không được dùng, để AI không tự đặt mã cho nó.
+    """
+    known = [f"{token} {palette[token]}" for token in tokens if token in palette]
+    unknown = [token for token in tokens if token not in palette]
+    parts = []
+    if known:
+        parts.append(
+            "Chỉ dùng các màu của bảng màu dự án, ghi bằng mã hex, không ghi tên màu: "
+            + ", ".join(known) + ".")
+    if unknown:
+        parts.append("Không có trong bảng màu dự án nên không dùng: " + ", ".join(unknown) + ".")
+    return " ".join(parts)
+
+
+def describe_for_drawing(
+    asset: ProjectAsset, asset_names: Mapping[str, str], palette: Mapping[str, str],
+) -> str:
     """Mô tả cho bộ vẽ AI: tài sản là gì và làm gì (cách dựng nằm ở khối yêu cầu dựng của prompt hệ thống).
 
     Ghép cách thể hiện, hình dáng, điều không được gợi ra, màu, biểu cảm/tư thế, loại, hạng, cỡ cảnh gần
@@ -720,6 +739,8 @@ def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) ->
     phông và góc cần có; dòng nào không có dữ liệu thì bỏ. `asset_names` là tên của các tài sản trong dự
     án theo mã: thao tác và cỡ tương đối in tên tài sản vì AI vẽ không biết mã. Đích của thao tác không có
     trong bảng là lỗi; mốc cỡ không có trong bảng chỉ ghi là không so, vì thiếu cỡ không chặn vẽ.
+    `palette` là bảng màu của ngôn ngữ hình ảnh đã chốt, mã màu theo tên màu: dòng màu in mã hex của
+    từng màu tài sản dùng, vì bộ dựng chỉ nhận màu dạng #rgb hoặc #rrggbb (xem `_palette_text`).
     Ma trận góc × trạng thái không nằm ở đây mà ở khối yêu cầu dựng.
     """
     lines = [asset.portrayal]
@@ -728,7 +749,7 @@ def describe_for_drawing(asset: ProjectAsset, asset_names: Mapping[str, str]) ->
     if asset.must_not_imply:
         lines.append("Không được gợi ra: " + "; ".join(asset.must_not_imply) + ".")
     if asset.palette_tokens:
-        lines.append("Chỉ dùng các màu của bảng màu dự án: " + ", ".join(asset.palette_tokens) + ".")
+        lines.append(_palette_text(asset.palette_tokens, palette))
     if asset.expressions:
         lines.append("Cần các biểu cảm/tư thế: " + ", ".join(asset.expressions) + ".")
     lines.append(f"Loại: {KIND_LABELS[asset.kind]} ({asset.kind}).")

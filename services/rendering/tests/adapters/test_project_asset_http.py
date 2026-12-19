@@ -94,10 +94,11 @@ async def test_draw_prompt_builds_the_prompt_from_the_asset_without_calling_the_
     env = Env()
     made = await env.create(palette_tokens=["navy"], expressions=["tĩnh"])
     before = dict(env.repo.rows)
-    r = await env.call(made["asset_id"], "draw-prompt")
+    r = await env.call(made["asset_id"], "draw-prompt", palette=[{"token": "navy", "hex": "#0F1B3D"}])
     assert r.status_code == 200, r.text
     user = r.json()["user"]
-    assert "Vẽ hình:" in user and "Vũ trụ tối" in user and "ban ngày" in user and "navy" in user
+    assert "Vẽ hình:" in user and "Vũ trụ tối" in user and "ban ngày" in user
+    assert "không ghi tên màu: navy #0F1B3D." in user
     assert "tĩnh" in user and "Tên component bắt buộc: Space" in user
     assert r.json()["system"].strip()
     assert env.chat.calls == [] and env.repo.rows == before and env.files.files == {}

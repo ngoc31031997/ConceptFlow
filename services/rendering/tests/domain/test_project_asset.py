@@ -110,7 +110,7 @@ ATTACK_HAND = dict(
 
 
 def test_description_says_what_the_asset_is_and_does_in_the_approved_words():
-    text = describe_for_drawing(normalize_asset(ProjectAsset(**ATTACK_HAND)), {"AST-KEY-001": "Key"})
+    text = describe_for_drawing(normalize_asset(ProjectAsset(**ATTACK_HAND)), {"AST-KEY-001": "Key"}, {})
     assert text == (
         "Bàn tay kẻ tấn công\n"
         "Loại: đạo cụ (prop).\n"
@@ -124,14 +124,25 @@ def test_description_says_what_the_asset_is_and_does_in_the_approved_words():
 
 def test_description_keeps_constraints_palette_and_expressions_before_the_breakdown_lines():
     text = describe_for_drawing(asset(
-        must_not_imply=("trời ban ngày",), palette_tokens=("navy",), expressions=("vui",), tier="hero"), {})
+        must_not_imply=("trời ban ngày",), palette_tokens=("navy",), expressions=("vui",), tier="hero"),
+        {}, {"navy": "#0F1B3D", "ink": "#FFFFFF"})
     assert text.splitlines()[:5] == [
         "Vũ trụ tối, vài ngôi sao", "Không được gợi ra: trời ban ngày.",
-        "Chỉ dùng các màu của bảng màu dự án: navy.",
+        "Chỉ dùng các màu của bảng màu dự án, ghi bằng mã hex, không ghi tên màu: navy #0F1B3D.",
         "Cần các biểu cảm/tư thế: vui.", "Loại: phông nền (backdrop)."]
     assert "Hạng trong video: nền chính (hero); hạng quyết định cỡ hình trong khung." in text
     assert "Thao tác" not in text and "Bộ phận cử động" not in text
     assert text.endswith("Góc cần có: front (chính diện).")
+
+
+def test_palette_tokens_missing_from_the_projects_palette_are_named_as_not_to_be_used():
+    made = asset(palette_tokens=("navy", "space_blue"))
+    line = describe_for_drawing(made, {}, {"navy": "#0F1B3D"}).splitlines()[1]
+    assert line == (
+        "Chỉ dùng các màu của bảng màu dự án, ghi bằng mã hex, không ghi tên màu: navy #0F1B3D. "
+        "Không có trong bảng màu dự án nên không dùng: space_blue.")
+    alone = describe_for_drawing(asset(palette_tokens=("space_blue",)), {}, {}).splitlines()[1]
+    assert alone == "Không có trong bảng màu dự án nên không dùng: space_blue."
 
 
 @pytest.mark.parametrize(("kind", "label"), [
@@ -139,7 +150,7 @@ def test_description_keeps_constraints_palette_and_expressions_before_the_breakd
     ("backdrop", "nền xa"),
 ])
 def test_the_tier_label_follows_the_kind(kind, label):
-    text = describe_for_drawing(asset(kind=kind, tier="background", closest_view="extreme_wide"), {})
+    text = describe_for_drawing(asset(kind=kind, tier="background", closest_view="extreme_wide"), {}, {})
     assert f"Hạng trong video: {label} (background);" in text
     assert "Cỡ cảnh gần nhất: viễn cảnh (extreme_wide): hình rất nhỏ hoặc ở xa." in text
     assert "Mức chi tiết khi vẽ: giản lược (silhouette)." in text
@@ -147,12 +158,12 @@ def test_the_tier_label_follows_the_kind(kind, label):
 
 def test_an_interaction_without_a_target_names_no_asset():
     made = asset(kind="character", interactions=(AssetInteraction("point", "", "index_finger"),))
-    assert "Thao tác hình này làm: chỉ vào (point) bằng index_finger." in describe_for_drawing(made, {})
+    assert "Thao tác hình này làm: chỉ vào (point) bằng index_finger." in describe_for_drawing(made, {}, {})
 
 
 def test_an_interaction_aimed_at_an_asset_no_longer_in_the_project_stops_the_description():
     with pytest.raises(IllustrationError, match="AST-KEY-001 không còn trong dự án"):
-        describe_for_drawing(normalize_asset(ProjectAsset(**ATTACK_HAND)), {})
+        describe_for_drawing(normalize_asset(ProjectAsset(**ATTACK_HAND)), {}, {})
 
 
 def test_every_value_of_the_breakdown_vocabularies_has_a_label():
@@ -470,7 +481,7 @@ def test_the_description_adds_appearance_scale_anchor_facing_and_fixed_text_in_t
         scale_ratio=0.6, anchor="center", facing="none",
         articulation=(AssetArticulation("bar_1", "đáy cột"),),
         content=(AssetContent("axis_x", "2019 2020 2021 2022"), AssetContent("bar_1", "12%"))))
-    lines = describe_for_drawing(made, {"AST-PRESENTER-001": "Presenter"}).split("\n")
+    lines = describe_for_drawing(made, {"AST-PRESENTER-001": "Presenter"}, {}).split("\n")
     assert lines[1] == "Hình dáng: khung chữ nhật dẹt, bốn cột đứng cách đều."
     start = lines.index("Mức chi tiết khi vẽ: vừa (medium).") + 1
     assert lines[start:] == [
@@ -494,7 +505,7 @@ def test_the_description_of_a_backdrop_lays_out_its_layers_horizon_and_free_zone
             layers=(BackdropLayer("sky", "trời chiều nhạt qua ô cửa sổ lớn."),
                     BackdropLayer("mid", "tường gạch và giá dụng cụ.")),
             horizon="low", free_zones=("center", "center_right"))))
-    lines = describe_for_drawing(made, {}).split("\n")
+    lines = describe_for_drawing(made, {}, {}).split("\n")
     anchor = (
         "Điểm đặt của cả hình: giữa — hình lơ lửng, hoặc là hình đồ hoạ; điểm đặt là tâm của hình (center).")
     assert lines[lines.index(anchor):] == [
@@ -514,23 +525,24 @@ def test_the_description_of_a_backdrop_lays_out_its_layers_horizon_and_free_zone
 def test_a_backdrop_layout_without_free_zones_has_no_free_zone_line():
     made = normalize_asset(asset(backdrop_layout=BackdropLayout(
         layers=(BackdropLayer("far", "núi"),), horizon="none")))
-    text = describe_for_drawing(made, {})
+    text = describe_for_drawing(made, {}, {})
     assert "Đường chân trời hay mép mặt sàn: không có (none)." in text and "Vùng để trống" not in text
 
 
 def test_a_scale_reference_no_longer_in_the_project_is_said_not_to_compare_and_missing_fields_are_left_out():
     made = normalize_asset(chart(scale_ref="AST-GONE-001", scale_ratio=2.0))
-    text = describe_for_drawing(made, {})
+    text = describe_for_drawing(made, {}, {})
     assert "Cỡ tương đối: không so với tài sản nào." in text.split("\n")
     for head in ("Hình dáng", "Điểm đặt", "Hướng mặt", "Chữ cố định", "Bố cục phông"):
         assert head not in text
-    assert "Cỡ tương đối" not in describe_for_drawing(normalize_asset(chart()), {})
+    assert "Cỡ tương đối" not in describe_for_drawing(normalize_asset(chart()), {}, {})
 
 
 def test_the_facing_at_other_views_is_asked_only_when_the_asset_has_other_views():
-    one = describe_for_drawing(normalize_asset(chart(facing="right")), {}).split("\n")
+    one = describe_for_drawing(normalize_asset(chart(facing="right")), {}, {}).split("\n")
     assert "Hướng mặt ở góc front (chính diện): quay sang phải màn hình (right)." in one
     assert "Ở các góc khác, giữ cùng phía quay khi góc đó còn thấy được hướng." not in one
-    two = describe_for_drawing(normalize_asset(chart(facing="left", views=("side", "front"))), {}).split("\n")
+    turned = normalize_asset(chart(facing="left", views=("side", "front")))
+    two = describe_for_drawing(turned, {}, {}).split("\n")
     at = two.index("Hướng mặt ở góc side (ngang): quay sang trái màn hình (left).")
     assert two[at + 1] == "Ở các góc khác, giữ cùng phía quay khi góc đó còn thấy được hướng."

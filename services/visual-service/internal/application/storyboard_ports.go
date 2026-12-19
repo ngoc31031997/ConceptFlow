@@ -130,10 +130,28 @@ func nonNilList(l []string) []string {
 }
 
 // AssetDrawContext is what every drawing call of an asset carries: the video's
-// kit and the reference style of step 8, whose drawing rules rendering reads.
+// kit, the reference style of step 8, whose drawing rules rendering reads, and
+// the palette of the locked visual concept, so the drawing prompt gives the AI
+// the hex code of each palette token the asset uses.
 type AssetDrawContext struct {
-	Kit   json.RawMessage `json:"kit"`
-	RefID string          `json:"ref_id"`
+	Kit     json.RawMessage  `json:"kit"`
+	RefID   string           `json:"ref_id"`
+	Palette []AssetDrawColor `json:"palette"`
+}
+
+// AssetDrawColor is one colour of the video's palette: its token and hex code.
+type AssetDrawColor struct {
+	Token string `json:"token"`
+	Hex   string `json:"hex"`
+}
+
+// drawPalette is the palette of a colour system as the drawing calls send it.
+func drawPalette(cs domain.ColorSystem) []AssetDrawColor {
+	out := make([]AssetDrawColor, 0, len(cs.Palette))
+	for _, s := range cs.Palette {
+		out = append(out, AssetDrawColor{Token: s.Token, Hex: s.Hex})
+	}
+	return out
 }
 
 // The kinds of AssetDrawError, as rendering names them.

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -392,14 +392,14 @@ class ProjectAssets:
     # --- vẽ ---
 
     async def draw_prompt(
-        self, project_id: str, asset_id: str, kit: object, ref_id: str, *, note: str = "",
-        redraw: bool = False, fix_code: str = "", fix_error: DrawCheckError | None = None,
+        self, project_id: str, asset_id: str, kit: object, ref_id: str, *, palette: Mapping[str, str],
+        note: str = "", redraw: bool = False, fix_code: str = "", fix_error: DrawCheckError | None = None,
     ) -> tuple[str, str]:
         """Prompt hệ thống và lượt người dùng để vẽ tài sản; không gọi model, không ghi gì.
 
         Vẽ lần đầu cần chi tiết (AssetNoDetailError); vẽ lại cần code đang có (AssetStateError) và đưa
         code đó cùng `note` vào prompt. `fix_error` nối code hỏng `fix_code` và lỗi của nó vào prompt,
-        cho cả lần vẽ đầu và vẽ lại.
+        cho cả lần vẽ đầu và vẽ lại. `palette` là mã hex theo tên màu của bảng màu dự án.
         """
         asset, _ = await self._drawing_inputs(project_id, asset_id, kit, ref_id)
         if redraw and not asset.code.strip():
@@ -409,7 +409,7 @@ class ProjectAssets:
         base_code, base_label = await self._base_reference(asset)
         names = {a.asset_id: a.name for a in await self._repo.list_assets(project_id)}
         return await self._drawer.code_prompt(CodePromptRequest(
-            description=describe_for_drawing(asset, names), name=asset.name, ref_id=ref_id,
+            description=describe_for_drawing(asset, names, palette), name=asset.name, ref_id=ref_id,
             kind=asset.draw_kind, build=build_for_asset(asset),
             current_code=asset.code if redraw else "", note=note, base_code=base_code,
             base_label=base_label, fix_code=fix_code, fix_error=fix_error))

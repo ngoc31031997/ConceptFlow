@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -204,6 +205,12 @@ func TestAssetDraw_ARedrawCarriesTheNoteAndNeedsADrawing(t *testing.T) {
 	p := f.rendering.drawPrompts[len(f.rendering.drawPrompts)-1]
 	if !p.Redraw || p.Note != "to hơn" || string(p.Kit) == "" || p.RefID != "R12" {
 		t.Errorf("the redraw prompt request: %+v", p)
+	}
+	wantPalette := []AssetDrawColor{{Token: "ink", Hex: "#FFFFFF"}, {Token: "navy", Hex: "#0F1B3D"}}
+	for _, req := range f.rendering.drawPrompts {
+		if !reflect.DeepEqual(req.Palette, wantPalette) {
+			t.Errorf("every drawing carries the locked concept's palette with hex codes: %+v", req.Palette)
+		}
 	}
 	if f.rendering.assets[0].Version != 2 {
 		t.Errorf("each applied drawing is a version: %d", f.rendering.assets[0].Version)

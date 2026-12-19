@@ -146,7 +146,14 @@ class FixErrorBody(_Body):
     error: DrawErrorBody | None = None
 
 
+class PaletteColorBody(_Body):
+    token: str = ""
+    hex: str = ""
+
+
 class DrawPromptBody(DrawBody):
+    #: Bảng màu của ngôn ngữ hình ảnh đã chốt: mã hex của từng màu đi vào mô tả gửi AI vẽ.
+    palette: list[PaletteColorBody] | None = None
     note: str = ""
     redraw: bool = False
     fix_error: FixErrorBody | None = None
@@ -226,6 +233,11 @@ async def _decode(request: Request, model: type[_Body]) -> Any:
         return model.model_validate(json.loads(await request.body() or b"{}"))
     except (ValueError, ValidationError):
         return None
+
+
+def _palette(body: list[PaletteColorBody] | None) -> dict[str, str]:
+    """Mã hex theo tên màu; màu thiếu tên hoặc mã thì bỏ, mô tả sẽ ghi màu đó là không có trong bảng."""
+    return {c.token.strip(): c.hex.strip() for c in body or () if c.token.strip() and c.hex.strip()}
 
 
 def _backdrop_layout(body: BackdropLayoutBody | None) -> BackdropLayout | None:
@@ -377,8 +389,8 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
         try:
             fix_code, fix_error = _fix_error(body.fix_error)
             system, user = await assets.draw_prompt(
-                project_id, asset_id, body.kit, body.ref_id, note=body.note, redraw=body.redraw,
-                fix_code=fix_code, fix_error=fix_error)
+                project_id, asset_id, body.kit, body.ref_id, palette=_palette(body.palette),
+                note=body.note, redraw=body.redraw, fix_code=fix_code, fix_error=fix_error)
         except Exception as exc:
             return _failure(exc)
         return {"system": system, "user": user}

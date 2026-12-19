@@ -75,9 +75,10 @@ func TestStoryboardClient_AssetsGoToTheProjectsAssetRoutes(t *testing.T) {
 	}
 }
 
-func TestStoryboardClient_AnAssetIsDrawnInThreeCallsThatCarryTheKitAndStyle(t *testing.T) {
+func TestStoryboardClient_AnAssetIsDrawnInThreeCallsThatCarryTheKitStyleAndPalette(t *testing.T) {
 	ctx := context.Background()
-	draw := application.AssetDrawContext{Kit: json.RawMessage(`{"ink":"#000"}`), RefID: "R12"}
+	draw := application.AssetDrawContext{Kit: json.RawMessage(`{"ink":"#000"}`), RefID: "R12",
+		Palette: []application.AssetDrawColor{{Token: "space_blue", Hex: "#14243D"}}}
 	base := "/internal/v1/projects/p1/assets/AST-ASTRO-001/"
 
 	c, rec := fakeRendering(t, 200, `{"system":"S","user":"U"}`)
@@ -88,7 +89,8 @@ func TestStoryboardClient_AnAssetIsDrawnInThreeCallsThatCarryTheKitAndStyle(t *t
 		t.Fatalf("draw-prompt: %+v %v %s %s", prompt, err, rec.method, rec.path)
 	}
 	if string(rec.body["kit"]) != `{"ink":"#000"}` || string(rec.body["ref_id"]) != `"R12"` || string(rec.body["redraw"]) != "true" || string(rec.body["note"]) != `"to hơn"` ||
-		string(rec.body["fix_error"]) != `{"code":"x","error":{"kind":"syntax","message":"m","line":4,"snippet":null}}` {
+		string(rec.body["fix_error"]) != `{"code":"x","error":{"kind":"syntax","message":"m","line":4,"snippet":null}}` ||
+		string(rec.body["palette"]) != `[{"token":"space_blue","hex":"#14243D"}]` {
 		t.Errorf("draw-prompt body %v", rec.body)
 	}
 	c, rec = fakeRendering(t, 200, `{"system":"S","user":"U"}`)
