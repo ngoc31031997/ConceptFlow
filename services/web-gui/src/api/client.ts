@@ -4266,6 +4266,8 @@ export interface VisualSequenceState {
     open_count: number;
   };
   blockers: string[];
+  /** Unmet conditions that only warn: the sequence locks past them and the version note names them. */
+  warnings: string[];
   can_lock: boolean;
   versions: SequenceVersion[];
   locked_version: number;

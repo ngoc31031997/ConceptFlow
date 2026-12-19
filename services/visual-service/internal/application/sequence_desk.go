@@ -218,6 +218,7 @@ type SequenceState struct {
 	Checks        []CheckView             `json:"checks"`
 	Review        PlanReviewView          `json:"review"`
 	Blockers      []string                `json:"blockers"`
+	Warnings      []string                `json:"warnings"`
 	CanLock       bool                    `json:"can_lock"`
 	Versions      []SequenceVersionRecord `json:"versions"`
 	LockedVersion int                     `json:"locked_version"`
@@ -335,11 +336,14 @@ func (d *SequenceDesk) state(ctx context.Context, projectID string, data *sequen
 	if len(problemUnits) > 0 {
 		st.Blockers = append(st.Blockers, "Unit chưa đạt điều kiện kiểm: "+strings.Join(problemUnits, ", ")+".")
 	}
+	// The AI review only warns: the Creator may lock without running it or
+	// with its findings still open, and the version note records it. See ADR-0080.
+	st.Warnings = []string{}
 	if !st.Review.Reviewed {
-		st.Blockers = append(st.Blockers, "Chưa rà soát chuỗi hình.")
+		st.Warnings = append(st.Warnings, "AI chưa rà soát chuỗi hình.")
 	}
 	if st.Review.OpenCount > 0 {
-		st.Blockers = append(st.Blockers, fmt.Sprintf("Còn %d vấn đề rà soát cần xử lý.", st.Review.OpenCount))
+		st.Warnings = append(st.Warnings, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý.", st.Review.OpenCount))
 	}
 	for _, c := range st.Checks {
 		if !c.OK && !c.Accepted {
@@ -499,6 +503,9 @@ func (d *SequenceDesk) Lock(ctx context.Context, projectID, note string) (*Seque
 		return nil, fmt.Errorf("%w: %s", domain.ErrLockNotReady, strings.Join(st.Blockers, " "))
 	}
 	note = lockNote(note, st.LockedVersion, len(st.Draft))
+	if w := lockWarningNote(st.Review, "chuỗi này"); w != "" {
+		note += " · " + w
+	}
 	lockedAt := d.now().UTC()
 	doc, err := domain.BuildSequenceDocument(projectID, st.NextVersion, lockedAt, data.in, data.beats, data.motifs, data.review)
 	if err != nil {

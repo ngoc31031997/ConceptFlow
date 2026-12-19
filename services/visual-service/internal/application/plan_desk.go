@@ -445,7 +445,7 @@ func (d *PlanDesk) Lock(ctx context.Context, projectID, note string) (*PlanState
 			note = fmt.Sprintf("Chốt %d thay đổi", len(st.Draft))
 		}
 	}
-	if w := lockWarningNote(st.Review); w != "" {
+	if w := lockWarningNote(st.Review, "kế hoạch này"); w != "" {
 		note += " · " + w
 	}
 	lockedAt := d.now().UTC()
@@ -465,14 +465,15 @@ func (d *PlanDesk) Lock(ctx context.Context, projectID, note string) (*PlanState
 }
 
 // lockWarningNote names, for the version history, the review warnings a
-// version was locked past, or "" when there were none.
-func lockWarningNote(r PlanReviewView) string {
+// version was locked past, or "" when there were none; reviewed names the
+// document the AI review reads ("kế hoạch này", "chuỗi này").
+func lockWarningNote(r PlanReviewView, reviewed string) string {
 	var parts []string
 	if r.OpenCount > 0 {
 		parts = append(parts, fmt.Sprintf("còn %d vấn đề rà soát chưa xử lý", r.OpenCount))
 	}
 	if !r.Reviewed {
-		parts = append(parts, "AI chưa rà soát kế hoạch này")
+		parts = append(parts, "AI chưa rà soát "+reviewed)
 	}
 	if len(parts) == 0 {
 		return ""

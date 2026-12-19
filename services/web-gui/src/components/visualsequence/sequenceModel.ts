@@ -59,9 +59,14 @@ export interface SequenceCriterion {
   label: string;
   ok: boolean;
   detail: string;
+  /** False for a criterion that only warns: the sequence locks with it unmet. */
+  blocking: boolean;
 }
 
-/** What must hold before the sequence can be locked, read off the screen's state. */
+/**
+ * What the sequence is checked against before it is locked, read off the
+ * screen's state. The AI review criteria only warn; every other one blocks the lock.
+ */
 export function sequenceCriteria(state: VisualSequenceState): SequenceCriterion[] {
   const { units_total: total, units_sequenced: sequenced, missing, extra } = state.coverage;
   const stale = state.beats.filter((b) => b.stale);
@@ -72,36 +77,49 @@ export function sequenceCriteria(state: VisualSequenceState): SequenceCriterion[
       label: "Kế hoạch hình khớp phiên bản chốt mới nhất",
       ok: state.input.outdated.length === 0,
       detail: state.input.outdated.join("; "),
+      blocking: true,
     },
     {
       label: "Motif đã duyệt",
       ok: motifsReady(state),
       detail: motifProblems > 0 ? `${motifProblems} motif còn lỗi` : "",
+      blocking: true,
     },
     {
       label: "Mọi unit của kế hoạch hình có chuỗi",
       ok: total > 0 && missing.length === 0 && extra.length === 0,
       detail: `${sequenced}/${total}`,
+      blocking: true,
     },
     {
       label: "Mọi unit đã duyệt",
       ok: total > 0 && state.items_approved === total,
       detail: `${state.items_approved}/${total}`,
+      blocking: true,
     },
     {
       label: "Không beat nào lỗi thời so với kế hoạch hình",
       ok: stale.length === 0,
       detail: stale.map((b) => b.key).join(", "),
+      blocking: true,
     },
     {
-      label: "Đã rà soát ít nhất một lần",
+      label: "Máy kiểm đạt hoặc đã chấp nhận",
+      ok: failing.length === 0,
+      detail: failing.length > 0 ? `${failing.length} chưa đạt` : "",
+      blocking: true,
+    },
+    {
+      label: "Đã rà soát bằng AI",
       ok: state.review.reviewed,
       detail: `${state.review.rounds} lượt`,
+      blocking: false,
     },
     {
-      label: "Không còn vấn đề mở",
-      ok: failing.length === 0 && state.review.open_count === 0,
-      detail: `${failing.length} máy kiểm, ${state.review.open_count} của AI`,
+      label: "Không còn vấn đề AI chưa xử lý",
+      ok: state.review.open_count === 0,
+      detail: state.review.open_count > 0 ? `${state.review.open_count} vấn đề` : "",
+      blocking: false,
     },
   ];
 }

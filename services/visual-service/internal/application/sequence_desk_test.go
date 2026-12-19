@@ -423,3 +423,32 @@ func TestSequenceDesk_FindingsAndChecks(t *testing.T) {
 		t.Errorf("an applied finding cannot apply again, got %v", err)
 	}
 }
+
+func TestSequenceDesk_ReviewOnlyWarnsAndTheNoteRecordsIt(t *testing.T) {
+	f := newSeqFixture(t)
+	f.readyToLock()
+	delete(f.store.units, domain.UnitKindSequenceReview+"/main")
+	st := f.must(f.desk.State(f.ctx, project))
+	if !st.CanLock || len(st.Blockers) != 0 || strings.Join(st.Warnings, "|") != "AI chưa rà soát chuỗi hình." {
+		t.Fatalf("an unreviewed sequence must lock with a warning: blockers %v warnings %v", st.Blockers, st.Warnings)
+	}
+	f.must(f.desk.Lock(f.ctx, project, ""))
+	if note := f.store.versions[0].Note; note != "Chốt lần đầu · chốt khi AI chưa rà soát chuỗi này" {
+		t.Errorf("an unreviewed lock must say so in the note, got %q", note)
+	}
+
+	raw, _ := json.Marshal(domain.ReviewState{Rounds: 1, NextSeq: 2, Checks: map[string]domain.CheckDecision{}, Findings: []domain.Finding{
+		{ID: "f1", Group: "clarity", UnitKey: "VP-003", Field: "purpose_in_flow", Text: "mơ hồ", Fix: "khép lại", State: domain.FindingOpen},
+	}})
+	f.store.units[domain.UnitKindSequenceReview+"/main"] = domain.ReviewUnit{ProjectID: project, Kind: domain.UnitKindSequenceReview,
+		Key: "main", Status: domain.UnitPending, Content: raw, CreatorFields: []string{}, InputHashes: map[string]string{}}
+	f.must(f.desk.Edit(f.ctx, project, "VP-002", fields(t, map[string]any{"purpose_in_flow": "nối tiếp"})))
+	st = f.must(f.desk.Approve(f.ctx, project, "VP-002"))
+	if !st.CanLock || strings.Join(st.Warnings, "|") != "Còn 1 vấn đề rà soát chưa xử lý." {
+		t.Fatalf("an open finding must warn, not block: blockers %v warnings %v", st.Blockers, st.Warnings)
+	}
+	f.must(f.desk.Lock(f.ctx, project, "bản nhanh"))
+	if note := f.store.versions[1].Note; note != "bản nhanh · chốt khi còn 1 vấn đề rà soát chưa xử lý" {
+		t.Errorf("an open finding must be named after the Creator's note, got %q", note)
+	}
+}

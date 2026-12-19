@@ -59,7 +59,7 @@ Của cả chuỗi (tính mỗi lần đọc, chấp nhận được kèm lý do
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| GET | `/v1/projects/{id}/visual-sequence` | Toàn màn (kèm `model`, `default_model`, `models[]`): `input` (`plan_version`, `concept_version`, `script_version`, `units_count`, `outdated[]`), `motifs` (`status`, `stale`, `stale_sources[]`, `motifs[]` kèm `anchor_text`, `unit_refs`, `problems`, `creator_fields`; `anchors`), `beats[]` (`key`, `number`, `fn`, `title`, `pace`, `written`, `approved`, `stale`, `stale_sources[]`, `units[]`: thông tin unit bước 9, `previous_unit`, `item` hoặc `null`, `problems`, `creator_fields`), `items_approved`, `coverage`, `checks[]`, `review`, `blockers[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]` |
+| GET | `/v1/projects/{id}/visual-sequence` | Toàn màn (kèm `model`, `default_model`, `models[]`): `input` (`plan_version`, `concept_version`, `script_version`, `units_count`, `outdated[]`), `motifs` (`status`, `stale`, `stale_sources[]`, `motifs[]` kèm `anchor_text`, `unit_refs`, `problems`, `creator_fields`; `anchors`), `beats[]` (`key`, `number`, `fn`, `title`, `pace`, `written`, `approved`, `stale`, `stale_sources[]`, `units[]`: thông tin unit bước 9, `previous_unit`, `item` hoặc `null`, `problems`, `creator_fields`), `items_approved`, `coverage`, `checks[]`, `review`, `blockers[]`, `warnings[]`, `can_lock`, `versions[]`, `locked_version`, `next_version`, `draft[]` |
 | PUT | `…/model` | `{"model":"…"}` model của video cho bước 10; `""` là model mặc định. Model lạ `400` |
 | POST | `…/motifs/generate` | `{"note":"…"}`, nhận `X-External-AI`. AI đặt motif. Reply `{"motifs":[{same_as, name, description, anchor_ref, role, planned_units}]}`: `same_as` là mã motif cũ để giữ mã, rỗng là motif mới (nhận mã kế tiếp). Trường Creator đã sửa giữ nguyên. `502` khi: khoá lạ (kể cả `motif_id`), `same_as` không có thật hoặc lặp, `planned_units` có unit lạ, bỏ motif đang được item dùng hoặc Creator đã sửa. Motif về `pending`, lấy hash input hiện tại |
 | POST | `…/generate` | `{"note":"…"}`. AI viết lần lượt mọi unit chưa có item, theo thứ tự kế hoạch, mỗi unit một lượt model; unit sau đọc item unit trước vừa viết. Cần motif đã duyệt (`409 motifs_not_approved`). Lỗi giữa chừng dừng lại, unit đã viết giữ nguyên |
@@ -76,10 +76,10 @@ Của cả chuỗi (tính mỗi lần đọc, chấp nhận được kèm lý do
 | POST | `…/motifs/approve` · `/unapprove` | Duyệt cần ít nhất một motif (`409`) và mọi motif hết `problems` (`409`) |
 | POST | `…/findings/{fid}/apply` | Ghi `fix` vào `field` của item (`VP-…`) hoặc motif (`MOTIF-…`); chỉ trường văn bản; item hoặc motif về `pending` |
 | POST | `…/findings/{fid}/accept` | `{"why":"…"}` chấp nhận vấn đề, hoặc máy kiểm `m-seq-via`, `m-motif-count` đang không đạt |
-| POST | `…/lock` | `{"note":"…"}` chốt phiên bản. `409 plan_outdated` khi kế hoạch lệch; `409` kèm `blockers` khi chưa đủ điều kiện; `409` khi không đổi gì |
+| POST | `…/lock` | `{"note":"…"}` chốt phiên bản. `409 plan_outdated` khi kế hoạch lệch; `409` kèm `blockers` khi chưa đủ điều kiện; chốt khi còn `warnings` thì ghi chú phiên bản thêm `· chốt khi còn N vấn đề rà soát chưa xử lý, AI chưa rà soát chuỗi này` (giới hạn 200 ký tự chỉ áp cho phần Creator gõ); `409` khi không đổi gì |
 | GET | `…/versions/{n}` | Phiên bản đã chốt kèm `document` |
 
-Điều kiện chốt: kế hoạch không lệch phiên bản; có motif, motif đã duyệt và không stale; mọi unit có item, không item thừa; mọi item đã duyệt và hết `problems`; không beat stale; đã rà soát ít nhất một lần và không còn vấn đề mở; máy kiểm cả chuỗi đạt hoặc đã chấp nhận; có thay đổi so với bản chốt trước.
+Điều kiện chốt (`blockers`): kế hoạch không lệch phiên bản; có motif, motif đã duyệt và không stale; mọi unit có item, không item thừa; mọi item đã duyệt và hết `problems`; không beat stale; máy kiểm cả chuỗi đạt hoặc đã chấp nhận; có thay đổi so với bản chốt trước. AI rà soát là tuỳ chọn (ADR-0080): chưa rà soát lần nào và còn vấn đề rà soát mở chỉ là `warnings`, không chặn chốt.
 
 Lỗi `{"error":"…","code":"…"}` như bước 8 và 9.
 

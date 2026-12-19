@@ -99,7 +99,8 @@ function stripOf(s: VisualSequenceState, running: boolean): StepStripProps {
   return {
     tone: "wait",
     label: `Đã duyệt ${total}/${total}`,
-    message: "Xử lý các vấn đề ở tab Rà soát và chốt rồi chốt.",
+    message:
+      "Xử lý các máy kiểm ở tab Rà soát và chốt rồi chốt. AI rà soát là tuỳ chọn, không chặn chốt.",
   };
 }
 
@@ -107,8 +108,8 @@ function stripOf(s: VisualSequenceState, running: boolean): StepStripProps {
  * Step 10 of the 21-step flow: the visual sequence. Keeping the order of the
  * locked visual plan, it gives every unit its purpose in the flow, its pacing,
  * the transition into it and the motifs it carries. The Creator sets and
- * approves the motifs, has the AI write the beats, edits, approves, has the
- * whole sequence reviewed and locks a version the storyboard reads.
+ * approves the motifs, has the AI write the beats, edits, approves, may have
+ * the whole sequence reviewed by the AI and locks a version the storyboard reads.
  */
 export function VisualSequenceStepPage() {
   const params = useParams<{ id?: string }>();

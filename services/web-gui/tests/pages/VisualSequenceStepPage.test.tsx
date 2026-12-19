@@ -196,6 +196,7 @@ function baseState(over: Partial<VisualSequenceState> = {}): VisualSequenceState
       ],
     },
     blockers: ["Còn 1 unit chưa có chuỗi."],
+    warnings: ["Còn 1 vấn đề rà soát chưa xử lý."],
     can_lock: false,
     versions: [],
     locked_version: 0,
@@ -242,17 +243,15 @@ async function runByHand(opts: {
   const start = vi
     .spyOn(apiClient, "startAiRun")
     .mockResolvedValue(aiRun({ path: opts.path, channel: "manual", status: "waiting" }));
-  const reply = vi
-    .spyOn(apiClient, "replyAiRun")
-    .mockResolvedValue(
-      aiRun({
-        path: opts.path,
-        channel: "manual",
-        status: "ready",
-        reply: "{...}",
-        preview: opts.preview,
-      }),
-    );
+  const reply = vi.spyOn(apiClient, "replyAiRun").mockResolvedValue(
+    aiRun({
+      path: opts.path,
+      channel: "manual",
+      status: "ready",
+      reply: "{...}",
+      preview: opts.preview,
+    }),
+  );
   const apply = vi
     .spyOn(apiClient, "applyAiRun")
     .mockResolvedValue({ run: aiRun({ path: opts.path, status: "applied" }), state });
@@ -526,6 +525,34 @@ describe("VisualSequenceStepPage", () => {
     fireEvent.click(await screen.findByTestId("seq-tab-review"));
     fireEvent.click(screen.getByTestId("seq-lock"));
     expect(await screen.findByTestId("seq-lock-draft")).toHaveTextContent("VP-002");
+    fireEvent.click(screen.getByTestId("seq-lock-confirm"));
+    await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
+  });
+
+  it("locks past an unreviewed sequence: the AI review criteria only warn and the dialog names them", async () => {
+    state = baseState({
+      checks: [],
+      review: { reviewed: false, rounds: 0, notes: [], open_count: 0, findings: [] },
+      can_lock: true,
+      blockers: [],
+      warnings: ["AI chưa rà soát chuỗi hình."],
+    });
+    const lock = vi
+      .spyOn(apiClient, "lockVisualSequence")
+      .mockResolvedValue(baseState({ locked_version: 1 }));
+    renderPage();
+    fireEvent.click(await screen.findByTestId("seq-tab-review"));
+    const warning = screen.getAllByTestId("seq-criterion-warning");
+    expect(warning.map((li) => li.textContent)).toEqual([
+      expect.stringContaining("Đã rà soát bằng AI"),
+      expect.stringContaining("Không còn vấn đề AI chưa xử lý"),
+    ]);
+    expect(warning[0]).toHaveTextContent("cảnh báo, không chặn chốt");
+    expect(screen.getByTestId("seq-lock")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("seq-lock"));
+    expect(await screen.findByTestId("seq-lock-warnings")).toHaveTextContent(
+      "AI chưa rà soát chuỗi hình.",
+    );
     fireEvent.click(screen.getByTestId("seq-lock-confirm"));
     await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
   });
