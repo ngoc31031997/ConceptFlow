@@ -63,7 +63,8 @@ PERSON_BODY_WORDS = frozenset({
     "hip", "hips", "arm", "arms", "upper", "fore", "forearm", "elbow", "wrist", "hand", "hands", "finger",
     "fingers", "leg", "legs", "thigh", "knee", "shin", "ankle", "foot", "feet", "lower", "calf", "shoulder",
     "shoulders", "palm", "thumb", "toe", "toes", "pelvis", "waist", "belly", "abdomen", "stomach", "back",
-    "cheek", "cheeks", "nose", "ear", "ears", "lip", "lips", "chin", "forehead", "hair", "skin"})
+    "cheek", "cheeks", "nose", "ear", "ears", "lip", "lips", "chin", "forehead", "hair", "skin", "eyebrow",
+    "eyebrows", "eyelid", "eyelids", "eyelash", "eyelashes", "pupil", "pupils", "iris", "teeth", "tongue"})
 #: Từ chỉ lớp sáng tối trên thân (`body_rim_light`): vật liệu của kit tự vẽ viền sáng và bóng cho `<Person>`.
 PERSON_LIGHT_WORDS = frozenset({"rim", "light", "lighting", "highlight", "shadow", "shade", "shading", "outline"})
 _NAME_SPLIT_RE = re.compile(r"[_\-\s]+")

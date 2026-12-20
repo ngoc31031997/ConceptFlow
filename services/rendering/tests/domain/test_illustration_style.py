@@ -661,7 +661,7 @@ def test_p2_person_satisfies_the_moving_part_need_of_a_human_type_only():
     ("head", True), ("left_arm", True), ("forearm_r", True), ("right-hand", True), ("near_leg", True),
     ("upper_arm_l", True), ("rightFoot", True), ("Left Eye", True), ("jaw", True),
     ("left_lower_leg", True), ("right_lower_leg", True), ("left_shoulder", True), ("hair", True),
-    ("body_rim_light", True), ("face_shadow", True),
+    ("body_rim_light", True), ("face_shadow", True), ("eyebrows", True), ("left_eyebrow", True), ("eyelids", True),
     ("rim_light", False), ("shadow", False), ("watch_strap", False), ("wristwatch", False),
     ("visor_flip", False), ("backpack_lid", False), ("torso_twist", False), ("left", False), ("", False),
 ])
