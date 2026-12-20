@@ -14,6 +14,7 @@ from pathlib import Path
 
 SKELETON_FILE = Path("src") / "conceptflow-mini" / "skeletons.json"
 VOCABULARY_FILE = Path("src") / "conceptflow-mini" / "vocabulary.json"
+PERSON_BODY_FILE = Path("src") / "conceptflow-mini" / "person-body.json"
 
 
 def load_skeletons(project_dir: str | Path) -> dict[str, dict[str, str | None]]:
@@ -36,4 +37,20 @@ def load_vocabulary(project_dir: str | Path) -> dict[str, list[str]]:
     )
     if not ok or not data:
         raise ValueError(f"{path} phải là object tên danh sách -> mảng chuỗi không rỗng.")
+    return data
+
+
+def load_person_body(project_dir: str | Path) -> dict:
+    """Số liệu thân người của `<Person>` (khớp, độ dài xương, bán kính, đường viền từng góc) từ
+    `person-body.json`, nguồn chung của code TypeScript và prompt bộ vẽ.
+
+    File thiếu hoặc hỏng là lỗi cấu hình của gói Remotion nên báo ngay, không có số dự phòng.
+    """
+    path = Path(project_dir) / PERSON_BODY_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Không đọc được {path}: {exc}.") from exc
+    if not isinstance(data, dict) or not data:
+        raise ValueError(f"{path} phải là một object số liệu không rỗng.")
     return data

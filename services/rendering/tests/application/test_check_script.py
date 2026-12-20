@@ -215,8 +215,7 @@ def test_a_value_outside_the_kit_lists_stops_the_check_before_the_gate_and_tsc()
     assert not out.ok and validate.requests == [] and ts.seen == []
     assert [(d.line, d.rule, d.kind) for d in out.diagnostics] == [(3, "V1", "compile"), (4, "V1", "compile")]
     assert out.diagnostics[0].message == (
-        '[V1] <Person> pose "run" không có (có: stand, sit, wave, point, think, cheer, ouch, shrug, walk, '
-        'hold, reach, crouch, jump, lookUp)')
+        f'[V1] <Person> pose "run" không có (có: {", ".join(value_tables().vocabulary["PERSON_POSES"])})')
     assert out.diagnostics[1].message == '[V1] <Shape> material "paper" không có (có: matte, glass)'
 
 

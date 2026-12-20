@@ -25,7 +25,7 @@ import {useCurrentFrame, useVideoConfig} from 'remotion';
 import {currentKit} from './kits';
 import {useFigureFrame} from './material';
 import skeletonTable from './skeletons.json';
-import {CYCLE_NAMES, MECHANISM_VIEWS, MOODS, PART_MOTIONS} from './vocabulary';
+import {CYCLE_NAMES, MECHANISM_VIEWS, MOODS, PART_MOTIONS, PERSON_VIEWS} from './vocabulary';
 
 // --- skeletons ----------------------------------------------------------------
 
@@ -57,7 +57,22 @@ export interface PoseDef {
   angles: Record<string, number>;
   lower?: number;
   lift?: number;
+  /**
+   * Degrees each bone sways by, slowly and out of step with the others, while the pose is held: a
+   * body adrift. Off for a still frame.
+   */
+  drift?: Record<string, number>;
+  /**
+   * Share (0..1) by which the thighs point at the viewer, so a drawing seen from the front shortens
+   * them: a person sitting, seen from the front.
+   */
+  foreshorten?: number;
 }
+
+/** Sway of a drifting pose in each view: hips, arms and thighs, in degrees. */
+const FLOAT_DRIFT = {hips: 2, armL: 4, armR: 4, thighL: 3, thighR: 3};
+/** Seconds of one slow sway of a drifting pose. */
+const DRIFT_PERIOD = 3;
 
 export const HUMANOID_POSES = {
   stand: {angles: {}},
@@ -73,9 +88,77 @@ export const HUMANOID_POSES = {
   crouch: {angles: {thighL: 60, thighR: -60, shinL: -100, shinR: 100, spine: 6}, lower: 0.2},
   jump: {angles: {armL: 140, armR: -140, thighL: 20, thighR: -20, shinL: -35, shinR: 35}, lift: 0.14},
   lookUp: {angles: {head: -16, spine: -3}},
+  float: {
+    angles: {hips: -5, head: -6, armL: 95, foreArmL: 39, armR: -91, foreArmR: -33, thighL: 18, shinL: -24, thighR: -10, shinR: -48},
+    drift: FLOAT_DRIFT,
+  },
 } satisfies Record<string, PoseDef>;
 
 export type HumanoidPose = keyof typeof HUMANOID_POSES;
+
+/** A view of a humanoid drawing: `three_quarter` and `side` face the right of the screen. */
+export type HumanoidView = (typeof PERSON_VIEWS)[number];
+
+/**
+ * Pose library of the kit's person in each view (`RigMotion.view`). The rest pose of each view is that
+ * view's standing drawing, so every angle is relative to it. `front` has the angles of
+ * `HUMANOID_POSES`; only the drop of the poses that fold the legs is measured on the person's own
+ * legs (soles on the floor), and seated thighs point at the viewer. In `three_quarter` and `side`
+ * the `L` arm and leg are the near ones and one-handed poses use the near arm; a limb turned by a
+ * negative angle swings forward (toward the face), a positive `spine` or `hips` leans forward and a
+ * positive `head` nods down. `lower` of `sit` and `crouch` is measured so the soles rest on the floor.
+ */
+export const HUMANOID_VIEW_POSES: Record<HumanoidView, Record<HumanoidPose, PoseDef>> = {
+  front: {
+    ...HUMANOID_POSES,
+    sit: {...HUMANOID_POSES.sit, lower: 0.1328, foreshorten: 0.72},
+    crouch: {...HUMANOID_POSES.crouch, lower: 0.1318},
+  },
+  three_quarter: {
+    stand: {angles: {}},
+    sit: {angles: {thighL: -70, shinL: 70, thighR: -66, shinR: 66, armL: -20, foreArmL: -35, armR: -15, foreArmR: -35}, lower: 0.112},
+    wave: {angles: {armL: 160, foreArmL: 15, head: -4}},
+    point: {angles: {armL: -95, foreArmL: -5, head: -3}},
+    think: {angles: {armL: -30, foreArmL: -125, head: 6}},
+    cheer: {angles: {armL: 150, foreArmL: -10, armR: -150, foreArmR: 10, head: -6}},
+    ouch: {angles: {spine: 8, head: 10, armL: -30, foreArmL: -100, armR: -25, foreArmR: -100, thighL: -8, shinL: 12}},
+    shrug: {angles: {armL: 30, foreArmL: -55, armR: -25, foreArmR: 55, head: 5}},
+    hold: {angles: {armL: -30, foreArmL: -60, armR: -15, foreArmR: -60}},
+    reach: {angles: {armL: -105, foreArmL: -10, spine: 5}},
+    crouch: {
+      angles: {thighL: -80, shinL: 110, thighR: -70, shinR: 105, spine: 15, head: -8, armL: -40, foreArmL: -20, armR: -30, foreArmR: -20},
+      lower: 0.1452,
+    },
+    jump: {angles: {armL: 140, armR: -140, thighL: -35, shinL: 60, shinR: 40}, lift: 0.14},
+    lookUp: {angles: {head: -16, spine: -3}},
+    float: {
+      angles: {hips: 9, head: 6, armL: 104, foreArmL: 42, armR: -100, foreArmR: -24, thighL: 23, shinL: -35, thighR: -16, shinR: -51},
+      drift: FLOAT_DRIFT,
+    },
+  },
+  side: {
+    stand: {angles: {}},
+    sit: {angles: {thighL: -88, shinL: 88, thighR: -84, shinR: 84, armL: -25, foreArmL: -35, armR: -20, foreArmR: -35}, lower: 0.1552},
+    wave: {angles: {armL: -150, foreArmL: -5, head: -4}},
+    point: {angles: {armL: -88, foreArmL: 0, head: -3}},
+    think: {angles: {armL: -20, foreArmL: -135, head: 6}},
+    cheer: {angles: {armL: -150, foreArmL: 5, armR: -155, foreArmR: -10, head: -8}},
+    ouch: {angles: {spine: 12, head: 10, armL: -35, foreArmL: -95, armR: -30, foreArmR: -95, thighL: -12, shinL: 18, thighR: -6, shinR: 12}},
+    shrug: {angles: {armL: 8, foreArmL: -75, armR: 5, foreArmR: -75, spine: -2, head: -6}},
+    hold: {angles: {armL: -25, foreArmL: -65, armR: -20, foreArmR: -65}},
+    reach: {angles: {armL: -110, foreArmL: -10, spine: 8}},
+    crouch: {
+      angles: {thighL: -105, shinL: 125, thighR: -95, shinR: 120, spine: 22, head: -12, armL: -50, foreArmL: -20, armR: -40, foreArmR: -20},
+      lower: 0.1955,
+    },
+    jump: {angles: {armL: -140, foreArmL: 5, armR: -145, foreArmR: -10, thighL: -45, shinL: 70, thighR: -5, shinR: 45}, lift: 0.14},
+    lookUp: {angles: {head: -16, spine: -3}},
+    float: {
+      angles: {hips: 26, head: -14, armL: -131, foreArmL: 49, armR: 139, foreArmR: -25, thighL: -29, shinL: 53, thighR: 15, shinR: 54},
+      drift: FLOAT_DRIFT,
+    },
+  },
+};
 
 /** Pose library of each skeleton; every skeleton has at least `rest`. */
 export const POSES: Record<SkeletonName, Record<string, PoseDef>> = {
@@ -117,11 +200,39 @@ const CYCLE_PERIOD: Record<CycleName, number> = {walk: 1, run: 0.6, fly: 0.35, s
 
 const sin = (turns: number) => Math.sin(turns * 2 * Math.PI);
 
-/** Bone angles a cycle adds at `seconds`; empty when the skeleton cannot do that cycle. */
-export function cycleAngles(skeleton: SkeletonName, cycle: CycleSpec, seconds: number): Record<string, number> {
+/** How much of a full stride a turned view shows: the three-quarter view sees the legs swing a little foreshortened. */
+const STRIDE_IN_VIEW: Record<Exclude<HumanoidView, 'front'>, number> = {three_quarter: 0.85, side: 1};
+
+/**
+ * Bone angles a cycle adds at `seconds`; empty when the skeleton cannot do that cycle. `view` is the
+ * view of a humanoid drawing: from the front the legs swing out to the sides; in `three_quarter`
+ * and `side` they step forward and back, each arm swinging against the leg of its side, the knee
+ * folding only backward while the leg swings through.
+ */
+export function cycleAngles(skeleton: SkeletonName, cycle: CycleSpec, seconds: number, view?: HumanoidView): Record<string, number> {
   const turns = seconds / (cycle.period ?? CYCLE_PERIOD[cycle.name]);
   const k = cycle.amount ?? 1;
   const out: Record<string, number> = {};
+  if (view !== undefined) checkView(skeleton, view);
+  if (skeleton === 'humanoid' && view && view !== 'front' && (cycle.name === 'walk' || cycle.name === 'run')) {
+    const run = cycle.name === 'run';
+    const f = STRIDE_IN_VIEW[view];
+    const s = sin(turns);
+    const swing = (run ? 42 : 24) * k * f;
+    const knee = (run ? 70 : 34) * k * f;
+    const arms = (run ? 38 : 18) * k * f;
+    out.thighL = -swing * s;
+    out.thighR = swing * s;
+    // The knee folds while its leg swings forward through the step, and is straight while it carries the body.
+    out.shinL = knee * Math.max(0, sin(turns + 0.25));
+    out.shinR = knee * Math.max(0, -sin(turns + 0.25));
+    out.armL = arms * s;
+    out.armR = -arms * s;
+    out.foreArmL = run ? -50 * k : 0;
+    out.foreArmR = run ? -50 * k : 0;
+    out.spine = run ? 8 * k + 3 * k * sin(turns * 2) : 2 * k * sin(turns * 2);
+    return out;
+  }
   if (skeleton === 'humanoid' && (cycle.name === 'walk' || cycle.name === 'run')) {
     const swing = (cycle.name === 'run' ? 42 : 24) * k;
     const knee = (cycle.name === 'run' ? 70 : 34) * k;
@@ -276,10 +387,33 @@ export function easeAction(p: number): number {
   return 1 + c3 * Math.pow(q - 1, 3) + c1 * Math.pow(q - 1, 2);
 }
 
-function poseOf(skeleton: SkeletonName, name: string): PoseDef {
-  const pose = POSES[skeleton][name];
-  if (!pose) throw new Error(`Dáng "${name}" không có ở bộ xương ${skeleton} (có: ${Object.keys(POSES[skeleton]).join(', ')})`);
+/** A view is only for the humanoid skeleton, and must be one of its views. */
+function checkView(skeleton: SkeletonName, view: HumanoidView): void {
+  if (skeleton !== 'humanoid') throw new Error(`view chỉ dùng cho bộ xương humanoid, không dùng cho ${skeleton}`);
+  if (!(view in HUMANOID_VIEW_POSES)) throw new Error(`Bộ xương humanoid không có góc "${String(view)}" (có: ${Object.keys(HUMANOID_VIEW_POSES).join(', ')})`);
+}
+
+/** The pose library a skeleton uses: a humanoid's in `view` when given, else the skeleton's own. */
+function libraryOf(skeleton: SkeletonName, view?: HumanoidView): Record<string, PoseDef> {
+  if (view === undefined) return POSES[skeleton];
+  checkView(skeleton, view);
+  return HUMANOID_VIEW_POSES[view];
+}
+
+function poseOf(skeleton: SkeletonName, name: string, view?: HumanoidView): PoseDef {
+  const library = libraryOf(skeleton, view);
+  const pose = library[name];
+  if (!pose) throw new Error(`Dáng "${name}" không có ở bộ xương ${skeleton}${view ? ` góc ${view}` : ''} (có: ${Object.keys(library).join(', ')})`);
   return pose;
+}
+
+/** A pose's own fields between two poses: angles, drop, lift, sway and foreshortening, at `e` from `a` to `b`. */
+export interface BlendedPose {
+  angles: Record<string, number>;
+  lower: number;
+  lift: number;
+  drift: Record<string, number>;
+  foreshorten: number;
 }
 
 /** One pose's angles for every bone of the skeleton, 0 where the pose does not say. */
@@ -287,29 +421,27 @@ function fullAngles(skeleton: SkeletonName, pose: PoseDef): Record<string, numbe
   return Object.fromEntries(Object.keys(SKELETONS[skeleton]).map((b) => [b, pose.angles[b] ?? 0]));
 }
 
-function blend(a: PoseDef, b: PoseDef, e: number, skeleton: SkeletonName): {angles: Record<string, number>; lower: number; lift: number} {
+function blend(a: PoseDef, b: PoseDef, e: number, skeleton: SkeletonName): BlendedPose {
   const fa = fullAngles(skeleton, a);
   const fb = fullAngles(skeleton, b);
   const angles = Object.fromEntries(Object.keys(fa).map((k) => [k, fa[k] + (fb[k] - fa[k]) * e]));
-  return {
-    angles,
-    lower: (a.lower ?? 0) + ((b.lower ?? 0) - (a.lower ?? 0)) * e,
-    lift: (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * e,
-  };
+  const da = fullAngles(skeleton, {angles: a.drift ?? {}});
+  const db = fullAngles(skeleton, {angles: b.drift ?? {}});
+  const drift = Object.fromEntries(Object.keys(da).map((k) => [k, da[k] + (db[k] - da[k]) * e]));
+  const mix = (x = 0, y = 0) => x + (y - x) * e;
+  return {angles, lower: mix(a.lower, b.lower), lift: mix(a.lift, b.lift), drift, foreshorten: mix(a.foreshorten, b.foreshorten)};
 }
 
-/** Pose at fraction `t` of the shot: `base` until the first action, then each action in turn. */
-export function poseAt(
-  skeleton: SkeletonName,
-  base: string,
-  actions: RigAction[],
-  t: number,
-): {angles: Record<string, number>; lower: number; lift: number} {
+/**
+ * Pose at fraction `t` of the shot: `base` until the first action, then each action in turn. `view`
+ * picks a humanoid's pose library of that view.
+ */
+export function poseAt(skeleton: SkeletonName, base: string, actions: RigAction[], t: number, view?: HumanoidView): BlendedPose {
   const sorted = [...actions].sort((x, y) => x.at - y.at);
-  let from = poseOf(skeleton, base);
+  let from = poseOf(skeleton, base, view);
   let fromEnd = 0;
   for (const action of sorted) {
-    const to = poseOf(skeleton, action.pose);
+    const to = poseOf(skeleton, action.pose, view);
     const reachedAt = action.at;
     if (t < reachedAt) {
       const span = Math.max(1e-6, reachedAt - fromEnd);
@@ -334,6 +466,8 @@ export interface RigMotion {
   blendTo?: {pose: string; t: number};
   /** Idle breathing and head drift; off for a held frame. */
   still?: boolean;
+  /** View of a humanoid drawing: its poses and cycles are those of that view. Only for `humanoid`. */
+  view?: HumanoidView;
 }
 
 /** Everything the rig puts on the drawing at one frame. */
@@ -344,6 +478,8 @@ export interface RigFrame {
   /** Vertical squash of the whole figure just after a landing, 1 = none. */
   squash: number;
   breath: number;
+  /** Share by which the thighs point at the viewer (see `PoseDef.foreshorten`). */
+  foreshorten: number;
 }
 
 const LANDING_SQUASH = 0.07;
@@ -351,7 +487,8 @@ const LANDING_FRAMES = 6;
 
 /** The angles of every bone at `frame`, with trailing child bones, cycles and breathing. */
 export function solveRig(motion: RigMotion, frame: number, fps: number): RigFrame {
-  const {skeleton, actions = [], cycle, still = false} = motion;
+  const {skeleton, actions = [], cycle, still = false, view} = motion;
+  if (view !== undefined) checkView(skeleton, view);
   const base = motion.pose ?? restPoseName(skeleton);
   if (actions.length > 0 && !motion.duration) throw new Error('Rig có actions thì phải có duration (số khung của shot)');
   const tree = SKELETONS[skeleton];
@@ -359,8 +496,8 @@ export function solveRig(motion: RigMotion, frame: number, fps: number): RigFram
   const blendTo = motion.blendTo;
   const at = (f: number) =>
     blendTo
-      ? blend(poseOf(skeleton, base), poseOf(skeleton, blendTo.pose), Math.max(0, Math.min(1, blendTo.t)), skeleton)
-      : poseAt(skeleton, base, actions, Math.max(0, Math.min(1, f / duration)));
+      ? blend(poseOf(skeleton, base, view), poseOf(skeleton, blendTo.pose, view), Math.max(0, Math.min(1, blendTo.t)), skeleton)
+      : poseAt(skeleton, base, actions, Math.max(0, Math.min(1, f / duration)), view);
 
   const angles: Record<string, number> = {};
   for (const bone of Object.keys(tree)) {
@@ -369,8 +506,15 @@ export function solveRig(motion: RigMotion, frame: number, fps: number): RigFram
   }
   const now = at(frame);
   if (cycle) {
-    const add = cycleAngles(skeleton, cycle, frame / fps);
+    const add = cycleAngles(skeleton, cycle, frame / fps, view);
     for (const [bone, value] of Object.entries(add)) if (bone in angles) angles[bone] += value;
+  }
+  if (!still) {
+    const bones = Object.keys(tree);
+    bones.forEach((bone, i) => {
+      const amplitude = now.drift[bone] ?? 0;
+      if (amplitude !== 0) angles[bone] += amplitude * sin(frame / fps / DRIFT_PERIOD + i / bones.length);
+    });
   }
   const breath = still ? 0 : sin(frame / fps / 3.2);
   if (!still) {
@@ -386,7 +530,7 @@ export function solveRig(motion: RigMotion, frame: number, fps: number): RigFram
       break;
     }
   }
-  return {angles, lower: now.lower, lift: now.lift, squash, breath};
+  return {angles, lower: now.lower, lift: now.lift, squash, breath, foreshorten: now.foreshorten};
 }
 
 // --- Rig and Bone components -------------------------------------------------------------
@@ -433,11 +577,16 @@ export interface ReachSpec {
 const HEAD_LOOK_LIMIT = 30;
 const HEAD_LOOK_SOFTNESS = 100;
 
-/** Head angle that turns toward `to` from `head`, capped. */
-export function lookAngle(head: P2, to: P2): number {
+/**
+ * Head angle that turns toward `to` from `head`, capped. Seen from the front the head tilts toward
+ * the side the point is on; in a turned view (`three_quarter`, `side`, facing right) it nods down
+ * toward a point below and tips back toward a point above.
+ */
+export function lookAngle(head: P2, to: P2, view?: HumanoidView): number {
   const dx = to[0] - head[0];
   const dy = to[1] - head[1];
-  const a = deg(Math.atan2(dx, Math.abs(dy) + HEAD_LOOK_SOFTNESS));
+  const turned = view !== undefined && view !== 'front';
+  const a = turned ? deg(Math.atan2(dy, Math.abs(dx) + HEAD_LOOK_SOFTNESS)) : deg(Math.atan2(dx, Math.abs(dy) + HEAD_LOOK_SOFTNESS));
   return Math.max(-HEAD_LOOK_LIMIT, Math.min(HEAD_LOOK_LIMIT, a));
 }
 
@@ -461,7 +610,7 @@ export function Rig(props: RigProps) {
     angles[upper] += (ik.upper - angles[upper]) * amount;
     angles[lower] += (ik.lower - angles[lower]) * amount;
   }
-  if (lookAt && 'head' in angles) angles.head = lookAngle(lookAt.head, lookAt.to);
+  if (lookAt && 'head' in angles) angles.head = lookAngle(lookAt.head, lookAt.to, props.view);
 
   const declared = React.useMemo(() => new Set<string>(), []);
   declared.clear();
@@ -524,13 +673,26 @@ export interface FaceProps {
 const BLINK_PERIOD = 96;
 const BLINK_FRAMES = 5;
 
+/** Screen sides (-1 left, 1 right) a face pair draws: both, or the one `only` names. */
+function faceSides(only: FaceSide | undefined): (-1 | 1)[] {
+  if (only === undefined) return [-1, 1];
+  if (only !== 'L' && only !== 'R') throw new Error(`only của mắt/lông mày phải là 'L' hoặc 'R', không phải "${String(only)}"`);
+  return [only === 'L' ? -1 : 1];
+}
+
 /** Whether the eyes are closed at this frame of a blink cycle that is offset per figure. */
 export function isBlinking(frame: number, phase: number, still: boolean): boolean {
   return !still && (frame + phase) % BLINK_PERIOD < BLINK_FRAMES;
 }
 
-/** A pair of eyes centred on (`cx`, `cy`), `gap` apart; closed while blinking, arcs when happy. */
-export function Eyes({cx, cy, gap, size = 5, mood, phase, still}: FaceProps & {cx: number; cy: number; gap: number; size?: number}) {
+/** One side of a face pair: `L` is the one on the left of the screen. A face turned away shows only one. */
+export type FaceSide = 'L' | 'R';
+
+/**
+ * A pair of eyes centred on (`cx`, `cy`), `gap` apart; closed while blinking, arcs when happy.
+ * `only` draws just that eye, at its place in the pair.
+ */
+export function Eyes({cx, cy, gap, size = 5, mood, phase, still, only}: FaceProps & {cx: number; cy: number; gap: number; size?: number; only?: FaceSide}) {
   const rig = useFace(mood, phase, still);
   const frame = useCurrentFrame();
   const ink = currentKit().ink;
@@ -539,7 +701,7 @@ export function Eyes({cx, cy, gap, size = 5, mood, phase, still}: FaceProps & {c
   const surprised = rig.mood === 'surprised';
   return (
     <g>
-      {[-1, 1].map((side) => {
+      {faceSides(only).map((side) => {
         const x = cx + (side * gap) / 2;
         if (closed || happy) {
           const up = happy && !closed ? -1 : 1;
@@ -553,19 +715,20 @@ export function Eyes({cx, cy, gap, size = 5, mood, phase, still}: FaceProps & {c
   );
 }
 
-/** Eyebrows over eyes at (`cx`, `cy`), `gap` apart, tilted by mood. */
-export function Brows({cx, cy, gap, size = 7, mood}: FaceProps & {cx: number; cy: number; gap: number; size?: number}) {
+/** Eyebrows over eyes at (`cx`, `cy`), `gap` apart, tilted by mood; `only` draws just that brow. */
+export function Brows({cx, cy, gap, size = 7, mood, only}: FaceProps & {cx: number; cy: number; gap: number; size?: number; only?: FaceSide}) {
   const rig = useFace(mood, undefined, undefined);
   const ink = currentKit().ink;
   // Positive tilt lifts the inner ends (sad, worried), negative lowers them (angry); `lift` raises both brows.
   const tilt: Record<Mood, number> = {neutral: 0, happy: 2, sad: 5, worried: 6, surprised: 2, pain: 5, angry: -6};
   const lift: Partial<Record<Mood, number>> = {surprised: -7, happy: -3};
   const t = tilt[rig.mood];
+  const sides = faceSides(only);
   cy += lift[rig.mood] ?? 0;
   return (
     <g stroke={ink} strokeWidth={size * 0.4} strokeLinecap="round" fill="none">
-      <path d={`M${cx - gap / 2 - size} ${cy + t} L${cx - gap / 2 + size} ${cy - t}`} />
-      <path d={`M${cx + gap / 2 - size} ${cy - t} L${cx + gap / 2 + size} ${cy + t}`} />
+      {sides.includes(-1) ? <path d={`M${cx - gap / 2 - size} ${cy + t} L${cx - gap / 2 + size} ${cy - t}`} /> : null}
+      {sides.includes(1) ? <path d={`M${cx + gap / 2 - size} ${cy - t} L${cx + gap / 2 + size} ${cy + t}`} /> : null}
     </g>
   );
 }

@@ -30,6 +30,8 @@ from domain.project_asset import (
     explicit_state_views,
 )
 
+#: Loại chi tiết của tài sản là người: dựng từ `<Person>` của kit chứ không từ `<Rig>`.
+HUMAN_TYPE_ID = "human"
 PROMPT_OWNER = "rendering"
 ROLE_FIGURE = "illustration_drawer"
 ROLE_BACKDROP = "illustration_backdrop_drawer"
@@ -66,10 +68,25 @@ _DETAIL_TEXT = {
     DetailLevel.SILHOUETTE: "MỨC CHI TIẾT: GIẢN LƯỢC (silhouette) — hình chỉ thấy nhỏ hoặc ở xa: 3–15 hình "
                             "con, một khối rõ dáng, một vật liệu, không mặt; không gradient tự viết.",
 }
+#: Đoạn 1 khi tài sản là người: thân người do `<Person>` lo nên không tính số hình con; mức chi tiết áp cho
+#: các mảnh `<Wear>`.
+_HUMAN_DETAIL_TEXT = {
+    DetailLevel.RICH: "MỨC CHI TIẾT: KỸ (rich) — hình được xem gần hoặc là thứ video nói về: thân người do "
+                      "<Person> lo, không tính số hình con; vẽ kỹ trang phục bằng <Wear>, mỗi chỗ gắn cần "
+                      "đổi là một mảnh nhiều khối, nếp, viền, phụ kiện; gradient tự viết tối đa 8.",
+    DetailLevel.MEDIUM: "MỨC CHI TIẾT: VỪA (medium) — thân người do <Person> lo, không tính số hình con; "
+                        "trang phục bằng vài mảnh <Wear> ở các chỗ gắn chính, đủ để nhận ra ngay; gradient "
+                        "tự viết tối đa 4.",
+    DetailLevel.SILHOUETTE: "MỨC CHI TIẾT: GIẢN LƯỢC (silhouette) — hình chỉ thấy nhỏ hoặc ở xa: thân người "
+                            "do <Person> lo, không tính số hình con; áo thường hoặc ít mảnh <Wear> đơn giản, "
+                            "mỗi mảnh một vật liệu; không gradient tự viết.",
+}
 #: Đoạn 2: cách dựng theo loại tài sản. Phông nền vẽ bằng bộ vẽ nền, không có khối yêu cầu dựng.
 _KIND_TEXT = {
-    KIND_CHARACTER: "LOẠI: NHÂN VẬT (character) — dựng trên <Rig> với đủ <Bone> của một bộ xương trong danh "
-                    "sách linh kiện; biểu cảm theo mood và các tư thế mô tả yêu cầu.",
+    KIND_CHARACTER: "LOẠI: NHÂN VẬT (character) — người dựng từ <Person> của kit, trang phục khác áo thường vẽ "
+                    "bằng <Wear> (xem LOẠI CHI TIẾT human); con vật và nhân vật hoá dựng trên <Rig> với đủ "
+                    "<Bone> của một bộ xương trong danh sách linh kiện; biểu cảm theo mood và các tư thế mô "
+                    "tả yêu cầu.",
     KIND_PROP: "LOẠI: ĐẠO CỤ (prop) — vật có khối: mỗi khối là <Shape> với material gần nhất chất liệu thật "
                "của vật; vật có bộ phận chạy hay cử động thì dựng trên <Mechanism> với một <Part> cho mỗi bộ "
                "phận; không mặt trừ khi mô tả yêu cầu.",
@@ -81,6 +98,13 @@ _ARTICULATION_HEAD = (
     "đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt <Mechanism> bên trong <Bone> "
     "mang bộ phận đó. Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để thấy nó cử động, kể cả khi phong cách "
     "gộp các khối; mọi phần khác giữ đúng phong cách:")
+_ARTICULATION_HEAD_HUMAN = (
+    "BỘ PHẬN CỬ ĐỘNG — bộ phận nào dưới đây là bộ phận cơ thể (đầu, thân, tay, chân, bàn tay, bàn chân…) "
+    "thì do <Person> lo qua pose, KHÔNG viết <Part> cho nó. Bộ phận còn lại (mảnh trang phục hay phụ kiện "
+    "cử động) là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, pivot đặt tại điểm xoay ghi kèm "
+    "theo khung toạ độ của mảnh <Wear> mang nó, nằm trong một <Mechanism> đặt bên trong mảnh <Wear> đó "
+    "(không đặt <Mechanism> trong <Bone>). Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để thấy nó cử động; "
+    "mọi phần khác giữ đúng phong cách:")
 _CONTENT_HEAD = (
     "Ô CHỮ — hình mang chữ cố định ở các ô dưới đây; chữ của từng ô ghi trong mô tả, chép đúng từng ký tự. "
     "Mỗi ô là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, nằm trong một <Mechanism>, pivot đặt ở "
@@ -151,7 +175,8 @@ def build_for_asset(asset: ProjectAsset) -> DrawingBuild:
 def build_instruction(build: DrawingBuild) -> str:
     """Khối `{{build}}`: các đoạn mức chi tiết, loại, loại chi tiết, bộ phận cử động, ô chữ, trạng thái, góc
     nhìn, chi tiết bề mặt theo thứ tự, cách nhau bằng một dòng trống; đoạn không có dữ liệu thì bỏ."""
-    paragraphs = [_DETAIL_TEXT[build.detail]]
+    human = build.type_id == HUMAN_TYPE_ID
+    paragraphs = [(_HUMAN_DETAIL_TEXT if human else _DETAIL_TEXT)[build.detail]]
     if build.kind in _KIND_TEXT:
         paragraphs.append(_KIND_TEXT[build.kind])
     found_type = asset_type(build.type_id)
@@ -159,7 +184,7 @@ def build_instruction(build: DrawingBuild) -> str:
         paragraphs.append(_type_text(found_type))
     if build.articulation:
         paragraphs.append("\n".join(
-            [_ARTICULATION_HEAD, *(f"- {a.part} — điểm xoay: {a.pivot}" for a in build.articulation)]))
+            [_ARTICULATION_HEAD_HUMAN if human else _ARTICULATION_HEAD, *(f"- {a.part} — điểm xoay: {a.pivot}" for a in build.articulation)]))
     if build.slots:
         paragraphs.append("\n".join([_CONTENT_HEAD, *(f"- {slot}" for slot in build.slots)]))
     if build.states:
@@ -173,12 +198,30 @@ def build_instruction(build: DrawingBuild) -> str:
 
 def _type_text(found: AssetType) -> str:
     """Đoạn loại chi tiết: nghĩa của loại và yêu cầu chuyển động mặc định của nó, lấy từ bộ loại."""
+    if found.type_id == HUMAN_TYPE_ID:
+        return _human_type_text(found)
     meaning = found.label[:1].lower() + found.label[1:]
     return (
         f"LOẠI CHI TIẾT: {found.type_id} — {meaning}. Khâu dựng chuyển động sẽ điều khiển hình theo yêu cầu "
         f"của loại này: {found.layer_hints}. Dựng hình sao cho mỗi phần trong yêu cầu đó tách được: phần có "
         "tên trong BỘ PHẬN CỬ ĐỘNG là <Part> đúng tên đó; phần khác vẫn vẽ thành khối hay nhóm riêng, không "
         "hoà vào khối bên cạnh.")
+
+
+def _human_type_text(found: AssetType) -> str:
+    """Đoạn loại chi tiết của người: dựng từ `<Person>`, trang phục bằng `<Wear>`, bộ phận cơ thể do kit lo."""
+    return (
+        "LOẠI CHI TIẾT: human — người. Khâu dựng chuyển động sẽ điều khiển hình theo yêu cầu của loại này: "
+        f"{found.layer_hints}. Dựng hình CHỈ từ <Person> của kit (xem danh sách linh kiện): không tự dựng "
+        "<Rig skeleton=\"humanoid\">, không tự vẽ thân, đầu, mặt, tay chân. Chọn view (nối từ prop angle: "
+        "view={angle}), pose, stretch, mood, age, outfit, hairStyle, glasses và màu skin, hair, shirt, pants, "
+        "shoe theo mô tả tài sản, mô tả từng trạng thái và mã hex của bảng màu; mỗi trạng thái là một nhánh "
+        "đổi các tham số đó (và mảnh <Wear> nếu trạng thái đổi trang phục). Phần trang phục khác áo thường "
+        "vẽ bằng <Wear slot …> là con trực tiếp của <Person>, mỗi mảnh ở đúng chỗ gắn và đúng khung toạ độ "
+        "của chỗ gắn đó; mảnh khác nhau theo góc thì ghi view hay dùng con dạng hàm đọc b. Chỗ gắn nào đã có "
+        "mảnh riêng cho một góc thì mọi góc của hình đều phải có mảnh của chỗ gắn đó. Bộ phận cơ thể (đầu, "
+        "thân, tay, chân, mắt, miệng) do <Person> lo, không viết <Part> cho chúng; chỉ mảnh trang phục có "
+        "cử động riêng mới là <Part> trong <Mechanism> bên trong mảnh <Wear>.")
 
 
 def _states_text(build: DrawingBuild) -> str:
@@ -239,7 +282,10 @@ GUIDE_BACKDROP = "backdrop"
 GUIDE_KINDS = (GUIDE_FIGURE, GUIDE_BACKDROP)
 #: Biến mà mẫu hướng dẫn của mỗi loại được dùng. Nền vẽ SVG thô, không dùng <Shape>, <Rig>, <Mechanism>.
 GUIDE_VARIABLES: dict[str, tuple[str, ...]] = {
-    GUIDE_FIGURE: ("materials", "skeletons", "moods", "mechanism_views", "part_motions"),
+    GUIDE_FIGURE: (
+        "materials", "skeletons", "moods", "mechanism_views", "part_motions",
+        "person_views", "person_poses", "person_slots", "person_body",
+    ),
     GUIDE_BACKDROP: (),
 }
 #: Biến mà mẫu phải có: thiếu `{{materials}}` thì AI không biết tên vật liệu nào hợp lệ.
@@ -248,6 +294,7 @@ MAX_GUIDE_LENGTH = 40000
 #: Biến lấy từ danh sách cùng tên trong `vocabulary.json` (sinh từ code TS của kit).
 VOCABULARY_VARIABLES = {
     "moods": "MOODS", "mechanism_views": "MECHANISM_VIEWS", "part_motions": "PART_MOTIONS",
+    "person_views": "PERSON_VIEWS", "person_poses": "PERSON_POSES", "person_slots": "PERSON_SLOTS",
 }
 #: Tên tiếng Việt của mỗi nhóm vật liệu trong `{{materials}}`, theo thứ tự của `GROUPS`.
 MATERIAL_GROUP_TITLES = {
@@ -415,6 +462,34 @@ def vocabulary_text(vocabulary: Mapping[str, Sequence[str]], variable: str) -> s
         raise DrawerGuideBuildError(
             f"vocabulary.json không có danh sách {key} cho {_variables([variable])}")
     return ", ".join(values)
+
+
+def person_body_text(body: Mapping[str, Any]) -> str:
+    """`{{person_body}}`: số đo thân người của `<Person>` từ `person-body.json`, mỗi dòng một nhóm số đo
+    rồi mỗi góc một dòng khớp, số lấy nguyên từ file. Đường viền torso, pants, collar không in (AI đọc
+    từ `b`). File thiếu trường là lỗi."""
+    try:
+        lengths, radii, head = body["lengths"], body["radii"], body["head"]
+        views = body["views"]
+        bones = ("upperArm", "foreArm", "thigh", "shin")
+        lines = [
+            _LIST_INDENT + "độ dài xương: " + ", ".join(f"{b} {_num(lengths[b])}" for b in bones)
+            + "; bán kính đầu trên → đầu dưới: "
+            + ", ".join(f"{b} {_num(radii[b][0])} → {_num(radii[b][1])}" for b in bones)
+            + f"; đầu rx {_num(head['rx'])} ry {_num(head['ry'])}"
+            + f"; sàn y {_num(body['sole'])}, đỉnh tóc y {_num(body['top'])}"]
+        for view, data in views.items():
+            joints = ", ".join(
+                f"{name} [{_num(x)}, {_num(y)}]" for name, (x, y) in data["joints"].items())
+            lines.append(f"{_LIST_INDENT}{view}: {joints}")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise DrawerGuideBuildError(f"person-body.json thiếu hay sai số đo thân người: {exc!r}") from exc
+    return "\n".join(lines)
+
+
+def _num(value: float) -> str:
+    """Số viết gọn: số nguyên không có phần thập phân."""
+    return str(int(value)) if float(value).is_integer() else str(value)
 
 
 def assemble_guide(kind: str, template: str, values: Mapping[str, str]) -> str:

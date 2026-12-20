@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from domain.kits import load_skeletons, load_vocabulary
+from domain.kits import load_person_body, load_skeletons, load_vocabulary
 
 PROJECT = Path(__file__).resolve().parents[2] / "remotion_project"
 
@@ -49,3 +49,22 @@ def test_vocabulary_broken_file_raises_a_clear_error(tmp_path):
     (kit / "vocabulary.json").write_text('{"MOODS": []}', encoding="utf-8")
     with pytest.raises(ValueError, match="mảng chuỗi không rỗng"):
         load_vocabulary(tmp_path)
+
+
+def test_person_body_has_every_view_with_the_joints_a_wear_piece_reads():
+    body = load_person_body(PROJECT)
+    assert set(body["views"]) == set(load_vocabulary(PROJECT)["PERSON_VIEWS"])
+    joints = {"neck", "head", "shoulderL", "shoulderR", "hipL", "hipR", "root", "waist"}
+    for name, view in body["views"].items():
+        assert set(view["joints"]) == joints, name
+        assert all(len(view[key]) >= 3 for key in ("torso", "pants", "collar")), name
+
+
+def test_person_body_missing_or_broken_file_raises_a_clear_error(tmp_path):
+    with pytest.raises(ValueError, match="person-body.json"):
+        load_person_body(tmp_path)
+    folder = tmp_path / "src" / "conceptflow-mini"
+    folder.mkdir(parents=True)
+    (folder / "person-body.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="không rỗng"):
+        load_person_body(tmp_path)

@@ -66,18 +66,17 @@ def test_materials_are_not_checked_when_the_table_could_not_be_read():
     assert messages('<Shape material="paper" />', KitValues(VOCABULARY, SKELETONS, None)) == []
 
 
-def test_person_run_in_shot_code_lists_the_fourteen_poses():
+def test_person_run_in_shot_code_lists_every_pose_of_the_vocabulary():
     shot = """export const Shot1: React.FC = () => (
   <AbsoluteFill>
     <Person x={960} y={600} size={420} pose="run" mood="happy" />
   </AbsoluteFill>
 );"""
     found = check_values(shot, VALUES)
-    assert len(VOCABULARY["PERSON_POSES"]) == 14
     assert [(f.rule, f.line) for f in found] == [("V1", 3)]
     assert found[0].message == (
-        '<Person> pose "run" không có (có: stand, sit, wave, point, think, cheer, ouch, shrug, walk, hold, '
-        'reach, crouch, jump, lookUp)')
+        f'<Person> pose "run" không có (có: {", ".join(VOCABULARY["PERSON_POSES"])})')
+    assert "float" in VOCABULARY["PERSON_POSES"]
 
 
 @pytest.mark.parametrize("value", ["{'run'}", '{"run"}', "'run'", '"run"'])

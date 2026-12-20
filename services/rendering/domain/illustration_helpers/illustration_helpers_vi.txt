@@ -16,6 +16,41 @@ Từ './conceptflow-mini/illustration':
   <ellipse cx={100} cy={100} rx={90} ry={90} fill={`url(#${glow})`} />
   <rect x={40} y={40} width={120} height={120} rx={36} fill={`url(#${shade})`} />
 - Hằng màu: INK (#3A1F4B, nét và mắt), WHITE, SHADE (đen dùng cho bóng với opacity thấp), BLUSH.
+- <Person view pose stretch ground mood age outfit hairStyle framing glasses talking skin hair shirt pants shoe {...fig}> — NGƯỜI dựng sẵn của kit: thân, đầu, mặt, tóc, tay chân, áo thường, ba góc, nhiều dáng. BẮT BUỘC dùng cho mọi hình là một người (tài sản loại human); KHÔNG tự vẽ thân, đầu, mặt, tay chân và KHÔNG dựng <Rig skeleton="humanoid">. <Person> tự bọc <Figure>, tự vẽ mặt và chớp mắt (không dùng <Eyes>, <Brows>, <Mouth> cho nó), nhận ...fig: FigureProps. Hộp 260 × 420 (framing="bust": 260 × 234). Việc của bạn là chọn tham số theo mô tả tài sản, mô tả trạng thái và mã hex của bảng màu, rồi vẽ trang phục bằng <Wear>:
+  - view — CHỈ một trong: {{person_views}} (mặc định "front"). "three_quarter" và "side" quay mặt sang PHẢI màn hình, muốn quay trái thì dùng flip của fig. Hình có prop angle thì truyền view={angle}.
+  - pose — CHỈ một trong: {{person_poses}} (mặc định "stand"). "float" là người trôi trong không gian, mặc định không có bóng sàn. toPose + poseT (0..1) trộn sang dáng khác trong cùng một góc; không có chuyển tiếp giữa hai góc.
+  - stretch — số 0..1, kéo giãn người dọc theo trục thân, dùng được với mọi dáng. Muốn kéo theo một hướng trong cảnh thì xoay cả hình bằng rotate.
+  - ground — true: có bóng sàn, chân đứng trên sàn; false: không bóng sàn. Mặc định false khi pose là "float", còn lại true.
+  - mood — một trong: {{moods}}; age — "child"|"adult"|"elder"; outfit — "shirt"|"coat"|"dress"; hairStyle — "short"|"long"|"bald"|"bun"; framing — "full"|"bust"; glasses, talking — bật/tắt.
+  - skin, hair — màu tự nhiên của người, không ép theo bảng màu. shirt, pants, shoe — màu áo, quần, giày thường: lấy mã hex từ bảng màu.
+  - Khi cần: cycle={{name: "walk"|"run"}}, actions + duration (chuỗi dáng theo frame), reach={{limb: "L"|"R", to: [x, y]}} (một tay với tới điểm), lookAt={{to: [x, y]}} (đầu nhìn theo điểm). Chỉ dùng khi mô tả yêu cầu cần chuyển động đó.
+  - Con của <Person>: các <Wear> là trang phục; phần tử khác là vật cầm, chỉ hiện ở pose="hold".
+- <Wear slot view side layer replace> — MỘT mảnh trang phục của <Person>. PHẢI là con trực tiếp của <Person>. Kit gắn mảnh vào đúng xương của chỗ gắn nên mảnh đi theo mọi dáng và mọi góc; bạn không tự xoay, không tự làm tối bên xa, không tự tính bóng. Con là phần tử, hoặc hàm (b) => phần tử nhận số liệu của chỗ gắn. Chỉ vẽ phần khác áo thường; áo thường (outfit) kit đã có.
+  - slot — CHỈ một trong: {{person_slots}}. Ở thân: head, hair, back, torso, hips, hipHem (vạt dưới, chỉ viết con dạng hàm). Ở tay chân: upperArm, foreArm, wrist, hand, thigh, shin, foot.
+  - view — chỉ vẽ ở góc này (một trong: {{person_views}}); bỏ trống là mọi góc. side — "L"|"R", chỉ cho chỗ gắn ở tay chân; bỏ trống là cả hai bên. "L" là bên trái màn hình ở góc "front", là bên GẦN người xem ở "three_quarter" và "side"; "R" là bên xa (kit tự làm tối).
+  - layer — "under" (ngay dưới lớp làm sẵn của chỗ gắn) hoặc "over" (ngay trên, mặc định). replace — ẩn lớp làm sẵn của chỗ gắn (ở đúng góc và bên mảnh áp dụng) để thay bằng mảnh của bạn: ví dụ mũ thì <Wear slot="hair" replace> vừa ẩn tóc vừa giữ mặt.
+  - Khung toạ độ của mảnh, viết đúng khung này (không dùng toạ độ hộp 260 × 420):
+    - head, hair, back, torso, hips, hipHem: ĐƠN VỊ THÂN của góc ở dáng nghỉ, gốc (0, 0) ở giữa hông, x sang phải màn hình, y hướng xuống; ở "three_quarter" và "side" +x là hướng mặt. Mảnh tự xoay theo đầu, thân, hông khi đổi dáng. Số đo lấy từ bảng thân người bên dưới hay từ b.
+    - upperArm, foreArm, thigh, shin: KHUNG XƯƠNG — gốc ở khớp trên của xương (vai, khuỷu, hông, gối), +y chạy dọc xương tới khớp dưới (dài b.length), +x là bên phải màn hình khi xương thẳng xuống. Một mảnh dùng được cho mọi góc và mọi dáng.
+    - wrist, hand: KHUNG CỔ TAY — gốc ở cổ tay, +y theo hướng cẳng tay đi ra (bàn tay ở +y, đồng hồ đeo tay ở −y); b.thumb (1 hay −1) là phía +x hay −x của ngón cái.
+    - foot: KHUNG MẮT CÁ — gốc ở mắt cá, +y theo hướng cẳng chân; ở "three_quarter" và "side" +x là hướng mũi giày; ở "front" mũi giày hướng về người xem, b.outward (1 hay −1) là phía ngoài.
+  - b (WearBody): view, age, slot, side ("L"|"R"|null), far (bên xa); chỗ gắn ở thân: joints (neck, head, shoulderL, shoulderR, hipL, hipR, root, waist — mỗi khớp là [x, y]), torso, pants, collar (mảng điểm [x, y] của đường viền), headSize ({rx, ry}); chỗ gắn ở tay chân: length (độ dài xương), r1, r2 (bán kính thân trần ở đầu trên, đầu dưới xương), thumb, outward; hipHem: hem ({waistL, waistR, kneeL, kneeR}, theo dáng hiện tại). Mảnh đổi theo góc thì đọc b (joints, torso…) hay ghi view, đừng dùng một hình cố định cho mọi góc.
+  - Thứ tự vẽ do kit lo (từ sau ra trước: back, tóc sau, thân, hips, chân, hipHem, tay, mặt, tóc trước, rồi mảnh over); layer chỉ chọn trước hay sau lớp làm sẵn của CHÍNH chỗ gắn đó.
+  - Luật: side chỉ dùng cho chỗ gắn ở tay chân. Chỗ gắn nào đã có mảnh riêng cho một góc (ghi view) thì mọi góc của hình phải có mảnh của chỗ gắn đó (một mảnh cho đúng góc, hoặc một mảnh không ghi view). Bộ phận cơ thể (đầu, thân, tay, chân, mắt, miệng) do <Person> lo, không viết <Part> cho chúng; chỉ mảnh trang phục có cử động riêng mới là <Part>, đặt trong <Mechanism> bên trong mảnh <Wear> đó.
+- smoothPath(points, tension?): string, taperPath(a, b, r1, r2): string, puffPoints(points, k, centre): [x, y][] (cũng import từ './conceptflow-mini/illustration') — hàm hình học thuần cho mảnh <Wear>, trả về chuỗi hay mảng dùng làm d của <Shape>: smoothPath nối các điểm thành đường cong kín mượt; taperPath vẽ thân thuôn từ điểm a tới điểm b, bán kính r1 rồi r2; puffPoints phóng các điểm ra khỏi một tâm với hệ số k (áo phồng hơn thân). Ví dụ vẽ phần tay áo theo khung xương: <Shape material="fabric" color={…} d={taperPath([0, 0], [0, b.length], b.r1 + 4, b.r2 + 4)} />.
+- Thân người (đơn vị thân; dùng để đặt mảnh <Wear> ở chỗ gắn thân, trong code lấy cùng số này từ b):
+{{person_body}}
+- Ví dụ <Person> có trang phục (hình một người thợ đội mũ, mặc áo ghi lê; angle và state do component nhận; mã hex lấy từ bảng màu):
+  const VEST = '#E8A33D'; const CAP = '#E4572E';
+  <Person {...fig} view={angle} pose={look.pose} mood={look.mood} shirt={SHIRT} pants={PANTS}>
+    <Wear slot="torso">
+      {(b) => <Shape material="fabric" color={VEST} d={smoothPath(puffPoints(b.torso, 1.06, [b.joints.neck[0], b.joints.root[1]]))} />}
+    </Wear>
+    <Wear slot="hair" replace>
+      {(b) => <Shape material="plastic" color={CAP} ellipse={{cx: b.joints.head[0], cy: b.joints.head[1] - b.headSize.ry * 0.7, rx: b.headSize.rx * 1.05, ry: b.headSize.ry * 0.42}} />}
+    </Wear>
+  </Person>
+  Mảnh dùng b.joints và b.headSize nên tự đúng ở cả ba góc; chỉ có nhánh state/view riêng khi mảnh thật sự khác hình.
 
 Từ './conceptflow-mini/material':
 - <Shape material="…" color={…} d="…" | ellipse={{cx, cy, rx, ry}} | rect={{x, y, w, h}} | capsule={{x1, y1, x2, y2, r}} /> — khối chính của hình; kit tự tính bóng, viền sáng, điểm bóng, vân theo nguồn sáng của cảnh. material — CHỈ dùng đúng một tên trong danh sách dưới đây, tên khác (kể cả tên đồng nghĩa, tiếng Việt, tên tự đặt) là lỗi dựng. Chọn vật liệu gần nhất với vật; chất liệu cụ thể hơn được phân biệt bằng color, không bằng tên mới:

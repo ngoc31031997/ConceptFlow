@@ -27,11 +27,12 @@
  * matching the Visual Director's palette and must be given PALETTE.xxx.
  */
 import React from 'react';
-import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, useCurrentFrame} from 'remotion';
 import {FigureFrameProvider, GroundShadow, Shape} from './material';
-import {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig, isBlinking, rotateAbout, solveRig, type CycleSpec, type MechanismView, type Mood, type P2, type ReachSpec, type RigAction, type RigMotion} from './skeleton';
+import {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig, isBlinking, type MechanismView, type Mood} from './skeleton';
 import {currentKit} from './kits';
-import {DETAIL_LEVELS, HAIR_STYLES, PERSON_AGES, PERSON_FRAMINGS, PERSON_OUTFITS, PERSON_POSES} from './vocabulary';
+import {DETAIL_LEVELS} from './vocabulary';
+import {Person as PersonFigure} from './person';
 
 export {GroundShadow, Shape};
 export {Bone, Brows, Eyes, Mechanism, Mouth, Part, Rig};
@@ -243,278 +244,20 @@ export function Panel({
 
 // --- people -----------------------------------------------------------------
 
-export type PersonPose = (typeof PERSON_POSES)[number];
+/**
+ * The kit's person, drawn in person.tsx (front, three-quarter and side views). It is declared here
+ * as a constant of this module, like every other built-in figure, because the kit's catalogue of
+ * built-in figures is the list of `export function` / `export const` components of this file.
+ */
+export const Person: typeof PersonFigure = PersonFigure;
+export type {PersonAge, PersonPose, PersonProps, PersonReach, PersonView} from './person';
+// Clothes pieces for `Person` (`<Wear slot>`), the numbers a piece is drawn with and the shape helpers
+// pieces are drawn with; re-exported, not declared here, as they are not figures of their own.
+export {PERSON_BODY, Wear, puffPoints, smoothPath, taperPath} from './person';
+export type {PersonSide, PersonSlot, WearBody, WearHem, WearLayer, WearProps} from './person';
 export type {Mood};
 
-export interface PersonProps extends FigureProps {
-  pose?: PersonPose;
-  /** The pose the person is moving into; `poseT` runs 0 (`pose`) → 1 (`toPose`). */
-  toPose?: PersonPose;
-  poseT?: number;
-  /** `bust`: a close-up from the chest up, the head and shoulders filling the box. */
-  framing?: (typeof PERSON_FRAMINGS)[number];
-  /** What the person holds in the `hold` pose; its x/y are measured from the point between the hands. */
-  children?: React.ReactNode;
-  mood?: Mood;
-  age?: (typeof PERSON_AGES)[number];
-  outfit?: (typeof PERSON_OUTFITS)[number];
-  hairStyle?: (typeof HAIR_STYLES)[number];
-  /** Mouth moves as if speaking. */
-  talking?: boolean;
-  glasses?: boolean;
-  shirt?: string;
-  pants?: string;
-  skin?: string;
-  hair?: string;
-  /** Poses at moments of the shot; needs `duration`. */
-  actions?: RigAction[];
-  /** A repeating motion; `pose="walk"` is `stand` plus the walk cycle. */
-  cycle?: CycleSpec;
-  /** The shot's length in frames, for `actions`. */
-  duration?: number;
-  /** Bring one hand to a point of the drawing (IK). */
-  reach?: ReachSpec;
-  /** Turn the head toward a point of the drawing. */
-  lookAt?: {to: P2; head: P2};
-}
-
 export type Pt = [number, number];
-
-/**
- * A person, front view, story-book proportions (big head, small body), built
- * on the `humanoid` rig. Box aspect: 260 x 420 (standing adult).
- * `pose`: stand, sit (on a small stool), wave, point (to the viewer's right —
- * flip to point left), think, cheer, ouch, shrug, hold (both hands in front
- * of the chest, holding `children`), reach, crouch, jump, lookUp; `walk` is
- * standing plus the walking cycle.
- * Moving between poses: give `toPose` and animate `poseT` 0 → 1. A series of
- * poses over the shot: `actions` (needs `duration`, the shot's frames). A
- * repeating motion: `cycle` ('walk' | 'run'). `reach` brings one hand to a
- * point of the drawing with IK; `lookAt` turns the head.
- * `framing="bust"`: a close-up from the chest up, box 260 x 234.
- */
-export function Person({
-  pose: fromPose = 'stand',
-  toPose,
-  poseT = 0,
-  framing = 'full',
-  children,
-  mood = 'neutral',
-  age = 'adult',
-  outfit = 'shirt',
-  hairStyle,
-  talking = false,
-  glasses,
-  shirt = '#2BB6A8',
-  pants = '#2D3E73',
-  skin = '#F9C4B4',
-  hair,
-  still = false,
-  actions,
-  cycle,
-  duration,
-  reach,
-  lookAt,
-  ...fig
-}: PersonProps) {
-  const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const kit = currentKit();
-  const walking = fromPose === 'walk';
-  const basePose = walking ? 'stand' : fromPose;
-  const target = toPose === 'walk' ? 'stand' : toPose;
-  const motion: RigMotion = {
-    skeleton: 'humanoid',
-    pose: basePose,
-    actions,
-    duration,
-    cycle: cycle ?? (walking ? {name: 'walk'} : undefined),
-    blendTo: target ? {pose: target, t: poseT} : undefined,
-    still,
-  };
-  const style = hairStyle ?? (age === 'elder' ? 'bald' : 'short');
-  const hairColor = hair ?? (age === 'elder' ? '#B9B4C7' : '#5B2C6F');
-  const wearGlasses = glasses ?? age === 'elder';
-
-  const child = age === 'child';
-  const torsoH = child ? 100 : 130;
-  const sit = fromPose === 'sit';
-  const cx = 130;
-  const headTop = 40 + (child ? 20 : 0) + (sit ? 40 : 0);
-  const headH = child ? 108 : 104;
-  const headW = child ? 104 : 96;
-  const torsoTop = headTop + headH + 8;
-  const legTop = torsoTop + torsoH - 18;
-  const floorY = 410;
-  const ankleY = floorY - 12;
-  const kneeY = (legTop + ankleY) / 2;
-  const k = torsoH / 130;
-  const sy = torsoTop + 20;
-  const shirtColor = outfit === 'coat' ? '#F3F6FB' : shirt;
-  const hx = cx - headW / 2;
-
-  const shoulder = (s: -1 | 1): P2 => [cx + s * 40, sy];
-  const elbow = (s: -1 | 1): P2 => [cx + s * 50, sy + 55 * k];
-  const hand = (s: -1 | 1): P2 => [cx + s * 46, sy + 105 * k];
-  const neck: P2 = [cx, headTop + headH + 6];
-  const hips: P2 = [cx, legTop];
-
-  const arm = (s: -1 | 1, side: 'L' | 'R') => (
-    <Bone name={`arm${side}`} pivot={shoulder(s)}>
-      <Shape material="fabric" color={shirtColor} capsule={{x1: shoulder(s)[0], y1: shoulder(s)[1], x2: elbow(s)[0], y2: elbow(s)[1], r: 11}} />
-      <Bone name={`foreArm${side}`} pivot={elbow(s)}>
-        <Shape material="fabric" color={shirtColor} capsule={{x1: elbow(s)[0], y1: elbow(s)[1], x2: hand(s)[0], y2: hand(s)[1], r: 11}} />
-        <Shape material="skin" color={skin} ellipse={{cx: hand(s)[0], cy: hand(s)[1], rx: 12, ry: 12}} />
-      </Bone>
-    </Bone>
-  );
-  const leg = (s: -1 | 1, side: 'L' | 'R') => {
-    const x = cx + s * 17;
-    return (
-      <Bone name={`thigh${side}`} pivot={[x, legTop]}>
-        <Shape material="fabric" color={pants} capsule={{x1: x, y1: legTop, x2: x, y2: kneeY, r: 13}} />
-        <Bone name={`shin${side}`} pivot={[x, kneeY]}>
-          <Shape material="fabric" color={pants} capsule={{x1: x, y1: kneeY, x2: x, y2: ankleY, r: 13}} />
-          <Shape material="matte" color="#2B2140" ellipse={{cx: x + s * 3, cy: ankleY + 4, rx: 20, ry: 10}} />
-        </Bone>
-      </Bone>
-    );
-  };
-
-  const torso =
-    outfit === 'dress' ? (
-      <Shape
-        material="fabric"
-        color={shirt}
-        d={`M${cx - 34},${torsoTop} h68 q14,0 16,24 l18,${torsoH + 10} q0,10 -12,10 h-112 q-12,0 -12,-10 l18,${-torsoH - 10} q2,-24 16,-24 Z`}
-      />
-    ) : (
-      <g>
-        <Shape material="fabric" color={shirtColor} rect={{x: cx - 44, y: torsoTop, w: 88, h: torsoH}} />
-        {outfit === 'coat' ? (
-          <g>
-            <Shape material="fabric" color={shirt} d={`M${cx - 14},${torsoTop} L${cx},${torsoTop + 34} L${cx + 14},${torsoTop} Z`} />
-            <path d={`M${cx},${torsoTop + 34} L${cx},${torsoTop + torsoH}`} stroke="#D5DCE8" strokeWidth={3} />
-          </g>
-        ) : null}
-      </g>
-    );
-
-  const hairBack =
-    style === 'long' ? <Shape material="fur" color={hairColor} rect={{x: hx - 8, y: headTop + 10, w: headW + 16, h: headH + 34}} /> : null;
-  const hairFront = (() => {
-    switch (style) {
-      case 'bald':
-        return (
-          <g>
-            <Shape material="fur" color={hairColor} d={`M${hx - 3},${headTop + 64} q-2,-28 14,-36 q-4,18 2,40 Z`} />
-            <Shape material="fur" color={hairColor} d={`M${hx + headW + 3},${headTop + 64} q2,-28 -14,-36 q4,18 -2,40 Z`} />
-          </g>
-        );
-      case 'bun':
-        return (
-          <g>
-            <Shape material="fur" color={hairColor} ellipse={{cx, cy: headTop - 8, rx: 20, ry: 20}} />
-            <Shape
-              material="fur"
-              color={hairColor}
-              d={`M${hx - 2},${headTop + 50} C${hx - 4},${headTop} ${hx + headW + 4},${headTop} ${hx + headW + 2},${headTop + 50} C${cx + 20},${headTop + 22} ${cx - 20},${headTop + 22} ${hx - 2},${headTop + 50} Z`}
-            />
-          </g>
-        );
-      case 'long':
-        return (
-          <Shape
-            material="fur"
-            color={hairColor}
-            d={`M${hx - 4},${headTop + 62} C${hx - 6},${headTop - 6} ${hx + headW + 6},${headTop - 6} ${hx + headW + 4},${headTop + 62} C${cx + 30},${headTop + 30} ${cx - 10},${headTop + 20} ${hx - 4},${headTop + 62} Z`}
-          />
-        );
-      default:
-        return (
-          <Shape
-            material="fur"
-            color={hairColor}
-            d={`M${hx - 3},${headTop + 52} C${hx - 8},${headTop - 2} ${cx + 10},${headTop - 16} ${hx + headW + 3},${headTop + 30} C${hx + headW + 5},${headTop + 44} ${hx + headW},${headTop + 50} ${hx + headW - 4},${headTop + 50} C${cx + 16},${headTop + 20} ${cx - 16},${headTop + 30} ${hx + 8},${headTop + 36} Z`}
-          />
-        );
-    }
-  })();
-
-  const eyeY = headTop + headH * 0.58 - 6;
-  const face = (
-    <g>
-      {mood !== 'angry' && mood !== 'pain' ? (
-        <>
-          <circle cx={cx - 24} cy={headTop + headH * 0.58 + 8} r={7} fill={BLUSH} opacity={0.45} />
-          <circle cx={cx + 24} cy={headTop + headH * 0.58 + 8} r={7} fill={BLUSH} opacity={0.45} />
-        </>
-      ) : null}
-      <Eyes cx={cx} cy={eyeY} gap={32} size={5} />
-      <Brows cx={cx} cy={eyeY - 14} gap={32} />
-      <Mouth cx={cx} cy={headTop + headH * 0.58 + 18} talking={talking} />
-      {wearGlasses ? (
-        <g stroke={kit.ink} strokeWidth={2.5} fill="none" opacity={0.9}>
-          <circle cx={cx - 16} cy={eyeY} r={10} />
-          <circle cx={cx + 16} cy={eyeY} r={10} />
-          <path d={`M${cx - 6},${eyeY} L${cx + 6},${eyeY}`} />
-        </g>
-      ) : null}
-    </g>
-  );
-
-  const bust = framing === 'bust';
-  const box = bust ? {vx: 0, vy: headTop - 24, vw: 260, vh: 234, clip: true} : {vx: 0, vy: 0, vw: 260, vh: 420, clip: false};
-  const placed = {...fig, size: fig.size ?? (bust ? 260 : 420), ...box};
-
-  // Where the hands end up, for what the person holds.
-  const solved = solveRig(motion, frame, fps);
-  const chain = (p: P2, side: 'L' | 'R', s: -1 | 1): P2 => {
-    let q = rotateAbout(p, elbow(s), solved.angles[`foreArm${side}`]);
-    q = rotateAbout(q, shoulder(s), solved.angles[`arm${side}`]);
-    q = rotateAbout(q, hips, solved.angles.spine);
-    return [q[0], q[1] + (solved.lower - solved.lift) * 420];
-  };
-  const hl = chain(hand(-1), 'L', -1);
-  const hr = chain(hand(1), 'R', 1);
-  const holding: P2 = [(hl[0] + hr[0]) / 2, (hl[1] + hr[1]) / 2];
-
-  return (
-    <>
-      <Figure {...placed}>
-        {bust ? null : <GroundShadow cx={cx} cy={floorY} rx={sit ? 90 : 70} />}
-        {sit && !bust ? (
-          <g>
-            <Shape material="wood" color="#B0567E" rect={{x: cx - 62, y: legTop + 32, w: 124, h: 14}} />
-            <Shape material="wood" color="#8E3F63" rect={{x: cx - 52, y: legTop + 42, w: 12, h: floorY - legTop - 42}} />
-            <Shape material="wood" color="#8E3F63" rect={{x: cx + 40, y: legTop + 42, w: 12, h: floorY - legTop - 42}} />
-          </g>
-        ) : null}
-        <Rig {...motion} reach={reach} lookAt={lookAt} mood={mood} height={420}>
-          <Bone name="hips" pivot={hips}>
-            {leg(-1, 'L')}
-            {leg(1, 'R')}
-            <Bone name="spine" pivot={hips}>
-              {torso}
-              <Bone name="head" pivot={neck}>
-                {hairBack}
-                <Shape material="skin" color={shadeOf(skin, -0.12)} rect={{x: cx - 12, y: headTop + headH - 10, w: 24, h: 24}} />
-                <Shape material="skin" color={skin} ellipse={{cx: hx - 2, cy: headTop + headH * 0.55, rx: 10, ry: 10}} />
-                <Shape material="skin" color={skin} ellipse={{cx: hx + headW + 2, cy: headTop + headH * 0.55, rx: 10, ry: 10}} />
-                <Shape material="skin" color={skin} rect={{x: hx, y: headTop, w: headW, h: headH}} />
-                {hairFront}
-                {face}
-              </Bone>
-              {arm(-1, 'L')}
-              {arm(1, 'R')}
-            </Bone>
-          </Bone>
-        </Rig>
-      </Figure>
-      {fromPose === 'hold' ? <HeldAt at={figurePoint(placed, holding)}>{children}</HeldAt> : null}
-    </>
-  );
-}
 
 // --- body & health ----------------------------------------------------------
 

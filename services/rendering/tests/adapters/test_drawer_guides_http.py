@@ -22,7 +22,9 @@ async def test_list_returns_both_guides_with_their_variables():
     guides = r.json()["guides"]
     assert [g["kind"] for g in guides] == ["figure", "backdrop"]
     figure, backdrop = guides
-    assert figure["variables"] == ["materials", "skeletons", "moods", "mechanism_views", "part_motions"]
+    assert figure["variables"] == [
+        "materials", "skeletons", "moods", "mechanism_views", "part_motions",
+        "person_views", "person_poses", "person_slots", "person_body"]
     assert backdrop["variables"] == []
     assert figure["is_default"] and figure["template_text"] == system_guide_texts()["figure"]
     assert set(figure) == {"kind", "template_text", "system_text", "is_default", "variables"}

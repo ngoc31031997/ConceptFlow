@@ -27,7 +27,10 @@ from domain.project_asset import (
     explicit_state_views,
     normalize_asset,
 )
+from domain.kits import load_person_body, load_vocabulary
 from tests.illustration_fakes import STYLE
+
+PROJECT = Path(__file__).resolve().parents[2] / "remotion_project"
 
 
 def test_style_values_take_the_reference_styles_own_words():
@@ -109,8 +112,10 @@ def test_a_character_seen_in_extreme_close_up_gets_its_kind_one_angle_and_surfac
     paragraphs = dp.build_instruction(dp.build_for_asset(eye)).split("\n\n")
     assert paragraphs == [
         RICH_TEXT,
-        "LOẠI: NHÂN VẬT (character) — dựng trên <Rig> với đủ <Bone> của một bộ xương trong danh "
-        "sách linh kiện; biểu cảm theo mood và các tư thế mô tả yêu cầu.",
+        "LOẠI: NHÂN VẬT (character) — người dựng từ <Person> của kit, trang phục khác áo thường vẽ "
+        "bằng <Wear> (xem LOẠI CHI TIẾT human); con vật và nhân vật hoá dựng trên <Rig> với đủ "
+        "<Bone> của một bộ xương trong danh sách linh kiện; biểu cảm theo mood và các tư thế mô "
+        "tả yêu cầu.",
         "GÓC NHÌN: vẽ hình nhìn từ three_quarter (nghiêng ba phần tư).",
         "CẬN ĐẶC TẢ (extreme_close) — sẽ có shot một bộ phận của hình lấp cả khung: vẽ chi tiết bề "
         "mặt của các bộ phận được cận (thường là bộ phận làm thao tác): vân, nếp, mép, khe, đường "
@@ -439,3 +444,76 @@ def test_the_two_drawer_seeds_carry_the_approved_self_check_sentences():
             "cặp đó, cặp khác vẽ trạng thái đầu;") in figure
     assert ("giữa khung để trống cho nhân vật, hoặc, khi mô tả ghi vùng để trống, để trống đúng các vùng đó; "
             "mô tả ghi bố cục phông thì mỗi lớp vẽ đúng điều mô tả của lớp đó;") in backdrop
+
+
+def human_asset(**fields):
+    return normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Worker", kind="character", type="human", tier="hero",
+        portrayal="Người thợ", views=("front", "side"), **fields))
+
+
+def test_a_human_asset_is_built_from_person_and_wear_not_from_a_rig():
+    asset = human_asset(articulation=(AssetArticulation(part="apron_flap", pivot="mép tạp dề"),))
+    text = dp.build_instruction(dp.build_for_asset(asset))
+    paragraphs = text.split("\n\n")
+    assert paragraphs[0] in dp._HUMAN_DETAIL_TEXT.values()
+    assert paragraphs[0] != dp._DETAIL_TEXT[asset.detail_level]
+    assert paragraphs[2].startswith("LOẠI CHI TIẾT: human — người.")
+    assert "CHỈ từ <Person> của kit" in paragraphs[2] and "view={angle}" in paragraphs[2]
+    assert paragraphs[3].startswith(dp._ARTICULATION_HEAD_HUMAN)
+    assert paragraphs[3].endswith("- apron_flap — điểm xoay: mép tạp dề")
+    assert "đặt <Mechanism> bên trong <Bone>" not in text
+
+
+def test_a_non_human_asset_keeps_the_generic_texts():
+    asset = normalize_asset(ProjectAsset(
+        project_id="p1", concept_id="C1", name="Lamp", kind="prop", tier="support", portrayal="Đèn",
+        articulation=(AssetArticulation(part="shade", pivot="bản lề"),)))
+    text = dp.build_instruction(dp.build_for_asset(asset))
+    assert dp._ARTICULATION_HEAD in text and dp._ARTICULATION_HEAD_HUMAN not in text
+    assert "<Person>" not in text
+
+
+def test_the_human_detail_text_keeps_the_gradient_caps_of_the_generic_one():
+    assert set(dp._HUMAN_DETAIL_TEXT) == set(dp._DETAIL_TEXT)
+    for level, generic in dp._DETAIL_TEXT.items():
+        human = dp._HUMAN_DETAIL_TEXT[level]
+        assert ("không gradient tự viết" in generic) == ("không gradient tự viết" in human)
+        assert ("tối đa 8" in generic) == ("tối đa 8" in human)
+        assert ("tối đa 4" in generic) == ("tối đa 4" in human)
+
+
+def test_person_vocabulary_variables_join_the_kit_lists():
+    vocabulary = load_vocabulary(PROJECT)
+    for variable, key in (
+            ("person_views", "PERSON_VIEWS"), ("person_poses", "PERSON_POSES"),
+            ("person_slots", "PERSON_SLOTS")):
+        assert variable in dp.GUIDE_VARIABLES["figure"]
+        assert dp.vocabulary_text(vocabulary, variable) == ", ".join(vocabulary[key])
+    assert "float" in dp.vocabulary_text(vocabulary, "person_poses").split(", ")
+
+
+def test_the_person_body_table_prints_the_numbers_of_person_body_json():
+    body = load_person_body(PROJECT)
+    text = dp.person_body_text(body)
+    lines = text.split("\n")
+    assert len(lines) == 1 + len(body["views"]) and all(line.startswith("  ") for line in lines)
+    assert f"upperArm {body['lengths']['upperArm']}" in lines[0]
+    assert f"đầu rx {body['head']['rx']} ry {body['head']['ry']}" in lines[0]
+    assert f"sàn y {body['sole']}, đỉnh tóc y {body['top']}" in lines[0]
+    for line, (view, data) in zip(lines[1:], body["views"].items(), strict=True):
+        assert line.startswith(f"  {view}: neck [")
+        x, y = data["joints"]["shoulderL"]
+        assert f"shoulderL [{x}, {y}]" in line
+    assert "[[" not in text
+
+
+def test_a_broken_person_body_fails_instead_of_printing_a_partial_table():
+    with pytest.raises(dp.DrawerGuideBuildError, match="person-body.json"):
+        dp.person_body_text({"lengths": {}})
+
+
+def test_the_seeded_figure_guide_uses_the_declared_person_variables():
+    path = Path(dp.__file__).parent / "illustration_helpers" / "illustration_helpers_vi.txt"
+    used = dp.placeholders(path.read_text(encoding="utf-8"))
+    assert {"person_views", "person_poses", "person_slots", "person_body"} <= used

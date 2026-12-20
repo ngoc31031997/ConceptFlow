@@ -33,7 +33,13 @@
     "reach",
     "crouch",
     "jump",
-    "lookUp"
+    "lookUp",
+    "float"
+  ],
+  "PERSON_VIEWS": [
+    "front",
+    "three_quarter",
+    "side"
   ],
   "PERSON_AGES": [
     "child",
@@ -54,6 +60,46 @@
   "PERSON_FRAMINGS": [
     "full",
     "bust"
+  ],
+  "PERSON_SLOTS": [
+    "head",
+    "hair",
+    "back",
+    "torso",
+    "hips",
+    "hipHem",
+    "upperArm",
+    "foreArm",
+    "wrist",
+    "hand",
+    "thigh",
+    "shin",
+    "foot"
+  ],
+  "PERSON_LIMB_SLOTS": [
+    "upperArm",
+    "foreArm",
+    "wrist",
+    "hand",
+    "thigh",
+    "shin",
+    "foot"
+  ],
+  "PERSON_VIEW_SLOTS": [
+    "head",
+    "hair",
+    "back",
+    "torso",
+    "hips",
+    "foot"
+  ],
+  "PERSON_SIDES": [
+    "L",
+    "R"
+  ],
+  "WEAR_LAYERS": [
+    "under",
+    "over"
   ],
   "CYCLE_NAMES": [
     "walk",

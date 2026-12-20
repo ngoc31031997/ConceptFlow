@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div id="h"></div>
+<script src="person.js"></script>
+<script>
+const q=new URLSearchParams(location.search);
+const LOOKS={
+ space:{skin:'#E9B99A',hair:'#2E2440',top:'#F2F5FA',pants:'#91A8C4',shoe:'#14243D',gold:'#F4C66A',watchFace:'#F2F5FA',ink:'#1B2033',mouth:'#9C4E52',blush:'#F08A73',rim:'#63DCEB',rimOpacity:0.85},
+ teal:{skin:'#F2C6A8',hair:'#5B2C6F',top:'#2BB6A8',pants:'#2D3E73',shoe:'#2B2140',gold:'#F4C66A',watchFace:'#FFFFFF',ink:'#1B2033',mouth:'#9C4E52',blush:'#F08A73',rim:'#FFFFFF',rimOpacity:0.55},
+ coral:{skin:'#8D5A3B',hair:'#1E1620',top:'#F08A73',pants:'#3B4A6B',shoe:'#1E2233',gold:'#F4C66A',watchFace:'#FFFFFF',ink:'#14121C',mouth:'#5E2A2A',blush:'#C9634F',rim:'#FFFFFF',rimOpacity:0.5},
+};
+const v=q.get('v'),p=q.get('p'),look=LOOKS[q.get('look')];
+const st=p==='stretch'?[0.72,1.38]:null;
+document.getElementById('h').innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="w">${HumanKit.person(v,p,look,{watch:q.get('watch')==='1',stretch:st,costume:q.get('costume')||undefined})}</g></svg>`;
+const svg=document.querySelector('svg'),b=svg.querySelector('.w').getBBox();
+const pad=8;svg.setAttribute('viewBox',`${(b.x-pad).toFixed(1)} ${(b.y-pad).toFixed(1)} ${(b.width+2*pad).toFixed(1)} ${(b.height+2*pad).toFixed(1)}`);
+svg.removeAttribute('class');
+const ta=document.createElement('textarea');ta.id='xml';ta.textContent=new XMLSerializer().serializeToString(svg);document.body.appendChild(ta);
+</script></body></html>

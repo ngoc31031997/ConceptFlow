@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#080D1B;font:14px sans-serif;color:#91A8C4}
+.grid{display:grid;grid-template-columns:repeat(3,300px);gap:8px;padding:12px}
+.cell{background:#0E1628;border-radius:8px;text-align:center}svg{display:block}
+</style></head><body><div class="grid" id="g"></div>
+<script src="person.js"></script>
+<script>
+const look={skin:'#E9B99A',hair:'#2E2440',top:'#F2F5FA',pants:'#91A8C4',shoe:'#14243D',gold:'#F4C66A',watchFace:'#F2F5FA',ink:'#1B2033',mouth:'#9C4E52',blush:'#F08A73',rim:'#63DCEB',rimOpacity:0.85};
+const g=document.getElementById('g');
+for(const pose of ['stand','float'])for(const v of ['front','three_quarter','side']){
+ g.insertAdjacentHTML('beforeend',`<div class="cell"><svg width="300" height="440" viewBox="-190 -300 380 560"><g class="w">${HumanKit.person(v,pose,look,{watch:true,costume:'astronaut'})}</g></svg>${pose} · ${v}</div>`);
+}
+for(const svg of document.querySelectorAll('svg')){const b=svg.querySelector('.w').getBBox();const cx=b.x+b.width/2,cy=b.y+b.height/2;const k=Math.max(1,(b.height+40)/560,(b.width+40)/380);svg.setAttribute("viewBox",`${cx-190*k} ${cy-280*k} ${380*k} ${560*k}`);}
+</script></body></html>

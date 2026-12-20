@@ -34,8 +34,9 @@ def test_usage_lists_exactly_the_vocabulary_values(figure, prop, list_name):
     assert listed(USAGE[figure], prop) == load_vocabulary(PROJECT)[list_name]
 
 
-def test_person_usage_has_all_fourteen_poses():
-    assert len(listed(USAGE["Person"], "pose")) == 14
+def test_person_usage_has_every_pose_of_the_vocabulary():
+    poses = listed(USAGE["Person"], "pose")
+    assert "float" in poses and len(poses) == len(load_vocabulary(PROJECT)["PERSON_POSES"])
 
 
 def test_germ_usage_lists_the_moods_and_variants_its_code_accepts():

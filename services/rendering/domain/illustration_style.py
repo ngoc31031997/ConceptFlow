@@ -15,6 +15,10 @@ một `<Part>` cho mỗi bộ phận cử động [P1] và, khi cần nhiều g�
 và khi loại chi tiết đòi bộ phận cử động thì có ít nhất một `<Part>` [P2]. Ô chữ cố định của tài sản là
 `<Part>` bắt buộc như bộ phận cử động; `<text>` nằm trong `<Part>` của một ô chữ không bị cảnh báo S1.
 
+Hình của tài sản loại người dựng từ `<Person>` của kit, trang phục vẽ bằng `<Wear>` gắn vào từng chỗ
+của thân [H1-H3, W1-W4]; code bọc `<Person>` không bị đếm số hình con [S4] và bộ phận cơ thể do `Person`
+lo nên không đòi `<Part>` [P1].
+
 Giá trị của prop kit nằm ngoài danh sách (vật liệu, mood, dáng, bộ xương...) là lỗi [V1] của
 domain.vocabulary_rules, chạy cùng các luật này.
 
@@ -27,7 +31,7 @@ import re
 from dataclasses import dataclass
 
 from domain.asset_types import asset_type
-from domain.vocabulary_rules import KitValues, check_values
+from domain.vocabulary_rules import JsxTag, KitValues, attribute_literals, check_values, jsx_tags
 
 #: Thẻ trái luật S1 chỉ cảnh báo: Creator xem hình rồi tự quyết duyệt hay vẽ lại.
 WARN_TAGS = {"pattern": "S1", "image": "S1", "text": "S1", "foreignObject": "S1"}
@@ -46,6 +50,46 @@ SHAPE_RANGE = {RICH: (80, 400), MEDIUM: (20, 80), SILHOUETTE: (3, 15)}
 MAX_GRADIENTS = {RICH: 8, MEDIUM: 4, SILHOUETTE: 0}
 #: Từ số khối thô này trở lên mà không có <Shape> nào thì cảnh báo M1.
 RAW_SHAPES_WITHOUT_MATERIAL = 3
+
+#: Loại chi tiết của tài sản phải dựng từ `<Person>`.
+HUMAN_TYPE = "human"
+PERSON_TAG, WEAR_TAG = "Person", "Wear"
+PERSON_RE = re.compile(r"<Person\b")
+#: Từ chỉ bên trong tên bộ phận (bỏ đi trước khi so với `PERSON_BODY_WORDS`).
+SIDE_WORDS = frozenset({"left", "right", "l", "r", "near", "far", "trai", "phai"})
+#: Từ chỉ bộ phận cơ thể mà `<Person>` đã dựng sẵn.
+PERSON_BODY_WORDS = frozenset({
+    "head", "neck", "face", "eye", "eyes", "brow", "brows", "mouth", "jaw", "torso", "body", "chest", "spine",
+    "hip", "hips", "arm", "arms", "upper", "fore", "forearm", "elbow", "wrist", "hand", "hands", "finger",
+    "fingers", "leg", "legs", "thigh", "knee", "shin", "ankle", "foot", "feet"})
+_NAME_SPLIT_RE = re.compile(r"[_\-\s]+")
+_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+#: Đầu con `{(b) => …}` của `<Wear>`: con dạng hàm đọc số liệu thân.
+_COMMENT_RE = re.compile(
+    r"""('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.S)
+_FUNCTION_CHILD_RE = re.compile(r"\s*\{\s*(?:\(|async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
+
+
+def _mask_comments(code: str) -> str:
+    """`code` với chú thích thay bằng khoảng trắng (giữ xuống dòng, nên số dòng không đổi); chuỗi giữ nguyên."""
+    def blank(m: re.Match) -> str:
+        return m.group(0) if m.group(1) else re.sub(r"[^\n]", " ", m.group(0))
+    return _COMMENT_RE.sub(blank, code)
+
+
+def wraps_person(code: str) -> bool:
+    """Code có thẻ `<Person`: hình dựng từ người của kit."""
+    return PERSON_RE.search(code) is not None
+
+
+def is_person_body_part(name: str) -> bool:
+    """Tên bộ phận cử động là một bộ phận cơ thể mà `<Person>` đã lo (`left_arm`, `forearm_r`, `head`).
+
+    Tên viết thường, tách theo `_`, `-`, khoảng trắng và chỗ đổi hoa/thường; bỏ các từ chỉ bên, mọi từ còn
+    lại phải thuộc `PERSON_BODY_WORDS`. Tên chỉ có từ chỉ bên không phải bộ phận cơ thể."""
+    words = [w for w in _NAME_SPLIT_RE.split(_CAMEL_RE.sub(" ", name.strip()).lower()) if w]
+    rest = [w for w in words if w not in SIDE_WORDS]
+    return bool(rest) and all(w in PERSON_BODY_WORDS for w in rest)
 
 
 @dataclass(frozen=True)
@@ -133,7 +177,7 @@ def check_style(
 
     if kind == BACKDROP:
         errors += _backdrop_errors(code)
-    elif "<Figure" not in code:
+    elif "<Figure" not in code and not wraps_person(code):
         errors.append(StyleFinding("S16",
             "hình phải bọc trong <Figure {...fig} size vw vh> để đặt theo x, y, size"))
 
@@ -146,7 +190,7 @@ def check_style(
 
     shapes = raw_shapes + len(re.findall(r"<Shape\b", code))
     low, high = SHAPE_RANGE[detail]
-    if kind != BACKDROP and not low <= shapes <= high:
+    if kind != BACKDROP and not wraps_person(code) and not low <= shapes <= high:
         warnings.append(StyleFinding(
             "S4", f"{shapes} hình con — mức chi tiết {detail} nên có {low}–{high}"))
 
@@ -154,20 +198,23 @@ def check_style(
     if black_fill and not re.search(r"#000000['\"][^>]*opacity", code):
         warnings.append(StyleFinding("S11", "đen thuần làm mảng màu — dùng màu tối của vật hoặc bóng opacity thấp"))
 
-    if kind != BACKDROP and "color" not in re.split(r"\)\s*\{", code, maxsplit=1)[0]:
+    if kind != BACKDROP and not wraps_person(code) and "color" not in re.split(r"\)\s*\{", code, maxsplit=1)[0]:
         warnings.append(StyleFinding("S12", "màu chính không đổi được qua prop color"))
     if "useCurrentFrame" in code and "still" not in code:
         warnings.append(StyleFinding("S20", "chuyển động không tắt được bằng prop still"))
 
     if kind != BACKDROP:
         warnings += _material_warnings(code, raw_shapes)
-        if detail == RICH and not re.search(r"<(Part|Bone|Rig|Mechanism)\b", code):
+        if detail == RICH and not re.search(r"<(Part|Bone|Rig|Mechanism|Person)\b", code):
             warnings.append(StyleFinding(
                 "T1", "hình vẽ kỹ nên chia bộ phận: <Part> trong <Mechanism>, hoặc <Bone> trong <Rig>"))
         errors += _part_errors(code, parts)
-        errors += _angle_errors(code, views)
+        errors += _angle_errors(code, views, values)
         errors += _state_errors(code, states)
         errors += _type_errors(code, type_id)
+        person_errors, person_warnings = _person_errors(code, type_id, views, values)
+        errors += person_errors
+        warnings += person_warnings
         if values is not None:
             errors += _rig_errors(code, values.skeletons)
     if values is not None:
@@ -203,8 +250,13 @@ def _part_spans(code: str, names: tuple[str, ...]) -> list[tuple[int, int]]:
 def _part_errors(code: str, parts: tuple[str, ...]) -> list[StyleFinding]:
     """P1: mỗi bộ phận cử động của tài sản là một <Part name> riêng.
 
+    Code bọc `<Person>` không đòi <Part> cho bộ phận cơ thể (`Person` đã lo); bộ phận khác, như mảnh
+    trang phục cử động, vẫn đòi.
+
     Ít <Part> hơn số bộ phận là lỗi. Khi mọi <Part> ghi tên bằng chữ cố định thì bộ phận không có
     <Part> nào cùng tên cũng là lỗi; tên tính lúc chạy (biến, map) không đọc được nên chỉ đếm."""
+    if wraps_person(code):
+        parts = tuple(p for p in parts if not is_person_body_part(p))
     if not parts:
         return []
     found = [PART_NAME_RE.search(m.group(1)) for m in PART_RE.finditer(code)]
@@ -221,10 +273,23 @@ def _part_errors(code: str, parts: tuple[str, ...]) -> list[StyleFinding]:
     return []
 
 
-def _angle_errors(code: str, views: tuple[str, ...]) -> list[StyleFinding]:
+def _person_angle_views(code: str, values: KitValues | None, views: tuple[str, ...]) -> set[str]:
+    """Các góc mà `<Person view={angle}>` đã vẽ: mọi góc của `PERSON_VIEWS`. Không có `values` thì không
+    biết danh sách nên coi mọi góc của tài sản là đã vẽ."""
+    passes_angle = any(
+        t.name == PERSON_TAG and not t.closing
+        and any(a.name == "view" and a.raw.strip("{} ") == "angle" for a in t.attributes)
+        for t in jsx_tags(code))
+    if not passes_angle:
+        return set()
+    return set(views) if values is None else set(values.vocabulary.get("PERSON_VIEWS", ()))
+
+
+def _angle_errors(code: str, views: tuple[str, ...], values: KitValues | None = None) -> list[StyleFinding]:
     """G1: tài sản cần nhiều góc nhìn thì component nhận prop angle và có một nhánh cho từng góc.
 
-    Nhánh được nhận ra qua giá trị góc viết thành chuỗi trong code ("front", 'side'…)."""
+    Nhánh được nhận ra qua giá trị góc viết thành chuỗi trong code ("front", 'side'…); `<Person
+    view={angle}>` tự vẽ các góc của `PERSON_VIEWS` nên không cần chuỗi."""
     if len(views) < 2:
         return []
     start = max(code.find("export function"), 0)
@@ -234,7 +299,8 @@ def _angle_errors(code: str, views: tuple[str, ...]) -> list[StyleFinding]:
             "G1",
             f"hình cần {len(views)} góc nhìn ({', '.join(views)}) — component phải nhận prop angle và vẽ "
             "một nhánh cho từng góc")]
-    missing = [v for v in views if not re.search(rf"['\"`]{v}['\"`]", code)]
+    drawn = _person_angle_views(code, values, views)
+    missing = [v for v in views if v not in drawn and not re.search(rf"['\"`]{v}['\"`]", code)]
     if missing:
         return [StyleFinding(
             "G1", f"prop angle chưa xử lý góc: {', '.join(missing)} — vẽ một nhánh riêng cho từng góc")]
@@ -267,6 +333,8 @@ def _type_errors(code: str, type_id: str) -> list[StyleFinding]:
     """P2: loại chi tiết đòi bộ phận cử động thì hình phải có ít nhất một <Part>."""
     found = asset_type(type_id)
     if found is None or not found.needs_articulation or PART_RE.search(code):
+        return []
+    if type_id == HUMAN_TYPE and wraps_person(code):
         return []
     return [StyleFinding(
         "P2", f"loại {found.type_id} cần bộ phận cử động — hình phải có <Part name> trong <Mechanism>")]
@@ -319,3 +387,132 @@ def _backdrop_errors(code: str) -> list[StyleFinding]:
             errors.append(StyleFinding("B5", "nền là nơi chốn, không có mặt người", _line(code, idx)))
             break
     return errors
+
+
+def _wear_literals(tag: JsxTag, prop: str) -> list[str] | None:
+    """Giá trị chữ của prop `prop` ở thẻ `<Wear>`: None khi không ghi prop, [] khi giá trị tính lúc chạy."""
+    for attribute in tag.attributes:
+        if attribute.name == prop:
+            return [value for value, _ in attribute_literals(attribute)]
+    return None
+
+
+def _wear_slot(tag: JsxTag) -> str | None:
+    """Chỗ gắn viết thẳng bằng một chữ của `<Wear>`; tính lúc chạy thì None."""
+    literals = _wear_literals(tag, "slot")
+    return literals[0] if literals is not None and len(literals) == 1 else None
+
+
+def _person_errors(
+    code: str, type_id: str, views: tuple[str, ...], values: KitValues | None,
+) -> tuple[list[StyleFinding], list[StyleFinding]]:
+    """H1-H3 (tài sản loại người dựng từ <Person>) và W1-W4 (<Wear>), đọc trên các thẻ JSX của code.
+
+    Luật cần danh sách của kit (H3, W2-W4) chỉ chạy khi có `values`, như V1; H1, H2, W1 không cần."""
+    errors: list[StyleFinding] = []
+    warnings: list[StyleFinding] = []
+    code = _mask_comments(code)  # `<Wear>` hay `<Rig>` nhắc trong chú thích không phải thẻ thật
+    tags = list(jsx_tags(code))
+    if type_id == HUMAN_TYPE:
+        errors += _human_errors(code, tags, views, values)
+
+    wears: list[JsxTag] = []
+    depth = 0
+    for tag in tags:
+        if tag.name == PERSON_TAG:
+            if tag.closing:
+                depth = max(depth - 1, 0)
+            elif not tag.self_closing:
+                depth += 1
+        elif tag.name == WEAR_TAG and not tag.closing:
+            wears.append(tag)
+            if depth == 0:
+                errors.append(StyleFinding(
+                    "W1", "<Wear> phải là con trực tiếp của <Person> — trang phục gắn vào thân của người",
+                    _line(code, tag.start)))
+    if values is None:
+        return errors, warnings
+    errors += _wear_side_errors(code, wears, values)
+    errors += _wear_view_errors(code, wears, views, values)
+    warnings += _wear_same_for_all_views(code, wears, views, values)
+    return errors, warnings
+
+
+def _human_errors(
+    code: str, tags: list[JsxTag], views: tuple[str, ...], values: KitValues | None,
+) -> list[StyleFinding]:
+    errors: list[StyleFinding] = []
+    if not any(t.name == PERSON_TAG and not t.closing for t in tags):
+        errors.append(StyleFinding(
+            "H1", "tài sản loại người phải dựng từ <Person> của kit, trang phục vẽ bằng <Wear> gắn vào từng "
+                  "chỗ của thân"))
+    for m in RIG_RE.finditer(code):
+        if _attr(m.group(1), "skeleton") == "humanoid":
+            errors.append(StyleFinding(
+                "H2", "không tự dựng người bằng <Rig skeleton=\"humanoid\"> — dùng <Person> của kit, "
+                      "trang phục vẽ bằng <Wear>", _line(code, m.start())))
+            break
+    if values is not None:
+        known = values.vocabulary.get("PERSON_VIEWS", [])
+        outside = [v for v in views if v not in known]
+        if outside:
+            errors.append(StyleFinding(
+                "H3", f"<Person> chưa vẽ được góc {', '.join(outside)} (có: {', '.join(known)}) — bỏ góc "
+                      "đó ở bước 11"))
+    return errors
+
+
+def _wear_side_errors(code: str, wears: list[JsxTag], values: KitValues) -> list[StyleFinding]:
+    """W2: `side` chỉ dùng cho chỗ gắn ở tay chân."""
+    limb = values.vocabulary.get("PERSON_LIMB_SLOTS", [])
+    return [
+        StyleFinding(
+            "W2", f"<Wear slot=\"{slot}\"> không dùng được side — side chỉ dùng cho chỗ gắn ở tay chân "
+                  f"({', '.join(limb)})", _line(code, tag.start))
+        for tag in wears
+        if (slot := _wear_slot(tag)) is not None and slot not in limb and _wear_literals(tag, "side")]
+
+
+def _wear_view_errors(
+    code: str, wears: list[JsxTag], views: tuple[str, ...], values: KitValues,
+) -> list[StyleFinding]:
+    """W3: chỗ gắn có `<Wear view="…">` phải có mảnh cho mọi góc `PERSON_VIEWS` của tài sản.
+
+    `<Wear>` của chỗ đó không ghi `view` (hay `view` tính lúc chạy) phủ mọi góc."""
+    person_views = [v for v in views if v in values.vocabulary.get("PERSON_VIEWS", [])]
+    by_slot: dict[str, list[JsxTag]] = {}
+    for tag in wears:
+        slot = _wear_slot(tag)
+        if slot is not None:
+            by_slot.setdefault(slot, []).append(tag)
+    errors: list[StyleFinding] = []
+    for slot, tags in by_slot.items():
+        literal_views = [_wear_literals(t, "view") for t in tags]
+        if not any(lit for lit in literal_views):
+            continue
+        if any(not lit for lit in literal_views):
+            continue  # có mảnh không ghi view hay view tính lúc chạy: phủ mọi góc
+        covered = {v for lit in literal_views for v in lit or ()}
+        missing = [v for v in person_views if v not in covered]
+        if missing:
+            errors.append(StyleFinding(
+                "W3", f"chỗ gắn {slot} thiếu mảnh cho góc {', '.join(missing)} — thêm <Wear slot=\"{slot}\" "
+                      "view=\"…\"> cho góc đó hoặc một <Wear> không ghi view",
+                _line(code, tags[0].start)))
+    return errors
+
+
+def _wear_same_for_all_views(
+    code: str, wears: list[JsxTag], views: tuple[str, ...], values: KitValues,
+) -> list[StyleFinding]:
+    """W4: tài sản nhiều góc mà mảnh ở chỗ gắn đổi theo góc lại dùng một hình cho mọi góc."""
+    if len(views) < 2:
+        return []
+    view_slots = values.vocabulary.get("PERSON_VIEW_SLOTS", [])
+    return [
+        StyleFinding(
+            "W4", f"mảnh <Wear slot=\"{slot}\"> dùng cùng một hình cho mọi góc — vẽ theo góc (ghi view, hay "
+                  "con dạng hàm đọc b.view)", _line(code, tag.start))
+        for tag in wears
+        if (slot := _wear_slot(tag)) in view_slots and _wear_literals(tag, "view") is None
+        and not _FUNCTION_CHILD_RE.match(code, tag.end)]

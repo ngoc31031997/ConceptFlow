@@ -42,7 +42,7 @@ from domain.illustration import (
     rename_export,
     validate_illustration_name,
 )
-from domain.illustration_style import PART_NAME_RE, PART_RE, check_style
+from domain.illustration_style import PART_NAME_RE, PART_RE, check_style, is_person_body_part, wraps_person
 from domain.kit import validate_kit
 from domain.project_asset import (
     ANGLES,
@@ -118,6 +118,11 @@ class CodeReading:
     named_parts: frozenset[str]
     code: str
 
+    def has_part(self, name: str) -> bool:
+        """Bộ phận `name` có trong code: một `<Part name>` cùng tên, hay một bộ phận cơ thể mà `<Person>`
+        của code đã dựng sẵn."""
+        return name in self.named_parts or (wraps_person(self.code) and is_person_body_part(name))
+
     def has_string(self, value: str) -> bool:
         """`value` có xuất hiện dạng chuỗi (nháy đơn, nháy kép hay backtick) trong code không."""
         return re.search(rf"['\"`]{re.escape(value)}['\"`]", self.code) is not None
@@ -191,7 +196,7 @@ def _code_check_row(asset: ProjectAsset) -> dict:
     pairs_missing = reading.missing_pairs(cells, asset)
     return {
         "asset_id": asset.asset_id, "status": reading.status,
-        "parts": {"found": sum(1 for p in parts if p in reading.named_parts), "required": len(parts)},
+        "parts": {"found": sum(1 for p in parts if reading.has_part(p)), "required": len(parts)},
         "states": {"found": sum(1 for s in states if reading.has_state(s)), "required": len(states)},
         "pairs": {"found": len(cells) - len(pairs_missing), "required": len(cells)},
         "pairs_missing": pairs_missing, "layers_missing": reading.missing_layers(asset),
@@ -221,7 +226,7 @@ def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem)
         "asset_id": asset.asset_id, "found": True, "version": asset.version,
         "asset_status": asset.status.value, "code_status": reading.status,
         "style_errors": list(reading.errors),
-        "parts_missing": [p for p in item.parts if p not in reading.named_parts],
+        "parts_missing": [p for p in item.parts if not reading.has_part(p)],
         "states_missing": [s for s in item.states if not reading.has_state(s)],
         "pairs_missing": reading.missing_pairs(item.pairs, asset),
     }

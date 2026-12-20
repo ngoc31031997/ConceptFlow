@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-163: Bộ vẽ người trong kit — 3 góc, nhiều dáng, trang phục theo chỗ gắn</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-163: Bộ vẽ người trong kit — 3 góc, nhiều dáng, trang phục theo chỗ gắn",
+  "summary": "Viết lại <Person> của kit theo hình mẫu đã chốt: 3 góc nhìn (front, three_quarter, side), 14 dáng cũ + dáng trôi cho từng góc, kéo giãn áp lên mọi dáng, áo thường làm sẵn và chỗ gắn để AI vẽ trang phục mới. Tài sản loại Người ở bước 11 bắt buộc dựng từ <Person>, AI chỉ chọn tham số; máy kiểm và prompt bộ vẽ đổi theo. Chỉ sửa rendering.",
+  "branch": "feature/cr-163-human-character-kit",
+  "created": "2026-12-19",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Thiết kế API <Person> mới + ADR-0082",
+      "service": "rendering",
+      "goal": "Có tài liệu thiết kế và ADR-0082 mô tả đủ API, hình học theo góc, bảng dáng theo góc, trang phục và chỗ gắn, luật máy kiểm và các chỗ prompt phải đổi; Creator duyệt trước khi T3 trở đi chạy.",
+      "steps": [
+        "Đọc hình mẫu đã chốt: aidlc-docs/construction/plans/cr-163-human-character-kit/prototype/person.js (bộ xương, VIEW, POSE, COSTUMES) và trang https://claude.ai/artifact/1P1biTH57xZQLHDgdFXzBX.",
+        "Đọc Person hiện có (services/rendering/remotion_project/src/conceptflow-mini/illustration.tsx, quanh L240-520), skeleton.tsx (Rig, Bone, HUMANOID_POSES, chu kỳ walk/run, solveRig, reach, lookAt), vocabulary.ts, skeletons.json.",
+        "Thiết kế props: view ('front'|'three_quarter'|'side', mặc định front), pose (14 dáng cũ + 'float'), stretch (0..1, biến dạng dọc thân), giữ toPose/poseT/actions/cycle/reach/lookAt/hold/framing/mood/age/hairStyle/glasses/talking và các màu skin, hair, shirt (áo), pants, shoe; giữ hộp 260×420 (bust 260×234) để cảnh cũ không xô lệch, vẽ hình mẫu thu vào hộp đó.",
+        "Thiết kế bảng góc khớp theo từng góc nhìn cho mỗi dáng (dáng cũ chỉ đúng ở góc thẳng) và chu kỳ walk/run ở góc ba phần tư và nghiêng.",
+        "Thiết kế trang phục: 'áo thường' (shirt/coat/dress hiện có) là bộ duy nhất làm sẵn; chỗ gắn theo xương (head, back, torso, upperArm, foreArm, hand, thigh, shin, foot, wrist, hip-hem cho áo dài qua hông) và cách AI viết mảnh trang phục cho từng góc (ví dụ <Wear slot view replace>), kit đưa toạ độ khớp từng góc cho AI.",
+        "Thiết kế luật máy kiểm: tài sản type human phải có <Person, không tự dựng <Rig skeleton=\"humanoid\">; bỏ SHAPE_RANGE với code bọc <Person>; mảnh <Wear> phải đúng tên chỗ gắn và đủ các góc đã khai.",
+        "Liệt kê chỗ prompt phải đổi (illustration_drawer.txt, illustration_helpers_vi.txt, drawer_prompts.py _KIND_TEXT/_DETAIL_TEXT/_type_text) để T2 soạn câu chữ.",
+        "Viết ADR-0082 (Proposed) và design.md; không viết code."
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/design.md",
+        "aidlc-docs/decisions/ADR-0082-human-figure-kit.md",
+        "aidlc-docs/decisions/README.md"
+      ],
+      "acceptance": [
+        "design.md có: bảng props, khung toạ độ từng góc, bảng dáng × góc, API chỗ gắn trang phục kèm một ví dụ code tài sản kiểu FallingPerson (phi hành gia do AI vẽ), luật máy kiểm mới, danh sách tương thích ngược.",
+        "ADR-0082 ghi quyết định và lý do (người dựng một lần trong kit, AI chỉ tham số + trang phục theo chỗ gắn); README ADR có dòng mới.",
+        "Không có file code nào bị sửa.",
+        "Dừng chờ Creator duyệt thiết kế."
+      ],
+      "depends_on": [],
+      "difficulty": 4,
+      "reason": "Thiết kế API kit dùng chung cho thư viện, tài sản dự án và AI; phải giữ tương thích với Person cũ.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "design.md + ADR-0082 (Accepted, Creator duyệt trước); thêm file cho T3/T6/T7 theo thiết kế"
+    },
+    {
+      "id": "T2",
+      "title": "Soạn câu chữ prompt bộ vẽ cho loại Người (chờ Creator duyệt)",
+      "service": "rendering",
+      "goal": "Có bản nháp câu chữ mới cho prompt bộ vẽ, danh sách linh kiện và khối yêu cầu dựng của loại Người, Creator duyệt từng đoạn trước khi sửa seed.",
+      "steps": [
+        "Theo design.md (T1), soạn đoạn mới/đổi cho: system_prompts/illustration_drawer.txt (câu tự soát về nhân vật), illustration_helpers/illustration_helpers_vi.txt (mục <Person> + <Wear> + bảng toạ độ khớp từng góc), drawer_prompts.py (_KIND_TEXT nhân vật, _DETAIL_TEXT với nhân vật, đoạn riêng cho type human).",
+        "Ghi bản trước/sau từng đoạn, không số cứng theo chủ đề, không ví dụ riêng cho hố đen.",
+        "Ghi câu hỏi mở (nếu có) kèm đề xuất."
+      ],
+      "files": [
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/prompt-draft.md"
+      ],
+      "acceptance": [
+        "prompt-draft.md có đủ các đoạn đổi, mỗi đoạn có bản cũ và bản mới.",
+        "Không sửa file seed nào.",
+        "Dừng chờ Creator duyệt câu chữ."
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 3,
+      "reason": "Viết câu chữ prompt theo thiết kế; cần Creator duyệt theo quy định sửa prompt.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "prompt-draft.md (duyệt trước); mở: +~1k token mọi lượt vẽ, ví dụ thợ đội mũ cần render ở T8"
+    },
+    {
+      "id": "T3",
+      "title": "Kit: thân, đầu, mặt <Person> ở 3 góc (dáng đứng)",
+      "service": "rendering",
+      "goal": "<Person view> vẽ đúng hình mẫu ở 3 góc với dáng đứng, dựng bằng <Shape material> trên <Rig>/<Bone>, đủ tuổi, kiểu tóc, kính, framing bust, áo thường (shirt/coat/dress).",
+      "steps": [
+        "Chuyển hình học trong prototype/person.js (thân catmull-rom, chi thuôn, bàn tay, giày, đầu và mặt từng góc) sang TSX trong kit theo design.md; thu vào hộp 260×420.",
+        "Mắt, lông mày, miệng dùng Eyes/Brows/Mouth theo mood; giữ chớp mắt và still.",
+        "Giữ export Person từ './conceptflow-mini/illustration' như cũ.",
+        "Render thử 3 góc ở dáng đứng (Remotion still trong container rendering hoặc kit test) và so với hình mẫu; lưu ảnh vào aidlc-docs/construction/plans/cr-163-human-character-kit/renders/."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/illustration.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/person.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/vocabulary.ts",
+        "services/rendering/remotion_project/kit_tests/",
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/renders/",
+        "services/rendering/remotion_project/src/conceptflow-mini/skeleton.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/person-body.json"
+      ],
+      "acceptance": [
+        "Ảnh render 3 góc dáng đứng giống hình mẫu về dáng, tỉ lệ, mặt (bóng và viền sáng do kit tính).",
+        "2 tài sản dự án đang dùng <Person pose=…> và ảnh mẫu trong gallery/language-sample.tsx vẫn render được.",
+        "npm kit tests và tsc qua."
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Đưa hình mẫu SVG vào kit có chiếu sáng là phần khó nhất về thẩm mỹ, phải đối chiếu ảnh thật.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "3 góc dáng đứng khớp hình mẫu; kit tests 62/62, tsc ok; miệng/lông mày theo mood neutral của kit (thẳng) khác nụ cười hình mẫu; 12 test adapters lỗi sẵn từ trước"
+    },
+    {
+      "id": "T4",
+      "title": "Kit: dáng theo từng góc, dáng trôi, chu kỳ, kéo giãn",
+      "service": "rendering",
+      "goal": "Đủ 14 dáng cũ + 'float' ở cả 3 góc, toPose/poseT, actions, cycle walk/run, reach, lookAt, hold đúng ở mọi góc; prop stretch kéo giãn được mọi dáng.",
+      "steps": [
+        "Thêm bảng góc khớp theo góc nhìn theo design.md (pose float lấy từ prototype POSE.float).",
+        "Chu kỳ walk/run ở góc ba phần tư và nghiêng (chân bước ra trước/sau, không dang ngang).",
+        "stretch: biến dạng dọc thân như prototype, không làm hỏng HeldAt/reach.",
+        "Thêm 'float' vào PERSON_POSES; kit tests cho từng dáng × góc (không lỗi, tay chân trong hộp).",
+        "Render lưới dáng × góc vào thư mục renders/."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/person.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/skeleton.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/vocabulary.ts",
+        "services/rendering/remotion_project/kit_tests/",
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/renders/"
+      ],
+      "acceptance": [
+        "Lưới 15 dáng × 3 góc render được, không dáng nào gãy khớp hay ra khỏi hộp.",
+        "Dáng trôi và kéo giãn giống hình mẫu.",
+        "Kit tests và tsc qua."
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "difficulty": 4,
+      "reason": "Logic rig theo góc nhìn, chu kỳ và IK; dễ vỡ dáng cũ.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "15 dáng × 3 góc, trôi, đi/chạy, kéo giãn, ngồi sửa; kit 80/80, tsc ok; lệch thiết kế nhỏ ghi trong design.md §3; 3 test Python cũ đếm 14 dáng giao T6"
+    },
+    {
+      "id": "T4b",
+      "title": "Kit: mặt người mặc định cười nhẹ như hình mẫu",
+      "service": "rendering",
+      "goal": "Ở mood mặc định (neutral), <Person> có miệng cười nhẹ và lông mày cong như hình mẫu; các mood khác và mặt của hình không phải người giữ nguyên.",
+      "steps": [
+        "Xem mặt trong prototype/person.js (miệng cong, lông mày cong) và ảnh renders/t3-compare-prototype-vs-kit-stand.png.",
+        "Chỉ đổi cho <Person>: mood neutral vẽ miệng cười nhẹ và lông mày cong ở cả 3 góc, vẫn chớp mắt, vẫn talking; không đổi Mouth/Brows dùng chung cho nhân vật khác (nếu phải thêm tuỳ chọn cho Mouth/Brows thì mặc định giữ hành vi cũ).",
+        "Kit test cho mặt Person neutral và cho Mouth/Brows mặc định không đổi.",
+        "Render lại 3 góc dáng đứng và lưới mood, lưu renders/t4b-*.png, tự xem ảnh."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/person.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/skeleton.tsx",
+        "services/rendering/remotion_project/kit_tests/",
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/renders/"
+      ],
+      "acceptance": [
+        "Mặt Person neutral giống hình mẫu ở 3 góc.",
+        "Mood khác và Mouth/Brows của hình khác không đổi (test chứng minh).",
+        "Kit tests và tsc qua."
+      ],
+      "depends_on": [
+        "T4"
+      ],
+      "difficulty": 3,
+      "reason": "Đổi nhỏ trong person.tsx, phải giữ mặt dùng chung không đổi.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "mặt neutral cười nhẹ + lông mày cong trong person.tsx; Mouth/Brows dùng chung không đổi; kit 82/82"
+    },
+    {
+      "id": "T5",
+      "title": "Kit: chỗ gắn trang phục (<Wear>) cho AI vẽ trang phục mới",
+      "service": "rendering",
+      "goal": "AI có thể khoác trang phục mới lên <Person> bằng các mảnh gắn theo chỗ gắn và góc nhìn; mảnh đi theo xương khi đổi dáng; áo thường vẫn là mặc định.",
+      "steps": [
+        "Cài API chỗ gắn theo design.md (thêm hoặc thay lớp ở head, back, torso, upperArm, foreArm, hand, thigh, shin, foot, wrist, hip-hem), có toạ độ khớp từng góc cho người vẽ mảnh.",
+        "Kit test dựng một bộ phi hành gia trong file test (không đưa vào kit) theo prototype COSTUMES.astronaut, render đứng và trôi ở 3 góc để so với hàng phi hành gia trên hình mẫu.",
+        "Lưu ảnh render vào renders/."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/person.tsx",
+        "services/rendering/remotion_project/kit_tests/",
+        "aidlc-docs/construction/plans/cr-163-human-character-kit/renders/"
+      ],
+      "acceptance": [
+        "Bộ phi hành gia trong test đi theo đúng dáng ở 3 góc, giống hình mẫu.",
+        "Kit chỉ làm sẵn áo thường; không có bộ phi hành gia trong code sản phẩm.",
+        "Kit tests và tsc qua."
+      ],
+      "depends_on": [
+        "T4b"
+      ],
+      "difficulty": 4,
+      "reason": "API mở cho AI vẽ, phải gắn đúng xương ở mọi góc và dáng.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "<Wear> theo chỗ gắn, hipHem theo đùi; phi hành gia + bác sĩ chỉ trong kit_tests/fixtures; kit 98/98, tsc ok; áo thường không đổi"
+    },
+    {
+      "id": "T6",
+      "title": "Từ vựng và máy kiểm cho loại Người",
+      "service": "rendering",
+      "goal": "Máy kiểm nhận đúng props mới của <Person> và <Wear>, bắt tài sản type human phải dựng từ <Person>, không áp số hình con tối thiểu cho code bọc <Person>.",
+      "steps": [
+        "vocabulary_rules.py/kits.py: thêm view, float, tên chỗ gắn theo vocabulary.ts.",
+        "illustration_style.py: luật mới cho type human (có <Person, không có <Rig skeleton=\"humanoid\">), bỏ SHAPE_RANGE khi dùng <Person>, kiểm <Wear> đúng chỗ gắn và đủ góc đã khai; G1 vẫn chạy.",
+        "Test cho từng luật mới và hồi quy luật cũ (FallingPerson kiểu cũ giờ bị báo lỗi H-rule).",
+        "Sửa 3 test còn đếm 14 dáng (test_builtin_figure_usage, test_vocabulary_rules::test_person_run_in_shot_code_lists_the_fourteen_poses, test_check_script::test_a_value_outside_the_kit_lists…) cho đúng danh sách có 'float'."
+      ],
+      "files": [
+        "services/rendering/domain/illustration_style.py",
+        "services/rendering/domain/vocabulary_rules.py",
+        "services/rendering/domain/kits.py",
+        "services/rendering/tests/domain/test_illustration_style.py",
+        "services/rendering/tests/domain/test_vocabulary_rules.py",
+        "services/rendering/application/project_assets.py",
+        "services/rendering/tests/domain/test_builtin_figure_usage.py",
+        "services/rendering/tests/application/test_check_script.py",
+        "services/rendering/tests/application/test_project_asset_code_reading.py"
+      ],
+      "acceptance": [
+        "pytest rendering qua (trừ lỗi cũ test_illustration_kit merger đã có từ trước, ghi rõ trong báo cáo nếu còn).",
+        "Code tài sản kiểu ví dụ trong design.md qua máy kiểm; code tự vẽ người bằng Rig humanoid bị báo lỗi."
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "difficulty": 3,
+      "reason": "Luật kiểm theo mẫu sẵn có trong illustration_style.py, một service.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "H1–H3, W1–W4 + luật đổi; domain+application 769 pass, 2 fail chờ T7 (hàng Person thiếu float); thêm test_project_asset_code_reading.py; màn code-check (values=None) chưa báo H3/W2–W4"
+    },
+    {
+      "id": "T7",
+      "title": "Áp câu chữ prompt đã duyệt vào seed",
+      "service": "rendering",
+      "goal": "Prompt bộ vẽ, danh sách linh kiện và khối yêu cầu dựng dùng đúng câu chữ Creator đã duyệt ở T2.",
+      "steps": [
+        "Sửa illustration_drawer.txt, illustration_helpers_vi.txt, drawer_prompts.py đúng từng chữ trong prompt-draft.md bản đã duyệt.",
+        "Cập nhật test_drawer_prompts.py.",
+        "Kiểm trong rendering-db (drawer_guides) không có hướng dẫn do Creator sửa đang dùng; nếu có thì dừng hỏi.",
+        "Hàng Person trong domain/illustration.py: thêm 'float' và câu chữ đã duyệt, để 2 test test_builtin_figure_usage (…[Person-pose-PERSON_POSES], test_person_usage_has_every_pose_of_the_vocabulary) xanh.",
+        "Thêm biến hướng dẫn mới ({{person_views}}, {{person_poses}}, {{person_slots}}, {{person_body}}) vào drawer_prompts.py; {{person_body}} dựng từ kits.load_person_body; test cho load_person_body (tests/domain/test_kits.py) và cho bảng {{person_body}}."
+      ],
+      "files": [
+        "services/rendering/domain/system_prompts/illustration_drawer.txt",
+        "services/rendering/domain/illustration_helpers/illustration_helpers_vi.txt",
+        "services/rendering/domain/drawer_prompts.py",
+        "services/rendering/tests/domain/test_drawer_prompts.py",
+        "services/rendering/domain/illustration.py",
+        "services/rendering/tests/domain/test_kits.py",
+        "services/rendering/tests/domain/test_builtin_figure_usage.py"
+      ],
+      "acceptance": [
+        "Câu chữ trong seed khớp bản đã duyệt.",
+        "pytest test_drawer_prompts qua."
+      ],
+      "depends_on": [
+        "T2",
+        "T6"
+      ],
+      "difficulty": 2,
+      "reason": "Ban đầu chỉ chép câu chữ (haiku); sau T1/T6 thêm việc dựng biến {{person_body}} từ person-body.json, hàng thư viện Person và test, nên chạy sonnet.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "Câu chữ đã duyệt áp đúng; 4 biến person_* nối qua application/drawer_guides.py; domain+application 780 pass, adapters 319 pass 58 skip"
+    },
+    {
+      "id": "T8",
+      "title": "Rebuild rendering, kiểm seed và chạy thử một tài sản người",
+      "service": "rendering",
+      "goal": "rendering chạy bản mới, khoẻ; seed prompt đã vào llm-db và drawer_guides; một tài sản người viết tay theo ví dụ design.md render được lưới góc × trạng thái.",
+      "steps": [
+        "scripts/worktree.sh rebuild rendering từ worktree; xác nhận healthy.",
+        "Kiểm prompt bộ vẽ trong llm-db và drawer_guides trong rendering-db là bản mới.",
+        "Render thử lưới xem trước của một tài sản người mẫu (không ghi vào dự án thật của Creator), xem ảnh, rồi xoá mọi dữ liệu và file thử.",
+        "Không vẽ lại FallingPerson: Creator tự bấm vẽ lại ở bước 11."
+      ],
+      "files": [],
+      "acceptance": [
+        "rendering healthy.",
+        "Seed mới có trong DB.",
+        "Dữ liệu và file thử đã xoá, báo cáo ghi rõ đã xoá gì."
+      ],
+      "depends_on": [
+        "T7"
+      ],
+      "difficulty": 2,
+      "reason": "Lệnh rebuild và kiểm tra theo quy trình có sẵn.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "rendering rebuilt healthy 2026-12-20 02:34Z; llm-db illustration_drawer + drawer_guides figure đúng seed, không có prompt Creator; kit 98/98 trên image; bóng mờ góc nghiêng ở t8-kit-sheet là do trang ghép trùng id SVG, không phải kit"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

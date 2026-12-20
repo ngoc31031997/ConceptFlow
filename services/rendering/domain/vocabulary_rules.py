@@ -40,6 +40,11 @@ VALUE_PROPS: dict[tuple[str, str], str] = {
     ("Person", "outfit"): "PERSON_OUTFITS",
     ("Person", "hairStyle"): "HAIR_STYLES",
     ("Person", "framing"): "PERSON_FRAMINGS",
+    ("Person", "view"): "PERSON_VIEWS",
+    ("Wear", "slot"): "PERSON_SLOTS",
+    ("Wear", "view"): "PERSON_VIEWS",
+    ("Wear", "side"): "PERSON_SIDES",
+    ("Wear", "layer"): "WEAR_LAYERS",
     ("Mechanism", "view"): "MECHANISM_VIEWS",
     ("Airplane", "view"): "MECHANISM_VIEWS",
     ("Part", "motion"): "PART_MOTIONS",
@@ -50,6 +55,7 @@ VALUE_PROPS: dict[tuple[str, str], str] = {
 #: (component, prop) -> (khoá trong object literal của prop, tên danh sách): `<Rig cycle={{name: 'run'}}>`.
 OBJECT_KEY_PROPS: dict[tuple[str, str], tuple[str, str]] = {
     ("Rig", "cycle"): ("name", "CYCLE_NAMES"),
+    ("Person", "cycle"): ("name", "CYCLE_NAMES"),
 }
 
 #: Mọi nền của kit (`MeadowBackdrop`, `RoomBackdrop`...) nhận `layer` là một lớp chiều sâu.
@@ -112,6 +118,7 @@ class JsxTag:
     closing: bool
     self_closing: bool
     attributes: tuple[JsxAttribute, ...]
+    end: int = 0  # vị trí ngay sau `>` đóng thẻ; 0 khi code hết trước khi thẻ đóng
 
 
 def _line(code: str, index: int) -> int:
@@ -162,9 +169,9 @@ def _read_tag(code: str, match: re.Match) -> JsxTag:
         if ch.isspace():
             i += 1
         elif ch == ">":
-            return JsxTag(name, match.start(), closing, False, tuple(attributes))
+            return JsxTag(name, match.start(), closing, False, tuple(attributes), i + 1)
         elif code.startswith("/>", i):
-            return JsxTag(name, match.start(), closing, True, tuple(attributes))
+            return JsxTag(name, match.start(), closing, True, tuple(attributes), i + 2)
         elif ch == "{":
             i = _skip_balanced(code, i)  # {...spread}
         else:
@@ -332,7 +339,7 @@ def _tag_rules(tag: JsxTag, values: KitValues, code: str) -> Iterator[ValueFindi
         if valid is None:
             continue
         for value, index in literals:
-            if value not in valid:
+            if value not in valid and "${" not in value:  # `${…}` là mẫu trong chuỗi, không phải giá trị
                 yield _unknown(tag.name, attribute.name, value, valid, _line(code, index))
 
 

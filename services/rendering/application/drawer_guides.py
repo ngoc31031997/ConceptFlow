@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from domain import drawer_prompts as dp
 from domain.drawer_prompts import DrawerGuide, DrawerGuideBuildError, InvalidDrawerGuideError
 from domain.illustration import IllustrationKind
-from domain.kits import load_skeletons, load_vocabulary
+from domain.kits import load_person_body, load_skeletons, load_vocabulary
 from domain.material import Material
 
 
@@ -68,6 +68,8 @@ class DrawerGuides:
                 values[variable] = dp.materials_text(await self._materials.list())
             elif variable == "skeletons":
                 values[variable] = dp.skeletons_text(self._read(load_skeletons, "skeletons.json"))
+            elif variable == "person_body":
+                values[variable] = dp.person_body_text(self._read(load_person_body, "person-body.json"))
             else:
                 vocabulary = self._read(load_vocabulary, "vocabulary.json")
                 values[variable] = dp.vocabulary_text(vocabulary, variable)
