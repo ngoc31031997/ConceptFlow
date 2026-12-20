@@ -20,6 +20,7 @@ import {
   type StoryboardShot,
   type StoryboardState,
   type StoryboardUnit,
+  type VisualPlanFinding,
 } from "../../api/client";
 
 /** How each position of a frame is named on the screen; the keys are the contract's closed list. */
@@ -154,6 +155,16 @@ export function assetsWithoutDetail(state: StoryboardState): StoryboardAsset[] {
 /** The path of the AI run that writes one asset's detail, as its dialog, its pill and the detail queue know it. */
 export function assetDetailRunPath(projectId: string, assetId: string): string {
   return `/v1/projects/${projectId}/storyboard/assets/${assetId}/detail`;
+}
+
+/** The open findings "AI sửa" can fix: those on a shot, in the review's order. */
+export function aiFixableFindings(state: StoryboardState): VisualPlanFinding[] {
+  return state.review.findings.filter((f) => f.state === "open" && f.unit_key.startsWith("SH-"));
+}
+
+/** The path of the AI run that fixes a shot from one finding, as its dialog, its pill and the fix queue know it. */
+export function findingFixRunPath(projectId: string, findingId: string): string {
+  return `/v1/projects/${projectId}/storyboard/findings/${findingId}/ai-fix`;
 }
 
 /** Why an asset cannot be drawn or redrawn yet; "" when it can. */

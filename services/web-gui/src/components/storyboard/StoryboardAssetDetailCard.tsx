@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { cancelAiRun, type AiChannel, type StoryboardState } from "../../api/client";
+import type { AiChannel, StoryboardState } from "../../api/client";
 import type { StoryboardControls } from "../../hooks/useStoryboard";
 import { usePresence } from "../../hooks/usePresence";
 import glass from "../../styles/glass.module.css";
@@ -8,13 +7,15 @@ import { useAiRuns } from "../airun/AiRunsContext";
 import researchStyles from "../research/research.module.css";
 import { Button, Card } from "../ui";
 import { UnitStatusChip } from "../units/UnitStatusChip";
-import { useAssetDetailRunQueue, type RunQueueSession } from "./RunQueue";
+import { useAssetDetailRunQueue } from "./RunQueue";
 import { assetDetailRunPath, assetsWithoutDetail } from "./storyboardModel";
+import { queuePlace, useRunQueueStop } from "./useRunQueueStop";
 
-/** Where the queue stands, as "3/33 · AST-…". */
-function placeOf(session: RunQueueSession): string {
-  return `${session.total - session.rest.length}/${session.total} · ${session.itemId}`;
-}
+const STOP_WORDS = {
+  item: "tài sản",
+  kept: "Chi tiết đã áp dụng được giữ.",
+  pill: "cạnh tài sản đó",
+};
 
 interface StoryboardAssetDetailCardProps {
   projectId: string;
@@ -38,8 +39,11 @@ export function StoryboardAssetDetailCard({
   const ai = useAiRuns();
   const queue = useAssetDetailRunQueue();
   const session = queue?.session ?? null;
-  const [stopping, setStopping] = useState<RunQueueSession | null>(null);
-  const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const { stopping, notice, setNotice, stop } = useRunQueueStop(
+    queue,
+    (assetId) => assetDetailRunPath(projectId, assetId),
+    STOP_WORDS,
+  );
   const shown = session ?? stopping;
   const presence = usePresence(shown !== null);
   const missing = assetsWithoutDetail(state);
@@ -54,44 +58,6 @@ export function StoryboardAssetDetailCard({
   function start(channel: AiChannel) {
     setNotice(null);
     queue?.start(channel);
-  }
-
-  /** Ends the queue, then cancels the current asset's run while it still waits for its reply. */
-  async function stop() {
-    if (!queue || !session) return;
-    const run = ai.runs[assetDetailRunPath(projectId, session.itemId)];
-    queue.stop();
-    const where = `Đã dừng ở tài sản ${placeOf(session)}. Chi tiết đã áp dụng được giữ.`;
-    if (!run || (run.status !== "running" && run.status !== "waiting")) {
-      setNotice({
-        tone: "ok",
-        text:
-          run?.status === "ready" || run?.status === "unreadable"
-            ? `${where} Lượt AI của ${session.itemId} chưa áp dụng; mở nó ở nút trạng thái cạnh tài sản đó.`
-            : where,
-      });
-      return;
-    }
-    setStopping(session);
-    try {
-      const { stopped, ...cancelled } = await cancelAiRun(ai.service, ai.projectId, run.id);
-      ai.put(cancelled);
-      setNotice(
-        stopped === false
-          ? {
-              tone: "error",
-              text: `Lượt AI của ${session.itemId} chưa dừng hẳn sau thời gian chờ. Đợi vài giây rồi xem lại.`,
-            }
-          : { tone: "ok", text: `${where} Lượt AI của ${session.itemId} đã huỷ.` },
-      );
-    } catch (err) {
-      setNotice({
-        tone: "error",
-        text: `Không huỷ được lượt AI của ${session.itemId}: ${err instanceof Error ? err.message : "lỗi không rõ"}`,
-      });
-    } finally {
-      setStopping(null);
-    }
   }
 
   return (
@@ -131,7 +97,7 @@ export function StoryboardAssetDetailCard({
             <span>
               {stopping
                 ? `Đang dừng lượt AI của ${stopping.itemId}…`
-                : `Đang viết chi tiết ${placeOf(shown)} (${CHANNEL_LABEL[shown.channel]})`}
+                : `Đang viết chi tiết ${queuePlace(shown)} (${CHANNEL_LABEL[shown.channel]})`}
             </span>
             <Button
               variant="ghost"

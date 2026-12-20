@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AiChannel, StoryboardState } from "../../api/client";
-import { allUnits, assetsWithoutDetail, unitsToWrite } from "./storyboardModel";
+import { aiFixableFindings, allUnits, assetsWithoutDetail, unitsToWrite } from "./storyboardModel";
 
 /** The item whose AI run dialog a queue has open, the channel it runs on, and the items still to run after it. */
 export interface RunQueueSession {
@@ -73,6 +73,8 @@ const unitIdsToWrite: PickIds = (state) => unitsToWrite(state).map((u) => u.unit
 const unitIds: PickIds = (state) => allUnits(state).map((u) => u.unit_id);
 const assetIdsWithoutDetail: PickIds = (state) => assetsWithoutDetail(state).map((a) => a.asset_id);
 const assetIds: PickIds = (state) => state.assets.items.map((a) => a.asset_id);
+const findingIdsToFix: PickIds = (state) => aiFixableFindings(state).map((f) => f.id);
+const findingIds: PickIds = (state) => state.review.findings.map((f) => f.id);
 
 const ShotsRunQueueContext = createContext<RunQueue | null>(null);
 const AssetDetailRunQueueContext = createContext<RunQueue | null>(null);
@@ -119,4 +121,14 @@ export function AssetDetailRunQueueProvider({
 /** The asset detail run queue of the asset list; null outside its provider. */
 export function useAssetDetailRunQueue(): RunQueue | null {
   return useContext(AssetDetailRunQueueContext);
+}
+
+/**
+ * The queue behind "AI sửa tất cả" of the review: one "AI sửa" run per open shot finding, in the
+ * review's order, each reading the shot as the fixes before it stored it; a finding closed before its
+ * turn is skipped, and closing a finding's dialog ends the queue. Only the review tab runs it, so it
+ * needs no provider.
+ */
+export function useFindingFixRunQueue(state: StoryboardState): RunQueue {
+  return useRunQueue(state, findingIdsToFix, findingIds);
 }

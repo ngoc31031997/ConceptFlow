@@ -2354,6 +2354,127 @@ describe("StoryboardStepPage", () => {
     describe("AI sửa theo vấn đề rà soát", () => {
       const fixPath = "/v1/projects/p1/storyboard/findings/f1/ai-fix";
 
+      describe("AI sửa tất cả", () => {
+        const pathOf = (id: string) => `/v1/projects/p1/storyboard/findings/${id}/ai-fix`;
+        const dialog = "sb-finding-ai-fix-dialog";
+
+        /** f1 and f4 are open shot findings, f2 a unit finding and f3 a shot finding already fixed. */
+        function withShotFindings() {
+          const s = baseState();
+          s.review.findings = [
+            ...s.review.findings,
+            { id: "f3", group: "clarity", group_label: "Rõ ràng", unit_key: "SH-002", field: "", text: "Đã xong", detail: "", fix: "", state: "fixed", why: "" },
+            { id: "f4", group: "clarity", group_label: "Rõ ràng", unit_key: "SH-004", field: "", text: "Khung đông", detail: "", fix: "", state: "open", why: "" },
+          ];
+          return s;
+        }
+
+        /** Every finding's run is described on its own path and starts with the given status. */
+        function fakeFixRuns(status: apiClient.AiRun["status"] = "ready") {
+          vi.spyOn(apiClient, "fixStoryboardFinding").mockImplementation(async (_p, id) => {
+            throw new apiClient.ExternalRequestDescribed({ gateway: "g", method: "POST", path: pathOf(id), body: "{}" });
+          });
+          const start = vi.spyOn(apiClient, "startAiRun").mockImplementation(async (_s, _p, input) =>
+            aiRun({
+              id: `run-${input.request.path}`,
+              label: input.label,
+              path: input.request.path,
+              channel: input.channel,
+              status,
+              preview: status === "ready" ? { changed: [], before: {}, after: {} } : null,
+            }),
+          );
+          const apply = vi.spyOn(apiClient, "applyAiRun").mockImplementation(async (_s, _p, runId) => ({
+            run: aiRun({ id: runId, status: "applied" }),
+            state,
+          }));
+          const cancel = vi.spyOn(apiClient, "cancelAiRun").mockImplementation(async (_s, _p, runId) =>
+            aiRun({ id: runId, status: "cancelled" }),
+          );
+          return { start, apply, cancel };
+        }
+
+        it("counts the open shot findings only and runs the first on the default channel", async () => {
+          state = withShotFindings();
+          const { start } = fakeFixRuns();
+          renderPage();
+          await openReview();
+          expect(await screen.findByTestId("sb-fix-all")).toHaveTextContent("AI sửa tất cả · 2 (API)");
+          fireEvent.click(screen.getByTestId("sb-fix-all"));
+          expect(await screen.findByTestId(dialog)).toBeInTheDocument();
+          await waitFor(() =>
+            expect(start).toHaveBeenCalledWith("visual", "p1", {
+              label: expect.any(String),
+              request: expect.objectContaining({ method: "POST", path: pathOf("f1") }),
+              channel: "api",
+            }),
+          );
+          expect(start).toHaveBeenCalledTimes(1);
+          expect(screen.getByTestId("sb-fix-all-progress")).toHaveTextContent("Đang sửa 1/2 · f1 · SH-003 (API)");
+          expect(screen.getByTestId("sb-fix-all")).toBeDisabled();
+          expect(screen.getByTestId("sb-review-run")).toBeDisabled();
+          expect(screen.getByTestId("sb-accept-all")).toBeDisabled();
+        });
+
+        it("opens the next shot finding once the fix was applied", async () => {
+          state = withShotFindings();
+          const { start, apply } = fakeFixRuns();
+          renderPage();
+          await openReview();
+          fireEvent.click(await screen.findByTestId("sb-fix-all"));
+          fireEvent.click(await screen.findByTestId(`${dialog}-apply`));
+          await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+          await waitFor(() =>
+            expect(start).toHaveBeenLastCalledWith(
+              "visual",
+              "p1",
+              expect.objectContaining({ request: expect.objectContaining({ path: pathOf("f4") }), channel: "api" }),
+            ),
+          );
+          expect(screen.getByTestId("sb-fix-all-progress")).toHaveTextContent("2/2 · f4 · SH-004");
+          expect(start).toHaveBeenCalledTimes(2);
+        });
+
+        it("stops the queue from the card and cancels the run still waiting for its reply", async () => {
+          state = withShotFindings();
+          const { start, cancel } = fakeFixRuns("running");
+          renderPage();
+          await openReview();
+          fireEvent.click(await screen.findByTestId("sb-fix-all"));
+          await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+          fireEvent.click(await screen.findByTestId("sb-fix-all-stop"));
+          await waitFor(() => expect(cancel).toHaveBeenCalledWith("visual", "p1", `run-${pathOf("f1")}`));
+          expect(await screen.findByTestId("sb-fix-all-notice")).toHaveTextContent(
+            "Đã dừng ở vấn đề 1/2 · f1. Các bản sửa đã áp dụng được giữ.",
+          );
+          await waitFor(() => expect(screen.queryByTestId(dialog)).toBeNull());
+          expect(start).toHaveBeenCalledTimes(1);
+          expect(screen.getByTestId("sb-fix-all")).toBeEnabled();
+        });
+
+        it("ends the queue when the finding's dialog is closed, without cancelling its run", async () => {
+          state = withShotFindings();
+          const { start, cancel } = fakeFixRuns();
+          renderPage();
+          await openReview();
+          fireEvent.click(await screen.findByTestId("sb-fix-all"));
+          fireEvent.click(await screen.findByTestId(`${dialog}-done`));
+          await waitFor(() => expect(screen.queryByTestId(dialog)).toBeNull());
+          expect(start).toHaveBeenCalledTimes(1);
+          expect(cancel).not.toHaveBeenCalled();
+          await waitFor(() => expect(screen.queryByTestId("sb-fix-all-progress")).toBeNull());
+        });
+
+        it("is not offered when no open finding is on a shot", async () => {
+          state = baseState();
+          state.review.findings = state.review.findings.filter((f) => !f.unit_key.startsWith("SH-"));
+          renderPage();
+          await openReview();
+          expect(await screen.findByTestId("sb-review")).toBeInTheDocument();
+          expect(screen.queryByTestId("sb-fix-all")).toBeNull();
+        });
+      });
+
       it("offers the fix on an open shot finding only", async () => {
         state = baseState();
         state.review.findings = [

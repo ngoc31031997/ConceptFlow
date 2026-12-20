@@ -9,16 +9,35 @@ import {
 } from "../../api/client";
 import { visualErrorText } from "../../hooks/useVisualConcept";
 import type { StoryboardControls } from "../../hooks/useStoryboard";
+import { usePresence } from "../../hooks/usePresence";
+import glass from "../../styles/glass.module.css";
 import lockStyles from "../lock/lock.module.css";
 import researchStyles from "../research/research.module.css";
 import { Button, Card, CopyBox, Dialog, FormField, TextInput } from "../ui";
-import { AiRunDialog, AiRunPill, ChannelButton } from "../airun/AiRunDialog";
+import { AiRunDialog, AiRunPill, CHANNEL_LABEL, ChannelButton } from "../airun/AiRunDialog";
 import { useAiRuns } from "../airun/AiRunsContext";
+import { UnitStatusChip } from "../units/UnitStatusChip";
 import { BulkShotActions } from "./BulkShotActions";
+import { useFindingFixRunQueue } from "./RunQueue";
 import { StoryboardRunPreview } from "./StoryboardRunPreview";
 import visualStyles from "../visual/visual.module.css";
-import { ACCEPTABLE_CHECKS, allShots, blockersTooltip, keyTarget, storyboardCriteria } from "./storyboardModel";
+import {
+  ACCEPTABLE_CHECKS,
+  aiFixableFindings,
+  allShots,
+  blockersTooltip,
+  findingFixRunPath,
+  keyTarget,
+  storyboardCriteria,
+} from "./storyboardModel";
+import { queuePlace, useRunQueueStop } from "./useRunQueueStop";
 import styles from "./storyboard.module.css";
+
+const FIX_STOP_WORDS = {
+  item: "vấn đề",
+  kept: "Các bản sửa đã áp dụng được giữ.",
+  pill: "cạnh vấn đề đó",
+};
 
 const STATE_LABEL: Record<string, string> = {
   fixed: "✓ Đã sửa (AI không báo lại)",
@@ -46,7 +65,8 @@ interface StoryboardReviewTabProps {
 
 /**
  * "Rà soát và chốt" of step 11: the machine checks that fail, the AI review's
- * findings on shots, units and assets with what to do on each, the conditions to
+ * findings on shots, units and assets with what to do on each ("AI sửa tất cả"
+ * runs "AI sửa" on every open shot finding, one previewed run at a time), the conditions to
  * lock, and the lock of a version with the versions already locked. The AI
  * review is optional: not running it or leaving its findings open only warns,
  * and the lock dialog names those warnings before the storyboard is locked past
@@ -62,11 +82,25 @@ export function StoryboardReviewTab({
   const [session, setSession] = useState<ReviewSession | null>(null);
   const ai = useAiRuns();
   const [fixingId, setFixingId] = useState<string | null>(null);
+  const fixQueue = useFindingFixRunQueue(state);
+  const queuedFix = fixQueue.session;
+  const fixStop = useRunQueueStop(
+    fixQueue,
+    (id) => findingFixRunPath(projectId, id),
+    FIX_STOP_WORDS,
+  );
+  const shownFix = queuedFix ?? fixStop.stopping;
+  const fixPresence = usePresence(shownFix !== null);
+  const fixable = aiFixableFindings(state);
+  /** The finding whose "AI sửa" dialog is open: the queue's current one, else the one opened by hand. */
+  const dialogFindingId = queuedFix?.itemId ?? fixingId;
   const [lockOpen, setLockOpen] = useState(false);
   const [lockNote, setLockNote] = useState("");
   const [viewing, setViewing] = useState<{ version: number; text: string } | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const disabled = readOnly || storyboard.busy || storyboard.running !== null;
+  /** The fix queue owns the review's AI while it runs: no review round, other fix or accept-all starts meanwhile. */
+  const fixQueueBusy = shownFix !== null;
   const failing = state.checks.filter((c) => !c.ok);
   // What "Chấp nhận tất cả" accepts: the open AI findings and the failing checks that may be waived.
   const acceptable = [
@@ -107,8 +141,14 @@ export function StoryboardReviewTab({
       : pending.length < beats.length
         ? `Rà soát ${pending.length} beat còn lại`
         : `Rà soát ${beats.length} beat bằng AI`;
-  const fixPath = (findingId: string) => `/v1/projects/${projectId}/storyboard/findings/${findingId}/ai-fix`;
-  const fixingFinding = state.review.findings.find((f) => f.id === fixingId) ?? null;
+  const fixPath = (findingId: string) => findingFixRunPath(projectId, findingId);
+  const findingOf = (id: string | null) => state.review.findings.find((f) => f.id === id) ?? null;
+  const fixingFinding = findingOf(dialogFindingId);
+
+  function startFixAll(channel: AiChannel) {
+    fixStop.setNotice(null);
+    fixQueue.start(channel);
+  }
   const reviewPath = (beatKey: string) => `/v1/projects/${projectId}/storyboard/review/${beatKey}`;
 
   /** Opens the first beat's run; with a channel it starts at once and the next beats follow. */
@@ -166,7 +206,7 @@ export function StoryboardReviewTab({
               channel={ai.defaultChannel}
               label={runLabel}
               onRun={(c) => openRuns(due, c)}
-              disabled={disabled || !written || session !== null}
+              disabled={disabled || !written || session !== null || fixQueueBusy}
               unavailable={ai.queue.available ? {} : { extension: "Chưa có extension AI Bridge trên trình duyệt này" }}
               testId="sb-review-run"
             />
@@ -183,7 +223,7 @@ export function StoryboardReviewTab({
                   <Button
                     variant="ghost"
                     onClick={() => openRuns([b.key])}
-                    disabled={disabled || session !== null}
+                    disabled={disabled || session !== null || fixQueueBusy}
                     data-testid={`sb-review-beat-${b.key}`}
                   >
                     {b.reviewed ? "Rà lại" : "Rà soát"}
@@ -193,6 +233,63 @@ export function StoryboardReviewTab({
               ))}
             </ul>
           )}
+          {(fixable.length > 0 || fixQueueBusy) && (
+            <div className={researchStyles.actions}>
+              <span className={researchStyles.hint} data-testid="sb-fix-all-count">
+                {fixable.length} vấn đề của shot AI sửa được, mỗi vấn đề một lượt có xem trước.
+              </span>
+              <ChannelButton
+                channel={ai.defaultChannel}
+                label={`AI sửa tất cả · ${fixable.length}`}
+                onRun={startFixAll}
+                disabled={
+                  disabled ||
+                  fixable.length === 0 ||
+                  fixQueueBusy ||
+                  session !== null ||
+                  acceptingAll
+                }
+                unavailable={
+                  ai.queue.available
+                    ? {}
+                    : { extension: "Chưa có extension AI Bridge trên trình duyệt này" }
+                }
+                testId="sb-fix-all"
+              />
+            </div>
+          )}
+          {fixPresence.mounted && shownFix && (
+            <div
+              className={`${researchStyles.actions} ${fixPresence.closing ? glass.revealOut : glass.reveal}`}
+              role="status"
+              data-testid="sb-fix-all-progress"
+            >
+              <UnitStatusChip state="running" />
+              <span>
+                {fixStop.stopping
+                  ? `Đang dừng lượt AI của ${fixStop.stopping.itemId}…`
+                  : `Đang sửa ${queuePlace(shownFix)} · ${findingOf(shownFix.itemId)?.unit_key ?? ""} (${CHANNEL_LABEL[shownFix.channel]})`}
+              </span>
+              <Button
+                variant="ghost"
+                onClick={() => void fixStop.stop()}
+                loading={fixStop.stopping !== null}
+                disabled={queuedFix === null}
+                data-testid="sb-fix-all-stop"
+              >
+                {fixStop.stopping ? "Đang dừng…" : "Dừng"}
+              </Button>
+            </div>
+          )}
+          {fixStop.notice && (
+            <p
+              className={fixStop.notice.tone === "ok" ? researchStyles.hint : researchStyles.error}
+              role="status"
+              data-testid="sb-fix-all-notice"
+            >
+              {fixStop.notice.text}
+            </p>
+          )}
           {acceptable.length > 0 && (
             <div className={researchStyles.actions}>
               <span className={researchStyles.hint}>
@@ -201,7 +298,7 @@ export function StoryboardReviewTab({
               <Button
                 variant="ghost"
                 onClick={() => setAcceptAllOpen(true)}
-                disabled={disabled || acceptingAll}
+                disabled={disabled || acceptingAll || fixQueueBusy}
                 data-testid="sb-accept-all"
               >
                 {acceptingAll ? "Đang chấp nhận…" : `Chấp nhận tất cả · ${acceptable.length}`}
@@ -306,7 +403,7 @@ export function StoryboardReviewTab({
                             <Button
                               variant="run"
                               onClick={() => setFixingId(f.id)}
-                              disabled={disabled}
+                              disabled={disabled || fixQueueBusy}
                               data-testid={`sb-finding-ai-fix-${f.id}`}
                             >
                               AI sửa
@@ -484,15 +581,22 @@ export function StoryboardReviewTab({
         />
       )}
 
-      {fixingId !== null && (
+      {dialogFindingId !== null && (
         <AiRunDialog
-          key={fixingId}
+          key={queuedFix ? `queue-${queuedFix.seq}` : dialogFindingId}
           open
-          onClose={() => setFixingId(null)}
+          onClose={() => {
+            setFixingId(null);
+            if (queuedFix) fixQueue.stop();
+          }}
+          autoChannel={queuedFix?.channel}
+          onSettled={queuedFix ? fixQueue.settled : undefined}
           title={`AI sửa ${fixingFinding?.unit_key ?? ""} theo vấn đề đã rà soát`}
-          runPath={fixPath(fixingId)}
+          runPath={fixPath(dialogFindingId)}
           describe={(note) =>
-            describeAiRequest((external) => fixStoryboardFinding(projectId, fixingId, note, { external }))
+            describeAiRequest((external) =>
+              fixStoryboardFinding(projectId, dialogFindingId, note, { external }),
+            )
           }
           renderPreview={(p) => <StoryboardRunPreview kind="finding_fix" preview={p} />}
           impact={
