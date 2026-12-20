@@ -47,7 +47,10 @@ interface StoryboardReviewTabProps {
 /**
  * "Rà soát và chốt" of step 11: the machine checks that fail, the AI review's
  * findings on shots, units and assets with what to do on each, the conditions to
- * lock, and the lock of a version with the versions already locked.
+ * lock, and the lock of a version with the versions already locked. The AI
+ * review is optional: not running it or leaving its findings open only warns,
+ * and the lock dialog names those warnings before the storyboard is locked past
+ * them. See ADR-0083.
  */
 export function StoryboardReviewTab({
   projectId,
@@ -90,6 +93,8 @@ export function StoryboardReviewTab({
   const criteria = storyboardCriteria(state);
   const written = allShots(state).length > 0;
   const lockBlockers = state.can_lock ? [] : state.blockers;
+  const warnings = state.warnings;
+  const lockVariant = locked || warnings.length > 0 ? "impact" : "primary";
   const versions = Array.from({ length: state.locked_version }, (_, i) => i + 1);
 
   const beats = state.review.beats;
@@ -153,7 +158,8 @@ export function StoryboardReviewTab({
             <span className={researchStyles.hint}>
               Máy luôn kiểm: shot thuộc unit có thật, tài sản đã duyệt, vị trí và góc máy hợp lệ, số
               dòng chữ, ảnh khung còn mới. AI rà soát từng beat, mỗi beat một lượt có xem trước; áp
-              dụng hoặc bỏ lượt thì beat kế tiếp mở, đóng hộp thoại là dừng.
+              dụng hoặc bỏ lượt thì beat kế tiếp mở, đóng hộp thoại là dừng. AI rà soát là tuỳ
+              chọn, không chặn chốt.
             </span>
             <span className={researchStyles.grow} />
             <ChannelButton
@@ -226,7 +232,8 @@ export function StoryboardReviewTab({
           </Dialog>
           {state.review.rounds === 0 && failing.length === 0 && (
             <p className={researchStyles.hint} data-testid="sb-review-none">
-              AI chưa rà soát. Rà soát sau khi các unit đã có shot.
+              AI chưa rà soát. Rà soát là tuỳ chọn, không chặn chốt; nếu chạy thì chạy sau khi các
+              unit đã có shot.
             </p>
           )}
           <div className={`${lockStyles.findings} ${lockStyles.findingsWide}`}>
@@ -352,17 +359,23 @@ export function StoryboardReviewTab({
         <div className={researchStyles.body}>
           <h3>Chốt storyboard</h3>
           <p className={researchStyles.hint}>
-            Điều kiện: bước 10 đã chốt, mọi tài sản và shot đã duyệt, khung còn mới, đã rà soát,
-            không còn vấn đề mở.
+            Điều kiện: bước 10 đã chốt, mọi tài sản và shot đã duyệt, khung còn mới, máy kiểm đạt
+            hoặc đã chấp nhận. AI rà soát chỉ cảnh báo, không chặn chốt.
           </p>
           <ul className={visualStyles.criteria}>
             {criteria.map((c) => (
-              <li key={c.label}>
+              <li
+                key={c.label}
+                data-testid={c.blocking ? "sb-criterion-blocking" : "sb-criterion-warning"}
+              >
                 <span className={c.ok ? visualStyles.critOk : visualStyles.critNo}>
-                  {c.ok ? "✓" : "✘"}
+                  {c.ok ? "✓" : c.blocking ? "✘" : "!"}
                 </span>
                 <span>
                   {c.label} {c.detail && <span className={researchStyles.hint}>· {c.detail}</span>}
+                  {!c.ok && !c.blocking && (
+                    <span className={researchStyles.hint}> · cảnh báo, không chặn chốt</span>
+                  )}
                 </span>
               </li>
             ))}
@@ -398,7 +411,7 @@ export function StoryboardReviewTab({
               </span>
             ) : (
               <Button
-                variant={locked ? "impact" : "primary"}
+                variant={lockVariant}
                 onClick={() => setLockOpen(true)}
                 disabled={disabled || !state.can_lock}
                 title={
@@ -506,7 +519,7 @@ export function StoryboardReviewTab({
               Huỷ
             </Button>
             <Button
-              variant={locked ? "impact" : "primary"}
+              variant={lockVariant}
               onClick={() => {
                 setLockOpen(false);
                 void storyboard.lock(lockNote.trim()).then((ok) => ok && setLockNote(""));
@@ -526,6 +539,17 @@ export function StoryboardReviewTab({
             data-testid="sb-lock-note"
           />
         </FormField>
+        {warnings.length > 0 && (
+          <div className={researchStyles.banner} data-testid="sb-lock-warnings">
+            <b>Chốt khi còn cảnh báo:</b>
+            <ul className={visualStyles.list}>
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            Lịch sử phiên bản ghi lại các cảnh báo này. Bạn vẫn rà soát được sau đó và chốt bản mới.
+          </div>
+        )}
         {locked ? (
           <div className={researchStyles.banner} data-testid="sb-lock-draft">
             <b>Đổi so với v{state.locked_version}:</b>

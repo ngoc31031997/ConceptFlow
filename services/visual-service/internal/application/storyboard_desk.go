@@ -372,7 +372,9 @@ type StoryboardReviewView struct {
 	Beats []ReviewBeatView `json:"beats"`
 }
 
-// StoryboardScreen is the whole screen of step 11.
+// StoryboardScreen is the whole screen of step 11. Warnings are the unmet
+// conditions of the AI review: the storyboard locks past them and the version
+// note names them (ADR-0083).
 type StoryboardScreen struct {
 	Input         StoryboardInputSummary `json:"input"`
 	Kit           KitView                `json:"kit"`
@@ -383,6 +385,7 @@ type StoryboardScreen struct {
 	Checks        []CheckView            `json:"checks"`
 	Review        StoryboardReviewView   `json:"review"`
 	Blockers      []string               `json:"blockers"`
+	Warnings      []string               `json:"warnings"`
 	CanLock       bool                   `json:"can_lock"`
 	LockedVersion int                    `json:"locked_version"`
 	LockedNote    string                 `json:"locked_note"`
@@ -510,6 +513,7 @@ func (d *StoryboardDesk) state(ctx context.Context, projectID string, data *stor
 			}
 		}
 	}
+	sc.Warnings = domain.StoryboardLockWarnings(in, st)
 	sc.CanLock = len(sc.Blockers) == 0
 
 	sc.Models = []ModelOption{}
@@ -687,7 +691,12 @@ func (d *StoryboardDesk) Lock(ctx context.Context, projectID, note string) (*Sto
 	if err != nil {
 		return nil, err
 	}
-	rec, err := d.rendering.LockStoryboard(ctx, projectID, raw, data.in.SequenceVersion, lockNote(note, next-1, changes))
+	note = lockNote(note, next-1, changes)
+	unreviewed := domain.StoryboardUnreviewed(data.in, st)
+	if w := lockWarningNote(unreviewed == "", st.Review.OpenCount(), unreviewed); w != "" {
+		note += " · " + w
+	}
+	rec, err := d.rendering.LockStoryboard(ctx, projectID, raw, data.in.SequenceVersion, note)
 	if err != nil {
 		return nil, err
 	}

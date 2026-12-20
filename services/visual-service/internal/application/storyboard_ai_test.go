@@ -445,13 +445,13 @@ func TestStoryboardAI_LockNeedsEverythingApprovedDrawnAndReviewedThenSendsTheDoc
 		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
 	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
 	_, err := f.desk.Lock(f.ctx, project, "")
-	if !errors.Is(err, domain.ErrLockNotReady) || !strings.Contains(err.Error(), "chưa duyệt") || !strings.Contains(err.Error(), "rà soát") {
-		t.Fatalf("shots unapproved and not reviewed: got %v", err)
+	if !errors.Is(err, domain.ErrLockNotReady) || !strings.Contains(err.Error(), "chưa duyệt") || strings.Contains(err.Error(), "rà soát") {
+		t.Fatalf("shots unapproved block, the missing AI review does not: got %v", err)
 	}
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
 	reviewed := f.must(f.desk.Review(f.ctx, project, "b1", ""))
-	if reviewed.Review.Reviewed || !strings.Contains(strings.Join(reviewed.Blockers, " "), "Chưa rà soát beat b2") {
-		t.Fatalf("one beat of two reviewed: %+v blockers %v", reviewed.Review, reviewed.Blockers)
+	if reviewed.Review.Reviewed || strings.Join(reviewed.Warnings, "|") != "AI chưa rà soát beat b2." {
+		t.Fatalf("one beat of two reviewed: %+v warnings %v", reviewed.Review, reviewed.Warnings)
 	}
 	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
 	f.must(f.desk.Review(f.ctx, project, "b2", ""))
@@ -497,6 +497,46 @@ func TestStoryboardAI_LockNeedsEverythingApprovedDrawnAndReviewedThenSendsTheDoc
 	}
 	if latest, err := f.desk.LatestDocument(f.ctx, project); err != nil || len(latest) == 0 {
 		t.Errorf("latest %s %v", latest, err)
+	}
+}
+
+func TestStoryboardAI_TheAIReviewOnlyWarnsAndTheVersionNoteNamesWhatWasSkipped(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	f.queue(domain.PromptRoleStoryboardUnit,
+		shotsReply(shotJSON([]string{"b1.1"}, nil, "mở")),
+		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
+		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
+	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
+	f.must(f.desk.ApproveAll(f.ctx, project))
+	st := f.must(f.desk.State(f.ctx, project))
+	if !st.CanLock || strings.Join(st.Warnings, "|") != "AI chưa rà soát storyboard này." {
+		t.Fatalf("never reviewed: can lock %v blockers %v warnings %v", st.CanLock, st.Blockers, st.Warnings)
+	}
+	st = f.must(f.desk.Lock(f.ctx, project, "bản nhanh"))
+	if st.LockedVersion != 1 || st.LockedNote != "bản nhanh · chốt khi AI chưa rà soát storyboard này" {
+		t.Fatalf("locked v%d note %q", st.LockedVersion, st.LockedNote)
+	}
+
+	// An open finding and a beat left unreviewed warn too, and the note names both.
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply(sbFinding("clarity", "SH-001", "shot_purpose", "mơ hồ", "")))
+	f.must(f.desk.Review(f.ctx, project, "b1", ""))
+	f.must(f.desk.EditShot(f.ctx, project, "VP-003", "SH-003", jfields(t, map[string]any{"shot_purpose": "đóng khác"})))
+	f.must(f.desk.ApproveShot(f.ctx, project, "VP-003", "SH-003"))
+	st = f.must(f.desk.State(f.ctx, project))
+	if !st.CanLock || strings.Join(st.Warnings, "|") != "AI chưa rà soát beat b2.|Còn 1 vấn đề rà soát chưa xử lý." {
+		t.Fatalf("open finding: can lock %v blockers %v warnings %v", st.CanLock, st.Blockers, st.Warnings)
+	}
+	st = f.must(f.desk.Lock(f.ctx, project, ""))
+	if want := "Chốt 1 thay đổi · chốt khi còn 1 vấn đề rà soát chưa xử lý, AI chưa rà soát beat b2"; st.LockedNote != want {
+		t.Errorf("note %q, want %q", st.LockedNote, want)
+	}
+	var doc domain.StoryboardDocument
+	if err := json.Unmarshal(f.rendering.locked[1].Document, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Review.Comments) != 1 || doc.Review.Comments[0].Decision != domain.FindingOpen {
+		t.Errorf("the open finding stays in the document's review: %+v", doc.Review.Comments)
 	}
 }
 

@@ -4843,6 +4843,8 @@ export interface StoryboardState {
     open_count: number;
   };
   blockers: string[];
+  /** Unmet conditions of the AI review that only warn: the storyboard locks past them and the version note names them. */
+  warnings: string[];
   can_lock: boolean;
   locked_version: number;
   locked_note: string;

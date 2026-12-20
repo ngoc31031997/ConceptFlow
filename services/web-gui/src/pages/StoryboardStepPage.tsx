@@ -223,7 +223,8 @@ function stripOf(s: StoryboardState, running: boolean): StepStripProps {
   return {
     tone: "wait",
     label: `Đã duyệt ${s.shots_total}/${s.shots_total} shot`,
-    message: "Xử lý các vấn đề ở khối Rà soát và chốt rồi chốt.",
+    message:
+      "Xử lý các máy kiểm ở khối Rà soát và chốt rồi chốt. AI rà soát là tuỳ chọn, không chặn chốt.",
   };
 }
 
@@ -679,7 +680,7 @@ function StoryboardSections({
       <StoryboardSection
         {...section(3)}
         title="Rà soát và chốt"
-        intro="Máy tự kiểm các điều kiện; AI rà soát khi bạn bấm. Đủ điều kiện thì chốt thành phiên bản cho bước sau."
+        intro="Máy tự kiểm các điều kiện; AI rà soát khi bạn bấm và chỉ cảnh báo. Đủ điều kiện thì chốt thành phiên bản cho bước sau."
         chip={chip(
           states[3] === "done",
           state.locked_version > 0

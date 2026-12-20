@@ -198,6 +198,7 @@ function baseState(over: Partial<StoryboardState> = {}): StoryboardState {
       ],
     },
     blockers: ["1 tài sản chưa duyệt (AST-1)", "2 shot chưa duyệt (SH-1, SH-2)"],
+    warnings: ["Còn 2 vấn đề rà soát chưa xử lý."],
     can_lock: false,
     locked_version: 0,
     locked_note: "",
@@ -2484,6 +2485,33 @@ describe("StoryboardStepPage", () => {
       await openReview();
       fireEvent.click(await screen.findByTestId("sb-lock"));
       expect(await screen.findByTestId("sb-lock-first")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("sb-lock-confirm"));
+      await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
+    });
+
+    it("locks past an unreviewed storyboard: the AI review criteria only warn and the dialog names them", async () => {
+      state = baseState({
+        checks: [],
+        review: { ...baseState().review, reviewed: false, rounds: 0, findings: [], open_count: 0 },
+        can_lock: true,
+        blockers: [],
+        shots_approved: 4,
+        empty_units: [],
+        warnings: ["AI chưa rà soát storyboard này."],
+      });
+      const lock = vi.spyOn(apiClient, "lockStoryboard").mockResolvedValue(baseState({ locked_version: 1 }));
+      renderPage();
+      await openReview();
+      const warning = await screen.findAllByTestId("sb-criterion-warning");
+      expect(warning.map((li) => li.textContent)).toEqual([
+        expect.stringContaining("Đã rà soát bằng AI"),
+        expect.stringContaining("Không còn vấn đề AI chưa xử lý"),
+      ]);
+      expect(warning[0]).toHaveTextContent("cảnh báo, không chặn chốt");
+      expect(warning[1]).not.toHaveTextContent("cảnh báo, không chặn chốt");
+      expect(screen.getByTestId("sb-lock")).toBeEnabled();
+      fireEvent.click(screen.getByTestId("sb-lock"));
+      expect(await screen.findByTestId("sb-lock-warnings")).toHaveTextContent("AI chưa rà soát storyboard này.");
       fireEvent.click(screen.getByTestId("sb-lock-confirm"));
       await waitFor(() => expect(lock).toHaveBeenCalledWith("p1", ""));
     });

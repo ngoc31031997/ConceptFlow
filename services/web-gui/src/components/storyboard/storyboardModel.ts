@@ -220,9 +220,14 @@ export interface StoryboardCriterion {
   label: string;
   ok: boolean;
   detail: string;
+  /** False for a criterion that only warns: the storyboard locks with it unmet. */
+  blocking: boolean;
 }
 
-/** What must hold before the storyboard can be locked, read off the screen's state. */
+/**
+ * What the storyboard is checked against before it is locked, read off the
+ * screen's state. The AI review criteria only warn; every other one blocks the lock.
+ */
 export function storyboardCriteria(state: StoryboardState): StoryboardCriterion[] {
   const shots = allShots(state);
   const framesToRedraw = shots.filter((s) => s.frame.stale || !s.frame.drawn || s.frame.error);
@@ -233,6 +238,7 @@ export function storyboardCriteria(state: StoryboardState): StoryboardCriterion[
       label: `Chuỗi hình bước 10 đã chốt (v${state.input.sequence_version})`,
       ok: state.input.outdated.length === 0,
       detail: state.input.outdated.join("; "),
+      blocking: true,
     },
     {
       label: "Mọi tài sản đã duyệt",
@@ -241,16 +247,19 @@ export function storyboardCriteria(state: StoryboardState): StoryboardCriterion[
         state.assets.items.length === 0
           ? "chưa có tài sản"
           : `${notApproved.length} tài sản chưa duyệt`,
+      blocking: true,
     },
     {
       label: "Mọi unit có shot",
       ok: state.empty_units.length === 0,
       detail: state.empty_units.join(", "),
+      blocking: true,
     },
     {
       label: "Mọi shot đã duyệt",
       ok: state.shots_total > 0 && state.shots_approved === state.shots_total,
       detail: `${state.shots_approved}/${state.shots_total}`,
+      blocking: true,
     },
     {
       label: "Mọi khung còn mới",
@@ -259,16 +268,25 @@ export function storyboardCriteria(state: StoryboardState): StoryboardCriterion[
         framesToRedraw.length > 0
           ? `${framesToRedraw.length} khung cần vẽ lại: ${framesToRedraw.map((s) => s.shot_id).join(", ")}`
           : "",
+      blocking: true,
     },
     {
-      label: "Đã rà soát ít nhất một lần",
+      label: "Máy kiểm đạt hoặc đã chấp nhận",
+      ok: failing.length === 0,
+      detail: failing.length > 0 ? `${failing.length} chưa đạt` : "",
+      blocking: true,
+    },
+    {
+      label: "Đã rà soát bằng AI",
       ok: state.review.reviewed,
       detail: `${state.review.rounds} lượt`,
+      blocking: false,
     },
     {
-      label: "Không còn vấn đề mở",
-      ok: failing.length === 0 && state.review.open_count === 0,
-      detail: `${failing.length} máy kiểm, ${state.review.open_count} của AI`,
+      label: "Không còn vấn đề AI chưa xử lý",
+      ok: state.review.open_count === 0,
+      detail: state.review.open_count > 0 ? `${state.review.open_count} vấn đề` : "",
+      blocking: false,
     },
   ];
 }

@@ -1029,10 +1029,6 @@ func TestStoryboardLockBlockersAndDocument(t *testing.T) {
 			s.Frames["SH-003"] = DrawnFrame{FramePath: "x.png", SpecHash: "old"}
 		}, "ảnh khung cũ"},
 		{"frame missing", func(_ *StoryboardInput, s *StoryboardState) { delete(s.Frames, "SH-001") }, "chưa có ảnh khung"},
-		{"never reviewed", func(_ *StoryboardInput, s *StoryboardState) { s.Review.Rounds = 0 }, "Chưa rà soát"},
-		{"open finding", func(_ *StoryboardInput, s *StoryboardState) {
-			s.Review.Findings = []Finding{{ID: "f1", State: FindingOpen}}
-		}, "1 vấn đề rà soát chưa xử lý"},
 		{"warning not accepted", func(_ *StoryboardInput, s *StoryboardState) {
 			s.Assets = append(s.Assets, StoryboardAsset{AssetID: "AST-LAB-001", Kind: AssetKindBackdrop, Tier: AssetTierBackground, Status: AssetApproved})
 		}, "1 mục chưa đạt (AST-LAB-001)"},
@@ -1047,6 +1043,23 @@ func TestStoryboardLockBlockersAndDocument(t *testing.T) {
 		if _, err := BuildStoryboardDocument("p", 1, at, i, s); !errors.Is(err, ErrLockNotReady) {
 			t.Errorf("%s: cannot lock, got %v", c.name, err)
 		}
+	}
+
+	// The AI review only warns: never reviewed or a finding open still locks.
+	unreviewed := sbState(t, in)
+	unreviewed.Review.Rounds = 0
+	unreviewed.Review.Findings = []Finding{{ID: "f1", State: FindingOpen}}
+	if b := StoryboardLockBlockers(in, unreviewed); len(b) != 0 {
+		t.Errorf("the AI review does not block: %v", b)
+	}
+	if w := strings.Join(StoryboardLockWarnings(in, unreviewed), "|"); w != "AI chưa rà soát storyboard này.|Còn 1 vấn đề rà soát chưa xử lý." {
+		t.Errorf("warnings %q", w)
+	}
+	if _, err := BuildStoryboardDocument("p", 1, at, in, unreviewed); err != nil {
+		t.Errorf("an unreviewed storyboard locks: %v", err)
+	}
+	if w := StoryboardLockWarnings(in, st); len(w) != 0 {
+		t.Errorf("a reviewed storyboard has no warning: %v", w)
 	}
 
 	// An accepted warning does not block; an accepted blocking check still does.

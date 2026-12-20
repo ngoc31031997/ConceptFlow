@@ -92,8 +92,7 @@ func StoryboardFramePath(version int, shotID string) string {
 // under it moved on; every asset is approved; every unit has a shot; every shot is
 // approved with a frame that is drawn and not stale; the blocking checks pass and
 // each warning passes or was accepted, except the shot-size warning, which never
-// blocks; the storyboard was reviewed at least once
-// and no finding is open.
+// blocks. The AI review is not among them: StoryboardLockWarnings names it.
 func StoryboardLockBlockers(in StoryboardInput, st StoryboardState) []string {
 	var out []string
 	for _, why := range in.Outdated {
@@ -131,13 +130,32 @@ func StoryboardLockBlockers(in StoryboardInput, st StoryboardState) []string {
 		}
 		out = appendGrouped(out, c.Label, "mục", c.Items)
 	}
-	switch {
-	case st.Review.Rounds < 1:
-		out = append(out, "Chưa rà soát storyboard lần nào")
-	case len(st.Review.PendingReviewBeats(ReviewBeats(in, st.Units))) > 0:
-		out = append(out, "Chưa rà soát beat "+strings.Join(st.Review.PendingReviewBeats(ReviewBeats(in, st.Units)), ", "))
-	case st.Review.OpenCount() > 0:
-		out = append(out, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý", st.Review.OpenCount()))
+	return out
+}
+
+// StoryboardUnreviewed names what the AI has not reviewed yet: "storyboard này"
+// before the first round, then the beats with shots no round has read, or ""
+// once every beat is reviewed.
+func StoryboardUnreviewed(in StoryboardInput, st StoryboardState) string {
+	if st.Review.Rounds < 1 {
+		return "storyboard này"
+	}
+	if pending := st.Review.PendingReviewBeats(ReviewBeats(in, st.Units)); len(pending) > 0 {
+		return "beat " + strings.Join(pending, ", ")
+	}
+	return ""
+}
+
+// StoryboardLockWarnings lists the unmet conditions of the AI review, which only
+// warn: the storyboard locks past them and the version note names them. See
+// ADR-0083.
+func StoryboardLockWarnings(in StoryboardInput, st StoryboardState) []string {
+	out := []string{}
+	if what := StoryboardUnreviewed(in, st); what != "" {
+		out = append(out, "AI chưa rà soát "+what+".")
+	}
+	if n := st.Review.OpenCount(); n > 0 {
+		out = append(out, fmt.Sprintf("Còn %d vấn đề rà soát chưa xử lý.", n))
 	}
 	return out
 }
