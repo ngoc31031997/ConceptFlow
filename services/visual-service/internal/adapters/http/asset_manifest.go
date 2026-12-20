@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -50,8 +51,16 @@ func (rt *Router) manifestRebuild(w http.ResponseWriter, r *http.Request) {
 	writeConcept(w, st, err)
 }
 
+// manifestAccept accepts one warning. A finding id joins check, asset and key
+// with ":", which the web client sends escaped as %3A; chi routes on the raw
+// path and hands the segment back still escaped, so it is unescaped here.
 func (rt *Router) manifestAccept(w http.ResponseWriter, r *http.Request) {
-	st, err := rt.manifest.AcceptFinding(r.Context(), pid(r), chi.URLParam(r, "finding"))
+	id, err := url.PathUnescape(chi.URLParam(r, "finding"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "mã phát hiện không hợp lệ")
+		return
+	}
+	st, err := rt.manifest.AcceptFinding(r.Context(), pid(r), id)
 	writeConcept(w, st, err)
 }
 
