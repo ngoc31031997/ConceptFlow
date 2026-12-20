@@ -890,6 +890,24 @@ async def test_code_check_of_a_backdrop_names_the_layers_its_code_does_not_draw(
     assert row["pairs"] == {"found": 0, "required": 0} and row["pairs_missing"] == []
 
 
+async def test_production_check_reads_backdrop_parts_as_layer_names_and_its_only_state_as_drawn():
+    env = Env()
+    layout = {"layers": [{"layer": "far", "description": "sao"}, {"layer": "mid", "description": "tinh vân"}],
+              "horizon": "none", "free_zones": ["center"]}
+    aid = (await env.create(
+        backdrop_layout=layout, states=[{"state_id": "base_space", "description": "nghỉ"}]))["asset_id"]
+    code = "export function Space({layer}) { return layer === 'far' ? <rect/> : null; }"
+    env.repo.rows[(PROJECT, aid)] = env.repo.rows[(PROJECT, aid)].with_(code=code)
+
+    r = await env.client.post(f"{BASE}/production-check", json={"assets": [
+        {"asset_id": aid, "parts": ["far", "mid"], "states": ["base_space", "storm"]}]})
+
+    assert r.status_code == 200, r.text
+    row = r.json()["assets"][0]
+    assert row["parts_missing"] == ["mid"], "a backdrop layer counts when the code names it, without <Part>"
+    assert row["states_missing"] == ["storm"], "only an undeclared state must be in the code"
+
+
 async def test_production_check_names_the_asked_cells_the_code_does_not_have():
     env = Env()
     aid = (await env.create(**DOOR_MATRIX, name="Door"))["asset_id"]

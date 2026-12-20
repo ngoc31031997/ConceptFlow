@@ -215,6 +215,32 @@ class ProductionCheckItem:
     pairs: tuple[tuple[str, str], ...] = ()
 
 
+def _parts_missing(reading: CodeReading, asset: ProjectAsset, parts: Sequence[str]) -> list[str]:
+    """Bộ phận được hỏi mà code của `asset` không có.
+
+    Hình cần một `<Part name>` cùng tên. Phông không dùng `<Part>`: mỗi lớp sâu là một nhánh theo tên lớp
+    (`layer === 'far'`), nên bộ phận của phông có khi tên đó xuất hiện dạng chuỗi trong code, cùng cách
+    `missing_layers` nhận lớp ở bước Storyboard.
+    """
+    if asset.draw_kind == IllustrationKind.BACKDROP:
+        return [p for p in parts if not reading.has_string(p)]
+    return [p for p in parts if not reading.has_part(p)]
+
+
+def _states_missing(reading: CodeReading, asset: ProjectAsset, states: Sequence[str]) -> list[str]:
+    """Trạng thái được hỏi mà code của `asset` không có dạng chuỗi.
+
+    Phông chỉ khai một trạng thái thì code vẽ đúng trạng thái đó mà không cần nhánh hay chuỗi tên, như luật
+    style ở bước Storyboard (phông không bị đòi trạng thái); trạng thái được hỏi mà phông không khai vẫn
+    phải có trong code.
+    """
+    declared = {s.state_id for s in asset.states}
+    single_backdrop_state = asset.draw_kind == IllustrationKind.BACKDROP and len(declared) < 2
+    return [
+        s for s in states
+        if not (single_backdrop_state and s in declared) and not reading.has_state(s)]
+
+
 def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem) -> dict:
     if asset is None:
         return {
@@ -226,8 +252,8 @@ def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem)
         "asset_id": asset.asset_id, "found": True, "version": asset.version,
         "asset_status": asset.status.value, "code_status": reading.status,
         "style_errors": list(reading.errors),
-        "parts_missing": [p for p in item.parts if not reading.has_part(p)],
-        "states_missing": [s for s in item.states if not reading.has_state(s)],
+        "parts_missing": _parts_missing(reading, asset, item.parts),
+        "states_missing": _states_missing(reading, asset, item.states),
         "pairs_missing": reading.missing_pairs(item.pairs, asset),
     }
 
@@ -334,8 +360,9 @@ class ProjectAssets:
         """Kiểm code đang lưu của từng tài sản được hỏi; không gọi model, không ghi gì.
 
         Mỗi dòng: `asset_id`, `found`, `version`, `asset_status`, `code_status` và `style_errors` (cùng
-        luật với `code_check`), `parts_missing` (bộ phận được hỏi mà code không có `<Part name>`),
-        `states_missing` (trạng thái được hỏi không xuất hiện dạng chuỗi trong code), `pairs_missing` (ô
+        luật với `code_check`), `parts_missing` (bộ phận được hỏi mà code không có `<Part name>`,
+        với phông là tên lớp; xem `_parts_missing`), `states_missing` (trạng thái được hỏi không xuất hiện
+        dạng chuỗi trong code; xem `_states_missing`), `pairs_missing` (ô
         `{view, state}` được hỏi mà code không có, theo `CodeReading.has_pair`). Tài sản không có
         trong dự án thì `found` là false, các trường khác rỗng hoặc 0. Mã tài sản sai dạng hay góc của ô
         ngoài từ vựng góc là IllustrationError.

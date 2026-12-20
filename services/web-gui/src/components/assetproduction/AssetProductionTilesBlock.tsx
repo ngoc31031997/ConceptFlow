@@ -19,6 +19,7 @@ import {
   STATUS_LABELS,
   assetHasErrors,
   filterAssets,
+  machineErrorNote,
   partMissing,
   versionDiffers,
   type AssetFilter,
@@ -480,7 +481,7 @@ function FixDialog({
   onOpenStep12,
 }: DialogBase & Pick<AssetProductionTilesBlockProps, "onFixInStep11" | "onOpenStep12">) {
   const toManifest = asset.fix_step === 12;
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => machineErrorNote(asset));
   return (
     <FormDialog
       open
@@ -503,7 +504,10 @@ function FixDialog({
         </p>
       ) : (
         <>
-          <p>Bước 15 không vẽ. Mở storyboard (bước 11) ở {asset.name} để vẽ lại kèm ghi chú.</p>
+          <p>
+            Bước 15 không vẽ. Mở storyboard (bước 11) ở {asset.name} để vẽ lại kèm ghi chú. Ghi chú
+            điền sẵn lỗi máy kiểm để lần vẽ lại sửa đúng chỗ; anh sửa hay thêm tuỳ ý.
+          </p>
           <TextArea
             value={note}
             onChange={(e) => setNote(e.target.value)}

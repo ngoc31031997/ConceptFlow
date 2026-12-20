@@ -52,6 +52,18 @@ export function assetHasErrors(asset: AssetProductionAsset): boolean {
   return asset.checks_items.some((c) => c.level === "error");
 }
 
+/**
+ * The machine's errors on the asset as a redraw note, one per line and without the leading
+ * "<asset id> · ", so the note step 11 receives says what the redraw must fix.
+ */
+export function machineErrorNote(asset: AssetProductionAsset): string {
+  const prefix = `${asset.asset_id} · `;
+  return asset.checks_items
+    .filter((c) => c.level === "error")
+    .map((c) => (c.text.startsWith(prefix) ? c.text.slice(prefix.length) : c.text))
+    .join("\n");
+}
+
 /** Whether the asset's code is at another version than the one the manifest locked (AP-VERSION). */
 export function versionDiffers(asset: AssetProductionAsset): boolean {
   return asset.checks_items.some((c) => c.code === "AP-VERSION");

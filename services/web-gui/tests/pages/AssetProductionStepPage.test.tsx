@@ -379,6 +379,7 @@ describe("AssetProductionStepPage", () => {
     const dialog = await screen.findByTestId("ap-fix-dialog");
     expect(dialog).toHaveTextContent("Sửa AST-BROKEN-001 ở bước 11?");
     expect(within(dialog).getByTestId("ap-fix-impact")).toHaveTextContent("chốt lại 11 → 12 → 13 → 14");
+    expect(within(dialog).getByTestId("ap-fix-note")).toHaveValue("code thiếu Part “arm_left”.");
     fireEvent.change(within(dialog).getByTestId("ap-fix-note"), {
       target: { value: "Thêm Part arm_left" },
     });
