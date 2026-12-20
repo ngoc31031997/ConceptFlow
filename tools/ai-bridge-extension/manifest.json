@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ConceptFlow AI Bridge",
-  "version": "2.8.2",
-  "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini, Grok, Copilot, Kimi, Qwen hoặc ChatGPT (web), chờ câu trả lời rồi đưa về ConceptFlow.",
+  "version": "2.9.0",
+  "description": "Hàng đợi AI của ConceptFlow: chạy prompt trên DeepSeek, Gemini, Grok, Copilot, Kimi, Qwen, ChatGPT hoặc Claude (web), chờ câu trả lời rồi đưa về ConceptFlow.",
   "minimum_chrome_version": "111",
   "permissions": [
     "tabs",
@@ -17,6 +17,7 @@
     "https://www.kimi.com/*",
     "https://chat.qwen.ai/*",
     "https://chatgpt.com/*",
+    "https://claude.ai/*",
     "http://localhost:8080/*",
     "http://127.0.0.1:8080/*"
   ],
@@ -44,7 +45,8 @@
         "https://copilot.com/*",
         "https://www.kimi.com/*",
         "https://chat.qwen.ai/*",
-        "https://chatgpt.com/*"
+        "https://chatgpt.com/*",
+        "https://claude.ai/*"
       ],
       "js": [
         "src/adapter/clipboard-hook.js"
@@ -154,6 +156,21 @@
         "src/adapter/selector-kit.js",
         "src/providers/chatgpt/selectors.js",
         "src/providers/chatgpt/adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "src/providers.js",
+        "src/protocol.js",
+        "src/adapter/answer.js",
+        "src/adapter/core.js",
+        "src/adapter/selector-kit.js",
+        "src/providers/claude/selectors.js",
+        "src/providers/claude/adapter.js"
       ],
       "run_at": "document_idle"
     }

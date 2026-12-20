@@ -17,6 +17,7 @@
     { id: "kimi", name: "Kimi", url: "https://www.kimi.com/", host: "www.kimi.com", match: "https://www.kimi.com/*", hasModes: false },
     { id: "qwen", name: "Qwen", url: "https://chat.qwen.ai/", host: "chat.qwen.ai", match: "https://chat.qwen.ai/*", hasModes: false },
     { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/", host: "chatgpt.com", match: "https://chatgpt.com/*", hasModes: false },
+    { id: "claude", name: "Claude", url: "https://claude.ai/new", host: "claude.ai", match: "https://claude.ai/*", hasModes: false },
   ];
 
   /** chrome.storage.local key holding true when runs open their tab in the background instead of bringing it to the front. */

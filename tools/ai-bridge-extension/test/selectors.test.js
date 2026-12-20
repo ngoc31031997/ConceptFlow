@@ -5,6 +5,7 @@ const DS = require("../src/providers/deepseek/selectors.js");
 const GS = require("../src/providers/gemini/selectors.js");
 const XS = require("../src/providers/grok/selectors.js");
 const CS = require("../src/providers/copilot/selectors.js");
+const ClS = require("../src/providers/claude/selectors.js");
 const { makePage } = require("./helpers/page.js");
 
 test("every provider has exactly the four basic selectors, all looked up on the whole page", () => {
@@ -60,13 +61,25 @@ test("a non-blank override replaces its default, a blank one is ignored, and a b
   page.close();
 });
 
+test("Claude's defaults are its ProseMirror box, the Send aria-label and the action bar's Copy test id, with no answer selector", () => {
+  assert.deepEqual(ClS.FIELDS.map((f) => f.key), ["input", "sendButton", "copyButton"]);
+  const S = ClS.resolve(undefined);
+  assert.equal(S.input, 'div.ProseMirror[contenteditable="true"]');
+  assert.equal(S.sendButton, 'button[aria-label="Send message"]');
+  assert.equal(S.copyButton, 'button[data-testid="action-bar-copy"]');
+  assert.deepEqual(S.invalid, []);
+  assert.equal(ClS.STORAGE_KEY, "claudeSelectors");
+});
+
 test("the provider table names each provider's chat URL and host, and an unknown default falls back to DeepSeek", () => {
-  assert.deepEqual(PR.IDS, ["deepseek", "gemini", "grok", "copilot", "kimi", "qwen", "chatgpt"]);
+  assert.deepEqual(PR.IDS, ["deepseek", "gemini", "grok", "copilot", "kimi", "qwen", "chatgpt", "claude"]);
   assert.equal(PR.find("gemini").url, "https://gemini.google.com/app");
   assert.equal(PR.find("grok").url, "https://grok.com/");
   assert.equal(PR.find("copilot").url, "https://copilot.com/");
   assert.equal(PR.find("deepseek").url, "https://chat.deepseek.com/");
   assert.equal(PR.find("chatgpt").url, "https://chatgpt.com/");
+  assert.equal(PR.find("claude").url, "https://claude.ai/new");
+  assert.equal(PR.find("claude").host, "claude.ai");
   assert.equal(PR.find("bing"), null);
   assert.equal(PR.readDefault("grok"), "grok");
   assert.equal(PR.readDefault("bing"), "deepseek");

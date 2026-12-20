@@ -5,6 +5,7 @@ const core = require("../src/adapter/core.js");
 const gemini = require("../src/providers/gemini/adapter.js");
 const grok = require("../src/providers/grok/adapter.js");
 const deepseek = require("../src/providers/deepseek/adapter.js");
+const claude = require("../src/providers/claude/adapter.js");
 const { makePage, copyOnClick, FAST } = require("./helpers/page.js");
 
 const ANSWER = 'Kết quả:\n\n```json\n{"ok": true}\n```';
@@ -26,6 +27,29 @@ const GROK_HTML = `<body>
 <div data-testid="chat-input"><div class="ProseMirror" contenteditable="true"></div></div>
 <button data-testid="chat-submit" id="send">gửi</button>
 </body>`;
+
+const CLAUDE_HTML = `<body>
+<main id="chat">
+  <div class="user-turn"><p>câu hỏi cũ</p></div>
+  <div class="claude-turn"><p>câu trả lời cũ</p><div role="group"><button data-testid="action-bar-copy" id="old-copy">copy</button></div></div>
+</main>
+<div class="ProseMirror" contenteditable="true"></div>
+<button aria-label="Send message" id="send">gửi</button>
+</body>`;
+
+/** Puts the Creator's message and then Claude's answer in the chat; the answer's action bar with Copy shows after `finishAfterMs`. */
+function claudeAnswers(page, finishAfterMs, copyText) {
+  page.doc.getElementById("chat").insertAdjacentHTML("beforeend", '<div class="user-turn"><p>p</p></div>');
+  const turn = page.doc.createElement("div");
+  turn.className = "claude-turn";
+  turn.innerHTML = "<p>đang viết</p>";
+  page.doc.getElementById("chat").append(turn);
+  setTimeout(() => {
+    turn.querySelector("p").textContent = "xong";
+    turn.insertAdjacentHTML("beforeend", '<div role="group"><button data-testid="action-bar-copy">copy</button></div>');
+    copyOnClick(page, turn.querySelector("button"), copyText, P.SOURCE);
+  }, finishAfterMs);
+}
 
 /** Puts a new Gemini answer in the chat; busy first, complete with its footer after `finishAfterMs`. */
 function geminiAnswers(page, finishAfterMs, copyText) {
@@ -149,6 +173,23 @@ test("a Grok run waits for the footer actions of the new turn and copies through
   const { runner, reports } = runnerFor(grok, page);
   assert.equal(await runner.run(work("p")), ANSWER);
   assert.deepEqual(reports.map((r) => r.stage), ["sending", "answering", "reading"]);
+  page.close();
+});
+
+test("a Claude run sends with the Send button and copies through the newest action-bar Copy, never the earlier answer's", async () => {
+  const page = makePage(CLAUDE_HTML, "https://claude.ai/new");
+  const sentPrompts = [];
+  page.doc.getElementById("send").addEventListener("click", () => {
+    sentPrompts.push(page.doc.querySelector(".ProseMirror").textContent);
+    page.doc.querySelector(".ProseMirror").textContent = "";
+    claudeAnswers(page, 150, ANSWER);
+  });
+  const oldCopy = copyOnClick(page, page.doc.getElementById("old-copy"), "CŨ", P.SOURCE);
+  const { runner, reports } = runnerFor(claude, page);
+  assert.equal(await runner.run(work("viết cho tôi")), ANSWER);
+  assert.deepEqual(sentPrompts, ["viết cho tôi"]);
+  assert.deepEqual(reports.map((r) => r.stage), ["sending", "answering", "reading"]);
+  assert.equal(oldCopy.count, 0, "the earlier answer's Copy button was never pressed");
   page.close();
 });
 
