@@ -10,6 +10,7 @@ from application.illustration_drawer import (
     CodeCheckRequest,
     DrawRequest,
     IllustrationDrawer,
+    parse_drawn_reply,
 )
 from application.illustration_library import IllustrationLibrary
 from domain.drawer_prompts import DrawingBuild, build_instruction
@@ -291,3 +292,14 @@ async def test_redraw_refuses_exemplars_before_calling_the_model():
     with pytest.raises(IllustrationReadOnlyError):
         await drawer.redraw("ex", "", "")
     assert chat.calls == []
+
+
+def test_parse_drawn_reply_doi_ten_hang_trung_khung_script_theo_ten_hinh():
+    reply = parse_drawn_reply(
+        "TÊN: LightSignal\nTÊN HIỂN THỊ: Tín hiệu\nTHẺ: a, b\nMÔ TẢ: m\nCÁCH GỌI: <LightSignal />\n"
+        "```tsx\nimport React from 'react';\nconst PALETTE = {cyan: '#63DCEB'};\n"
+        "export function LightSignal() {\n  return <circle fill={PALETTE.cyan} />;\n}\n```")
+    assert reply.name == "LightSignal"
+    assert "const LightSignal_PALETTE = {" in reply.code
+    assert "fill={LightSignal_PALETTE.cyan}" in reply.code and "PALETTE.cyan}" not in reply.code.replace(
+        "LightSignal_PALETTE", "")

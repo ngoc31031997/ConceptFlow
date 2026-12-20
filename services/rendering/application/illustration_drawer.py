@@ -43,6 +43,7 @@ from domain.illustration import (
     tier_or_support,
     validate_illustration_name,
 )
+from domain.illustration_asset import rename_reserved_declarations
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +146,8 @@ def parse_drawn_reply(text: str) -> DrawnReply:
     # Hàm được export mới là sự thật; dòng TÊN nói khác thì bỏ qua.
     exported = _EXPORT_NAME_RE.search(body)
     name = exported.group(1) if exported else fields["TÊN"]
+    if exported:
+        body = rename_reserved_declarations(name, body)
     return DrawnReply(
         name=name, title=fields["TÊN HIỂN THỊ"], tags=fields["THẺ"], description=fields["MÔ TẢ"],
         usage=fields["CÁCH GỌI"], code=body)

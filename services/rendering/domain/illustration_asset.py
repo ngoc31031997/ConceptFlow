@@ -32,6 +32,46 @@ RESERVED = {
 }
 
 
+#: Tên trùng khung script mà `rename_reserved_declarations` không đổi: JSX cần đúng `React`.
+_KEEP_NAMES = {"React"}
+#: Chú thích và chuỗi nháy đơn/kép: tên nằm trong đó không phải tên biến nên không đổi. Chuỗi backtick vẫn
+#: là code, vì `${PALETTE.x}` bên trong là biểu thức.
+_COMMENT_OR_QUOTED_RE = re.compile(
+    r"//[^\n]*|/\*.*?\*/" + r"|'(?:\\.|[^'\\\n])*'" + r'|"(?:\\.|[^"\\\n])*"', re.S)
+
+
+def _is_reserved(declared: str) -> bool:
+    return declared in RESERVED or re.fullmatch(r"Shot\d+_\d+", declared) is not None
+
+
+def rename_reserved_declarations(name: str, code: str) -> str:
+    """`code` với mỗi khai báo cấp file trùng tên khung script đổi thành tên riêng của hình `name`
+    (`PALETTE` → `LightSignal_PALETTE`), cùng mọi chỗ dùng tên đó trong file.
+
+    Hình được dán thẳng vào script video, nên hằng của hình không được trùng tên của khung; đổi tên giữ
+    nguyên hình vẽ mà không đụng tên của khung. Không đổi tên đứng sau dấu chấm (thuộc tính `x.PALETTE`),
+    trong chú thích hay chuỗi nháy; `React` giữ nguyên (JSX cần nó) để luật báo lỗi như cũ. Tên riêng đã có
+    trong file thì không đổi tên đó."""
+    renames: dict[str, str] = {}
+    for m in TOP_DECL_RE.finditer(code):
+        declared = m.group(1)
+        if not _is_reserved(declared) or declared in _KEEP_NAMES or declared in renames:
+            continue
+        target = f"{name}_{declared}"
+        if re.search(rf"\b{re.escape(target)}\b", code) is None:
+            renames[declared] = target
+    if not renames:
+        return code
+    word = re.compile(r"(?<![\w$.])(" + "|".join(map(re.escape, renames)) + r")(?![\w$])")
+    out, last = [], 0
+    for skip in _COMMENT_OR_QUOTED_RE.finditer(code):
+        out.append(word.sub(lambda w: renames[w.group(1)], code[last:skip.start()]))
+        out.append(skip.group(0))
+        last = skip.end()
+    out.append(word.sub(lambda w: renames[w.group(1)], code[last:]))
+    return "".join(out)
+
+
 @dataclass(frozen=True)
 class AssetIssue:
     message: str
@@ -59,7 +99,7 @@ def validate_asset_code(name: str, code: str) -> list[AssetIssue]:
         issues.append(AssetIssue(f"thiếu 'export function {name}(' ở đầu dòng"))
     for m in TOP_DECL_RE.finditer(code):
         declared = m.group(1)
-        if declared in RESERVED or re.fullmatch(r"Shot\d+_\d+", declared):
+        if _is_reserved(declared):
             issues.append(AssetIssue(
                 f"'{declared}' trùng tên có sẵn trong khung script", _line_of(code, m.start())))
     for bad in ("fetch(", "staticFile(", "Math.random(", "Date.now(", "<Img", "eval(", "new Function"):
