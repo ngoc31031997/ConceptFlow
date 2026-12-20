@@ -25,7 +25,7 @@ Request được phát lại ở bốn chế độ `ExternalAIRun` (`application
 | Method | Path | Body | Trả |
 |---|---|---|---|
 | POST | `` | `{label, method, path, body, channel}` | `201` lượt mới. `path` phải bắt đầu bằng `/v1/projects/{id}/`, `method` là `POST`/`PUT`, `body` là JSON (chuỗi). Request không gọi AI → `400`. Bước từ chối (chưa sẵn sàng, đang chạy…) → status và thân lỗi của chính bước. Lượt còn mở cùng `path` chuyển `cancelled`. `channel = api`: `status: running`, model gọi nền; còn lại `waiting`. |
-| GET | `` | | `{runs: [...]}`: lượt mới nhất của mỗi `path` |
+| GET | `` | | `{runs: [...]}`: lượt mới nhất của mỗi `path`. Ở visual-service, lượt đã đóng (`applied`, `cancelled`) có `body`, `prompt`, `reply` rỗng và `preview`, `error_detail` là `null`, vì web-gui đọc danh sách này vài giây một lần khi có lượt đang chờ; đọc đủ một lượt bằng `GET /{rid}` |
 | GET | `/{rid}` | | một lượt; `404` khi không có |
 | POST | `/{rid}/reply` | `{raw}` | câu trả lời (extension mục `kind: "prompt"`, hoặc ô dán, hoặc bản sửa). Chỉ khi `waiting`, `ready`, `unreadable`, `failed`; khác → `409 code ai_run_state`. Trả `200` với lượt `ready` (có `preview`) hoặc `unreadable` (có `error`). |
 | POST | `/{rid}/apply` | | chỉ khi `ready`. Phát lại ở `paste`; trả `{run, state}`, `state` là thân trả về của request bước. Bước từ chối → status, thân của bước; lượt về `unreadable`. |

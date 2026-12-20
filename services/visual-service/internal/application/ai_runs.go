@@ -109,7 +109,9 @@ type AIRunStorePort interface {
 	AIRun(ctx context.Context, projectID, id string) (AIRun, error)
 	// SaveAIRun writes the run's status, reply, preview and error.
 	SaveAIRun(ctx context.Context, run AIRun) error
-	// LatestAIRuns returns the newest run of every request path of the video.
+	// LatestAIRuns returns the newest run of every request path of the video; a
+	// closed run (applied or cancelled) comes without its body, prompt, reply,
+	// preview and error detail.
 	LatestAIRuns(ctx context.Context, projectID string) ([]AIRun, error)
 }
 
