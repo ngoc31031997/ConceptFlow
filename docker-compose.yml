@@ -8,6 +8,10 @@
 # allocation is at or below 8G, raise it (or lower the *_MEMORY_LIMIT vars
 # below via .env) before running a render and an assembly concurrently.
 # Override any of them per-host via .env, same pattern as .env.window.
+#
+# Every service also restarts on its own (restart: unless-stopped) when it
+# exits, including a kill for crossing its memory limit, and when Docker
+# starts; a container stopped by hand stays stopped.
 
 # Pinned so an image built from a git worktree (scripts/worktree.sh rebuild) gets the
 # same name the primary checkout's `docker compose up` starts.
@@ -17,6 +21,7 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: rabbitmq
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
@@ -41,6 +46,7 @@ services:
   tts-db:
     image: postgres:16-alpine
     container_name: tts-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -62,6 +68,7 @@ services:
   tts:
     build: ./services/tts
     container_name: tts
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@tts-db:5432/tts
@@ -100,6 +107,7 @@ services:
   rendering-db:
     image: postgres:16-alpine
     container_name: rendering-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -121,6 +129,7 @@ services:
   rendering:
     build: ./services/rendering
     container_name: rendering
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@rendering-db:5432/rendering
@@ -173,6 +182,7 @@ services:
   video-assembly-db:
     image: postgres:16-alpine
     container_name: video-assembly-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -194,6 +204,7 @@ services:
   video-assembly:
     build: ./services/video-assembly
     container_name: video-assembly
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@video-assembly-db:5432/video_assembly
@@ -242,6 +253,7 @@ services:
   publisher-db:
     image: postgres:16-alpine
     container_name: publisher-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -263,6 +275,7 @@ services:
   publisher:
     build: ./services/publisher
     container_name: publisher
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@publisher-db:5432/publisher
@@ -300,6 +313,7 @@ services:
   orchestrator-db:
     image: postgres:16-alpine
     container_name: orchestrator-db
+    restart: unless-stopped
     # Opened on the host's loopback only, so a database client (DBeaver) can connect.
     ports:
       - "127.0.0.1:5434:5432"
@@ -324,6 +338,7 @@ services:
   orchestrator:
     build: ./services/orchestrator
     container_name: orchestrator
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@orchestrator-db:5432/orchestrator
@@ -370,6 +385,7 @@ services:
   authoring-service-db:
     image: postgres:16-alpine
     container_name: authoring-service-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -394,6 +410,7 @@ services:
   authoring-service:
     build: ./services/authoring-service
     container_name: authoring-service
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@authoring-service-db:5432/authoring
       DATABASE_MAX_CONNS: "10"
@@ -426,6 +443,7 @@ services:
   visual-db:
     image: postgres:16-alpine
     container_name: visual-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASS}
@@ -450,6 +468,7 @@ services:
   visual-service:
     build: ./services/visual-service
     container_name: visual-service
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASS}@visual-db:5432/visual
       DATABASE_MAX_CONNS: "10"
@@ -482,6 +501,7 @@ services:
   llm-db:
     image: postgres:16-alpine
     container_name: llm-db
+    restart: unless-stopped
     ports:
       - "127.0.0.1:5435:5432"
     environment:
@@ -509,6 +529,7 @@ services:
   llm-service:
     build: ./services/llm-service
     container_name: llm-service
+    restart: unless-stopped
     environment:
       HIVE_API_KEY: ${HIVE_API_KEY:-}
       HIVE_BASE_URL: ${HIVE_BASE_URL:-https://api-cdn.thehive.ai/api/v3}
@@ -548,6 +569,7 @@ services:
   api-gateway:
     build: ./services/api-gateway
     container_name: api-gateway
+    restart: unless-stopped
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
       ORCHESTRATOR_URL: http://orchestrator:8000
@@ -592,6 +614,7 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:8080
     container_name: web-gui
+    restart: unless-stopped
     ports:
       - "3000:80"
     deploy:
@@ -604,6 +627,7 @@ services:
   loki:
     image: grafana/loki:3.1.1
     container_name: loki
+    restart: unless-stopped
     command: -config.file=/etc/loki/local-config.yaml
     volumes:
       - loki_data:/loki
@@ -617,6 +641,7 @@ services:
   promtail:
     image: grafana/promtail:3.1.1
     container_name: promtail
+    restart: unless-stopped
     command: -config.file=/etc/promtail/config.yml
     volumes:
       - ./infra/observability/promtail-config.yml:/etc/promtail/config.yml:ro
@@ -634,6 +659,7 @@ services:
   grafana:
     image: grafana/grafana:11.2.0
     container_name: grafana
+    restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASS}

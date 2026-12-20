@@ -86,12 +86,26 @@ func (r *AIRunRepository) SaveAIRun(ctx context.Context, run application.AIRun) 
 	return nil
 }
 
-// LatestAIRuns returns the newest run of every request path of the video.
+// latestAIRunColumns are aiRunColumns with the body, prompt, reply and preview
+// left empty for a closed run (status in $2): the list is read every few seconds
+// while a run waits, and the closed runs' prompts and previews would make each
+// read many megabytes.
+const latestAIRunColumns = `id, project_id, label, channel, status, method, path,
+	CASE WHEN status = ANY($2) THEN '' ELSE body END,
+	CASE WHEN status = ANY($2) THEN '' ELSE prompt END,
+	CASE WHEN status = ANY($2) THEN '' ELSE reply END,
+	CASE WHEN status = ANY($2) THEN NULL ELSE preview END,
+	error, created_at, updated_at`
+
+// LatestAIRuns returns the newest run of every request path of the video; a
+// closed run (applied or cancelled) comes without its body, prompt, reply and
+// preview, which AIRun still returns.
 func (r *AIRunRepository) LatestAIRuns(ctx context.Context, projectID string) ([]application.AIRun, error) {
+	closed := []string{string(application.AIRunApplied), string(application.AIRunCancelled)}
 	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT ON (path) `+aiRunColumns+`
+		SELECT DISTINCT ON (path) `+latestAIRunColumns+`
 		FROM ai_runs WHERE project_id = $1
-		ORDER BY path, created_at DESC`, projectID)
+		ORDER BY path, created_at DESC`, projectID, closed)
 	if err != nil {
 		return nil, fmt.Errorf("list AI runs: %w", err)
 	}
