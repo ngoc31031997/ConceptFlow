@@ -54,16 +54,16 @@ func ParseFindingFixReply(raw []byte, approvedAssets map[string]StoryboardAsset)
 	if strings.TrimSpace(*r.ShotPurpose) == "" || strings.TrimSpace(*r.ActionSummary) == "" {
 		return FindingFix{}, unreadable("shot_purpose hoặc action_summary để trống")
 	}
-	comp, err := checkShotLayout(*r.Composition, *r.AssetRefs, approvedAssets)
+	comp, refs, err := checkShotLayout(*r.Composition, *r.AssetRefs, approvedAssets)
 	if err != nil {
 		return FindingFix{}, unreadable("%v", err)
 	}
-	if p := LabelsProblem(*r.OnScreenText, comp, *r.AssetRefs); p != "" {
+	if p := LabelsProblem(*r.OnScreenText, comp, refs); p != "" {
 		return FindingFix{}, unreadable("on_screen_text: %s", p)
 	}
 	return FindingFix{
 		ShotPurpose: *r.ShotPurpose, Composition: comp, ActionSummary: *r.ActionSummary,
-		OnScreenText: nonNilLabels(*r.OnScreenText), AssetRefs: nonNilRefs(*r.AssetRefs),
+		OnScreenText: nonNilLabels(*r.OnScreenText), AssetRefs: refs,
 	}, nil
 }
 

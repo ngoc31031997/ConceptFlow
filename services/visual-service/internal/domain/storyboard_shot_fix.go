@@ -35,11 +35,11 @@ func ParseShotFixReply(raw []byte, approvedAssets map[string]StoryboardAsset) (S
 	if r.AssetRefs == nil {
 		return ShotFix{}, unreadable("không có khoá asset_refs")
 	}
-	comp, err := checkShotLayout(*r.Composition, *r.AssetRefs, approvedAssets)
+	comp, refs, err := checkShotLayout(*r.Composition, *r.AssetRefs, approvedAssets)
 	if err != nil {
 		return ShotFix{}, unreadable("%v", err)
 	}
-	return ShotFix{Composition: comp, AssetRefs: nonNilRefs(*r.AssetRefs)}, nil
+	return ShotFix{Composition: comp, AssetRefs: refs}, nil
 }
 
 // ApplyShotFix puts the fixed layout into the stored shot sh. Only Composition

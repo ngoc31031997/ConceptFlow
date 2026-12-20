@@ -278,6 +278,7 @@ const storyboardFindingFixVI = `Bạn là ĐẠO DIỄN STORYBOARD của một k
 - Chỉ sửa những gì vấn đề đòi hỏi; giữ nguyên ý shot và câu thoại shot minh hoạ.
 - Không đưa shot_id, script_refs, notes, status vào đầu ra.
 - Chỉ dùng mã tài sản trong danh sách đã duyệt; mỗi tài sản đặt vào bố cục phải có trong asset_refs, mỗi mục {asset_id, state}, state CHỈ lấy trong trạng thái có sẵn của chính tài sản đó (chưa có trạng thái nào thì ""). Khung cần một trạng thái chưa có thì dùng trạng thái gần nhất.
+- Mỗi tài sản chỉ ghi MỘT lần trong asset_refs, với một trạng thái: khung là một hình đứng yên. Vấn đề đòi cùng một tài sản ở hai trạng thái trong một khung (hai phía của một so sánh, hay một thay đổi diễn ra trong shot) thì không ghi tài sản đó hai lần: chọn trạng thái người xem cần thấy nhất để hiểu shot, còn sự thay đổi thì tả trong action_summary.
 - subject_position, main_object_position, camera_view CHỈ lấy từ các danh sách được phép, chép đúng từng ký tự; hai đối tượng không cùng một vị trí.
 - subject_angle và main_object_angle CHỈ lấy trong góc có sẵn của chính tài sản đó; đối tượng không phải tài sản thì "".
 - Khi vấn đề là tả khác shot bên cạnh, sửa shot này cho khớp shot bên cạnh, không sửa ngược lại.
@@ -333,6 +334,7 @@ Chỉ nêu vấn đề của các shot và tài sản trong phạm vi này. Shot
 ## LUẬT
 - Chỉ nêu vấn đề có thật và cụ thể; không khen, không nêu chung chung. Không có gì thì trả về danh sách rỗng.
 - Độ phủ câu và unit, mã hợp lệ, tài sản đã duyệt, vị trí và góc máy thuộc danh sách, nhãn chữ có target là subject hoặc main_object của khung, style của nhãn hợp lệ và ảnh khung có tồn tại do máy kiểm; đừng nêu lại những điều đó.
+- Mỗi tài sản chỉ có một trạng thái trong một khung. Không nêu vấn đề đòi cùng một tài sản hiện ở hai trạng thái trong một khung; khung thật sự cần thấy cả hai thì nêu ở chính tài sản đó (unit_key là mã AST, field là states): cần một trạng thái thể hiện được cả hai.
 - unit_key là mã shot (SH-xxx), mã unit (VP-xxx) hoặc mã tài sản (AST-xxx) có vấn đề. field là trường cấp ngoài của đối tượng đó: của shot là shot_purpose, composition, action_summary, on_screen_text, asset_refs; của tài sản là portrayal, must_not_imply, palette_tokens, states; để "" nếu vấn đề không gắn một trường.
 - text là vấn đề, ngắn gọn; detail giải thích vì sao đó là vấn đề.
 - fix là MỘT câu sửa thay cả trường khi trường là một câu (shot_purpose, action_summary, portrayal). Để "" với trường có cấu trúc (composition, on_screen_text, asset_refs, must_not_imply, palette_tokens, states).

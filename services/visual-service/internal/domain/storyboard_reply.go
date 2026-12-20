@@ -536,8 +536,8 @@ type ShotsReplyContext struct {
 // pending, with split_screen turned into the two halves of a split frame. The
 // reply is unusable, and nothing is stored, when it has an unknown key or no
 // shot; a shot covers no line, a line outside the unit, or leaves a line of the
-// unit with no shot; names an asset that is not approved or names one twice,
-// gives an asset a state it does not have or none when it has states (an asset
+// unit with no shot; names an asset that is not approved or names one with two
+// different states (an exact repeat is dropped), gives an asset a state it does not have or none when it has states (an asset
 // with no states takes ""); has a position or camera view outside the vocabularies, a split_screen without exactly two
 // objects, an asset id as subject that asset_refs lacks, or an angle outside the
 // views of the asset it is set for; or has an on-screen
@@ -567,15 +567,15 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 		if strings.TrimSpace(rs.ShotPurpose) == "" || strings.TrimSpace(rs.ActionSummary) == "" {
 			return nil, unreadable("shot %d thiếu shot_purpose hoặc action_summary", n)
 		}
-		comp, err := checkShotLayout(rs.Composition, rs.AssetRefs, ctx.ApprovedAssets)
+		comp, refs, err := checkShotLayout(rs.Composition, rs.AssetRefs, ctx.ApprovedAssets)
 		if err != nil {
 			return nil, unreadable("shot %d: %v", n, err)
 		}
-		if p := LabelsProblem(rs.OnScreenText, comp, rs.AssetRefs); p != "" {
+		if p := LabelsProblem(rs.OnScreenText, comp, refs); p != "" {
 			return nil, unreadable("shot %d: %s", n, p)
 		}
 		sh := Shot{ScriptRefs: rs.ScriptRefs, ShotPurpose: rs.ShotPurpose, Composition: comp, ActionSummary: rs.ActionSummary,
-			OnScreenText: rs.OnScreenText, AssetRefs: rs.AssetRefs, Notes: rs.Notes, Status: UnitPending}
+			OnScreenText: rs.OnScreenText, AssetRefs: refs, Notes: rs.Notes, Status: UnitPending}
 		sh.normalize()
 		out = append(out, sh)
 	}
@@ -592,43 +592,50 @@ func ParseShotsReply(raw []byte, ctx ShotsReplyContext) ([]Shot, error) {
 }
 
 // checkShotLayout checks the layout of a shot as the AI wrote it and returns the
-// composition with split_screen turned into the two halves of a split frame. It
-// is an error when asset_refs names an asset that is not approved or names one
-// twice, gives an asset a state it does not have, or none although the asset has
-// states (refStateProblem), the composition is outside the vocabularies or misses a part (see
+// composition with split_screen turned into the two halves of a split frame,
+// and the asset references with exact repeats (same asset and same state)
+// dropped, since a repeat says nothing new. It is an error when asset_refs names
+// an asset that is not approved or names one with two different states (a frame
+// shows each asset in one state), gives an asset a state it does not have, or
+// none although the asset has states (refStateProblem), the composition is outside the vocabularies or misses a part (see
 // compositionProblems), split_screen lacks two objects, an asset id placed as
 // subject or main object is missing from asset_refs, or an angle is not one of
 // the views of the asset it is set for (anglesProblems). A free name (a
 // character that is not an asset) needs no asset reference.
-func checkShotLayout(c ShotComposition, assetRefs []AssetRef, approved map[string]StoryboardAsset) (ShotComposition, error) {
-	seen := map[string]bool{}
+func checkShotLayout(c ShotComposition, assetRefs []AssetRef, approved map[string]StoryboardAsset) (ShotComposition, []AssetRef, error) {
+	stateOf := map[string]string{}
+	refs := make([]AssetRef, 0, len(assetRefs))
 	for _, ref := range assetRefs {
 		a, ok := approved[ref.AssetID]
 		if !ok {
-			return c, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", ref.AssetID)
+			return c, nil, fmt.Errorf("dùng tài sản «%s» không có trong danh sách đã duyệt", ref.AssetID)
 		}
-		if seen[ref.AssetID] {
-			return c, fmt.Errorf("asset_refs ghi tài sản «%s» hai lần, mỗi tài sản chỉ một trạng thái trong một khung", ref.AssetID)
+		if state, seen := stateOf[ref.AssetID]; seen {
+			if state == ref.State {
+				continue
+			}
+			return c, nil, fmt.Errorf("asset_refs ghi tài sản «%s» hai lần, mỗi tài sản chỉ một trạng thái trong một khung", ref.AssetID)
 		}
-		seen[ref.AssetID] = true
+		stateOf[ref.AssetID] = ref.State
 		if p := refStateProblem(ref, a, true); p != "" {
-			return c, errors.New(p)
+			return c, nil, errors.New(p)
 		}
+		refs = append(refs, ref)
 	}
 	comp, err := NormalizeComposition(c)
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
 	if bad := compositionProblems(comp); len(bad) > 0 {
-		return c, errors.New(bad[0])
+		return c, nil, errors.New(bad[0])
 	}
-	if missing := placedAssetMissing(comp, assetRefs); missing != "" {
-		return c, fmt.Errorf("đặt %s vào bố cục nhưng asset_refs không có nó", missing)
+	if missing := placedAssetMissing(comp, refs); missing != "" {
+		return c, nil, fmt.Errorf("đặt %s vào bố cục nhưng asset_refs không có nó", missing)
 	}
 	if bad := anglesProblems(comp, approved); len(bad) > 0 {
-		return c, errors.New(bad[0])
+		return c, nil, errors.New(bad[0])
 	}
-	return comp, nil
+	return comp, refs, nil
 }
 
 // placedAssetMissing returns the first asset id the composition places as
