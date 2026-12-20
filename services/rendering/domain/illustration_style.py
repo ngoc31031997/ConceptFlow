@@ -61,7 +61,11 @@ SIDE_WORDS = frozenset({"left", "right", "l", "r", "near", "far", "trai", "phai"
 PERSON_BODY_WORDS = frozenset({
     "head", "neck", "face", "eye", "eyes", "brow", "brows", "mouth", "jaw", "torso", "body", "chest", "spine",
     "hip", "hips", "arm", "arms", "upper", "fore", "forearm", "elbow", "wrist", "hand", "hands", "finger",
-    "fingers", "leg", "legs", "thigh", "knee", "shin", "ankle", "foot", "feet"})
+    "fingers", "leg", "legs", "thigh", "knee", "shin", "ankle", "foot", "feet", "lower", "calf", "shoulder",
+    "shoulders", "palm", "thumb", "toe", "toes", "pelvis", "waist", "belly", "abdomen", "stomach", "back",
+    "cheek", "cheeks", "nose", "ear", "ears", "lip", "lips", "chin", "forehead", "hair", "skin"})
+#: Từ chỉ lớp sáng tối trên thân (`body_rim_light`): vật liệu của kit tự vẽ viền sáng và bóng cho `<Person>`.
+PERSON_LIGHT_WORDS = frozenset({"rim", "light", "lighting", "highlight", "shadow", "shade", "shading", "outline"})
 _NAME_SPLIT_RE = re.compile(r"[_\-\s]+")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 #: Đầu con `{(b) => …}` của `<Wear>`: con dạng hàm đọc số liệu thân.
@@ -86,10 +90,13 @@ def is_person_body_part(name: str) -> bool:
     """Tên bộ phận cử động là một bộ phận cơ thể mà `<Person>` đã lo (`left_arm`, `forearm_r`, `head`).
 
     Tên viết thường, tách theo `_`, `-`, khoảng trắng và chỗ đổi hoa/thường; bỏ các từ chỉ bên, mọi từ còn
-    lại phải thuộc `PERSON_BODY_WORDS`. Tên chỉ có từ chỉ bên không phải bộ phận cơ thể."""
+    lại phải thuộc `PERSON_BODY_WORDS` hoặc `PERSON_LIGHT_WORDS`, và có ít nhất một từ chỉ cơ thể (lớp sáng
+    tối của thân như `body_rim_light` do vật liệu kit vẽ). Tên chỉ có từ chỉ bên hay chỉ có từ sáng tối không
+    phải bộ phận cơ thể."""
     words = [w for w in _NAME_SPLIT_RE.split(_CAMEL_RE.sub(" ", name.strip()).lower()) if w]
     rest = [w for w in words if w not in SIDE_WORDS]
-    return bool(rest) and all(w in PERSON_BODY_WORDS for w in rest)
+    return (any(w in PERSON_BODY_WORDS for w in rest)
+            and all(w in PERSON_BODY_WORDS or w in PERSON_LIGHT_WORDS for w in rest))
 
 
 @dataclass(frozen=True)

@@ -660,6 +660,9 @@ def test_p2_person_satisfies_the_moving_part_need_of_a_human_type_only():
 @pytest.mark.parametrize("name, body", [
     ("head", True), ("left_arm", True), ("forearm_r", True), ("right-hand", True), ("near_leg", True),
     ("upper_arm_l", True), ("rightFoot", True), ("Left Eye", True), ("jaw", True),
+    ("left_lower_leg", True), ("right_lower_leg", True), ("left_shoulder", True), ("hair", True),
+    ("body_rim_light", True), ("face_shadow", True),
+    ("rim_light", False), ("shadow", False), ("watch_strap", False), ("wristwatch", False),
     ("visor_flip", False), ("backpack_lid", False), ("torso_twist", False), ("left", False), ("", False),
 ])
 def test_is_person_body_part_names(name, body):
@@ -675,6 +678,13 @@ def test_p1_does_not_ask_person_code_for_body_parts_but_asks_for_costume_parts()
         "return <Person", 'const m = <Part name="visor_flip" pivot={[0, 0]}>x</Part>;\n  return <Person')
     assert check(covered, parts=parts)[0] == []
     assert check(BARE_PERSON, parts=("head", "left_arm", "torso"))[0] == []
+
+
+def test_p1_skips_lower_leg_and_body_light_names_of_a_person_asset():
+    parts = ("left_thigh", "left_lower_leg", "right_lower_leg", "body_rim_light", "watch_strap")
+    errors, _ = check(BARE_PERSON, parts=parts)
+    assert rules_of(errors) == ["P1"]
+    assert "watch_strap" in errors[0] and "lower_leg" not in errors[0] and "body_rim_light" not in errors[0]
 
 
 def test_p1_still_asks_non_person_code_for_every_part():
