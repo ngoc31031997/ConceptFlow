@@ -26,6 +26,8 @@ type ShotStaging struct {
 	Layout ShotLayout
 	// Kinds is the kind (backdrop …) of each asset of the storyboard.
 	Kinds map[string]string
+	// Types is the catalog type (human …) of each asset of the storyboard.
+	Types map[string]string
 	// Refs are the asset references of the storyboard shot.
 	Refs []AssetRef
 	// States are each asset's state ids in order, the first being the state
@@ -46,6 +48,9 @@ const (
 	StagingUnsupportedBackdrop StagingRule = "unsupported_backdrop"
 	// StagingUnsupportedPartState: a state_change targets one part (error).
 	StagingUnsupportedPartState StagingRule = "unsupported_part_state"
+	// StagingUnsupportedPersonPart: an action moves one body part of a human
+	// asset, which <Person> draws as a rig bone, not a <Part> (error).
+	StagingUnsupportedPersonPart StagingRule = "unsupported_person_part"
 	// StagingPlacement: an action's target is placed neither by the frame nor
 	// by an extra placement (error).
 	StagingPlacement StagingRule = "placement"
@@ -119,7 +124,8 @@ func StagingFindings(st ShotStaging) []StagingFinding {
 }
 
 // actionStagingFindings: the builder can stage each action (no backdrop, no
-// state_change of one part) and its target is placed.
+// state_change of one part, no body part of a human asset) and its target is
+// placed.
 func actionStagingFindings(st ShotStaging) []StagingFinding {
 	out := []StagingFinding{}
 	placed := map[string]bool{}
@@ -137,6 +143,8 @@ func actionStagingFindings(st ShotStaging) []StagingFinding {
 			out = append(out, StagingFinding{Rule: StagingUnsupportedBackdrop, Level: StagingLevelError, ActionID: a.ActionID, Facts: facts})
 		case a.Type == MotionActionStateChange && a.Part != "":
 			out = append(out, StagingFinding{Rule: StagingUnsupportedPartState, Level: StagingLevelError, ActionID: a.ActionID, Facts: facts})
+		case IsPersonBodyPartOf(st.Types[a.TargetAssetID], a.Part):
+			out = append(out, StagingFinding{Rule: StagingUnsupportedPersonPart, Level: StagingLevelError, ActionID: a.ActionID, Facts: facts})
 		}
 		if !backdrop && !placed[a.TargetAssetID] {
 			out = append(out, StagingFinding{Rule: StagingPlacement, Level: StagingLevelError, ActionID: a.ActionID, Facts: facts})

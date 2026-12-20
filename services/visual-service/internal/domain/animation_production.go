@@ -880,6 +880,7 @@ type shotScene struct {
 	motion     MotionShot
 	layout     ShotLayout
 	kinds      map[string]string
+	types      map[string]string
 	refs       []AssetRef
 	states     map[string][]string
 	row        ShotProduction
@@ -911,9 +912,10 @@ func BuildAnimationProduction(in AnimationBuildInput) AnimationBuilt {
 func shotScenes(in AnimationBuildInput) []shotScene {
 	assets := map[string]DocumentAsset{}
 	kinds := map[string]string{}
+	types := map[string]string{}
 	for _, a := range in.Sources.Storyboard.Assets {
 		assets[a.AssetID] = a
-		kinds[a.AssetID] = a.Kind
+		kinds[a.AssetID], types[a.AssetID] = a.Kind, a.Type
 	}
 	frames := map[string]DocumentShot{}
 	for _, sh := range in.Sources.Storyboard.Shots {
@@ -928,7 +930,7 @@ func shotScenes(in AnimationBuildInput) []shotScene {
 	out := make([]shotScene, 0, len(in.Sources.Motion.Shots))
 	for _, ms := range in.Sources.Motion.Shots {
 		frame := frames[ms.ShotID]
-		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), kinds: kinds, refs: frame.AssetRefs, states: states}
+		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), kinds: kinds, types: types, refs: frame.AssetRefs, states: states}
 		row, ok := in.Rows[ms.ShotID]
 		if !ok {
 			row = NewShotProduction(ms.ShotID, len(out))
@@ -1035,7 +1037,7 @@ func shotChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 // staging is the shot as the builder stages it with the row's timeline and
 // the asset-production states.
 func (sc shotScene) staging() ShotStaging {
-	return ShotStaging{Shot: sc.motion, Layout: sc.layout, Kinds: sc.kinds, Refs: sc.refs, States: sc.states,
+	return ShotStaging{Shot: sc.motion, Layout: sc.layout, Kinds: sc.kinds, Types: sc.types, Refs: sc.refs, States: sc.states,
 		Params: sc.row.Timeline.Params, ExtraPlacements: sc.row.Timeline.ExtraPlacements}
 }
 
@@ -1052,6 +1054,9 @@ func animationStagingCheck(f StagingFinding, shotID string, storyboardVersion in
 	case StagingUnsupportedPartState:
 		c.Code = ANUnsupported
 		c.Text = fmt.Sprintf("%s · %s: bộ dựng chưa đổi trạng thái riêng một bộ phận (“%s”). Sửa action ở bước 13.", shotID, f.ActionID, x.Part)
+	case StagingUnsupportedPersonPart:
+		c.Code = ANUnsupported
+		c.Text = fmt.Sprintf("%s · %s: bộ dựng chưa cử động riêng bộ phận cơ thể “%s” của hình người %s. Sửa action ở bước 13.", shotID, f.ActionID, x.Part, x.AssetID)
 	case StagingPlacement:
 		c.Code = ANPlacement
 		c.Text = fmt.Sprintf("%s · %s dùng %s, khung storyboard không đặt tài sản này. Thêm vị trí cho nó trong timeline, hoặc đặt nó vào bố cục ở bước 11.", shotID, f.ActionID, x.AssetID)

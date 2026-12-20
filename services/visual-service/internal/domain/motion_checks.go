@@ -66,6 +66,7 @@ type motionChecker struct {
 	// kinds and frameAssets come from the pinned storyboard, states from the
 	// pinned asset-manifest; the staging rules read them.
 	kinds       map[string]string
+	types       map[string]string
 	frameAssets map[string]DocumentAsset
 	states      map[string][]string
 }
@@ -94,9 +95,9 @@ func (c *motionChecker) errf(code string, s *MotionShot, format string, args ...
 // Written shots also run the shot builder's staging rules (StagingFindings),
 // at the levels step 16 gives them.
 func MotionChecks(in MotionCheckInput) []MotionCheck {
-	c := &motionChecker{in: in, kinds: map[string]string{}, frameAssets: map[string]DocumentAsset{}}
+	c := &motionChecker{in: in, kinds: map[string]string{}, types: map[string]string{}, frameAssets: map[string]DocumentAsset{}}
 	for _, a := range in.Sources.Storyboard.Assets {
-		c.kinds[a.AssetID], c.frameAssets[a.AssetID] = a.Kind, a
+		c.kinds[a.AssetID], c.types[a.AssetID], c.frameAssets[a.AssetID] = a.Kind, a.Type, a
 	}
 	_, c.states = in.Sources.AssetViewsAndStates()
 	c.inputs()
@@ -264,7 +265,7 @@ func (c *motionChecker) staging(s *MotionShot) {
 			params[a.ActionID] = a.Params
 		}
 	}
-	st := ShotStaging{Shot: *s, Layout: ShotFrameLayout(frame, c.frameAssets), Kinds: c.kinds, Refs: frame.AssetRefs, States: c.states,
+	st := ShotStaging{Shot: *s, Layout: ShotFrameLayout(frame, c.frameAssets), Kinds: c.kinds, Types: c.types, Refs: frame.AssetRefs, States: c.states,
 		Params: func(id string) map[string]any { return params[id] }, ExtraPlacements: s.ExtraPlacements}
 	all := s.HasAllParams()
 	for _, f := range StagingFindings(st) {
@@ -285,6 +286,8 @@ func (c *motionChecker) stagingText(shotID string, f StagingFinding) (string, st
 		return MSUnsupported, fmt.Sprintf("%s · %s: bộ dựng chưa làm được hành động trên nền %s. Đổi đích hoặc bỏ hành động.", shotID, f.ActionID, x.AssetID)
 	case StagingUnsupportedPartState:
 		return MSUnsupported, fmt.Sprintf("%s · %s: bộ dựng chưa đổi trạng thái riêng một bộ phận (“%s”). Đổi sang cả tài sản hoặc bỏ hành động.", shotID, f.ActionID, x.Part)
+	case StagingUnsupportedPersonPart:
+		return MSUnsupported, fmt.Sprintf("%s · %s: bộ dựng chưa cử động riêng bộ phận cơ thể “%s” của hình người %s. Đổi sang cả tài sản hoặc bỏ hành động.", shotID, f.ActionID, x.Part, x.AssetID)
 	case StagingPlacement:
 		return MSPlacement, fmt.Sprintf("%s · %s dùng %s, khung storyboard không đặt tài sản này. Thêm chỗ đặt cho nó, hoặc đặt nó vào bố cục ở bước 11.", shotID, f.ActionID, x.AssetID)
 	case StagingPositionTaken:

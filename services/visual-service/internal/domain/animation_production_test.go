@@ -186,6 +186,15 @@ func TestAnimationUnsupported(t *testing.T) {
 	in = animFixture()
 	in.Sources.Motion.Shots[0].Actions[0].Part = "arm"
 	wantNone(t, checksOf(in, ANUnsupported))
+
+	in = animFixture()
+	in.Sources.Storyboard.Assets[0].Type = AssetTypeHuman
+	in.Sources.Motion.Shots[0].Actions[0].Part = "head"
+	wantOne(t, checksOf(in, ANUnsupported), AnimationLevelError, "chưa cử động riêng bộ phận cơ thể “head” của hình người AST-A")
+
+	in = animFixture()
+	in.Sources.Storyboard.Assets[0].Type = AssetTypeHuman
+	wantNone(t, checksOf(in, ANUnsupported))
 }
 
 func TestAnimationPlacementAndExtraPlacement(t *testing.T) {

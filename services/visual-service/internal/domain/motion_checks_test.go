@@ -151,6 +151,10 @@ func TestMotionChecksReportEachRule(t *testing.T) {
 			}},
 		{"state change of one part", MSUnsupported, MotionLevelError, "SH-003 · ACT-002: bộ dựng chưa đổi trạng thái riêng một bộ phận (“arm”). Đổi sang cả tài sản hoặc bỏ hành động.",
 			func(in *MotionCheckInput) { in.Doc.Shots[2].Actions[0].Part = "arm" }},
+		{"body part of a human asset", MSUnsupported, MotionLevelError, "SH-001 · ACT-001: bộ dựng chưa cử động riêng bộ phận cơ thể “arm” của hình người AST-A. Đổi sang cả tài sản hoặc bỏ hành động.",
+			func(in *MotionCheckInput) {
+				in.Sources.Storyboard.Assets = []DocumentAsset{{AssetID: "AST-A", Kind: AssetKindCharacter, Type: AssetTypeHuman}}
+			}},
 		{"two actions change one property at once", MSOverlap, MotionLevelError, "SH-001 · ACT-001 và ACT-003 cùng đổi vị trí của AST-A / “arm” trong 1–2 s.",
 			func(in *MotionCheckInput) {
 				in.Doc.Shots[0].Actions = append(in.Doc.Shots[0].Actions, MotionAction{ActionID: "ACT-003", TargetAssetID: "AST-A", Type: "translate",
