@@ -43,7 +43,7 @@ Toạ độ, khoảng dời và vị trí đều tính trên sân khấu này, �
 ## BẢNG THAM SỐ THEO LOẠI HÀNH ĐỘNG (khoá, kiểu, khoảng cho phép, mặc định; cột cả tài sản và cột bộ phận)
 {{param_table}}
 
-## TÀI SẢN TRONG CÁC SHOT CỦA BEAT (mã, tên, loại, nền hay không; bộ phận · điểm xoay; trạng thái: state_id — mô tả; góc vẽ)
+## TÀI SẢN TRONG CÁC SHOT CỦA BEAT (mã, tên, loại, nền hay không; bộ phận; trạng thái: state_id; góc vẽ)
 {{assets}}
 
 ## CÁC SHOT CỦA BEAT THEO THỨ TỰ XEM (shot, unit, câu phủ, mục đích; khung: cỡ khung, tài sản khung đã đặt kèm vai, vị trí, góc, trạng thái, ô còn trống, nền; hành động trong khung; tài sản:trạng thái của shot; notes; thời lượng hiện có)

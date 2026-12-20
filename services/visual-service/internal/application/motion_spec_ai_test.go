@@ -126,7 +126,7 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 		"VP-001 — narration_min_s 4 — planned_s 5 — shot SH-001",
 		"b1.1 — A\nb1.2 — B",
 		"AST-A —",
-		"trạng thái: open — ",
+		"trạng thái: open\n",
 		"thời lượng hiện có: 5",
 		"## SHOT LIỀN TRƯỚC BEAT (chuyển động đã lưu, kể cả tham số của từng hành động và tài sản đặt thêm)\n(không có)",
 		"## SÂN KHẤU\nsân khấu 1280 × 720 đơn vị",

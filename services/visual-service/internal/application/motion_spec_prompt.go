@@ -160,8 +160,12 @@ func motionUnitsText(src domain.MotionSources, beat string) string {
 }
 
 // motionAssetsText is every asset of the beat's shots as the pinned
-// asset-manifest has it: whether it is a backdrop, its parts, states and the
-// views an extra placement's angle may name.
+// asset-manifest has it: whether it is a backdrop, the names of its parts, its
+// state ids and the views an extra placement's angle may name. Part pivots and
+// state descriptions are left out: an action only names a part or a state id,
+// the renderer turns a part around the pivot of the drawing, and the storyboard
+// frame already says which state each shot starts in. Leaving them out keeps the
+// prompt of a beat with many assets within what a chat channel accepts.
 func motionAssetsText(src domain.MotionSources, beat string) string {
 	seen := map[string]bool{}
 	var blocks []string
@@ -181,11 +185,11 @@ func motionAssetsText(src domain.MotionSources, beat string) string {
 			}
 			parts := make([]string, 0, len(a.Parts))
 			for _, p := range a.Parts {
-				parts = append(parts, p.Name+" · "+p.Pivot)
+				parts = append(parts, p.Name)
 			}
 			states := make([]string, 0, len(a.States))
 			for _, st := range a.States {
-				states = append(states, st.StateID+" — "+st.Description)
+				states = append(states, st.StateID)
 			}
 			head := fmt.Sprintf("%s — %s — %s/%s", a.AssetID, a.Name, a.Group, a.Type)
 			if a.Kind == domain.AssetKindBackdrop {
