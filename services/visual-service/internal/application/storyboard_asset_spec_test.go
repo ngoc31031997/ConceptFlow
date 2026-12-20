@@ -172,7 +172,7 @@ func TestAssetSpec_AShotWritesTheStateOfEachAssetAndTheFrameCarriesIt(t *testing
 		t.Errorf("the placement of the astronaut carries its state: %+v", p)
 	}
 	prompt := f.llm.calls[0].System
-	if !strings.Contains(prompt, "trạng thái có sẵn: idle — đứng yên (góc: front) | waving — giơ tay (góc: front)") {
+	if !strings.Contains(prompt, "trạng thái có sẵn: idle (góc: front) | waving (góc: front)") {
 		t.Errorf("the unit prompt lists the states of the asset:\n%s", prompt)
 	}
 }
@@ -320,7 +320,7 @@ func TestAssetSpec_ThePromptVariablesShowTheCatalogTheRequirementsAndTheRules(t 
 	}
 	line := assetsLinesText([]domain.StoryboardAsset{{AssetID: "AST-A-001", Name: "A", Type: "device", Kind: "prop", Tier: "hero", Portrayal: "p",
 		States: []domain.AssetState{{StateID: "on", Description: "bật"}}}, {AssetID: "AST-B-001", Name: "B", Kind: "prop", Tier: "hero", Portrayal: "p", Expressions: []string{"vui"}}})
-	if !strings.Contains(line, "AST-A-001 · A · device ·") || !strings.Contains(line, "trạng thái có sẵn: on — bật") || !strings.Contains(line, "AST-B-001 · B · prop ·") || !strings.Contains(line, "trạng thái có sẵn: biểu cảm: vui") {
+	if !strings.Contains(line, "AST-A-001 · A · device ·") || !strings.Contains(line, "trạng thái có sẵn: on (góc: (không có))") || !strings.Contains(line, "AST-B-001 · B · prop ·") || !strings.Contains(line, "trạng thái có sẵn: biểu cảm: vui") {
 		t.Errorf("the asset lines show the type, the states and old expressions:\n%s", line)
 	}
 }

@@ -150,7 +150,7 @@ const storyboardUnitVI = `Bạn là ĐẠO DIỄN STORYBOARD của một kênh v
 ## CHUỖI HÌNH CỦA UNIT (vai trò trong mạch, nhịp, chuyển cảnh, motif)
 {{sequence_item}}
 
-## TÀI SẢN ĐÃ DUYỆT (mã, tên, loại, hạng, cỡ cảnh gần nhất, góc có sẵn, mô tả, trạng thái có sẵn kèm các góc có trạng thái đó, vùng trống của phông nền)
+## TÀI SẢN ĐÃ DUYỆT (mã, tên, loại, hạng, cỡ cảnh gần nhất, góc có sẵn, điều không được gợi ý, màu, mã trạng thái có sẵn kèm các góc có trạng thái đó, vùng trống của phông nền)
 {{assets}}
 
 ## VỊ TRÍ ĐƯỢC PHÉP

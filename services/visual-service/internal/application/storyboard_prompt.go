@@ -289,17 +289,18 @@ func typeOrKind(a domain.StoryboardAsset) string {
 }
 
 // statesLineText is the states an asset can be drawn in, each as
-// "state_id — description (góc: front, side)" with the views the state is drawn
-// from written out (domain.StoryboardAsset.StateViews), separated by " | ". An
-// asset with no states but old expressions lists those as poses; one with
-// neither has none.
+// "state_id (góc: front, side)" with the views the state is drawn from written
+// out (domain.StoryboardAsset.StateViews), separated by " | ". The shot writer
+// only picks a state id that exists at the chosen view, so the drawing
+// description of each state stays out of its prompt. An asset with no states
+// but old expressions lists those as poses; one with neither has none.
 func statesLineText(a domain.StoryboardAsset) string {
 	if len(a.States) == 0 && len(a.Expressions) > 0 {
 		return "biểu cảm: " + strings.Join(a.Expressions, "; ")
 	}
 	parts := make([]string, 0, len(a.States))
 	for _, s := range a.States {
-		parts = append(parts, fmt.Sprintf("%s — %s (góc: %s)", s.StateID, s.Description, orNone(strings.Join(a.StateViews(s.StateID), ", "))))
+		parts = append(parts, fmt.Sprintf("%s (góc: %s)", s.StateID, orNone(strings.Join(a.StateViews(s.StateID), ", "))))
 	}
 	return orNone(strings.Join(parts, " | "))
 }
@@ -314,15 +315,18 @@ func freeZonesText(a domain.StoryboardAsset) string {
 	return "vùng trống: " + orNone(strings.Join(zones, ", "))
 }
 
-// assetsLinesText lists assets one a line: id, name, type (kind when it has
-// none), tier, closest view, views, portrayal, what they must not imply, colours
-// and the states they are drawn in with their views; a backdrop also gives the
-// zones it keeps clear.
+// assetsLinesText lists assets one a line as the shot writer reads them: id,
+// name, type (kind when it has none), tier, closest view, views, what they must
+// not imply, colours and the ids of the states they are drawn in with their
+// views; a backdrop also gives the zones it keeps clear. The long portrayal is
+// left out: it is written for drawing the asset, and a unit that uses many
+// assets would otherwise send tens of thousands of characters the writer does
+// not need to compose a frame.
 func assetsLinesText(assets []domain.StoryboardAsset) string {
 	var lines []string
 	for _, a := range assets {
-		line := fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · %s · không được gợi ý: %s · màu: %s · trạng thái có sẵn: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
-			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), statesLineText(a))
+		line := fmt.Sprintf("%s · %s · %s · %s · cỡ gần nhất: %s · góc: %s · không được gợi ý: %s · màu: %s · trạng thái có sẵn: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
+			orNone(a.ClosestView), orNone(strings.Join(a.Views, ", ")), orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), statesLineText(a))
 		if a.Kind == domain.AssetKindBackdrop {
 			line += " · " + freeZonesText(a)
 		}

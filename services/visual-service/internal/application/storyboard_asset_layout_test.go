@@ -235,18 +235,26 @@ func TestAssetLayout_TheCreatorsWrongValuesAreRefused(t *testing.T) {
 
 func TestAssetLayout_TheShotPromptListsTheViewsOfStatesAndTheFreeZones(t *testing.T) {
 	line := assetsLinesText([]domain.StoryboardAsset{
-		{AssetID: "AST-A-001", Name: "A", Kind: domain.AssetKindProp, Tier: "hero", Views: []string{"front", "side"},
-			States: []domain.AssetState{{StateID: "idle", Description: "nghỉ", Views: []string{"front", "side"}}, {StateID: "open", Description: "mở", Views: []string{"side"}}}},
+		{AssetID: "AST-A-001", Name: "A", Kind: domain.AssetKindProp, Tier: "hero", Views: []string{"front", "side"}, Portrayal: "mô tả để vẽ",
+			MustNotImply: []string{"vật rắn"}, States: []domain.AssetState{{StateID: "idle", Description: "nghỉ", Views: []string{"front", "side"}}, {StateID: "open", Description: "mở", Views: []string{"side"}}}},
 		{AssetID: "AST-B-001", Name: "B", Kind: domain.AssetKindBackdrop, Tier: "background", Views: []string{"front"},
 			BackdropLayout: &domain.BackdropLayout{Layers: []domain.BackdropLayer{{Layer: "far", Description: "núi"}}, Horizon: "low", FreeZones: []string{"center", "lower_left"}}},
 		{AssetID: "AST-C-001", Name: "C", Kind: domain.AssetKindBackdrop, Tier: "background", Views: []string{"front"}},
 	})
-	for _, want := range []string{"idle — nghỉ (góc: front, side) | open — mở (góc: side)", "vùng trống: center, lower_left", "vùng trống: (không có)"} {
+	for _, want := range []string{"idle (góc: front, side) | open (góc: side)", "vùng trống: center, lower_left", "vùng trống: (không có)"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the asset lines lack %q:\n%s", want, line)
 		}
 	}
 	if strings.Count(line, "vùng trống") != 2 {
 		t.Errorf("only backdrops give free zones:\n%s", line)
+	}
+	for _, drawingOnly := range []string{"mô tả để vẽ", "nghỉ", "mở"} {
+		if strings.Contains(line, drawingOnly) {
+			t.Errorf("the shot prompt carries the drawing text %q of an asset or state:\n%s", drawingOnly, line)
+		}
+	}
+	if !strings.Contains(line, "không được gợi ý: vật rắn") {
+		t.Errorf("the shot prompt keeps what an asset must not imply:\n%s", line)
 	}
 }

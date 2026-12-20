@@ -43,7 +43,7 @@ func TestUnitAssetsTextWritesInFullOnlyTheAssetsTheUnitOrItsShotsUse(t *testing.
 		{AssetID: "AST-LOCK-001", Name: "Lock", Kind: domain.AssetKindProp, Tier: "support", ClosestView: "medium", Views: []string{"front"}, Portrayal: "ổ khoá nứt", Units: []string{"VP-009"}},
 	}
 	got := unitAssetsText(approved, "VP-002", []string{"AST-LAB-001"})
-	for _, want := range []string{"AST-HAND-001 · Hand · prop · hero · cỡ gần nhất: close · góc: front, side · bàn tay thăm dò", "AST-LAB-001 · Lab · backdrop · background · cỡ gần nhất: wide · góc: front · bàn thí nghiệm",
+	for _, want := range []string{"AST-HAND-001 · Hand · prop · hero · cỡ gần nhất: close · góc: front, side · không được gợi ý:", "AST-LAB-001 · Lab · backdrop · background · cỡ gần nhất: wide · góc: front · không được gợi ý:",
 		"Tài sản khác (chỉ dùng khi khung thật sự cần): AST-LOCK-001 · Lock · prop · góc: front"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
