@@ -621,6 +621,7 @@ func reviewVars(data *storyboardData, projectID string, beats []domain.ReviewBea
 			assets = append(assets, a)
 		}
 	}
+	earlier := domain.EarlierBeatAssets(beats, i)
 	scopeText := fmt.Sprintf("Beat %s · rà soát các shot %s và các tài sản được liệt kê.", beat.Key, strings.Join(beat.ShotIDs, ", "))
 	var shots []string
 	if i > 0 {
@@ -631,13 +632,19 @@ func reviewVars(data *storyboardData, projectID string, beats []domain.ReviewBea
 		shots = reviewShotBlocks(data, prev.UnitIDs, map[string]bool{id: true}, " · chỉ để đối chiếu")
 	}
 	shots = append(shots, reviewShotBlocks(data, beat.UnitIDs, idSet(beat.ShotIDs), "")...)
+	for _, a := range assets {
+		if earlier[a.AssetID] {
+			scopeText += " " + reviewedAssetScope
+			break
+		}
+	}
 	return map[string]string{
 		"brief":             briefText(in.Seq.Script.Brief),
 		"composition_rules": orNone(strings.Join(in.Seq.Concept.VisualLanguage.CompositionRules, "\n")),
 		"do_not_use":        forbiddenText(in.Seq.Concept.DoNotUse),
 		"plan":              orNone(strings.Join(plan, "\n")),
 		"sequence":          orNone(strings.Join(sequence, "\n")),
-		"assets":            reviewAssetsText(assets),
+		"assets":            reviewAssetsText(assets, earlier),
 		"shots":             orNone(strings.Join(shots, "\n")),
 		"checks":            storyboardChecksText(domain.StoryboardChecks(in, data.checkState(projectID))),
 		"previous_findings": planPreviousFindings(scope),
@@ -669,11 +676,27 @@ func reviewSequenceLine(it domain.DocumentSeqItem) string {
 		transition, orNone(strings.Join(it.MotifRefs, ", ")))
 }
 
+// reviewedAssetMark tags the line of an asset an earlier beat already reviewed.
+const reviewedAssetMark = "đã rà ở beat trước"
+
+// reviewedAssetScope tells the reviewer that assets tagged reviewedAssetMark are
+// only there to check the shots against.
+const reviewedAssetScope = "Tài sản ghi «" + reviewedAssetMark + "» chỉ để đối chiếu: không nêu vấn đề của chính tài sản đó."
+
 // reviewAssetsText lists assets one a line: id, name, type (kind when it has
 // none), tier, portrayal, what it must not suggest, its colours and its states.
-func reviewAssetsText(assets []domain.StoryboardAsset) string {
+// An asset in earlier was reviewed with the first beat that uses it, so its line
+// keeps only what the shots are checked against (what it must not suggest, its
+// colours, its state ids) and drops the portrayal and the state descriptions:
+// a closing beat that brings back most assets would otherwise resend them all.
+func reviewAssetsText(assets []domain.StoryboardAsset, earlier map[string]bool) string {
 	var lines []string
 	for _, a := range assets {
+		if earlier[a.AssetID] {
+			lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s · không được gợi ý: %s · màu: %s · trạng thái: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
+				reviewedAssetMark, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), orNone(strings.Join(a.StateIDs(), ", "))))
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s · %s · không được gợi ý: %s · màu: %s · trạng thái: %s", a.AssetID, a.Name, typeOrKind(a), a.Tier,
 			a.Portrayal, orNone(strings.Join(a.MustNotImply, "; ")), orNone(strings.Join(a.PaletteTokens, ", ")), orNone(domain.JoinStates(a.States))))
 	}

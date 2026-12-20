@@ -305,7 +305,7 @@ const storyboardReviewVI = `Bạn là BIÊN TẬP VIÊN HÌNH ẢNH của một 
 ## CHUỖI HÌNH ĐÃ CHỐT (mã unit, nhịp, kiểu chuyển, motif)
 {{sequence}}
 
-## TÀI SẢN (mã, tên, loại, hạng, mô tả, điều không được gợi ý, màu)
+## TÀI SẢN (mã, tên, loại, hạng, mô tả, điều không được gợi ý, màu, trạng thái; tài sản ghi «đã rà ở beat trước» không kèm mô tả và chỉ có mã trạng thái)
 {{assets}}
 
 ## CÁC SHOT THEO THỨ TỰ (shot, unit, mục đích, khung, hành động, chữ, tài sản, lời thoại)

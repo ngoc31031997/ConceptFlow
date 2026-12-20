@@ -420,6 +420,52 @@ func TestStoryboardAI_ReviewOfABeatSendsAndChangesOnlyThatBeat(t *testing.T) {
 	}
 }
 
+func TestStoryboardAI_ReviewOfALaterBeatSendsAnAlreadyReviewedAssetOnAShortLine(t *testing.T) {
+	f := newSbFixture(t)
+	f.approvedAssets()
+	f.queue(domain.PromptRoleStoryboardUnit,
+		shotsReply(shotJSON([]string{"b1.1"}, nil, "mở")),
+		shotsReply(shotJSON([]string{"b1.2", "b1.3"}, nil, "giữa")),
+		shotsReply(shotJSON([]string{"b2.1"}, nil, "đóng")))
+	f.generateEmptyUnits("VP-001", "VP-002", "VP-003")
+	assetLine := func(id string) string {
+		for _, line := range strings.Split(f.llm.calls[len(f.llm.calls)-1].System, "\n") {
+			if strings.HasPrefix(line, id+" · ") {
+				return line
+			}
+		}
+		t.Fatalf("the review prompt has no line for %s", id)
+		return ""
+	}
+	prompt := func() string { return f.llm.calls[len(f.llm.calls)-1].System }
+
+	// b1 is the first beat that uses both assets: they come in full.
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
+	f.must(f.desk.Review(f.ctx, project, "b1", ""))
+	if line := assetLine("AST-ASTRO-001"); !strings.Contains(line, "phi hành gia") || strings.Contains(line, reviewedAssetMark) {
+		t.Errorf("the first beat using the asset sends its portrayal and no mark: %q", line)
+	}
+	if strings.Contains(prompt(), reviewedAssetScope) {
+		t.Error("the b1 scope speaks of assets reviewed before, and there are none")
+	}
+
+	// b2 uses them again: the lines are marked and drop the portrayal.
+	f.queue(domain.PromptRoleStoryboardReview, reviewReply())
+	f.must(f.desk.Review(f.ctx, project, "b2", ""))
+	for id, portrayal := range map[string]string{"AST-ASTRO-001": "phi hành gia", "AST-SPACE-001": "vũ trụ"} {
+		line := assetLine(id)
+		if !strings.Contains(line, " · "+reviewedAssetMark+" · không được gợi ý: ") || !strings.Contains(line, " · trạng thái: ") {
+			t.Errorf("an asset an earlier beat used gets the marked short line: %q", line)
+		}
+		if strings.Contains(line, portrayal) {
+			t.Errorf("the short line of %s still carries its portrayal: %q", id, line)
+		}
+	}
+	if !strings.Contains(prompt(), "Beat b2 · rà soát các shot SH-003 và các tài sản được liệt kê. Shot SH-002 chỉ để đối chiếu. "+reviewedAssetScope) {
+		t.Error("the b2 scope says the marked assets are only there for comparison")
+	}
+}
+
 // readyToLock writes, draws, approves and reviews all three units.
 func (f *sbFixture) readyToLock() {
 	f.t.Helper()

@@ -58,6 +58,19 @@ func (r ReviewState) PendingReviewBeats(beats []ReviewBeat) []string {
 	return out
 }
 
+// EarlierBeatAssets is the set of assets that a beat before beats[i] uses. An
+// asset belongs to the review of the first beat that uses it; later beats only
+// compare their shots against it.
+func EarlierBeatAssets(beats []ReviewBeat, i int) map[string]bool {
+	earlier := map[string]bool{}
+	for _, b := range beats[:i] {
+		for _, id := range b.AssetIDs {
+			earlier[id] = true
+		}
+	}
+	return earlier
+}
+
 // BeatFindings is r with only the findings the review of beats[i] answers for:
 // those it raised, and those without a beat that point at one of its shots or
 // units, or at an asset no earlier beat uses.
@@ -69,12 +82,7 @@ func (r ReviewState) BeatFindings(beats []ReviewBeat, i int) ReviewState {
 	for _, id := range beats[i].UnitIDs {
 		own[id] = true
 	}
-	earlier := map[string]bool{}
-	for _, b := range beats[:i] {
-		for _, id := range b.AssetIDs {
-			earlier[id] = true
-		}
-	}
+	earlier := EarlierBeatAssets(beats, i)
 	for _, id := range beats[i].AssetIDs {
 		if !earlier[id] {
 			own[id] = true
