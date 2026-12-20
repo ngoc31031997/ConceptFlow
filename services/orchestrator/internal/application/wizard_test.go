@@ -176,6 +176,37 @@ func TestPatchWizardSettings_ChoosingTheShortBringsWhatAShortNeeds(t *testing.T)
 	}
 }
 
+func TestPatchWizardSettings_ChoosingTheLongVideoLeavesTheShortFormat(t *testing.T) {
+	ctx := context.Background()
+	long := domain.ModeLongOnly
+	repo := &fakeWizardRepo{status: domain.StatusDraft, project: domain.Project{
+		VideoOutputMode: domain.ModeShortOnly, VideoFormatID: domain.FormatVerticalShort60s.ID}}
+	uc := application.NewPatchWizardSettingsUseCase(repo)
+	if err := uc.Execute(ctx, "p1", domain.WizardSettingsPatch{VideoOutputMode: &long}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.patch.VideoFormatID == nil || *repo.patch.VideoFormatID != domain.DefaultVideoFormatID {
+		t.Errorf("the short format stayed on a long video: %v", repo.patch.VideoFormatID)
+	}
+
+	repo.project = domain.Project{VideoOutputMode: domain.ModeShortOnly, VideoFormatID: domain.FormatQuickExplainer3Min.ID}
+	if err := uc.Execute(ctx, "p1", domain.WizardSettingsPatch{VideoOutputMode: &long}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.patch.VideoFormatID != nil {
+		t.Errorf("a long format already stored must not be replaced, got %v", *repo.patch.VideoFormatID)
+	}
+
+	repo.project = domain.Project{VideoOutputMode: domain.ModeShortOnly, VideoFormatID: domain.FormatVerticalShort60s.ID}
+	picked := domain.FormatQuickExplainer3Min.ID
+	if err := uc.Execute(ctx, "p1", domain.WizardSettingsPatch{VideoOutputMode: &long, VideoFormatID: &picked}); err != nil {
+		t.Fatal(err)
+	}
+	if *repo.patch.VideoFormatID != picked {
+		t.Errorf("the format sent with the patch was overridden: %v", *repo.patch.VideoFormatID)
+	}
+}
+
 func TestPatchWizardSettings_AShortKeepsTheSubtitlesTheCreatorPicked(t *testing.T) {
 	repo := &fakeWizardRepo{status: domain.StatusDraft}
 	short, off := domain.ModeShortOnly, domain.SubtitleModeOff

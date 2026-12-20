@@ -64,12 +64,34 @@ func (uc *PatchWizardSettingsUseCase) Execute(ctx context.Context, projectID str
 	if !domain.WizardPatchAllowed(project.Status, p) {
 		return domain.ErrInvalidStatus
 	}
+	if err := uc.leaveShortFormat(ctx, project, &p); err != nil {
+		return err
+	}
 	if p.Confirm {
 		if err := uc.checkOutput(ctx, project, p); err != nil {
 			return err
 		}
 	}
 	return uc.repo.PatchWizardSettings(ctx, projectID, p)
+}
+
+// leaveShortFormat gives a project patched to the long video the default long
+// format when p names no format and the stored one is a short format, the
+// counterpart of domain.ApplyShortDefaults: the short format a short brought
+// with it would otherwise stay and step 2 could never be confirmed.
+func (uc *PatchWizardSettingsUseCase) leaveShortFormat(ctx context.Context, project *domain.Project, p *domain.WizardSettingsPatch) error {
+	if p.VideoOutputMode == nil || *p.VideoOutputMode != domain.ModeLongOnly || p.VideoFormatID != nil {
+		return nil
+	}
+	format, err := uc.repo.GetVideoFormat(ctx, formatOrDefault(project.VideoFormatID), 0)
+	if err != nil {
+		return fmt.Errorf("load video format: %w", err)
+	}
+	if format.IsShort() {
+		id := domain.DefaultVideoFormatID
+		p.VideoFormatID = &id
+	}
+	return nil
 }
 
 // checkOutput holds the settings the project will have once p is saved to
