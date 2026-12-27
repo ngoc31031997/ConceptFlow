@@ -46,7 +46,7 @@ func (d *ConceptDesk) Review(ctx context.Context, projectID, note string) (*Conc
 		return nil, fmt.Errorf("%w: chưa có phần nào để rà soát", domain.ErrUnitNotWritten)
 	}
 	vars := inputVars(data.in, data.fonts)
-	vars["parts"] = partsText(data.units, "")
+	vars["parts"] = partsText(data.units)
 	vars["note"] = orNone(note)
 	var checks []string
 	for _, c := range domain.MachineChecks(data.in, data.parts) {

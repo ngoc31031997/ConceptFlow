@@ -207,13 +207,10 @@ func fontsText(fonts []string) string {
 	return strings.Join(fonts, "\n")
 }
 
-// partsText shows the written parts, skipping skip.
-func partsText(units map[string]domain.ReviewUnit, skip string) string {
+// partsText shows every written part, whole.
+func partsText(units map[string]domain.ReviewUnit) string {
 	var sb strings.Builder
 	for i, u := range domain.ConceptUnits {
-		if u.Key == skip {
-			continue
-		}
 		ru, ok := units[u.Key]
 		if !ok || len(ru.Content) == 0 {
 			continue
@@ -226,26 +223,35 @@ func partsText(units map[string]domain.ReviewUnit, skip string) string {
 	return strings.TrimSpace(sb.String())
 }
 
-// partsFor shows the written parts the prompt of part key carries: only the
-// fields domain.PartsReadBy names when key reads some fields of some parts,
-// else every written part but key, whole.
+// partsFor shows the written parts the prompt of part key carries: the parts
+// before key in part order, each whole, or only the fields domain.PartsReadBy
+// names when key reads some fields of some parts. The parts after key are
+// never sent: they are written from key, and with them the prompt of an early
+// part would carry nearly the whole step, too long for a chat window.
 func partsFor(units map[string]domain.ReviewUnit, key string) (string, error) {
 	reads, some := domain.PartsReadBy(key)
-	if !some {
-		return partsText(units, key), nil
-	}
 	var sb strings.Builder
 	for i, u := range domain.ConceptUnits {
-		fields, read := reads[u.Key]
+		if u.Key == key {
+			break
+		}
 		ru, written := units[u.Key]
-		if !read || !written || len(ru.Content) == 0 {
+		if !written || len(ru.Content) == 0 {
 			continue
 		}
-		picked, err := domain.ProjectFields(ru.Content, fields)
-		if err != nil {
-			return "", fmt.Errorf("phần %s đã lưu không đọc được: %w", u.Key, err)
+		content := ru.Content
+		if some {
+			fields, read := reads[u.Key]
+			if !read {
+				continue
+			}
+			picked, err := domain.ProjectFields(ru.Content, fields)
+			if err != nil {
+				return "", fmt.Errorf("phần %s đã lưu không đọc được: %w", u.Key, err)
+			}
+			content = picked
 		}
-		fmt.Fprintf(&sb, "### %d · %s (%s)\n%s\n\n", i+1, u.Title, u.Key, picked)
+		fmt.Fprintf(&sb, "### %d · %s (%s)\n%s\n\n", i+1, u.Title, u.Key, content)
 	}
 	if sb.Len() == 0 {
 		return "(chưa có phần nào)", nil
