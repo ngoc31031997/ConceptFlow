@@ -59,7 +59,7 @@ export function assetHasErrors(asset: AssetProductionAsset): boolean {
 export function machineErrorNote(asset: AssetProductionAsset): string {
   const prefix = `${asset.asset_id} · `;
   return asset.checks_items
-    .filter((c) => c.level === "error")
+    .filter((c) => c.level === "error" || c.code === "AP-OWN-BACKGROUND")
     .map((c) => (c.text.startsWith(prefix) ? c.text.slice(prefix.length) : c.text))
     .join("\n");
 }
@@ -111,4 +111,9 @@ export function sectionStates(state: AssetProductionState): SectionState[] {
 /** A date and time of the server, in the Creator's words. */
 export function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString("vi-VN") : "";
+}
+
+/** The asset's own-background warning (AP-OWN-BACKGROUND), or undefined when the drawing has none. */
+export function ownBackgroundWarning(asset: AssetProductionAsset) {
+  return asset.checks_items.find((c) => c.code === "AP-OWN-BACKGROUND");
 }

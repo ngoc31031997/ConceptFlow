@@ -19,12 +19,16 @@ const codeAssetChanged = "asset_changed"
 
 // ProductionCheck has rendering check each asset's stored code against the
 // Parts, states and view × state cells it must have; rendering writes nothing.
-// The list of missing cells comes back non-nil.
-func (c *Client) ProductionCheck(ctx context.Context, projectID string, assets []domain.ProductionCheckRequest) ([]domain.ProductionCheckResult, error) {
+// With a kit rendering also renders each asset and measures whether it paints
+// its own background. The list of missing cells comes back non-nil.
+func (c *Client) ProductionCheck(ctx context.Context, projectID string, assets []domain.ProductionCheckRequest, kit json.RawMessage) ([]domain.ProductionCheckResult, error) {
 	var out struct {
 		Assets []domain.ProductionCheckResult `json:"assets"`
 	}
 	body := map[string]any{"assets": assets}
+	if len(kit) > 0 {
+		body["kit"] = kit
+	}
 	if err := c.do(ctx, http.MethodPost, assetsPath(projectID)+"/production-check", body, &out); err != nil {
 		return nil, err
 	}

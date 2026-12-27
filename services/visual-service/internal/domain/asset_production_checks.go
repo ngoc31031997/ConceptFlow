@@ -2,23 +2,25 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
 
 // Check codes of step 15.
 const (
-	APInputStale = "AP-INPUT-STALE"
-	APMissing    = "AP-MISSING"
-	APVersion    = "AP-VERSION"
-	APStyle      = "AP-STYLE"
-	APPalette    = "AP-PALETTE"
-	APPart       = "AP-PART"
-	APState      = "AP-STATE"
-	APNotDone    = "AP-NOT-DONE"
-	APUnused     = "AP-UNUSED"
-	APSpec       = "AP-SPEC"
-	APViewState  = "AP-VIEW-STATE"
+	APInputStale    = "AP-INPUT-STALE"
+	APMissing       = "AP-MISSING"
+	APVersion       = "AP-VERSION"
+	APStyle         = "AP-STYLE"
+	APPalette       = "AP-PALETTE"
+	APPart          = "AP-PART"
+	APState         = "AP-STATE"
+	APNotDone       = "AP-NOT-DONE"
+	APUnused        = "AP-UNUSED"
+	APSpec          = "AP-SPEC"
+	APViewState     = "AP-VIEW-STATE"
+	APOwnBackground = "AP-OWN-BACKGROUND"
 )
 
 // Levels of a step 15 check: an error blocks the lock, a warning does not.
@@ -137,6 +139,11 @@ func checkAsset(in AssetProductionBuild, a ManifestAsset, palette map[string]boo
 		for _, p := range res.PairsMissing {
 			add(APViewState, AssetProductionLevelWarn, "%s · code thiếu trạng thái “%s” ở góc %s.", a.AssetID, p.State, p.View)
 		}
+	}
+	if ok && res.hasCode() && res.OwnBackground && res.Coverage != nil {
+		add(APOwnBackground, AssetProductionLevelWarn,
+			"%s tự tô nền hay khung phủ %d%% hộp của nó: trong shot nó sẽ hiện như một tấm thẻ dán lên phông. Vẽ lại ở bước 11, chỉ vẽ chính vật hay nội dung.",
+			a.AssetID, int(math.Round(*res.Coverage*100)))
 	}
 	for _, g := range ShotStateViewGaps(spec, in.Sources.Storyboard.Shots) {
 		add(APViewState, AssetProductionLevelWarn, "%s · %s dùng trạng thái “%s” ở góc %s, trạng thái này không khai ở góc đó.", a.AssetID, g.ShotID, g.State, g.View)

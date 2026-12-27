@@ -1,7 +1,9 @@
 import {
   ApiError,
   type MotionBeatView,
+  type MotionRenderError,
   type MotionShot,
+  type PlacementSide,
   type MotionShotView,
   type MotionState,
   type MotionStateMap,
@@ -94,4 +96,35 @@ export function stateLines(map: MotionStateMap): string {
 export function percentOf(shot: Pick<MotionShot, "duration_seconds">, t: number): number {
   if (shot.duration_seconds <= 0) return 0;
   return Math.max(0, Math.min(100, (t / shot.duration_seconds) * 100));
+}
+
+/** How each side of an attached asset reads on the screen. */
+export const SIDE_LABELS: Record<PlacementSide, string> = {
+  on: "đè lên",
+  above: "phía trên",
+  below: "phía dưới",
+  left: "bên trái",
+  right: "bên phải",
+};
+
+/** The sides in the order the edit form lists them. */
+export const PLACEMENT_SIDES = Object.keys(SIDE_LABELS) as PlacementSide[];
+
+/** The attachment of an extra placement as "gắn vào “arm” của AST-A (phía trên)"; a whole asset reads "gắn vào cả AST-A". */
+export function attachText(a: { asset_id: string; part: string; side: PlacementSide }): string {
+  const side = SIDE_LABELS[a.side] ?? a.side;
+  return a.part
+    ? `gắn vào “${a.part}” của ${a.asset_id} (${side})`
+    : `gắn vào cả ${a.asset_id} (${side})`;
+}
+
+/** What a builder error names beyond its text (the assets, the Part, the share of the frame they cover); "" when nothing. */
+export function renderErrorDetail(e: MotionRenderError): string {
+  const parts = [
+    e.asset_id,
+    e.other_asset_id ? `với ${e.other_asset_id}` : "",
+    e.part ? `bộ phận “${e.part}”` : "",
+    typeof e.share === "number" ? `chồng ${Math.round(e.share * 100)}%` : "",
+  ].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
 }

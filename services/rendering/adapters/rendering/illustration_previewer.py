@@ -152,7 +152,7 @@ class IllustrationPreviewer:
     def preview(
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure", views: tuple[str, ...] = (), states: tuple[str, ...] = (),
-        cells: tuple[tuple[str, str], ...] = (), materials: list[dict] | None = None,
+        cells: tuple[tuple[str, str], ...] = (), materials: list[dict] | None = None, background: str = "",
     ) -> PreviewResult:
         """Dựng ảnh xem trước (và GIF nếu `gif`) của một hình.
 
@@ -163,6 +163,8 @@ class IllustrationPreviewer:
         `state`. Nhiều trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc: `cells` là các ô
         `(view, state)` được khai và được vẽ, ô khác để trống có nhãn "không khai".
         `materials` là bộ vật liệu người gọi đã dùng để kiểm; None thì đọc lại từ bảng.
+        `background` là màu nền CSS của ảnh đơn hay lưới; rỗng thì dùng màu nền mặc định của host,
+        `transparent` cho ảnh PNG có kênh alpha.
         """
         if materials is None:
             materials = self.materials()
@@ -178,6 +180,8 @@ class IllustrationPreviewer:
             }
             if code:
                 msg["code"] = code
+            if background:
+                msg["background"] = background
             try:
                 self._proc.stdin.write(json.dumps(msg) + "\n")
                 self._proc.stdin.flush()

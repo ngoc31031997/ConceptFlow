@@ -9,7 +9,11 @@ ADR-0063.
 
 Bộ kiểm không đổi gì và không đoán: thân sai hình dạng là `InvalidShotRequestError` (400); mọi điều bộ dựng
 không dựng được là một `TimelineIssue` có mã rõ (`asset_file_missing`, `component_missing`, `part_missing`,
-`params_invalid`, `AN-UNSUPPORTED`), và có mục nào thì không dựng.
+`params_invalid`, `AN-UNSUPPORTED`), và có mục nào thì không dựng. Chồng lấn giữa các hình chỉ bộ dựng đo được
+(hộp hình thật): lỗi `placement_overlap: …` của bộ dựng được đọc lại thành mục `placement_overlap`
+(`placement_overlap_issues`). Tài sản gắn vào bộ phận của tài sản khác (`attach`) được đặt theo hộp bộ phận
+mà chỉ bộ dựng đo được; bộ phận không vẽ ra là lỗi `attach_part_missing: …`, đọc lại thành mục
+`attach_part_missing` (`builder_issues` gom cả hai).
 """
 
 from __future__ import annotations
@@ -65,6 +69,13 @@ TRANSITIONS = ("cut", "crossfade")
 SOURCE_STORYBOARD = "storyboard"
 SOURCE_TIMELINE = "timeline"
 PLACEMENT_SOURCES = (SOURCE_STORYBOARD, SOURCE_TIMELINE)
+#: Chỗ tài sản gắn nằm trên bộ phận nó gắn vào (cùng bảng với `ATTACH_SIDES` của `stage.tsx`): `on` giữa hộp
+#: bộ phận, bốn chỗ còn lại sát cạnh tương ứng của hộp đó.
+ATTACH_SIDES = ("on", "above", "below", "left", "right")
+#: Các khoá của `attach` trên một placement, đủ cả bốn.
+ATTACH_KEYS = ("asset_id", "part", "side", "ratio")
+#: Tên bộ phận được gắn vào: `name` của một `<Part>` hay tên xương của `<Person>`; rỗng là cả tài sản.
+ATTACH_PART_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 
 # --- khoảng cho phép ---------------------------------------------------------------------------------------
 
@@ -101,6 +112,8 @@ CODE_COMPONENT_MISSING = "component_missing"
 CODE_PART_MISSING = "part_missing"
 CODE_PARAMS_INVALID = "params_invalid"
 CODE_BUILD_FAILED = "build_failed"
+CODE_PLACEMENT_OVERLAP = "placement_overlap"
+CODE_ATTACH_PART_MISSING = "attach_part_missing"
 CODE_UNSUPPORTED = "AN-UNSUPPORTED"
 
 #: Thuộc tính mà mỗi loại action đổi; hai action cùng đổi một thuộc tính của cùng (tài sản, bộ phận) không
@@ -109,6 +122,17 @@ ACTION_PROPERTY = {
     "translate": "vị trí", "scale": "cỡ", "rotate": "góc", "fade_in": "độ mờ", "fade_out": "độ mờ",
     "deform": "biến dạng", "state_change": "trạng thái",
 }
+
+#: Phần lớn nhất của hộp nhỏ hơn mà tài sản đặt thêm được che lên một tài sản khác ở đầu shot; cùng số với
+#: `OVERLAP_SHARE` của bộ dựng (`stage.tsx`), bộ dựng mới là nơi kiểm.
+PLACEMENT_OVERLAP_SHARE = 0.25
+#: Một mục trong lỗi của bộ dựng: `placement_overlap: <asset_id> overlaps <asset_id>[+<asset_id>…] (<phần>)`.
+#: Một tài sản sau `overlaps` là một cặp; nhiều tài sản nối bằng `+` là hợp các hình cùng che tài sản đặt
+#: thêm.
+PLACEMENT_OVERLAP_RE = re.compile(r"placement_overlap: ([^\s;()]+) overlaps ([^\s;()]+) \((\d+(?:\.\d+)?)\)")
+#: Lỗi của bộ dựng khi tài sản đích không vẽ ra bộ phận được gắn vào: `attach_part_missing: <asset_id> has no
+#: part <part>`.
+ATTACH_PART_MISSING_RE = re.compile(r"attach_part_missing: ([^\s;]+) has no part ([^\s;]+)")
 
 SHARED_ROOT = "/shared"
 ASSET_FILE_FOLDER = "asset-production"
@@ -136,8 +160,29 @@ class ShotRenderCancelledError(IllustrationError):
 
 
 @dataclass(frozen=True)
+class ShotAttach:
+    """Chỗ một tài sản gắn vào tài sản khác: bộ phận `part` (rỗng = cả tài sản) của `asset_id`, phía `side`.
+
+    `ratio` > 0: cạnh dài của tài sản gắn = cạnh dài của tài sản đích × `ratio`; 0: bằng cạnh dài của hộp bộ
+    phận.
+    """
+
+    asset_id: str
+    part: str
+    side: str
+    ratio: float
+
+    def to_json(self) -> dict:
+        return {"asset_id": self.asset_id, "part": self.part, "side": self.side, "ratio": self.ratio}
+
+
+@dataclass(frozen=True)
 class ShotPlacement:
-    """Một tài sản đặt lên sân khấu ở đầu shot: ô của từ vựng khung, góc nhìn, trạng thái và nguồn."""
+    """Một tài sản đặt lên sân khấu ở đầu shot: ô của khung (hay chỗ gắn), góc nhìn, trạng thái, nguồn.
+
+    Placement có `attach` không dùng `position` (rỗng). `attach_problems` là các chỗ sai hình dạng của
+    `attach` trong thân yêu cầu; `check_shot` báo chúng thành mục `params_invalid` (khi đó `attach` là None).
+    """
 
     asset_id: str
     role: str
@@ -145,6 +190,13 @@ class ShotPlacement:
     angle: str
     state: str
     source: str
+    attach: ShotAttach | None = None
+    attach_problems: tuple[str, ...] = ()
+
+    @property
+    def attached(self) -> bool:
+        """Placement có khoá `attach` (đúng hay sai hình dạng): không đặt theo ô của khung."""
+        return self.attach is not None or bool(self.attach_problems)
 
 
 @dataclass(frozen=True)
@@ -244,14 +296,83 @@ class AssetFacts:
 
 @dataclass(frozen=True)
 class TimelineIssue:
-    """Một điều bộ dựng không dựng được; `action_id` rỗng khi lỗi thuộc bố cục hay tài sản."""
+    """Một điều bộ dựng không dựng được; `action_id` rỗng khi lỗi thuộc bố cục hay tài sản.
+
+    Mục `placement_overlap` có thêm `asset_id` (tài sản đặt thêm), `other_asset_id` và `share` (hai chữ số
+    thập phân); mục `attach_part_missing` có thêm `asset_id` (tài sản đích) và `part`; mục khác không có các
+    trường này. Với một cặp, `other_asset_id` là tài sản bị che và `share`
+    là phần của hộp nhỏ hơn bị che; với hợp nhiều hình, `other_asset_id` là các asset_id nối bằng `+` và
+    `share` là phần hộp của tài sản đặt thêm mà chúng cùng che.
+    """
 
     code: str
     action_id: str
     text: str
+    asset_id: str = ""
+    other_asset_id: str = ""
+    share: float | None = None
+    part: str = ""
 
     def to_json(self) -> dict:
-        return {"code": self.code, "action_id": self.action_id, "text": self.text}
+        value = {"code": self.code, "action_id": self.action_id, "text": self.text}
+        if self.code == CODE_PLACEMENT_OVERLAP:
+            value.update(asset_id=self.asset_id, other_asset_id=self.other_asset_id, share=self.share)
+        if self.code == CODE_ATTACH_PART_MISSING:
+            value.update(asset_id=self.asset_id, part=self.part)
+        return value
+
+
+def placement_overlap_issues(message: str) -> list[TimelineIssue]:
+    """Các mục `placement_overlap` đọc từ lỗi của bộ dựng; lỗi không phải chồng lấn thì rỗng.
+
+    Mỗi mục của lỗi (một cặp, hoặc hợp các hình che một tài sản đặt thêm) thành một mục, theo thứ tự trong
+    lỗi; mục lặp lại chỉ lấy một lần.
+    """
+    issues: list[TimelineIssue] = []
+    seen: set[tuple[str, str]] = set()
+    for asset_id, other, share_text in PLACEMENT_OVERLAP_RE.findall(message):
+        if (asset_id, other) in seen:
+            continue
+        seen.add((asset_id, other))
+        share = float(share_text)
+        limit = _percent(PLACEMENT_OVERLAP_SHARE)
+        if "+" in other:
+            text = (f"extra_placements: {asset_id} đặt thêm bị các hình {', '.join(other.split('+'))} che "
+                    f"{_percent(share)} (tối đa {limit}) ở đầu shot; "
+                    "chọn ô khác hay gắn vào tài sản (attach_to)")
+        else:
+            text = (f"extra_placements: {asset_id} đặt thêm che {_percent(share)} hình {other} ở đầu shot "
+                    f"(tính theo hộp nhỏ hơn; tối đa {limit}); chọn ô khác cho {asset_id}")
+        issues.append(TimelineIssue(
+            CODE_PLACEMENT_OVERLAP, "", text, asset_id=asset_id, other_asset_id=other, share=share))
+    return issues
+
+
+def attach_part_missing_issues(message: str) -> list[TimelineIssue]:
+    """Các mục `attach_part_missing` đọc từ lỗi của bộ dựng (mỗi cặp tài sản đích, bộ phận một lần)."""
+    issues: list[TimelineIssue] = []
+    seen: set[tuple[str, str]] = set()
+    for asset_id, part in ATTACH_PART_MISSING_RE.findall(message):
+        if (asset_id, part) in seen:
+            continue
+        seen.add((asset_id, part))
+        text = (f"extra_placements: attach_to gắn vào bộ phận “{part}” của {asset_id}, nhưng {asset_id} "
+                "không vẽ ra bộ phận này ở đầu shot (không có <Part> hay xương của <Person> tên đó); "
+                "chọn bộ phận khác hoặc để part rỗng (gắn vào cả tài sản)")
+        issues.append(TimelineIssue(CODE_ATTACH_PART_MISSING, "", text, asset_id=asset_id, part=part))
+    return issues
+
+
+def builder_issues(message: str) -> list[TimelineIssue]:
+    """Các mục của timeline đọc được từ lỗi của bộ dựng (`placement_overlap`, `attach_part_missing`).
+
+    Rỗng khi lỗi không thuộc hai loại này: người gọi báo nó là lỗi dựng.
+    """
+    return placement_overlap_issues(message) + attach_part_missing_issues(message)
+
+
+def _percent(share: float) -> str:
+    return f"{round(share * 100)}%"
 
 
 # --- đọc thân yêu cầu -------------------------------------------------------------------------------------
@@ -302,11 +423,43 @@ def _parse_placement(item: object, index: int) -> ShotPlacement:
     _require(role in ROLES if source == SOURCE_STORYBOARD else role == "",
              f"{where}: role {role!r} — placement của khung có role thuộc {ROLES}, "
              "placement đặt thêm để rỗng")
-    position = _string(entry, "position", where)
-    _require(position in POSITIONS, f"{where}: position {position!r} ngoài từ vựng của khung")
     angle = _string(entry, "angle", where, "")
     state = _string(entry, "state", where, "")
+    if entry.get("attach") is not None:
+        attach, problems = _parse_attach(entry["attach"])
+        return ShotPlacement(asset_id, role, "", angle, state, source, attach, tuple(problems))
+    position = _string(entry, "position", where)
+    _require(position in POSITIONS, f"{where}: position {position!r} ngoài từ vựng của khung")
     return ShotPlacement(asset_id, role, position, angle, state, source)
+
+
+def _parse_attach(value: object) -> tuple[ShotAttach | None, list[str]]:
+    """`attach` của một placement và các chỗ nó sai hình dạng; có chỗ sai thì không có `ShotAttach`.
+
+    Cần đúng bốn khoá `ATTACH_KEYS`: `asset_id` là mã tài sản, `part` rỗng hay tên bộ phận, `side` thuộc
+    `ATTACH_SIDES`, `ratio` là số ≥ 0.
+    """
+    if not isinstance(value, dict):
+        return None, ["attach phải là đối tượng JSON {asset_id, part, side, ratio}"]
+    problems = []
+    unknown = sorted(set(value) - set(ATTACH_KEYS))
+    if unknown:
+        problems.append(f"attach có khoá lạ: {', '.join(unknown)}")
+    missing = [key for key in ATTACH_KEYS if key not in value]
+    if missing:
+        problems.append(f"attach thiếu khoá: {', '.join(missing)}")
+    target, part, side, ratio = (value.get(key) for key in ATTACH_KEYS)
+    if "asset_id" in value and not (isinstance(target, str) and ASSET_ID_RE.match(target)):
+        problems.append(f"attach.asset_id {target!r} không phải mã tài sản")
+    if "part" in value and not (isinstance(part, str) and (part == "" or ATTACH_PART_RE.match(part))):
+        problems.append(f"attach.part {part!r} phải rỗng (cả tài sản) hoặc là tên một bộ phận")
+    if "side" in value and side not in ATTACH_SIDES:
+        problems.append(f"attach.side {side!r} ngoài {', '.join(ATTACH_SIDES)}")
+    if "ratio" in value and not (_is_number(ratio) and float(ratio) >= 0):  # type: ignore[arg-type]
+        problems.append(f"attach.ratio {ratio!r} phải là số ≥ 0")
+    if problems:
+        return None, problems
+    return ShotAttach(target, part, side, float(ratio)), []  # type: ignore[arg-type]
 
 
 def _parse_label(item: object, index: int, placed: set[str]) -> ShotLabel:
@@ -406,7 +559,7 @@ def parse_shot_request(project_id: str, body: object, *, storyboard_assets: bool
     _require(len(placements) >= 1, "frame.placements cần ít nhất một placement")
     ids = [p.asset_id for p in placements]
     _require(len(set(ids)) == len(ids), "một tài sản chỉ được đặt một lần trên sân khấu")
-    framed = [p.position for p in placements if p.source == SOURCE_STORYBOARD]
+    framed = [p.position for p in placements if p.source == SOURCE_STORYBOARD and not p.attached]
     _require(len(set(framed)) == len(framed), "hai placement của khung không được chung một position")
     texts = _list(frame.get("on_screen_text", []), "frame.on_screen_text")
     _require(len(texts) <= MAX_TEXT_LINES, f"tối đa {MAX_TEXT_LINES} nhãn chữ")
@@ -593,10 +746,11 @@ def _placement_issues(placement: ShotPlacement, facts: AssetFacts) -> list[Timel
 
 def _position_issues(placements: tuple[ShotPlacement, ...]) -> list[TimelineIssue]:
     """Tài sản đặt thêm phải ở một ô chưa có tài sản nào."""
-    taken: dict[str, str] = {p.position: p.asset_id for p in placements if p.source == SOURCE_STORYBOARD}
+    taken: dict[str, str] = {
+        p.position: p.asset_id for p in placements if p.source == SOURCE_STORYBOARD and not p.attached}
     issues = []
     for placement in placements:
-        if placement.source != SOURCE_TIMELINE:
+        if placement.source != SOURCE_TIMELINE or placement.attached:
             continue
         holder = taken.get(placement.position)
         if holder is not None:
@@ -605,6 +759,32 @@ def _position_issues(placements: tuple[ShotPlacement, ...]) -> list[TimelineIssu
                 f"vị trí này đã có {holder}")))
             continue
         taken[placement.position] = placement.asset_id
+    return issues
+
+
+def _attach_issues(placements: tuple[ShotPlacement, ...]) -> list[TimelineIssue]:
+    """`attach` của mỗi placement phải đúng hình dạng và gắn vào một tài sản khác trên sân khấu chưa gắn.
+
+    Chỉ tài sản đặt thêm được gắn; gắn không nối chuỗi (đích không được tự gắn vào tài sản khác).
+    """
+    by_id = {p.asset_id: p for p in placements}
+    issues = []
+    for placement in placements:
+        if not placement.attached:
+            continue
+        problems = list(placement.attach_problems)
+        attach = placement.attach
+        if placement.source != SOURCE_TIMELINE:
+            problems.append("chỉ tài sản đặt thêm (extra_placements) được gắn vào tài sản khác")
+        if attach is not None:
+            target = by_id.get(attach.asset_id)
+            if target is None or attach.asset_id == placement.asset_id:
+                problems.append(f"đích {attach.asset_id} không phải tài sản khác có trên sân khấu")
+            elif target.attached:
+                problems.append(f"đích {attach.asset_id} cũng đang gắn vào tài sản khác; không gắn nối chuỗi")
+        if problems:
+            issues.append(TimelineIssue(CODE_PARAMS_INVALID, "", (
+                f"extra_placements: {placement.asset_id} attach_to: {'; '.join(problems)}")))
     return issues
 
 
@@ -725,6 +905,7 @@ def check_shot(request: ShotRequest, facts: Mapping[str, AssetFacts]) -> list[Ti
         if placement.asset_id in facts:
             issues += _placement_issues(placement, facts[placement.asset_id])
     issues += _position_issues(request.placements)
+    issues += _attach_issues(request.placements)
     seen: set[str] = set()
     valid: list[Track] = []
     for track in request.tracks:
@@ -765,7 +946,8 @@ def placement_tier(placement: ShotPlacement, facts: AssetFacts) -> str:
 def build_scene_spec(request: ShotRequest, facts: Mapping[str, AssetFacts]) -> dict:
     """Thân của bộ dựng cho cảnh đã qua `check_shot`: code từng tài sản, bố cục, nhãn, nền và track.
 
-    Góc nhìn trống lấy góc đầu của tài sản; trạng thái trống lấy trạng thái đầu (tài sản không khai trạng thái
+    Placement gắn vào tài sản khác có `attach` {asset_id, part, side, ratio} thay cho `position`. Góc nhìn
+    trống lấy góc đầu của tài sản; trạng thái trống lấy trạng thái đầu (tài sản không khai trạng thái
     thì không có prop `state`), như khi dựng khung storyboard.
     """
     placements = []
@@ -773,9 +955,12 @@ def build_scene_spec(request: ShotRequest, facts: Mapping[str, AssetFacts]) -> d
         asset = facts[placement.asset_id]
         spec = {
             "asset_id": placement.asset_id, "code": asset.code, "name": asset.name,
-            "position": placement.position, "tier": placement_tier(placement, asset),
-            "source": placement.source,
+            "tier": placement_tier(placement, asset), "source": placement.source,
         }
+        if placement.attach is not None:
+            spec["attach"] = placement.attach.to_json()
+        else:
+            spec["position"] = placement.position
         angle = placement.angle or (asset.views[0] if asset.views else "")
         if angle:
             spec["angle"] = angle

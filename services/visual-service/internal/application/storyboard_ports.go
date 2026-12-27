@@ -226,6 +226,11 @@ type AssetDrawPreview struct {
 	Code      string         `json:"code"`
 	PNGBase64 string         `json:"png_base64"`
 	Warnings  []AssetWarning `json:"warnings"`
+	// OwnBackground is true when the drawing paints its own panel over (almost)
+	// all of its box; Coverage is the opaque share of that box, 0..1 (nil when
+	// rendering did not measure it). The matching warning is in Warnings.
+	OwnBackground bool     `json:"own_background"`
+	Coverage      *float64 `json:"coverage"`
 }
 
 // AssetDrawApplyRequest has rendering check and render Code again and store it

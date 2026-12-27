@@ -112,6 +112,12 @@ func TestStoryboardClient_AnAssetIsDrawnInThreeCallsThatCarryTheKitStyleAndPalet
 		t.Errorf("draw-check: %s %v", rec.path, rec.body)
 	}
 
+	c, _ = fakeRendering(t, 200, `{"code":"c","png_base64":"UE5H","warnings":[{"message":"tự tô nền","line":null}],"own_background":true,"coverage":0.95}`)
+	if pv, err := c.AssetDrawCheck(ctx, "p1", "AST-ASTRO-001", application.AssetDrawCheckRequest{Reply: "r"}); err != nil ||
+		!pv.OwnBackground || pv.Coverage == nil || *pv.Coverage != 0.95 || len(pv.Warnings) != 1 {
+		t.Fatalf("draw-check own background: %+v %v", pv, err)
+	}
+
 	c, rec = fakeRendering(t, 200, `{"asset_id":"AST-ASTRO-001","version":3,"status":"drawn"}`)
 	asset, err := c.AssetDrawApply(ctx, "p1", "AST-ASTRO-001", application.AssetDrawApplyRequest{AssetDrawContext: draw, Code: "code"})
 	if err != nil || asset.Version != 3 || asset.Status != "drawn" || rec.path != base+"draw-apply" || string(rec.body["code"]) != `"code"` {

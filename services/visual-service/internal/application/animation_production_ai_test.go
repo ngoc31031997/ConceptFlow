@@ -147,6 +147,41 @@ func TestAnimationGeneratePreviewShowsTheBuilderErrorsAndStillApplies(t *testing
 	}
 }
 
+func TestAnimationGeneratePreviewTurnsStagingBuildIssuesIntoStep13Errors(t *testing.T) {
+	ctx := context.Background()
+	f := newAnimationAI(t)
+	share := 0.31
+	f.rendering.check = domain.ShotTimelineCheckResult{Errors: []domain.ShotTimelineIssue{
+		{Code: domain.BuildIssuePlacementOverlap, Text: "extra_placements: AST-B đặt thêm che 31% hình AST-A", AssetID: "AST-B", OtherAssetID: "AST-A", Share: &share},
+		{Code: domain.BuildIssueAttachPartMissing, Text: "extra_placements: attach_to …", AssetID: "AST-A", Part: "head"},
+	}}
+	f.llm.replies[domain.PromptRoleShotTimeline] = []string{shotOneReply}
+	capture := NewExternalAIRun(ExternalAICapture, "")
+	if _, err := f.desk.Generate(WithExternalAI(ctx, capture), "p1", "SH-001", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+		t.Fatalf("builder errors still give a preview, got %v", err)
+	}
+	raw, _ := capture.Preview()
+	var pv ShotTimelinePreview
+	if err := json.Unmarshal(raw, &pv); err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]string{}
+	for _, c := range pv.Checks {
+		if c.Level == domain.AnimationLevelError {
+			codes[c.Code] = c.Text
+		}
+	}
+	if text := codes[domain.ANPlacementOverlap]; !strings.Contains(text, "AST-B") || !strings.Contains(text, "AST-A") || !strings.Contains(text, "31%") {
+		t.Errorf("the overlap names both assets and the share: %+v", pv.Checks)
+	}
+	if text := codes[domain.ANAttachPart]; !strings.Contains(text, "“head”") || !strings.Contains(text, "Sửa ở bước 13.") {
+		t.Errorf("the missing part is an AN-ATTACH-PART error: %+v", pv.Checks)
+	}
+	if len(pv.RenderErrors) != 2 || pv.RenderErrors[0].OtherAssetID != "AST-A" {
+		t.Errorf("render_errors keep rendering's fields: %+v", pv.RenderErrors)
+	}
+}
+
 func TestAnimationGeneratePreviewWithoutAnAnswerOrImageIsAnError(t *testing.T) {
 	ctx := context.Background()
 	f := newAnimationAI(t)

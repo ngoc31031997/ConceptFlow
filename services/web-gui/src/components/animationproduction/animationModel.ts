@@ -114,6 +114,9 @@ const RENDER_BLOCKING = new Set([
   "AN-PLACEMENT",
   "AN-POSITION-TAKEN",
   "AN-OVERLAP",
+  "AN-ATTACH",
+  "AN-PLACEMENT-OVERLAP",
+  "AN-ATTACH-PART",
 ]);
 
 /** Whether the server would take the shot for render now: a complete timeline and nothing blocking. */

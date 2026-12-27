@@ -22,6 +22,7 @@ from domain.illustration import (
     builtin_illustrations,
     system_folders,
 )
+from tests.image_fixtures import transparent_png
 from tests.kit_fixtures import phatsang_kit
 
 REF = "R12"
@@ -164,11 +165,17 @@ class FakeRenderer:
         self.findings = [CodeFinding("TS2304: Cannot find name", 3)]
         #: Cảnh báo style kèm theo một lần dựng đạt.
         self.warnings: list[CodeFinding] = []
+        #: Các lượt dựng có màu nền riêng (`{name, code, background}`), tách khỏi `calls` và `last`.
+        self.background_calls: list[dict] = []
+        #: PNG trả về cho lượt dựng có màu nền; mặc định ảnh trống trong suốt.
+        self.background_png: bytes = transparent_png(8, 8, lambda x, y: False)
 
     async def render(
         self, kit, name, code, kind, detail, views=(), parts=(), states=(), type_id="", slots=(), cells=(),
-        *, gif=True,
+        *, gif=True, background="",
     ):
+        if background:
+            return await self._render_with_background(name, code, background)
         self.calls.append(f"{name}|{code}")
         self.last = {
             "kit": kit, "kind": kind, "detail": detail, "views": tuple(views), "parts": tuple(parts),
@@ -181,6 +188,14 @@ class FakeRenderer:
         return RenderedIllustration(
             True, warnings=list(self.warnings), png=f"PNG:{name}{code}".encode(),
             gif=b"GIF" if gif else b"")
+
+    async def _render_with_background(self, name, code, background):
+        """Ảnh dựng theo màu nền CSS `background`: ghi lại lượt dựng và trả ảnh do test đặt trong
+        `background_png`."""
+        self.background_calls.append({"name": name, "code": code, "background": background})
+        if self.unreachable:
+            raise RendererUnavailableError("dựng xem trước: rendering unreachable")
+        return RenderedIllustration(True, png=self.background_png)
 
 
 STYLE = {

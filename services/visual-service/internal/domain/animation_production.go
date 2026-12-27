@@ -769,13 +769,26 @@ func ValidateTimeline(sh MotionShot, tl ShotTimeline, views, states map[string][
 }
 
 // validateExtraPlacement checks what an extra placement's shape needs on its
-// own: an asset id and a position of the frame vocabulary.
+// own: an asset id and exactly one of a position of the frame vocabulary and
+// an attach_to naming another asset and a side of AttachSides.
 func validateExtraPlacement(i int, e ExtraPlacement) error {
 	switch {
 	case strings.TrimSpace(e.AssetID) == "":
 		return shapeError("extra_placements[%d] thiếu asset_id", i)
-	case !oneOf(e.Position, ShotPositions):
+	case e.AttachTo != nil && e.Position != "":
+		return shapeError("extra_placements[%d] chỉ ghi một trong position và attach_to", i)
+	case e.AttachTo == nil && e.Position == "":
+		return shapeError("extra_placements[%d] thiếu position hoặc attach_to", i)
+	case e.AttachTo == nil && !oneOf(e.Position, ShotPositions):
 		return shapeError("extra_placements[%d].position %q không thuộc %s", i, e.Position, strings.Join(ShotPositions, ", "))
+	case e.AttachTo == nil:
+		return nil
+	case strings.TrimSpace(e.AttachTo.AssetID) == "":
+		return shapeError("extra_placements[%d].attach_to thiếu asset_id", i)
+	case e.AttachTo.AssetID == e.AssetID:
+		return shapeError("extra_placements[%d]: %s không gắn được vào chính nó", i, e.AssetID)
+	case !oneOf(e.AttachTo.Side, AttachSides):
+		return shapeError("extra_placements[%d].attach_to.side %q không thuộc %s", i, e.AttachTo.Side, strings.Join(AttachSides, ", "))
 	}
 	return nil
 }
@@ -811,6 +824,13 @@ const (
 	ANExtraPlacement = "AN-EXTRA-PLACEMENT"
 	ANOutOfFrame     = "AN-OUT-OF-FRAME"
 	ANStateSame      = "AN-STATE-SAME"
+	ANAttach         = "AN-ATTACH"
+	// ANPlacementOverlap: drawing the shot found an extra placement covering,
+	// or covered by, other assets past the builder's limit.
+	ANPlacementOverlap = "AN-PLACEMENT-OVERLAP"
+	// ANAttachPart: drawing the shot found an attached placement on a part
+	// its target does not draw.
+	ANAttachPart = "AN-ATTACH-PART"
 )
 
 // Levels of a step 16 check: an error blocks the lock, a warning does not.
@@ -883,6 +903,7 @@ type shotScene struct {
 	types      map[string]string
 	refs       []AssetRef
 	states     map[string][]string
+	parts      map[string][]string
 	row        ShotProduction
 	build      *AnimationBuild
 	inputHash  string
@@ -922,15 +943,17 @@ func shotScenes(in AnimationBuildInput) []shotScene {
 		frames[sh.ShotID] = sh
 	}
 	states := map[string][]string{}
+	parts := map[string][]string{}
 	versions := map[string]int{}
 	for _, a := range in.Sources.AssetProduction.Assets {
 		states[a.AssetID] = a.States
+		parts[a.AssetID] = a.Layers
 		versions[a.AssetID] = a.Version
 	}
 	out := make([]shotScene, 0, len(in.Sources.Motion.Shots))
 	for _, ms := range in.Sources.Motion.Shots {
 		frame := frames[ms.ShotID]
-		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), kinds: kinds, types: types, refs: frame.AssetRefs, states: states}
+		sc := shotScene{motion: ms, layout: ShotFrameLayout(frame, assets), kinds: kinds, types: types, refs: frame.AssetRefs, states: states, parts: parts}
 		row, ok := in.Rows[ms.ShotID]
 		if !ok {
 			row = NewShotProduction(ms.ShotID, len(out))
@@ -1029,6 +1052,11 @@ func shotChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 	}
 	out = append(out, renderChecks(in, sc)...)
 	for _, e := range sc.row.Timeline.ExtraPlacements {
+		if e.AttachTo != nil {
+			add(ANExtraPlacement, AnimationLevelWarn, "", fmt.Sprintf("%s · %s không có trong khung storyboard; timeline gắn nó %s %s%s.",
+				id, e.AssetID, attachSideWords[e.AttachTo.Side], e.AttachTo.AssetID, partSuffix(e.AttachTo.Part)))
+			continue
+		}
 		add(ANExtraPlacement, AnimationLevelWarn, "", fmt.Sprintf("%s · %s không có trong khung storyboard; timeline đặt nó ở “%s”.", id, e.AssetID, e.Position))
 	}
 	return append(out, late...)
@@ -1037,7 +1065,7 @@ func shotChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 // staging is the shot as the builder stages it with the row's timeline and
 // the asset-production states.
 func (sc shotScene) staging() ShotStaging {
-	return ShotStaging{Shot: sc.motion, Layout: sc.layout, Kinds: sc.kinds, Types: sc.types, Refs: sc.refs, States: sc.states,
+	return ShotStaging{Shot: sc.motion, Layout: sc.layout, Kinds: sc.kinds, Types: sc.types, Refs: sc.refs, States: sc.states, Parts: sc.parts,
 		Params: sc.row.Timeline.Params, ExtraPlacements: sc.row.Timeline.ExtraPlacements}
 }
 
@@ -1066,6 +1094,15 @@ func animationStagingCheck(f StagingFinding, shotID string, storyboardVersion in
 	case StagingNotInShot:
 		c.Code = ANPositionTaken
 		c.Text = fmt.Sprintf("%s · %s không có trong shot ở storyboard v%d.", shotID, x.AssetID, storyboardVersion)
+	case StagingAttachTarget:
+		c.Code = ANAttach
+		c.Text = fmt.Sprintf("%s · %s gắn vào %s, nhưng shot không đặt %s. Gắn vào tài sản có trong khung, hoặc đặt nó vào một vị trí. Sửa ở bước 13.", shotID, x.AssetID, x.TargetAssetID, x.TargetAssetID)
+	case StagingAttachChain:
+		c.Code = ANAttach
+		c.Text = fmt.Sprintf("%s · %s gắn vào %s, mà %s cũng đang gắn vào tài sản khác. Gắn thẳng vào tài sản được đặt trong khung. Sửa ở bước 13.", shotID, x.AssetID, x.TargetAssetID, x.TargetAssetID)
+	case StagingAttachPart:
+		c.Code = ANAttach
+		c.Text = fmt.Sprintf("%s · %s gắn vào bộ phận “%s” của %s, nhưng %s không có bộ phận này. Chọn một bộ phận của nó hoặc để trống để gắn vào cả tài sản. Sửa ở bước 13.", shotID, x.AssetID, x.Part, x.TargetAssetID, x.TargetAssetID)
 	case StagingOverlap:
 		c.Code = ANOverlap
 		c.Text = fmt.Sprintf("%s · %s và %s cùng đổi %s của %s%s trong %s–%s s.", shotID, x.FirstActionID, f.ActionID, x.Property, x.AssetID, partSuffix(x.Part), viSeconds(x.From), viSeconds(x.To))
@@ -1079,6 +1116,12 @@ func animationStagingCheck(f StagingFinding, shotID string, storyboardVersion in
 		panic(fmt.Sprintf("staging rule %q has no step 16 wording", f.Rule))
 	}
 	return c
+}
+
+// attachSideWords say where an attached asset sits against its target, as the
+// Creator reads it.
+var attachSideWords = map[string]string{
+	"on": "lên", "above": "phía trên", "below": "phía dưới", "left": "bên trái", "right": "bên phải",
 }
 
 // partSuffix names a part after its asset (" / “arm”"), "" for the whole asset.
@@ -1109,7 +1152,11 @@ func renderChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 		if sc.build != nil {
 			k = sc.build.ShotVersion
 		}
-		add(ANRenderFailed, fmt.Sprintf("%s · render v%d lỗi: %s.", id, k, strings.TrimSuffix(why, ".")))
+		staging, other := failedRenderStaging(sc, why)
+		out = append(out, AnimationStagingBuildChecks(id, staging, sc.row.Timeline.ExtraPlacements)...)
+		if other || len(staging) == 0 {
+			add(ANRenderFailed, fmt.Sprintf("%s · render v%d lỗi: %s.", id, k, strings.TrimSuffix(why, ".")))
+		}
 	}
 	if current && in.RenderSettings.FPS > 0 {
 		frame := 1 / float64(in.RenderSettings.FPS)
@@ -1118,6 +1165,39 @@ func renderChecks(in AnimationBuildInput, sc shotScene) []AnimationCheck {
 			add(ANRenderDuration, fmt.Sprintf("%s · mp4 dài %s s, motion-spec %s s, lệch hơn một khung hình.", id,
 				viNumber(sc.row.RenderedDurationSeconds), viNumber(sc.motion.DurationSeconds)))
 		}
+	}
+	return out
+}
+
+// failedRenderStaging is the staging build issues a failed render reports
+// (ParseRenderRejection) while the shot still has the render's inputs, so
+// rendering it again would fail the same way; other reports whether the
+// failure holds anything else. Once the inputs or the timeline changed, the
+// failure is only an AN-RENDER-FAILED.
+func failedRenderStaging(sc shotScene, why string) ([]ShotTimelineIssue, bool) {
+	if sc.build == nil || sc.build.RenderHash != sc.renderHash || sc.build.Status != BuildFailed {
+		return nil, true
+	}
+	return ParseRenderRejection(why)
+}
+
+// AnimationStagingBuildChecks are the step 16 errors of the staging build
+// issues rendering found drawing shot shotID (AN-PLACEMENT-OVERLAP,
+// AN-ATTACH-PART, fixed at step 13); extras are the shot's extra
+// placements. Other issues are left out.
+func AnimationStagingBuildChecks(shotID string, issues []ShotTimelineIssue, extras []ExtraPlacement) []AnimationCheck {
+	out := []AnimationCheck{}
+	for _, issue := range issues {
+		code := ANPlacementOverlap
+		switch issue.Code {
+		case BuildIssuePlacementOverlap:
+		case BuildIssueAttachPartMissing:
+			code = ANAttachPart
+		default:
+			continue
+		}
+		out = append(out, AnimationCheck{Code: code, Level: AnimationLevelError, ShotID: shotID,
+			Text: StagingIssueWords(shotID, issue, extras) + " Sửa ở bước 13."})
 	}
 	return out
 }

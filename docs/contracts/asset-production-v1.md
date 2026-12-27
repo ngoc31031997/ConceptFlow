@@ -106,6 +106,7 @@ Máy kiểm chạy mỗi lần đọc toàn màn. Mỗi mục có dạng `{code,
 | `AP-UNUSED` | cảnh báo | `used_in` không rỗng | "{asset} có trong manifest nhưng không shot nào của motion-spec dùng." |
 | `AP-SPEC` | cảnh báo | manifest có đủ `appearance` (khi có chi tiết), `anchor`, `facing`, `content` (nhóm `infographic`/`interface`), `backdrop_layout` (phông nền); cùng luật `spec_missing` của bước 12 | "{asset} · thiếu {trường, …}; chạy lại AI chi tiết ở bước 11 hoặc sửa tay." |
 | `AP-VIEW-STATE` | cảnh báo | code có mọi ô góc × trạng thái mà `states[].views` của manifest khai (`pairs_missing` của rendering), và mỗi shot của storyboard dùng `state` ở góc mà trạng thái đó có (góc: `subject_angle` với subject, `main_object_angle` với main_object, góc đầu với tài sản khác) | "{asset} · code thiếu trạng thái “{state}” ở góc {view}." / "{asset} · {shot} dùng trạng thái “{state}” ở góc {view}, trạng thái này không khai ở góc đó." |
+| `AP-OWN-BACKGROUND` | cảnh báo | tài sản không phải `backdrop`, `own_background` = true (`coverage` ≥ 0,9); không chặn chốt. Hướng sửa: bước 11 | "{asset} tự tô nền hay khung phủ {p}% hộp của nó: trong shot nó sẽ hiện như một tấm thẻ dán lên phông. Vẽ lại ở bước 11, chỉ vẽ chính vật hay nội dung." |
 
 Điều kiện chốt (`blockers[]`):
 
@@ -175,11 +176,14 @@ Toàn màn (`GET /`) gồm:
 Kiểm code đang lưu, không gọi model, không ghi gì.
 
 - Thân: `{"assets":[{"asset_id":"AST-OBS-001","parts":["body","arm_left"],"states":["idle"],"pairs":[{"view":"front","state":"idle"}]}]}`. `pairs` tuỳ chọn: thiếu thì không kiểm ô. Thân hỏng, `asset_id` sai dạng, hay `view` ngoài từ vựng góc → `400`.
-- `200 {"assets":[{asset_id, found, version, asset_status, code_status, style_errors[], parts_missing[], states_missing[], pairs_missing[]}]}`:
+- `kit` tuỳ chọn (kit của dự án, cùng dạng với `draw-check`): có thì rendering đo tự vẽ nền (`own_background`, `coverage`) của mỗi tài sản đã có code; không có thì hai trường đó là `null`.
+- `200 {"assets":[{asset_id, found, version, asset_status, code_status, style_errors[], parts_missing[], states_missing[], pairs_missing[], own_background, coverage}]}`:
   - `found = false` khi tài sản không có trong dự án; các trường khác lúc đó rỗng hoặc 0.
   - `code_status` ∈ `not_drawn`, `ok`, `has_errors`; `style_errors` lấy từ `check_style`, cùng luật với `GET …/assets/code-check`.
   - `parts_missing` là Part không có `<Part name>` trong code; `states_missing` là state không xuất hiện dạng chuỗi trong code.
   - `pairs_missing` là các `{view, state}` của `pairs` mà code không có: thiếu chuỗi góc (khi tài sản có từ hai góc) hoặc chuỗi trạng thái (khi có từ hai trạng thái). Đây là kiểm tĩnh, cùng cách nhận nhánh với `check_style`.
+
+  - `own_background` (bool) và `coverage` (số 0–1, tỷ lệ điểm kín trong hộp alpha của ảnh nền trong suốt): tài sản không phải `backdrop` có `own_background` = true khi `coverage` ≥ 0,9 và cả bốn góc hộp đều kín (hình tròn có góc hở nên không bị báo). `backdrop` luôn là false và 0. Chưa đo (thiếu `kit` hay `code_status` ≠ `ok`) thì `null`.
 
 ### rendering: `POST /internal/v1/projects/{project_id}/assets/snapshot`
 

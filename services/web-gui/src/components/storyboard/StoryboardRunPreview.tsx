@@ -49,7 +49,12 @@ export function AssetDrawErrorView({ error, testId }: { error: AssetDrawError; t
 
 /** The preview of a ready asset drawing: the trial render and what the drawer warned about. */
 function AssetDrawPreview({ preview }: { preview: unknown }) {
-  const p = (preview ?? {}) as { png_base64?: string; warnings?: { message: string; line: number | null }[] };
+  const p = (preview ?? {}) as {
+    png_base64?: string;
+    warnings?: { message: string; line: number | null }[];
+    own_background?: boolean;
+    coverage?: number | null;
+  };
   const warnings = Array.isArray(p.warnings) ? p.warnings : [];
   return (
     <div className={styles.preview} data-testid="ai-run-preview">
@@ -63,6 +68,13 @@ function AssetDrawPreview({ preview }: { preview: unknown }) {
         />
       ) : (
         <p className={styles.previewSub}>Không có hình dựng thử.</p>
+      )}
+      {p.own_background && (
+        <p className={styles.previewHead} data-testid="ai-run-draw-own-background">
+          <strong>Hình tự vẽ nền riêng</strong>
+          {typeof p.coverage === "number" ? `, phủ ${Math.round(p.coverage * 100)}% hộp bao` : ""}: nền này
+          sẽ che các tài sản khác trong shot. Nên vẽ lại không có nền trước khi áp dụng.
+        </p>
       )}
       {warnings.length > 0 && (
         <ul className={styles.previewList} data-testid="ai-run-draw-warnings">

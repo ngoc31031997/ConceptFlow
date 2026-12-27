@@ -169,11 +169,15 @@ func timelineAssetsText(ids []string, assets map[string]domain.DocumentAsset, pr
 				states = append(states, s.StateID)
 			}
 		}
-		blocks = append(blocks, strings.Join([]string{head,
+		block := []string{head,
 			"bộ phận: " + orNone(strings.Join(parts, ", ")),
 			"trạng thái: " + orNone(strings.Join(states, ", ")),
 			"góc vẽ: " + orNone(strings.Join(a.Views, ", ")),
-		}, "\n"))
+		}
+		if a.Type == domain.AssetTypeHuman {
+			block = append(block, attachablePartsLine())
+		}
+		blocks = append(blocks, strings.Join(block, "\n"))
 	}
 	return blocksOrNone(blocks)
 }
@@ -210,7 +214,11 @@ func timelinePreviousText(st *AnimationProductionState, sh domain.MotionShot, id
 	}
 	for _, e := range row.Timeline.ExtraPlacements {
 		if shared[e.AssetID] {
-			lines = append(lines, fmt.Sprintf("%s — đặt thêm — %s — %s", prev.ShotID, e.AssetID, motionJSONText(e)))
+			label := "đặt thêm"
+			if e.AttachTo != nil {
+				label += " gắn vào " + e.AttachTo.AssetID
+			}
+			lines = append(lines, fmt.Sprintf("%s — %s — %s — %s", prev.ShotID, label, e.AssetID, motionJSONText(e)))
 		}
 	}
 	return linesOrNone(lines)

@@ -27,8 +27,10 @@ from application.illustration_drawer import (
 )
 from application.illustration_library import IllustrationLibrary
 from application.illustration_ports import RenderedIllustration
+from domain.asset_background import BackgroundMeasure, measure_own_background
 from domain.drawer_prompts import build_for_asset
 from domain.illustration import (
+    CodeFinding,
     DrawCheckError,
     FolderTakenError,
     Illustration,
@@ -258,6 +260,25 @@ def _production_check_row(asset: ProjectAsset | None, item: ProductionCheckItem)
     }
 
 
+#: Màu nền của ảnh dựng để đo nền riêng của tài sản: trong suốt, để chỉ còn điểm ảnh tài sản tự vẽ.
+TRANSPARENT_BACKGROUND = "transparent"
+
+
+def own_background_warning(measure: BackgroundMeasure) -> str:
+    """Cảnh báo cho tài sản tự vẽ nền riêng: trong shot nó hiện thành một tấm thẻ dán lên phông."""
+    return (
+        f"tài sản tự vẽ nền/tấm riêng phủ kín hộp của nó (độ phủ {round(measure.coverage * 100)}%): "
+        "trong shot nó sẽ hiện như một tấm thẻ dán lên phông; hãy bỏ tấm nền, chỉ vẽ phần hình")
+
+
+@dataclass(frozen=True)
+class AssetDrawCheck:
+    """Kết quả kiểm một câu trả lời vẽ: code đã qua kiểm với ảnh dựng thử, và phép đo nền riêng của hình."""
+
+    checked: CheckedDrawing
+    background: BackgroundMeasure
+
+
 @dataclass(frozen=True)
 class SnapshotItem:
     """Một tài sản của bản chốt Sản xuất hình và phiên bản code mà visual-service đã kiểm."""
@@ -356,7 +377,9 @@ class ProjectAssets:
 
     # --- sản xuất hình ---
 
-    async def production_check(self, project_id: str, items: Sequence[ProductionCheckItem]) -> list[dict]:
+    async def production_check(
+        self, project_id: str, items: Sequence[ProductionCheckItem], kit: dict | None = None,
+    ) -> list[dict]:
         """Kiểm code đang lưu của từng tài sản được hỏi; không gọi model, không ghi gì.
 
         Mỗi dòng: `asset_id`, `found`, `version`, `asset_status`, `code_status` và `style_errors` (cùng
@@ -366,6 +389,11 @@ class ProjectAssets:
         `{view, state}` được hỏi mà code không có, theo `CodeReading.has_pair`). Tài sản không có
         trong dự án thì `found` là false, các trường khác rỗng hoặc 0. Mã tài sản sai dạng hay góc của ô
         ngoài từ vựng góc là IllustrationError.
+
+        Mỗi dòng còn có `own_background` và `coverage`: phép đo "tài sản tự vẽ nền riêng" (xem
+        `measure_background`) trên ảnh dựng nền trong suốt bằng `kit`. Nền luôn là false và 0; hình có code
+        qua luật style và có `kit` thì được đo; còn lại (không tìm thấy, chưa vẽ, code có lỗi, không có
+        `kit`) cả hai là None, nghĩa là chưa đo.
         """
         validate_project_id(project_id)
         for item in items:
@@ -375,8 +403,37 @@ class ProjectAssets:
                     raise IllustrationError(
                         f'ô "{view}" của {item.asset_id} không hợp lệ: góc phải là một trong '
                         f'{", ".join(ANGLES)}')
+        valid_kit = validate_kit(kit) if kit is not None else None
         assets = {a.asset_id: a for a in await self._repo.list_assets(project_id)}
-        return [_production_check_row(assets.get(i.asset_id), i) for i in items]
+        rows = [_production_check_row(assets.get(i.asset_id), i) for i in items]
+        for row in rows:
+            asset = assets.get(row["asset_id"])
+            measure = None
+            if asset is not None and asset.draw_kind == IllustrationKind.BACKDROP:
+                measure = BackgroundMeasure(False, 0.0)
+            elif asset is not None and row["code_status"] == CODE_OK and valid_kit is not None:
+                measure = await self.measure_background(asset, asset.code, valid_kit)
+            row["own_background"] = measure.own_background if measure is not None else None
+            row["coverage"] = measure.coverage if measure is not None else None
+        return rows
+
+    async def measure_background(self, asset: ProjectAsset, code: str, kit: dict) -> BackgroundMeasure:
+        """Đo `code` của `asset` có tự vẽ nền riêng không, trên ảnh dựng nền trong suốt ở trạng thái và góc
+        đầu tiên của tài sản; không ghi gì.
+
+        Nền không có nền riêng để đo nên luôn là (false, 0) và không dựng. Bộ dựng dùng chung bộ nhớ tạm
+        của xem trước nên cùng code, kit, trạng thái và góc không dựng lại.
+        Code bị bộ dựng từ chối là InvalidIllustrationError; bộ dựng không chạy được là
+        RendererUnavailableError.
+        """
+        if asset.draw_kind == IllustrationKind.BACKDROP:
+            return BackgroundMeasure(False, 0.0)
+        build = build_for_asset(asset)
+        out = await self._library.render(
+            "", asset.name, code, IllustrationKind.FIGURE, build.detail, kit=kit, views=build.views[:1],
+            parts=build.parts, states=build.state_ids[:1], type_id=build.type_id, slots=build.slots,
+            gif=False, background=TRANSPARENT_BACKGROUND)
+        return await asyncio.to_thread(measure_own_background, out.png)
 
     async def snapshot(
         self, project_id: str, version: int, items: Sequence[SnapshotItem],
@@ -448,10 +505,16 @@ class ProjectAssets:
 
     async def draw_check(
         self, project_id: str, asset_id: str, kit: object, ref_id: str, reply: str,
-    ) -> CheckedDrawing:
-        """Rút code khỏi câu trả lời của AI, kiểm và dựng thử; không ghi gì. Lỗi là DrawCheckError."""
+    ) -> AssetDrawCheck:
+        """Rút code khỏi câu trả lời của AI, kiểm và dựng thử, rồi đo hình có tự vẽ nền riêng không
+        (`measure_background`); không ghi gì. Hình tự vẽ nền riêng thì thêm một cảnh báo vào
+        `checked.rendered.warnings`. Lỗi của câu trả lời là DrawCheckError."""
         asset, valid_kit = await self._drawing_inputs(project_id, asset_id, kit, ref_id)
-        return await self._drawer.check_reply(reply, self._check_request(asset, valid_kit))
+        checked = await self._drawer.check_reply(reply, self._check_request(asset, valid_kit))
+        measure = await self.measure_background(asset, checked.code, valid_kit)
+        if measure.own_background:
+            checked.rendered.warnings.append(CodeFinding(own_background_warning(measure)))
+        return AssetDrawCheck(checked, measure)
 
     async def draw_apply(
         self, project_id: str, asset_id: str, kit: object, ref_id: str, code: str,

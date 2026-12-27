@@ -92,6 +92,7 @@ def test_an_attack_hand_gets_rich_detail_two_parts_and_two_angles():
         "LOẠI: ĐẠO CỤ (prop) — vật có khối: mỗi khối là <Shape> với material gần nhất chất liệu "
         "thật của vật; vật có bộ phận chạy hay cử động thì dựng trên <Mechanism> với một <Part> cho "
         "mỗi bộ phận; không mặt trừ khi mô tả yêu cầu.",
+        dp._NO_BACKGROUND_TEXT,
         "BỘ PHẬN CỬ ĐỘNG — mỗi bộ phận dưới đây là MỘT <Part name=\"…\"> riêng, name chép đúng từng "
         "ký tự, pivot đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt "
         "<Mechanism> bên trong <Bone> mang bộ phận đó. Vẽ mỗi bộ phận tách khỏi khối bên cạnh đủ để "
@@ -116,6 +117,7 @@ def test_a_character_seen_in_extreme_close_up_gets_its_kind_one_angle_and_surfac
         "bằng <Wear> (xem LOẠI CHI TIẾT human); con vật và nhân vật hoá dựng trên <Rig> với đủ "
         "<Bone> của một bộ xương trong danh sách linh kiện; biểu cảm theo mood và các tư thế mô "
         "tả yêu cầu.",
+        dp._NO_BACKGROUND_TEXT,
         "GÓC NHÌN: vẽ hình nhìn từ three_quarter (nghiêng ba phần tư).",
         "CẬN ĐẶC TẢ (extreme_close) — sẽ có shot một bộ phận của hình lấp cả khung: vẽ chi tiết bề "
         "mặt của các bộ phận được cận (thường là bộ phận làm thao tác): vân, nếp, mép, khe, đường "
@@ -128,8 +130,20 @@ def test_a_graphic_gets_the_graphic_paragraph():
         project_id="p1", concept_id="C1", name="Arrow", kind="graphic", tier="support", portrayal="Mũi tên"))
     graphic = (
         "LOẠI: ĐỒ HOẠ (graphic) — ký hiệu mang thông tin: vẽ phẳng, cạnh, góc và tỉ lệ chính xác như "
-        "sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương.")
-    assert graphic in dp.build_instruction(dp.build_for_asset(sign)).split("\n\n")
+        "sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương; chỉ vẽ nội dung của hình (các nhóm, nhãn, "
+        "đường chia mảnh mỏng), không vẽ nền, thẻ hay khung phủ cả hộp.")
+    paragraphs = dp.build_instruction(dp.build_for_asset(sign)).split("\n\n")
+    assert graphic in paragraphs
+    assert paragraphs.index(dp._NO_BACKGROUND_TEXT) == paragraphs.index(graphic) + 1
+
+
+def test_every_kind_but_backdrop_gets_the_no_background_paragraph():
+    for kind in ("character", "prop", "graphic"):
+        build = dp.DrawingBuild(detail=DetailLevel.RICH, kind=kind)
+        assert dp._NO_BACKGROUND_TEXT in dp.build_instruction(build).split("\n\n"), kind
+    for kind in ("backdrop", ""):
+        build = dp.DrawingBuild(detail=DetailLevel.RICH, kind=kind)
+        assert dp._NO_BACKGROUND_TEXT not in dp.build_instruction(build), kind
 
 
 def test_the_seeded_figure_template_asks_for_the_build_block():
@@ -315,12 +329,12 @@ def _device(**changes):
 
 def test_a_typed_asset_gets_the_type_paragraph_after_its_kind():
     paragraphs = dp.build_instruction(dp.build_for_asset(_device())).split("\n\n")
-    assert paragraphs[2] == (
+    assert paragraphs[3] == (
         "LOẠI CHI TIẾT: device — máy, thiết bị. Khâu dựng chuyển động sẽ điều khiển hình theo yêu cầu của "
         "loại này: bộ phận chạy (bánh răng, nắp, cửa ra), trạng thái bật/tắt/chạy. Dựng hình sao cho mỗi "
         "phần trong yêu cầu đó tách được: phần có tên trong BỘ PHẬN CỬ ĐỘNG là <Part> đúng tên đó; phần "
         "khác vẫn vẽ thành khối hay nhóm riêng, không hoà vào khối bên cạnh.")
-    assert paragraphs[1].startswith("LOẠI: ĐẠO CỤ") and paragraphs[3].startswith("BỘ PHẬN CỬ ĐỘNG")
+    assert paragraphs[1].startswith("LOẠI: ĐẠO CỤ") and paragraphs[4].startswith("BỘ PHẬN CỬ ĐỘNG")
 
 
 def test_several_states_get_one_branch_each_between_the_parts_and_the_angles():
@@ -458,10 +472,10 @@ def test_a_human_asset_is_built_from_person_and_wear_not_from_a_rig():
     paragraphs = text.split("\n\n")
     assert paragraphs[0] in dp._HUMAN_DETAIL_TEXT.values()
     assert paragraphs[0] != dp._DETAIL_TEXT[asset.detail_level]
-    assert paragraphs[2].startswith("LOẠI CHI TIẾT: human — người.")
-    assert "CHỈ từ <Person> của kit" in paragraphs[2] and "view={angle}" in paragraphs[2]
-    assert paragraphs[3].startswith(dp._ARTICULATION_HEAD_HUMAN)
-    assert paragraphs[3].endswith("- apron_flap — điểm xoay: mép tạp dề")
+    assert paragraphs[3].startswith("LOẠI CHI TIẾT: human — người.")
+    assert "CHỈ từ <Person> của kit" in paragraphs[3] and "view={angle}" in paragraphs[3]
+    assert paragraphs[4].startswith(dp._ARTICULATION_HEAD_HUMAN)
+    assert paragraphs[4].endswith("- apron_flap — điểm xoay: mép tạp dề")
     assert "đặt <Mechanism> bên trong <Bone>" not in text
 
 

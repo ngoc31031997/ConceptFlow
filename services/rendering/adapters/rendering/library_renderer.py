@@ -29,15 +29,17 @@ class InProcessIllustrationRenderer:
         self, kit: dict, name: str, code: str, kind: str, detail: str, views: tuple[str, ...] = (),
         parts: tuple[str, ...] = (), states: tuple[str, ...] = (), type_id: str = "",
         slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (), *, gif: bool = True,
+        background: str = "",
     ) -> RenderedIllustration:
         """Kiểm rồi dựng một hình theo mức chi tiết `detail`; `views` nhiều góc cho ảnh bảng turnaround,
         `states` nhiều trạng thái cho ảnh lưới trạng thái, cả hai cho lưới trạng thái × góc theo `cells`.
-        `gif` False bỏ qua ảnh GIF; khi đó `RenderedIllustration.gif` rỗng."""
+        `gif` False bỏ qua ảnh GIF; khi đó `RenderedIllustration.gif` rỗng. `background` là màu nền CSS của
+        ảnh (`transparent` cho PNG có alpha), rỗng thì nền mặc định."""
         async with self._gate:
             try:
                 out = await asyncio.to_thread(
                     self._preview.run, kit, name, code, None, gif, kind, detail, views, parts,
-                    states, type_id, slots, cells)
+                    states, type_id, slots, cells, background)
             except (IllustrationPreviewError, TypeScriptCheckError) as exc:
                 raise RendererUnavailableError(f"dựng xem trước: {exc}") from exc
         if not out.ok:

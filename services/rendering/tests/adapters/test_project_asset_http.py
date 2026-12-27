@@ -632,7 +632,8 @@ async def test_production_check_names_missing_parts_and_states_agrees_with_code_
     assert rows[full] == {
         "asset_id": full, "found": True, "version": 3, "asset_status": "planned",
         "code_status": checked[full]["status"], "style_errors": checked[full]["errors"],
-        "parts_missing": ["hinge"], "states_missing": ["night"], "pairs_missing": []}
+        "parts_missing": ["hinge"], "states_missing": ["night"], "pairs_missing": [],
+        "own_background": None, "coverage": None}
     assert rows[short]["code_status"] == "has_errors"
     assert rows[short]["parts_missing"] == ["leaf", "hinge"]
     assert rows[short]["states_missing"] == ["closed", "night"]
@@ -641,7 +642,8 @@ async def test_production_check_names_missing_parts_and_states_agrees_with_code_
     assert rows[blank]["states_missing"] == ["open", "closed", "night"]
     assert rows["AST-GHOST-001"] == {
         "asset_id": "AST-GHOST-001", "found": False, "version": 0, "asset_status": "", "code_status": "",
-        "style_errors": [], "parts_missing": [], "states_missing": [], "pairs_missing": []}
+        "style_errors": [], "parts_missing": [], "states_missing": [], "pairs_missing": [],
+        "own_background": None, "coverage": None}
     assert env.repo.rows == before and env.files.files == {}, "production-check must not write anything"
     assert env.chat.calls == [] and env.rend.calls == [], "production-check must not call a model or render"
 

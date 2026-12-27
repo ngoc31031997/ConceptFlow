@@ -177,3 +177,94 @@ func TestFrameColors(t *testing.T) {
 		t.Error("a beat with no journey step has none")
 	}
 }
+
+func TestBuildShotSceneSendsAnAttachedPlacementWithItsRatio(t *testing.T) {
+	in := sceneInput()
+	in.Sources.Storyboard.Assets[2].Scale = AssetScale{Ref: "AST-ASTRO-001", Ratio: 0.25}
+	in.Timeline.ExtraPlacements = []ExtraPlacement{{AssetID: "AST-LABEL-001", AttachTo: &ExtraAttach{AssetID: "AST-ASTRO-001", Part: "arm", Side: "above"}}}
+	sc, err := BuildShotScene(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sc.Frame.Placements[1]
+	want := ShotPlacementAttach{AssetID: "AST-ASTRO-001", Part: "arm", Side: "above", Ratio: 0.25}
+	if got.Position != "" || got.Attach == nil || *got.Attach != want || got.State != "dim" {
+		t.Errorf("attached placement %+v / %+v", got, got.Attach)
+	}
+
+	in.Sources.Storyboard.Assets[2].Scale = AssetScale{Ref: "AST-BG-001", Ratio: 0.25}
+	sc, err = BuildShotScene(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := sc.Frame.Placements[1].Attach.Ratio; r != 0 {
+		t.Errorf("a scale against another asset gives ratio 0, got %v", r)
+	}
+	raw, _ := json.Marshal(sc.Frame.Placements[0])
+	if strings.Contains(string(raw), "attach") {
+		t.Errorf("a placement at a position carries no attach: %s", raw)
+	}
+}
+
+func TestParseRenderRejectionReadsTheStagingIssues(t *testing.T) {
+	msg := "timeline của SH-001 còn lỗi: placement_overlap: extra_placements: AST-B đặt thêm che 31% hình AST-A ở đầu shot " +
+		"(tính theo hộp nhỏ hơn; tối đa 25%); chọn ô khác cho AST-B; " +
+		"placement_overlap: extra_placements: AST-C đặt thêm bị các hình AST-A, AST-D che 40% (tối đa 25%) ở đầu shot; chọn ô khác hay gắn vào tài sản (attach_to); " +
+		"attach_part_missing: extra_placements: attach_to gắn vào bộ phận “head” của AST-A, nhưng AST-A không vẽ ra bộ phận này ở đầu shot"
+	issues, other := ParseRenderRejection(msg)
+	if other || len(issues) != 3 {
+		t.Fatalf("three staging issues and nothing else: %v %+v", other, issues)
+	}
+	if i := issues[0]; i.Code != BuildIssuePlacementOverlap || i.AssetID != "AST-B" || i.OtherAssetID != "AST-A" || i.Share == nil || *i.Share != 0.31 ||
+		!strings.HasSuffix(i.Text, "chọn ô khác cho AST-B") {
+		t.Errorf("pair overlap %+v", i)
+	}
+	if i := issues[1]; i.AssetID != "AST-C" || i.OtherAssetID != "AST-A+AST-D" || i.Share == nil || *i.Share != 0.4 {
+		t.Errorf("union overlap %+v", i)
+	}
+	if i := issues[2]; i.Code != BuildIssueAttachPartMissing || i.AssetID != "AST-A" || i.Part != "head" {
+		t.Errorf("missing part %+v", i)
+	}
+	if w := StagingIssueWords("SH-001", issues[1], nil); !strings.Contains(w, "AST-A, AST-D") || !strings.Contains(w, "40%") {
+		t.Errorf("union words %q", w)
+	}
+	extras := []ExtraPlacement{{AssetID: "AST-ARROW", AttachTo: &ExtraAttach{AssetID: "AST-A", Part: "head", Side: "on"}}}
+	if w := StagingIssueWords("SH-001", issues[2], extras); !strings.Contains(w, "AST-ARROW gắn vào bộ phận “head” của AST-A") {
+		t.Errorf("missing part words name the attached asset: %q", w)
+	}
+
+	if issues, other := ParseRenderRejection("timeline của SH-001 còn lỗi: params_invalid (ACT-001): to_position lạ"); len(issues) != 0 || !other {
+		t.Errorf("another code is other: %+v %v", issues, other)
+	}
+	if issues, other := ParseRenderRejection("ffmpeg chết"); len(issues) != 0 || !other {
+		t.Errorf("a failure that is not a rejected timeline is other: %+v %v", issues, other)
+	}
+}
+
+func TestRenderBlockingChecksIncludeAttachAndStagingBuildIssues(t *testing.T) {
+	checks := []AnimationCheck{
+		{Code: ANAttach, Level: AnimationLevelError, ShotID: "SH-001"},
+		{Code: ANPlacementOverlap, Level: AnimationLevelError, ShotID: "SH-001"},
+		{Code: ANAttachPart, Level: AnimationLevelError, ShotID: "SH-001"},
+		{Code: ANRenderFailed, Level: AnimationLevelError, ShotID: "SH-001"},
+	}
+	if got := RenderBlockingChecks(checks, "SH-001"); len(got) != 3 {
+		t.Errorf("attach and staging build errors block a render, a render failure does not: %+v", got)
+	}
+}
+
+func TestAnAttachedAssetStartsAtItsTargetsCentre(t *testing.T) {
+	st := ShotStaging{
+		Shot: MotionShot{ShotID: "SH-001", Actions: []MotionAction{{ActionID: "ACT-001", TargetAssetID: "AST-B", Type: "translate",
+			StartTimeSeconds: 0, EndTimeSeconds: 1}}},
+		Layout:          ShotLayout{Placements: []ShotPlacement{{AssetID: "AST-A", Position: "center"}}},
+		ExtraPlacements: []ExtraPlacement{{AssetID: "AST-B", AttachTo: &ExtraAttach{AssetID: "AST-A", Side: "on"}}},
+		Params: func(string) map[string]any {
+			return map[string]any{"by": map[string]any{"dx": 2000.0, "dy": 0.0}}
+		},
+	}
+	got := outOfFrameFindings(st)
+	if len(got) != 1 || got[0].Facts.AssetID != "AST-B" || got[0].Facts.X != AnimationStageWidth/2+2000 {
+		t.Errorf("the attached asset moves from its target's centre: %+v", got)
+	}
+}

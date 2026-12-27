@@ -97,16 +97,17 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 	if pv.BeatID != "b1" || len(pv.Shots) != 1 || pv.Shots[0].Actions[0].ActionID != "ACT-001" || pv.Revision != before {
 		t.Fatalf("preview %+v", pv)
 	}
-	if len(pv.Stills) != 1 || pv.Stills[0].ShotID != "SH-001" || pv.Stills[0].StillPNGBase64 != "iVBORw0KGgo=" || len(pv.Stills[0].RenderErrors) != 0 {
-		t.Fatalf("the preview carries the shot's last frame: %+v", pv.Stills)
+	if len(pv.Stills) != 1 || pv.Stills[0].ShotID != "SH-001" || pv.Stills[0].FirstPNGBase64 != "iVBORw0KGgo=" ||
+		pv.Stills[0].StillPNGBase64 != "iVBORw0KGgo=" || len(pv.Stills[0].RenderErrors) != 0 {
+		t.Fatalf("the preview carries the shot's first and last frame: %+v", pv.Stills)
 	}
 	if len(pv.ParamIssues) != 0 || len(pv.Checks) != 0 {
 		t.Fatalf("a reply with good params has no param issue and no finding: %+v %+v", pv.ParamIssues, pv.Checks)
 	}
-	if len(r.board.checked) != 1 {
-		t.Fatalf("one timeline-check per shot of the beat, got %d", len(r.board.checked))
+	if len(r.board.checked) != 2 || r.board.checked[0].StillAtSeconds != 0 {
+		t.Fatalf("two timeline-checks per shot of the beat, the first at second 0, got %+v", r.board.checked)
 	}
-	sc := r.board.checked[0]
+	sc := r.board.checked[1]
 	if sc.ShotID != "SH-001" || sc.StillAtSeconds != 5 || len(sc.Tracks) != 1 || sc.Tracks[0].Params["to_position"] != "center_right" ||
 		len(sc.Frame.Placements) != 1 || sc.Frame.Placements[0].Position != "center" || sc.Frame.Placements[0].Source != domain.PlacementSourceTimeline ||
 		string(sc.Kit) == "" {
@@ -151,7 +152,7 @@ func TestMotionGenerateBeatPreviewsThenAppliesThePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.board.checked) != 1 {
+	if len(r.board.checked) != 2 {
 		t.Fatal("applying the preview must not draw the stills again")
 	}
 	if st.Beats[0].State != MotionBeatApplied || st.Beats[0].Shots[0].Actions[0].ActionID != "ACT-001" || st.Model != "" || st.DefaultModel != "ollama" {
@@ -367,7 +368,7 @@ func TestMotionBeatPreviewFailsWhenRenderingDrawsNoStill(t *testing.T) {
 		capture := NewExternalAIRun(ExternalAICapture, "")
 		_, err := r.desk.GenerateBeat(WithExternalAI(ctx, capture), project, "b1", "")
 		if !errors.Is(err, ErrRenderingFailed) || !errors.Is(err, ErrMotionStillFailed) ||
-			!strings.HasPrefix(err.Error(), "rendering không dựng được ảnh khung cuối của SH-001: ") {
+			!strings.HasPrefix(err.Error(), "rendering không dựng được ảnh khung đầu hoặc khung cuối của SH-001: ") {
 			t.Errorf("%s: want a clear rendering failure, got %v", name, err)
 		}
 		if _, ok := capture.Preview(); ok {
@@ -428,5 +429,142 @@ func TestMotionGenerateBeatRefusesAnExtraPlacementTheManifestDoesNotHave(t *test
 	}
 	if r.draftRevision(t) != rev {
 		t.Fatal("a refused reply stores nothing")
+	}
+}
+
+// b1AttachReply is b1Reply with a second asset of the frame, AST-B, attached
+// on the head of AST-A.
+var b1AttachReply = strings.Replace(b1Reply, `"extra_placements":[{"asset_id":"AST-A","position":"center","angle":"","state":""}]`,
+	`"extra_placements":[{"asset_id":"AST-A","position":"center","angle":"","state":""},{"asset_id":"AST-B","attach_to":{"asset_id":"AST-A","part":"head","side":"on"},"angle":"","state":""}]`, 1)
+
+// withAttachableAssets gives the rig's storyboard and manifest a second asset
+// AST-B, sized at 0.2 of AST-A, and AST-A a part "head".
+func withAttachableAssets(t *testing.T, r *motionAIRig) {
+	t.Helper()
+	var board domain.StoryboardDocument
+	if err := json.Unmarshal(r.board.boards[0].Document, &board); err != nil {
+		t.Fatal(err)
+	}
+	board.Assets = append(board.Assets, domain.DocumentAsset{AssetID: "AST-B", Name: "AssetB", Kind: domain.AssetKindCharacter,
+		Scale: domain.AssetScale{Ref: "AST-A", Ratio: 0.2}})
+	for i := range board.Shots {
+		board.Shots[i].AssetRefs = append(board.Shots[i].AssetRefs, domain.AssetRef{AssetID: "AST-B"})
+	}
+	r.board.boards[0].Document = mustJSON(t, board)
+	manifest := domain.AssetManifest{Version: 1, Assets: []domain.ManifestAsset{
+		{AssetID: "AST-A", Views: []string{"front"}, States: []domain.ManifestState{{StateID: "open"}}, Parts: []domain.ManifestPart{{Name: "head"}}},
+		{AssetID: "AST-B", Views: []string{"front"}, States: []domain.ManifestState{{StateID: "on"}}},
+	}}
+	r.store.manifests = []ManifestVersionRecord{{Version: 1, Document: mustJSON(t, manifest)}}
+}
+
+func TestMotionPreviewSendsAttachWithTheAssetListRatio(t *testing.T) {
+	r := newMotionRig(t)
+	llm := &fakeLLM{replies: map[string][]string{}}
+	r.desk.WithAI(NewExternalAIProvider(llm, llm), motionPrompts{}, motionModels{}, 0)
+	ar := &motionAIRig{motionRig: r, llm: llm}
+	withAttachableAssets(t, ar)
+	ctx := context.Background()
+	if _, err := r.desk.Refresh(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1AttachReply}
+	capture := NewExternalAIRun(ExternalAICapture, "")
+	if _, err := r.desk.GenerateBeat(WithExternalAI(ctx, capture), project, "b1", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+		t.Fatalf("a capture run stops at the preview, got %v", err)
+	}
+	if len(r.board.checked) != 2 {
+		t.Fatalf("two timeline-checks for the shot, got %d", len(r.board.checked))
+	}
+	placements := r.board.checked[0].Frame.Placements
+	var attached *domain.ShotFramePlacement
+	for i, p := range placements {
+		if p.AssetID == "AST-B" {
+			attached = &placements[i]
+		}
+	}
+	want := domain.ShotPlacementAttach{AssetID: "AST-A", Part: "head", Side: "on", Ratio: 0.2}
+	if attached == nil || attached.Attach == nil || *attached.Attach != want || attached.Position != "" || attached.Source != domain.PlacementSourceTimeline {
+		t.Fatalf("the attached placement carries attach with the ratio and no position: %+v", placements)
+	}
+	body := jsonObject(t, mustJSON(t, r.board.checked[0]))
+	frame := body["frame"].(map[string]any)
+	last := frame["placements"].([]any)[1].(map[string]any)
+	if a, ok := last["attach"].(map[string]any); !ok || len(a) != 4 || a["ratio"] != 0.2 || last["position"] != "" {
+		t.Errorf("attach goes to rendering as {asset_id, part, side, ratio}: %v", last)
+	}
+}
+
+func TestMotionStagingBuildIssuesOfThePreviewAreBlockingErrorsOnceApplied(t *testing.T) {
+	share := 0.31
+	for name, tc := range map[string]struct {
+		issue domain.ShotTimelineIssue
+		code  string
+		words []string
+	}{
+		"placement_overlap": {domain.ShotTimelineIssue{Code: domain.BuildIssuePlacementOverlap, Text: "extra_placements: AST-A đặt thêm che 31% hình AST-Z",
+			AssetID: "AST-A", OtherAssetID: "AST-Z", Share: &share}, domain.MSPlacementOverlap, []string{"AST-A", "AST-Z", "31%"}},
+		"attach_part_missing": {domain.ShotTimelineIssue{Code: domain.BuildIssueAttachPartMissing, Text: "extra_placements: attach_to …",
+			AssetID: "AST-A", Part: "head"}, domain.MSAttachPart, []string{"“head”", "AST-A"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMotionAIRig(t)
+			ctx := context.Background()
+			r.board.check = domain.ShotTimelineCheckResult{Errors: []domain.ShotTimelineIssue{tc.issue}}
+			r.llm.replies[domain.PromptRoleMotionSpecBeat] = []string{b1Reply}
+			capture := NewExternalAIRun(ExternalAICapture, "")
+			if _, err := r.desk.GenerateBeat(WithExternalAI(ctx, capture), project, "b1", ""); !errors.Is(err, ErrExternalAIPreviewReady) {
+				t.Fatalf("a capture run stops at the preview, got %v", err)
+			}
+			raw, _ := capture.Preview()
+			var pv MotionBeatPreview
+			if err := json.Unmarshal(raw, &pv); err != nil {
+				t.Fatal(err)
+			}
+			hasError := func(checks []domain.MotionCheck) *domain.MotionCheck {
+				for i, c := range checks {
+					if c.Code == tc.code && c.Level == domain.MotionLevelError && c.ShotID == "SH-001" {
+						return &checks[i]
+					}
+				}
+				return nil
+			}
+			c := hasError(pv.Checks)
+			if c == nil {
+				t.Fatalf("the preview shows a %s error: %+v", tc.code, pv.Checks)
+			}
+			for _, w := range tc.words {
+				if !strings.Contains(c.Text, w) {
+					t.Errorf("the item lacks %q: %s", w, c.Text)
+				}
+			}
+			if len(pv.ParamIssues) != 0 {
+				t.Errorf("param_issues of the preview only name actions: %+v", pv.ParamIssues)
+			}
+
+			paste := NewExternalAIRun(ExternalAIPaste, b1Reply).AfterPreview(raw)
+			st, err := r.desk.GenerateBeat(WithExternalAI(ctx, paste), project, "b1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hasError(st.Checks) == nil || st.ErrorCount == 0 {
+				t.Fatalf("the applied draft keeps the %s error: %+v", tc.code, st.Checks)
+			}
+			st, err = r.desk.State(ctx, project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hasError(st.Checks) == nil || st.CanLock {
+				t.Fatalf("the stored error blocks the lock: can_lock %v, %+v", st.CanLock, st.Checks)
+			}
+
+			st, err = r.desk.UpdateShot(ctx, project, "SH-001", shotEdit(t, map[string]any{"duration_seconds": 4}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hasError(st.Checks) != nil {
+				t.Errorf("an edited shot drops what the builder found on the old one: %+v", st.Checks)
+			}
+		})
 	}
 }

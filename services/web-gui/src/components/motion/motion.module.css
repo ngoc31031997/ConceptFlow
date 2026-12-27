@@ -235,7 +235,18 @@
   overflow-wrap: anywhere;
 }
 
-/* The last frame of a previewed shot, and the builder errors that stand in its place. */
+/* The first and last frame of a previewed shot side by side, and the builder errors that stand in their place. */
+.stills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.stills .still {
+  flex: 1 1 240px;
+  width: auto;
+}
+
 .still {
   width: 100%;
   max-width: 420px;

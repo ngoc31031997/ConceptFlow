@@ -7,6 +7,7 @@ import {
   type ManifestAsset,
   type MotionAction,
   type MotionExtraPlacement,
+  type PlacementSide,
   type MotionShot,
   type MotionShotFields,
   type MotionSyncMark,
@@ -18,7 +19,7 @@ import { Button, FormField, Select, TextArea, TextInput } from "../ui";
 import { POSITION_LABELS } from "../storyboard/storyboardModel";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { MotionParamsEditor } from "./MotionParamsEditor";
-import { parseStateLines, stateLines } from "./motionModel";
+import { PLACEMENT_SIDES, SIDE_LABELS, parseStateLines, stateLines } from "./motionModel";
 import styles from "./motion.module.css";
 
 /** The shot after the edited one, which its transition must point to; null for the last shot. */
@@ -94,6 +95,12 @@ export function MotionShotDialog({
     setActions((list) => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const setPlacement = (i: number, patch: Partial<MotionExtraPlacement>) =>
     setPlacements((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const setAttach = (i: number, patch: Partial<NonNullable<MotionExtraPlacement["attach_to"]>>) =>
+    setPlacements((list) =>
+      list.map((p, j) =>
+        j === i && p.attach_to ? { ...p, attach_to: { ...p.attach_to, ...patch } } : p,
+      ),
+    );
   const setMark = (i: number, patch: Partial<MotionSyncMark>) =>
     setSync((list) => list.map((m, j) => (j === i ? { ...m, ...patch } : m)));
 
@@ -426,19 +433,98 @@ export function MotionShotDialog({
                   ))}
                 </Select>
                 <Select
-                  value={p.position}
-                  onChange={(e) => setPlacement(i, { position: e.target.value })}
-                  aria-label="Vị trí"
+                  value={p.attach_to ? "attach" : "position"}
+                  onChange={(e) =>
+                    setPlacements((list) =>
+                      list.map((x, j) => {
+                        if (j !== i) return x;
+                        const { position: _drop, ...rest } = x;
+                        return e.target.value === "attach"
+                          ? {
+                              ...rest,
+                              attach_to: {
+                                asset_id: shotAssets.find((a) => a.asset_id !== x.asset_id)?.asset_id ?? "",
+                                part: "",
+                                side: "on",
+                              },
+                            }
+                          : { ...rest, attach_to: null, position: "center" };
+                      }),
+                    )
+                  }
+                  aria-label="Cách đặt"
+                  data-testid={`ms-edit-placement-${i}-mode`}
                 >
-                  {!SHOT_POSITIONS.some((x) => x === p.position) && (
-                    <option value={p.position}>{p.position || "—"}</option>
-                  )}
-                  {SHOT_POSITIONS.map((x) => (
-                    <option key={x} value={x}>
-                      {x} · {POSITION_LABELS[x]}
-                    </option>
-                  ))}
+                  <option value="position">theo vị trí khung</option>
+                  <option value="attach">gắn vào tài sản khác</option>
                 </Select>
+                {p.attach_to ? (
+                  <>
+                    <Select
+                      value={p.attach_to.asset_id}
+                      onChange={(e) =>
+                        setAttach(i, { asset_id: e.target.value, part: "" })
+                      }
+                      aria-label="Gắn vào tài sản"
+                      data-testid={`ms-edit-placement-${i}-host`}
+                    >
+                      {!assetOf(p.attach_to.asset_id) && (
+                        <option value={p.attach_to.asset_id}>{p.attach_to.asset_id || "—"}</option>
+                      )}
+                      {assets
+                        .filter((x) => x.asset_id !== p.asset_id)
+                        .map((x) => (
+                          <option key={x.asset_id} value={x.asset_id}>
+                            {x.asset_id} · {x.name}
+                          </option>
+                        ))}
+                    </Select>
+                    <Select
+                      value={p.attach_to.part}
+                      onChange={(e) => setAttach(i, { part: e.target.value })}
+                      aria-label="Gắn vào bộ phận"
+                      data-testid={`ms-edit-placement-${i}-part`}
+                    >
+                      <option value="">cả tài sản</option>
+                      {p.attach_to.part &&
+                        !assetOf(p.attach_to.asset_id)?.parts.some((x) => x.name === p.attach_to?.part) && (
+                          <option value={p.attach_to.part}>{p.attach_to.part}</option>
+                        )}
+                      {assetOf(p.attach_to.asset_id)?.parts.map((x) => (
+                        <option key={x.name} value={x.name}>
+                          {x.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      value={p.attach_to.side}
+                      onChange={(e) => setAttach(i, { side: e.target.value as PlacementSide })}
+                      aria-label="Phía"
+                      data-testid={`ms-edit-placement-${i}-side`}
+                    >
+                      {PLACEMENT_SIDES.map((x) => (
+                        <option key={x} value={x}>
+                          {SIDE_LABELS[x]}
+                        </option>
+                      ))}
+                    </Select>
+                  </>
+                ) : (
+                  <Select
+                    value={p.position ?? ""}
+                    onChange={(e) => setPlacement(i, { position: e.target.value })}
+                    aria-label="Vị trí"
+                  >
+                    {!SHOT_POSITIONS.some((x) => x === p.position) && (
+                      <option value={p.position ?? ""}>{p.position || "—"}</option>
+                    )}
+                    {SHOT_POSITIONS.map((x) => (
+                      <option key={x} value={x}>
+                        {x} · {POSITION_LABELS[x]}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <Select
                   value={p.angle}
                   onChange={(e) => setPlacement(i, { angle: e.target.value })}

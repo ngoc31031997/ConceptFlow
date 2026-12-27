@@ -20,6 +20,7 @@ import {
   assetHasErrors,
   filterAssets,
   machineErrorNote,
+  ownBackgroundWarning,
   partMissing,
   versionDiffers,
   type AssetFilter,
@@ -275,6 +276,14 @@ export function AssetProductionTilesBlock({
                     ))}
                   </div>
                 )}
+                {ownBackgroundWarning(a) && (
+                  <div
+                    className={storyboardStyles.notice}
+                    data-testid={`ap-asset-${a.asset_id}-own-background`}
+                  >
+                    {ownBackgroundWarning(a)?.text}
+                  </div>
+                )}
                 <div className={styles.row}>
                   <Button
                     variant="view"
@@ -301,6 +310,16 @@ export function AssetProductionTilesBlock({
                       data-testid={`ap-asset-${a.asset_id}-fix`}
                     >
                       {a.fix_step === 12 ? "Mở bước 12" : "Sửa ở bước 11"}
+                    </Button>
+                  )}
+                  {draft && a.status !== "completed" && !assetHasErrors(a) && ownBackgroundWarning(a) && (
+                    <Button
+                      variant="impact"
+                      disabled={readOnly}
+                      onClick={() => setTask({ kind: "fix", assetId: a.asset_id })}
+                      data-testid={`ap-asset-${a.asset_id}-fix`}
+                    >
+                      Sửa ở bước 11
                     </Button>
                   )}
                   {draft && a.status !== "completed" && !assetHasErrors(a) && (

@@ -12,7 +12,23 @@ import pytest
 from adapters.storage.shot_render_files import ShotRenderFiles
 from application.shot_render import ShotRender, ShotRenderRejectedError
 from domain.shot_timeline import InvalidShotRequestError, ShotBuildFailedError, ShotRenderCancelledError
-from tests.shot_timeline_fakes import PROJECT, FakeFiles, FakeRecords, body, storyboard_asset, track
+from tests.shot_timeline_fakes import (
+    ATTACH_PART_MISSING_ERROR,
+    COMPARISON_OVERLAP_ERROR,
+    HOLE_LEFT,
+    HOLE_RIGHT,
+    PROJECT,
+    TWO_CLOCKS,
+    FakeFiles,
+    FakeRecords,
+    attached_body,
+    body,
+    comparison_body,
+    comparison_codes,
+    comparison_records,
+    storyboard_asset,
+    track,
+)
 
 OUT_DIR = f"/shared/{PROJECT}/animation/v1/shots"
 
@@ -129,6 +145,29 @@ async def test_a_failed_build_leaves_no_file_behind(tmp_path):
     use_case, _ = make(tmp_path, FakeVideoBuilder(fail="Part arm_left không vẽ ra"))
     with pytest.raises(ShotBuildFailedError, match="arm_left"):
         await use_case.render(PROJECT, payload())
+    assert os.listdir(shots_dir(tmp_path)) == []
+
+
+async def test_an_extra_placement_over_the_frame_assets_rejects_the_render_with_placement_overlap(tmp_path):
+    builder = FakeVideoBuilder(fail=COMPARISON_OVERLAP_ERROR)
+    use_case = ShotRender(FakeRecords(comparison_records()), FakeFiles(comparison_codes()), builder,
+                          ShotRenderFiles(tmp_path), asyncio.Semaphore(1))
+    with pytest.raises(ShotRenderRejectedError) as raised:
+        await use_case.render(PROJECT, payload(**comparison_body()))
+    message = str(raised.value)
+    assert message.startswith("timeline của SH-001 còn lỗi: placement_overlap: extra_placements: ")
+    assert message.count("placement_overlap: ") == 1
+    assert f"{TWO_CLOCKS} đặt thêm bị các hình {HOLE_LEFT}, {HOLE_RIGHT} che 31%" in message
+    assert os.listdir(shots_dir(tmp_path)) == []
+
+
+async def test_an_attach_part_the_target_does_not_draw_rejects_the_render_with_attach_part_missing(tmp_path):
+    use_case, _ = make(tmp_path, FakeVideoBuilder(fail=ATTACH_PART_MISSING_ERROR))
+    with pytest.raises(ShotRenderRejectedError) as raised:
+        await use_case.render(PROJECT, payload(**attached_body()))
+    message = str(raised.value)
+    assert message.startswith("timeline của SH-001 còn lỗi: attach_part_missing: extra_placements: "
+                              "attach_to gắn vào bộ phận “head” của AST-ROBOT-001")
     assert os.listdir(shots_dir(tmp_path)) == []
 
 

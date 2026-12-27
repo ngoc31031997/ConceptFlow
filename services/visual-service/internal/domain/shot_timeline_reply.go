@@ -14,7 +14,6 @@ import (
 var (
 	shotReplyKeys      = []string{"extra_placements", "shot_id", "tracks"}
 	shotTrackKeys      = []string{"action_id", "params"}
-	shotPlacementKeys  = []string{"angle", "asset_id", "position", "state"}
 	errShotReplyFormat = "reply phải là {shot_id, extra_placements, tracks}"
 )
 
@@ -29,7 +28,8 @@ type shotReplyShape struct {
 // ParseShotTimelineReply reads the AI's timeline of shot strictly: exactly
 // the keys shot_id, extra_placements and tracks; shot_id is the shot's; one
 // track {action_id, params} per action of the shot, none missing, repeated or
-// unknown; each extra placement exactly {asset_id, position, angle, state};
+// unknown; each extra placement exactly {asset_id, angle, state} with one of
+// position and attach_to {asset_id, part, side};
 // the parameters fit the action's type and column and every placement fits
 // the frame vocabulary and the asset's views and states (ValidateTimeline).
 // Anything else, trailing data included, is ErrUnreadableReply, so nothing of
@@ -69,12 +69,9 @@ func ParseShotTimelineReply(raw []byte, sh MotionShot, views, states map[string]
 	}
 	tl := ShotTimeline{ExtraPlacements: []ExtraPlacement{}, Tracks: []TimelineTrack{}}
 	for i, item := range shape.ExtraPlacements {
-		if err := replyKeysExactly(item, shotPlacementKeys); err != nil {
+		p, err := readReplyExtraPlacement(item, true)
+		if err != nil {
 			return fail("extra_placements[%d]: %v", i, err)
-		}
-		var p ExtraPlacement
-		if err := json.Unmarshal(item, &p); err != nil {
-			return fail("extra_placements[%d]: asset_id, position, angle, state phải là chuỗi", i)
 		}
 		tl.ExtraPlacements = append(tl.ExtraPlacements, p)
 	}

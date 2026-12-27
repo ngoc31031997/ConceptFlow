@@ -9,6 +9,7 @@ import {
 import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button, Dialog, TextArea, TextInput } from "../ui";
+import { attachText, renderErrorDetail } from "../motion/motionModel";
 import { FormDialog } from "../visualplan/PlanDialogs";
 import { paramSourceText, placementSourceText, seconds } from "./animationModel";
 import styles from "./animationProduction.module.css";
@@ -83,7 +84,7 @@ function Placements({
       {placements
         .map(
           (p) =>
-            `${p.asset_id} ở “${p.position}”${p.angle ? `, góc ${p.angle}` : ""}${p.state ? `, state ${p.state}` : ""}`,
+            `${p.asset_id} ${p.attach_to ? attachText(p.attach_to) : `ở “${p.position}”`}${p.angle ? `, góc ${p.angle}` : ""}${p.state ? `, state ${p.state}` : ""}`,
         )
         .join("; ")}
       .
@@ -138,6 +139,14 @@ export function ShotRunPreview({ preview }: { preview: unknown }) {
   const motionKept = p.motion_kept ?? [];
   return (
     <div className={researchStyles.body} data-testid="an-run-preview">
+      {p.first_png_base64 && (
+        <img
+          className={styles.media}
+          src={`data:image/png;base64,${p.first_png_base64}`}
+          alt={`Khung đầu của ${p.shot_id}`}
+          data-testid="an-run-first"
+        />
+      )}
       {p.still_png_base64 && (
         <img
           className={styles.media}
@@ -157,6 +166,7 @@ export function ShotRunPreview({ preview }: { preview: unknown }) {
               <li key={`${e.code}-${i}`}>
                 <span className={storyboardStyles.mono}>{e.code}</span>
                 {e.action_id ? ` · ${e.action_id}` : ""} · {e.text}
+                {renderErrorDetail(e)}
               </li>
             ))}
           </ul>
@@ -284,11 +294,11 @@ export function TimelineEditDialog({
       ))}
       {placements.map((p, i) => (
         <div key={i} className={styles.actions}>
-          {PLACEMENT_FIELDS.map((f) => (
+          {PLACEMENT_FIELDS.filter((f) => !(f.key === "position" && p.attach_to)).map((f) => (
             <label key={f.key} className={styles.field}>
               {f.label}
               <TextInput
-                value={p[f.key]}
+                value={p[f.key] ?? ""}
                 onChange={(e) =>
                   setPlacements((all) =>
                     all.map((x, n) => (n === i ? { ...x, [f.key]: e.target.value } : x)),
@@ -298,6 +308,24 @@ export function TimelineEditDialog({
               />
             </label>
           ))}
+          {p.attach_to && (
+            <>
+              <span className={researchStyles.hint} data-testid={`an-edit-placement-${i}-attach`}>
+                {attachText(p.attach_to)}
+              </span>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  setPlacements((all) =>
+                    all.map((x, n) => (n === i ? { ...x, attach_to: null, position: "" } : x)),
+                  )
+                }
+                data-testid={`an-edit-placement-${i}-detach`}
+              >
+                Đặt theo vị trí khung
+              </Button>
+            </>
+          )}
           <Button
             variant="dangerGhost"
             onClick={() => setPlacements((all) => all.filter((_, n) => n !== i))}

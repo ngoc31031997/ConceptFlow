@@ -6,7 +6,7 @@ import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { POSITION_LABELS } from "../storyboard/storyboardModel";
 import { Button } from "../ui";
-import { percentOf, sec, stateValue } from "./motionModel";
+import { attachText, percentOf, sec, stateValue } from "./motionModel";
 import { paramsEmpty, paramsText } from "./motionParams";
 import styles from "./motion.module.css";
 
@@ -103,9 +103,9 @@ function ShotParams({ shot, testId }: { shot: MotionShot; testId: string }) {
         </li>
       ))}
       {placements.map((p) => (
-        <li key={`${p.asset_id}-${p.position}`}>
+        <li key={`${p.asset_id}-${p.attach_to ? `${p.attach_to.asset_id}-${p.attach_to.part}` : p.position}`}>
           Đặt thêm <span className={storyboardStyles.mono}>{p.asset_id}</span> ·{" "}
-          {POSITION_LABELS[p.position] ?? p.position}
+          {p.attach_to ? attachText(p.attach_to) : (POSITION_LABELS[p.position ?? ""] ?? p.position)}
           {p.angle ? ` · góc ${p.angle}` : ""}
           {p.state ? ` · ${p.state}` : ""}
         </li>

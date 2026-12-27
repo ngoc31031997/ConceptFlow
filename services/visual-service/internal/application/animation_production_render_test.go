@@ -297,3 +297,97 @@ func TestAnimationRenderShotsSkipsShotsThatCannotRender(t *testing.T) {
 		t.Errorf("a running render is skipped: %+v %v", st, err)
 	}
 }
+
+// Failure messages of a render_shot rendering rejected for staging issues, as
+// rendering words them.
+const (
+	overlapRejection = "timeline của SH-001 còn lỗi: placement_overlap: extra_placements: AST-B đặt thêm che 31% hình AST-A ở đầu shot " +
+		"(tính theo hộp nhỏ hơn; tối đa 25%); chọn ô khác cho AST-B"
+	attachPartRejection = "timeline của SH-001 còn lỗi: attach_part_missing: extra_placements: attach_to gắn vào bộ phận “head” của AST-A, " +
+		"nhưng AST-A không vẽ ra bộ phận này ở đầu shot (không có <Part> hay xương của <Person> tên đó); chọn bộ phận khác hoặc để part rỗng (gắn vào cả tài sản)"
+)
+
+func TestAnimationRenderRejectedForStagingIsAStep13ErrorThatBlocksRenderingAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		message string
+		code    string
+		words   []string
+	}{
+		"placement_overlap":   {overlapRejection, domain.ANPlacementOverlap, []string{"AST-B", "AST-A", "31%", "Sửa ở bước 13."}},
+		"attach_part_missing": {attachPartRejection, domain.ANAttachPart, []string{"“head”", "AST-A", "Sửa ở bước 13."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := draftWithTimeline(t)
+			if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildFailed, Error: tc.message}); err != nil {
+				t.Fatal(err)
+			}
+			st, err := f.desk.State(ctx, "p1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			shot := st.Shots[0]
+			var found *domain.AnimationCheck
+			for i, c := range shot.Checks {
+				if c.Code == domain.ANRenderFailed {
+					t.Errorf("a staging rejection is not a generic render failure: %+v", c)
+				}
+				if c.Code == tc.code {
+					found = &shot.Checks[i]
+				}
+			}
+			if found == nil || found.Level != domain.AnimationLevelError {
+				t.Fatalf("want a %s error, got %+v", tc.code, shot.Checks)
+			}
+			for _, w := range tc.words {
+				if !strings.Contains(found.Text, w) {
+					t.Errorf("the item lacks %q: %s", w, found.Text)
+				}
+			}
+			if shot.FixStep == nil || *shot.FixStep != AnimationFixMotion {
+				t.Errorf("the shot is fixed at step 13, got %v", shot.FixStep)
+			}
+			var blocked *domain.ShotRenderChecksError
+			if _, err := f.desk.Render(ctx, "p1", "SH-001"); !errors.As(err, &blocked) || blocked.Checks[0].Code != tc.code {
+				t.Fatalf("rendering the same timeline again is refused: %v", err)
+			}
+			if len(f.renders.sent) != 1 {
+				t.Errorf("no second render_shot is sent: %d", len(f.renders.sent))
+			}
+
+			if _, err := f.desk.EditTimeline(ctx, "p1", "SH-001", TimelineEdit{Tracks: tracks(map[string]any{"to_position": "center", "arc": 0.3})}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+				t.Errorf("a changed timeline may render again: %v", err)
+			}
+		})
+	}
+}
+
+func TestAnimationRenderRejectedForStagingAndMoreKeepsTheRenderFailure(t *testing.T) {
+	ctx := context.Background()
+	f := draftWithTimeline(t)
+	if _, err := f.desk.Render(ctx, "p1", "SH-001"); err != nil {
+		t.Fatal(err)
+	}
+	msg := overlapRejection + "; params_invalid (ACT-001): to_position lạ"
+	if err := f.desk.BuildResult(ctx, "p1", 1, domain.AnimationBuildResult{Status: domain.BuildFailed, Error: msg}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.desk.State(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := []string{}
+	for _, c := range st.Shots[0].Checks {
+		codes = append(codes, c.Code)
+	}
+	joined := strings.Join(codes, ",")
+	if !strings.Contains(joined, domain.ANPlacementOverlap+","+domain.ANRenderFailed) {
+		t.Errorf("the overlap comes first, then the render failure for the rest: %v", codes)
+	}
+}

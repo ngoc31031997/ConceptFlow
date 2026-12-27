@@ -14,27 +14,39 @@ import researchStyles from "../research/research.module.css";
 import storyboardStyles from "../storyboard/storyboard.module.css";
 import { Button } from "../ui";
 import { MotionShotCard } from "./MotionShotCard";
+import { renderErrorDetail } from "./motionModel";
 import styles from "./motion.module.css";
 
-/** The last frame of a previewed shot, or the builder's errors in its place; nothing for a run with no still. */
+/** The first and last frame of a previewed shot, or the builder's errors in its place; nothing for a run with no still. */
 function ShotStill({ still }: { still: MotionShotStill }) {
   if (still.still_png_base64) {
     return (
-      <img
-        className={styles.still}
-        src={`data:image/png;base64,${still.still_png_base64}`}
-        alt={`Khung cuối ${still.shot_id}`}
-        data-testid={`ms-still-${still.shot_id}`}
-      />
+      <div className={styles.stills}>
+        {still.first_png_base64 && (
+          <img
+            className={styles.still}
+            src={`data:image/png;base64,${still.first_png_base64}`}
+            alt={`Khung đầu ${still.shot_id}`}
+            data-testid={`ms-first-${still.shot_id}`}
+          />
+        )}
+        <img
+          className={styles.still}
+          src={`data:image/png;base64,${still.still_png_base64}`}
+          alt={`Khung cuối ${still.shot_id}`}
+          data-testid={`ms-still-${still.shot_id}`}
+        />
+      </div>
     );
   }
   return (
     <div className={styles.stillErrors} data-testid={`ms-still-${still.shot_id}-errors`}>
-      <strong>Chưa dựng được khung cuối {still.shot_id}</strong>
+      <strong>Chưa dựng được khung đầu và cuối {still.shot_id}</strong>
       {(still.render_errors ?? []).map((e, i) => (
         <span key={`${e.code}-${e.action_id}-${i}`}>
           <span className={storyboardStyles.mono}>{e.code}</span>
           {e.action_id ? ` · ${e.action_id}` : ""} · {e.text}
+          {renderErrorDetail(e)}
         </span>
       ))}
     </div>

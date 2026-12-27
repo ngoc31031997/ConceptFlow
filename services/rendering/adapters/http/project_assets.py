@@ -191,6 +191,8 @@ class ProductionCheckBody(_Body):
     """Thân `production-check`: thiếu `assets` hay mục không có `asset_id` là thân hỏng."""
 
     assets: list[ProductionCheckAssetBody]
+    #: Bộ thông số vẽ của phong cách dự án, để dựng ảnh đo nền riêng; vắng thì các dòng chưa đo.
+    kit: dict | None = None
 
 
 class SnapshotAssetBody(_Body):
@@ -320,7 +322,7 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
                 a.asset_id, tuple(a.parts), tuple(a.states), tuple((p.view, p.state) for p in a.pairs))
             for a in body.assets]
         try:
-            return {"assets": await assets.production_check(project_id, items)}
+            return {"assets": await assets.production_check(project_id, items, body.kit)}
         except Exception as exc:
             return _failure(exc)
 
@@ -401,13 +403,16 @@ def create_project_asset_router(assets: ProjectAssets) -> APIRouter:
         if body is None:
             return bad_json
         try:
-            checked = await assets.draw_check(project_id, asset_id, body.kit, body.ref_id, body.reply)
+            result = await assets.draw_check(project_id, asset_id, body.kit, body.ref_id, body.reply)
         except Exception as exc:
             return _failure(exc)
+        checked = result.checked
         return {
             "code": checked.code,
             "png_base64": base64.b64encode(checked.rendered.png).decode("ascii"),
             "warnings": [w.to_json() for w in checked.rendered.warnings],
+            "own_background": result.background.own_background,
+            "coverage": result.background.coverage,
         }
 
     @router.post(base + "/{asset_id}/draw-apply")

@@ -101,7 +101,7 @@ func mergeShotFix(rec MotionRecord, src domain.MotionSources, shotID string, pro
 }
 
 // PreviewShotFix is what applying the AI's fix of the shot would store, with the
-// checks of that shot and its last frame; nothing is stored.
+// checks of that shot and its first and last frame; nothing is stored.
 func (d *MotionSpecDesk) PreviewShotFix(ctx context.Context, projectID, shotID string, proposals []domain.MotionProposal) (*MotionBeatPreview, error) {
 	return d.previewShotFix(ctx, projectID, shotID, proposals, true)
 }
@@ -121,19 +121,24 @@ func (d *MotionSpecDesk) previewShotFix(ctx context.Context, projectID, shotID s
 		return nil, err
 	}
 	i := merged.Doc.Shot(shotID)
+	var stills []MotionShotStill
+	if withStills {
+		if stills, err = d.drawAndRecordStills(ctx, projectID, src, &merged, []int{i}); err != nil {
+			return nil, err
+		}
+	}
 	checks := domain.MotionChecks(checkInput(merged, src, l.versions))
 	out := newMotionPreview(merged, merged.Doc.Shots[i].BeatID, []int{i}, checks, func(c domain.MotionCheck) bool { return c.ShotID == shotID }, rec.Revision)
 	out.CreatorReplaced = map[string][]string{shotID: replaced}
 	if withStills {
-		if out.Stills, err = d.previewStills(ctx, projectID, src, out.Shots); err != nil {
-			return nil, err
-		}
+		out.Stills = stills
 	}
 	return out, nil
 }
 
 // ApplyShotFix stores the AI's fix of the shot, merged as PreviewShotFix shows
-// it. When the draft changed after the preview (revision differs) nothing is
+// it, with the staging build issues of the applied preview's still under a
+// paste run. When the draft changed after the preview (revision differs) nothing is
 // written and it is domain.ErrMotionShotChanged.
 func (d *MotionSpecDesk) ApplyShotFix(ctx context.Context, projectID, shotID string, proposals []domain.MotionProposal, revision int) (*MotionState, error) {
 	rec, src, err := d.pinnedDraft(ctx, projectID)
@@ -145,6 +150,9 @@ func (d *MotionSpecDesk) ApplyShotFix(ctx context.Context, projectID, shotID str
 	}
 	merged, _, err := mergeShotFix(rec, src, shotID, proposals)
 	if err != nil {
+		return nil, err
+	}
+	if err := recordPreviewedStills(ctx, &merged); err != nil {
 		return nil, err
 	}
 	if _, err := d.store.SaveMotionDraft(ctx, merged); errors.Is(err, domain.ErrMotionDraftChanged) {

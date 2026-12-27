@@ -18,7 +18,9 @@ const RunScopeMotion = "motion"
 
 // MotionRecord is one row of motion_spec_versions: the draft or a locked
 // version. ParamIssues holds, by action id, why the AI's params of an action of
-// the draft were dropped; it only names actions that still have no params.
+// the draft were dropped; it only names actions that still have no params. It
+// also keeps, by shot, the staging build issues rendering found drawing the
+// shot as it stands (domain.RecordShotBuildIssues).
 type MotionRecord struct {
 	ProjectID     string
 	Version       int
@@ -96,7 +98,7 @@ type MotionSpecDesk struct {
 	maxTokens int
 }
 
-// NewMotionSpecDesk wires the desk. stills draws the last frame of each shot of
+// NewMotionSpecDesk wires the desk. stills draws the first and last frame of each shot of
 // a preview, with the video's drawing kit read from kits.
 func NewMotionSpecDesk(store MotionStorePort, rendering MotionRenderingPort, authoring AuthoringInputPort, stills ShotStillPort, kits ProjectKitPort) *MotionSpecDesk {
 	return &MotionSpecDesk{store: store, rendering: rendering, authoring: authoring, stills: stills, kits: kits, now: time.Now}
@@ -273,7 +275,8 @@ func (d *MotionSpecDesk) draft(ctx context.Context, projectID string) (MotionRec
 }
 
 // finish recomputes the machine part of the document from the pinned inputs
-// and keeps only the param issues of actions that still have no params.
+// and keeps only the param issues of actions that still have no params and
+// the staging build issues of shots that did not change since drawn.
 func finish(rec *MotionRecord, src domain.MotionSources) {
 	rec.Doc.SourceVersions = rec.InputRefs.MotionSourceVersions
 	rec.Doc.LinkTransitions()
@@ -284,17 +287,21 @@ func finish(rec *MotionRecord, src domain.MotionSources) {
 	if rec.CreatorFields == nil {
 		rec.CreatorFields = []string{}
 	}
-	rec.ParamIssues = openParamIssues(rec.Doc, rec.ParamIssues)
+	rec.ParamIssues = openParamIssues(rec.Doc, rec.ParamIssues, rec.InputRefs.MotionSourceVersions)
 }
 
 // openParamIssues is a copy of issues with only the actions of doc that still
-// have no params.
-func openParamIssues(doc domain.MotionSpec, issues map[string]string) map[string]string {
+// have no params and the staging build issues still recorded against their
+// shot as it stands at the pinned versions v.
+func openParamIssues(doc domain.MotionSpec, issues map[string]string, v domain.MotionSourceVersions) map[string]string {
 	out := map[string]string{}
 	if len(issues) == 0 {
 		return out
 	}
 	for _, s := range doc.Shots {
+		if found := domain.ShotBuildIssues(issues, s, v); len(found) > 0 {
+			out = domain.RecordShotBuildIssues(out, s, v, found)
+		}
 		for _, a := range s.Actions {
 			if why, ok := issues[a.ActionID]; ok && !a.HasParams() {
 				out[a.ActionID] = why
@@ -836,7 +843,7 @@ func addCreatorFields(list []string, shotID string, fields []string) []string {
 // MotionBeatPreview is what applying the AI's proposal for a beat would store:
 // the merged shots, the checks of the beat's shots, the Creator's fields it
 // keeps (a beat run) or replaces (a shot fix), by shot id, the param issues of
-// the shots' actions, the last frame of each shot (Stills; an AI run that
+// the shots' actions, the first and last frame of each shot (Stills; an AI run that
 // stores at once or applies a preview draws none) and the draft revision the
 // preview was made on.
 type MotionBeatPreview struct {
@@ -952,7 +959,7 @@ func copyBeatRefs(m map[string]domain.MotionBeatRef) map[string]domain.MotionBea
 }
 
 // PreviewBeat merges the AI's proposal for the beat's shots into the draft
-// without storing it, and draws the last frame of each of the beat's shots. A
+// without storing it, and draws the first and last frame of each of the beat's shots. A
 // proposal that is not exactly the beat's shots, carries an action id or
 // breaks the format is domain.ErrInvalidEdit.
 func (d *MotionSpecDesk) PreviewBeat(ctx context.Context, projectID, beat string, proposals []domain.MotionProposal) (*MotionBeatPreview, error) {
@@ -973,19 +980,26 @@ func (d *MotionSpecDesk) previewBeat(ctx context.Context, projectID, beat string
 	if err != nil {
 		return nil, err
 	}
-	checks := domain.MotionChecks(checkInput(merged, src, l.versions))
-	out := newMotionPreview(merged, beat, merged.Doc.BeatShots(beat), checks, func(c domain.MotionCheck) bool { return c.BeatID == beat }, rec.Revision)
-	out.CreatorKept = kept
+	idx := merged.Doc.BeatShots(beat)
+	var stills []MotionShotStill
 	if withStills {
-		if out.Stills, err = d.previewStills(ctx, projectID, src, out.Shots); err != nil {
+		if stills, err = d.drawAndRecordStills(ctx, projectID, src, &merged, idx); err != nil {
 			return nil, err
 		}
+	}
+	checks := domain.MotionChecks(checkInput(merged, src, l.versions))
+	out := newMotionPreview(merged, beat, idx, checks, func(c domain.MotionCheck) bool { return c.BeatID == beat }, rec.Revision)
+	out.CreatorKept = kept
+	if withStills {
+		out.Stills = stills
 	}
 	return out, nil
 }
 
 // ApplyBeat stores the AI's proposal for the beat's shots, merged as
-// PreviewBeat shows it, and gives the beat the hash of its inputs now. When the
+// PreviewBeat shows it, and gives the beat the hash of its inputs now. Under a
+// paste run it also keeps the staging build issues the applied preview's
+// stills found (recordPreviewedStills). When the
 // draft changed after the preview (revision differs) nothing is written and it
 // is domain.ErrMotionShotChanged.
 func (d *MotionSpecDesk) ApplyBeat(ctx context.Context, projectID, beat string, proposals []domain.MotionProposal, revision int) (*MotionState, error) {
@@ -998,6 +1012,9 @@ func (d *MotionSpecDesk) ApplyBeat(ctx context.Context, projectID, beat string, 
 	}
 	merged, _, err := d.mergeBeat(rec, src, beat, proposals)
 	if err != nil {
+		return nil, err
+	}
+	if err := recordPreviewedStills(ctx, &merged); err != nil {
 		return nil, err
 	}
 	if _, err := d.store.SaveMotionDraft(ctx, merged); errors.Is(err, domain.ErrMotionDraftChanged) {

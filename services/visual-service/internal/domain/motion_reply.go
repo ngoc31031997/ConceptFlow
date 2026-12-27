@@ -41,7 +41,7 @@ type motionReplyShot struct {
 	NarrationSync   []SyncMark          `json:"narration_sync"`
 	TransitionOut   *ShotTransition     `json:"transition_out"`
 	TechnicalRisks  []string            `json:"technical_risks"`
-	ExtraPlacements []ExtraPlacement    `json:"extra_placements"`
+	ExtraPlacements []json.RawMessage   `json:"extra_placements"`
 }
 
 type motionReply struct {
@@ -50,7 +50,9 @@ type motionReply struct {
 
 // ParseMotionReply reads the AI's reply for one beat into proposals. An
 // unknown key at any level outside an action's params (action_id among them),
-// a wrong type, trailing data or a reply without shots is ErrUnreadableReply.
+// a wrong type, trailing data or a reply without shots is ErrUnreadableReply,
+// and so is an extra placement with both or neither of position and
+// attach_to, or an attach_to side outside AttachSides.
 // An action's params are read on their own: missing, null, not an object,
 // empty, or not fitting the table of the action's type and part, they become
 // {} and the reason goes into the proposal's ParamIssues; the reply is kept.
@@ -71,9 +73,20 @@ func ParseMotionReply(raw []byte) ([]MotionProposal, error) {
 	}
 	out := make([]MotionProposal, 0, len(r.Shots))
 	for _, s := range r.Shots {
+		var extras []ExtraPlacement
+		if s.ExtraPlacements != nil {
+			extras = make([]ExtraPlacement, 0, len(s.ExtraPlacements))
+		}
+		for i, item := range s.ExtraPlacements {
+			e, err := readReplyExtraPlacement(item, false)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %s · extra_placements[%d]: %v", ErrUnreadableReply, s.ShotID, i, err)
+			}
+			extras = append(extras, e)
+		}
 		p := MotionProposal{ShotID: s.ShotID, IsStatic: s.IsStatic, DurationSeconds: s.DurationSeconds,
 			StartState: s.StartState, EndState: s.EndState, NarrationSync: s.NarrationSync,
-			TransitionOut: s.TransitionOut, TechnicalRisks: s.TechnicalRisks, ExtraPlacements: s.ExtraPlacements,
+			TransitionOut: s.TransitionOut, TechnicalRisks: s.TechnicalRisks, ExtraPlacements: extras,
 			Actions: make([]MotionAction, 0, len(s.Actions)), ParamIssues: map[int]string{}}
 		for i, a := range s.Actions {
 			params, why := readReplyParams(a.Params, a.Type, a.Part)

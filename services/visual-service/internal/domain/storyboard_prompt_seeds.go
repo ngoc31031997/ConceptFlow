@@ -79,7 +79,7 @@ Liệt kê các tài sản video thật sự cần. Một thứ thành tài sả
 - type: loại chi tiết của tài sản, CHỈ lấy một type trong bộ loại ở trên, chép đúng từng ký tự. Nhóm và kind của bộ vẽ do máy suy ra từ type, bạn không viết. Chọn theo câu hỏi: ngoài đời, và trong video này, nó là gì?
   - Sinh vật, hay vật được nhân hoá, diễn bằng cả thân, có tư thế và nét mặt: nhóm Nhân vật. Một phần cơ thể đứng riêng trong khung để làm thao tác: hand.
   - Vật có khối được nhìn, được dùng hoặc tự vận hành: nhóm Đạo cụ, Bối cảnh hay Tự nhiên & khoa học, theo bản chất của vật.
-  - Thông tin vẽ thành ký hiệu, không có vật thật ngoài đời tương ứng: nhóm Khái niệm, Đồ hoạ thông tin, Giao diện hay Dẫn hướng.
+  - Thông tin vẽ thành ký hiệu, không có vật thật ngoài đời tương ứng: nhóm Khái niệm, Đồ hoạ thông tin, Giao diện hay Dẫn hướng. Các hình này nằm trên phông của shot, nên chỉ gồm nội dung của chúng, không kèm nền riêng.
   - Phông nền, không gian nằm phía sau các hình khác và phủ cả khung: backdrop.
   - Dấu hiệu thoáng qua hiện lên trên hay quanh tài sản khác (vết nứt, nhiễu, tia, vùng sáng): nhóm Hiệu ứng.
   Phân vân giữa hai type thì chọn type có yêu cầu chuyển động khớp nhất với điều các unit cần tài sản làm.
@@ -118,6 +118,7 @@ Liệt kê các tài sản video thật sự cần. Một thứ thành tài sả
 - Chỉ dựa vào đầu vào ở trên.
 - Cùng một nhân vật hay vật thể xuất hiện ở nhiều unit thì chỉ MỘT tài sản; khác biệt giữa các unit là các trạng thái của nó, được viết ở lượt mô tả chi tiết, không thành tài sản thứ hai.
 - Một dấu hiệu nhìn thấy được hiện lên, đổi hay mất đi trên một tài sản khác, và đủ điều kiện thành tài sản như mọi thứ khác, thì là tài sản riêng có type thuộc nhóm Hiệu ứng, parent là tài sản nó nằm trên; không viết nó lẫn vào tài sản kia.
+- Chỉ tài sản có type backdrop mới là nền. Mọi tài sản khác chỉ gồm chính vật hay hình của nó, nằm trên phông của shot: không lập tài sản chỉ để làm thẻ nền, bảng nền hay khung bao quanh một tài sản khác.
 - Tài sản hiện có đang được dùng thì giữ lại (có thể sửa), trừ khi ghi chú của Creator yêu cầu bỏ.
 - Các trường Creator đã sửa tay giữ nguyên giá trị đang có, trừ khi ghi chú của Creator yêu cầu đổi.
 - Không viết khoá asset_id, status, group, kind, detail_level, portrayal, appearance, must_not_imply, palette_tokens, visual_rule_refs, states, articulation, content, backdrop_layout: máy tự cấp, tự tính, hoặc được viết ở lượt sau.
@@ -383,7 +384,7 @@ const storyboardAssetDetailVI = `Bạn là THIẾT KẾ TÀI NGUYÊN HÌNH ẢNH
 ## VIỆC CẦN LÀM
 Viết chi tiết cho tài sản đang viết:
 - portrayal: tài sản này gợi ra cảm giác gì trong video này (tính cách, vai trò, trạng thái), viết tự do, đủ cụ thể để người vẽ hiểu. Phải khớp cách vẽ đã chốt của mục khái niệm. Không tả hình dáng ở đây: hình dáng viết ở appearance.
-- appearance: tài sản trông ra sao để vẽ, viết tự do, gồm: hình khối tổng thể và tỉ lệ giữa các phần; các bộ phận chính và vị trí của chúng trên tài sản; chất liệu và bề mặt; các chi tiết giúp nhận ra nó. Tả tài sản ở trạng thái đầu tiên, nhìn từ góc đầu tiên trong góc cần có, khớp điểm neo và hướng mặt của nó; khác biệt của các trạng thái khác nằm ở states. Phải theo đúng cách vẽ đã chốt của mục khái niệm: không thêm chi tiết mà cách vẽ đó lược bỏ.
+- appearance: tài sản trông ra sao để vẽ, viết tự do, gồm: hình khối tổng thể và tỉ lệ giữa các phần; các bộ phận chính và vị trí của chúng trên tài sản; chất liệu và bề mặt; các chi tiết giúp nhận ra nó. Tả tài sản ở trạng thái đầu tiên, nhìn từ góc đầu tiên trong góc cần có, khớp điểm neo và hướng mặt của nó; khác biệt của các trạng thái khác nằm ở states. Phải theo đúng cách vẽ đã chốt của mục khái niệm: không thêm chi tiết mà cách vẽ đó lược bỏ. Tài sản có type khác backdrop không được tả vùng nền, thẻ, bảng hay khung phủ cả hộp của nó: tả đúng vật hay nội dung của hình, phần còn lại của hộp để trống trong suốt cho phông của shot lộ ra. Đồ hoạ so sánh, bản đồ và hình khái niệm chỉ tả nội dung (các nhóm, nhãn, đường chia mảnh); hình có màn hình hay bảng là chính vật (ví dụ type screen_ui) thì được tả mặt màn hình hay mặt bảng, vì đó là vật thật chứ không phải nền.
 - must_not_imply: những điều hình KHÔNG được gợi ý; lấy từ mục khái niệm đã chốt và thêm điều cần tránh riêng cho tài sản này; không có thì [].
 - palette_tokens: các token màu của tài sản, CHỈ lấy token có trong bảng màu. Khác các tài sản khác đủ để người xem phân biệt, trừ khi chúng cố ý cùng nhóm.
 - visual_rule_refs: các mục của ngôn ngữ hình ảnh đã chốt mà người vẽ phải theo khi vẽ tài sản này, CHỈ lấy mã ref trong danh sách các mục ở trên, chép đúng từng ký tự. Tài sản gắn một khái niệm thì luôn có mục của khái niệm đó. Chỉ thêm mục thật sự quyết định hình dáng, chất liệu, màu, nét, ánh sáng hay cách thể hiện của chính tài sản này; không thêm mục chỉ nói về bố cục khung hay chữ trên màn hình.
@@ -419,6 +420,7 @@ Viết chi tiết cho tài sản đang viết:
 ## LUẬT
 - Chỉ dựa vào đầu vào ở trên; không trái cách vẽ và điều không được gợi ý đã chốt.
 - Khi cách vẽ đã chốt làm mất một bộ phận mà thao tác, trạng thái hay yêu cầu của loại cần (ví dụ cách vẽ gộp nhiều phần thành một khối trong khi tài sản phải kẹp hay vặn bằng một phần trong đó), không bỏ yêu cầu và không phá cách vẽ: ghi rõ bộ phận tối thiểu cần tách ra (ví dụ ngón cái tách khỏi khối ngón) vào articulation và states, và tả nó vẫn theo đúng phong cách đã chốt.
+- Tài sản có type khác backdrop: không viết trong portrayal, appearance, states, content hay articulation bất cứ vùng nền, thẻ, bảng hay khung nào phủ cả hộp của tài sản; vùng không thuộc vật hay nội dung của hình thì để trống.
 - Chi tiết hiện có chỉ có expressions mà chưa có states thì rút states từ expressions: gộp các câu tả cùng một dáng, bỏ phần là hành động, mã unit hay hiệu ứng của tài sản khác.
 - Không đổi mã, khái niệm, tên, nhóm, type, tài sản cha, hạng, cỡ cảnh gần nhất, thao tác, góc cần có, hình gốc, cỡ tương đối, điểm neo hay hướng mặt của tài sản.
 - Các trường Creator đã sửa tay giữ nguyên giá trị đang có, trừ khi ghi chú của Creator yêu cầu đổi.

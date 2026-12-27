@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path"
+	"regexp"
+	"strconv"
+	"strings"
 )
 
 // ShotRenderEventType is the command rendering renders one shot of step 16 on.
@@ -20,14 +24,37 @@ const (
 // ShotFramePlacement is one asset on the stage at the start of a shot. A
 // storyboard placement has the frame's role (subject or main); an extra
 // placement has no role and is drawn at the support tier. An empty angle is
-// the asset's first view, an empty state its first state.
+// the asset's first view, an empty state its first state. An extra placement
+// attached to another asset has Attach and an empty Position.
 type ShotFramePlacement struct {
-	AssetID  string `json:"asset_id"`
-	Role     string `json:"role"`
-	Position string `json:"position"`
-	Angle    string `json:"angle"`
-	State    string `json:"state"`
-	Source   string `json:"source"`
+	AssetID  string               `json:"asset_id"`
+	Role     string               `json:"role"`
+	Position string               `json:"position"`
+	Angle    string               `json:"angle"`
+	State    string               `json:"state"`
+	Source   string               `json:"source"`
+	Attach   *ShotPlacementAttach `json:"attach,omitempty"`
+}
+
+// ShotPlacementAttach is where an attached placement sits as rendering's shot
+// builder reads it: the target asset, its part ("" for the whole asset), the
+// side (AttachSides) and Ratio, the attached asset's size against the target
+// when its scale is given against that target (scale.ref), else 0 so the
+// builder sizes it by the part's box.
+type ShotPlacementAttach struct {
+	AssetID string  `json:"asset_id"`
+	Part    string  `json:"part"`
+	Side    string  `json:"side"`
+	Ratio   float64 `json:"ratio"`
+}
+
+// attachRatio is the size of asset against target the asset list gives:
+// its scale ratio when the scale's reference is the target, else 0.
+func attachRatio(asset DocumentAsset, target string) float64 {
+	if asset.Scale.Ref == target && asset.Scale.Ratio > 0 {
+		return asset.Scale.Ratio
+	}
+	return 0
 }
 
 // ShotFrame is the start of a shot as the storyboard frame lays it out, with
@@ -98,11 +125,137 @@ type ShotTimelineCheckRequest struct {
 }
 
 // ShotTimelineIssue is one thing the shot builder cannot build; ActionID is
-// "" when it is about the layout or an asset.
+// "" when it is about the layout or an asset. A placement_overlap issue also
+// names the extra placement (AssetID), what covers it or what it covers
+// (OtherAssetID, several ids joined by "+") and the covered share of the box
+// (0..1); an attach_part_missing issue names the target asset (AssetID) and
+// its Part.
 type ShotTimelineIssue struct {
-	Code     string `json:"code"`
-	ActionID string `json:"action_id"`
-	Text     string `json:"text"`
+	Code         string   `json:"code"`
+	ActionID     string   `json:"action_id"`
+	Text         string   `json:"text"`
+	AssetID      string   `json:"asset_id,omitempty"`
+	OtherAssetID string   `json:"other_asset_id,omitempty"`
+	Share        *float64 `json:"share,omitempty"`
+	Part         string   `json:"part,omitempty"`
+}
+
+// Codes of the shot builder's issues that only drawing the shot finds: an
+// extra placement covers (or is covered by) other assets past the builder's
+// limit, and an attached placement names a part its target does not draw.
+// Both are fixed in the motion-spec's extra placements.
+const (
+	BuildIssuePlacementOverlap  = "placement_overlap"
+	BuildIssueAttachPartMissing = "attach_part_missing"
+)
+
+// IsStagingBuildIssue reports whether a builder issue is one of the
+// placement issues only drawing the shot finds.
+func IsStagingBuildIssue(code string) bool {
+	return code == BuildIssuePlacementOverlap || code == BuildIssueAttachPartMissing
+}
+
+// renderRejectedMarker precedes the issue list of a render_shot rejected for
+// its timeline: "timeline của <shot> còn lỗi: <code>[ (<action>)]: <text>; …".
+const renderRejectedMarker = "còn lỗi: "
+
+// renderIssueStart finds where one item of that list starts: its code, an
+// optional action id in brackets and ": ".
+var renderIssueStart = regexp.MustCompile(`(?:^|; )([a-z][a-z_]*)(?: \(([^)]*)\))?: `)
+
+// The texts rendering words its placement issues with; they carry the asset
+// ids and the share the render_shot failure message does not give apart.
+var (
+	overlapPairText  = regexp.MustCompile(`^extra_placements: (\S+) đặt thêm che (\d+(?:\.\d+)?)% hình (\S+) `)
+	overlapUnionText = regexp.MustCompile(`^extra_placements: (\S+) đặt thêm bị các hình (.+?) che (\d+(?:\.\d+)?)% `)
+	attachPartText   = regexp.MustCompile(`bộ phận “([^”]*)” của (\S+),`)
+)
+
+// ParseRenderRejection reads the staging build issues out of the error
+// message of a render_shot that rendering rejected for its timeline. other
+// reports whether the message holds anything else: an issue of another code,
+// or a message that is not a rejected timeline at all.
+func ParseRenderRejection(message string) (issues []ShotTimelineIssue, other bool) {
+	i := strings.Index(message, renderRejectedMarker)
+	if i < 0 {
+		return nil, strings.TrimSpace(message) != ""
+	}
+	list := message[i+len(renderRejectedMarker):]
+	starts := renderIssueStart.FindAllStringSubmatchIndex(list, -1)
+	if len(starts) == 0 || starts[0][0] != 0 {
+		return nil, true
+	}
+	for k, m := range starts {
+		end := len(list)
+		if k+1 < len(starts) {
+			end = starts[k+1][0]
+		}
+		code, text := list[m[2]:m[3]], strings.TrimSpace(list[m[1]:end])
+		if !IsStagingBuildIssue(code) {
+			other = true
+			continue
+		}
+		issues = append(issues, stagingIssueFromText(code, text))
+	}
+	return issues, other
+}
+
+// stagingIssueFromText fills the asset ids, part and share of a staging
+// build issue from rendering's text; a text in another wording keeps only
+// the code and the text.
+func stagingIssueFromText(code, text string) ShotTimelineIssue {
+	out := ShotTimelineIssue{Code: code, Text: text}
+	if code == BuildIssueAttachPartMissing {
+		if m := attachPartText.FindStringSubmatch(text); m != nil {
+			out.Part, out.AssetID = m[1], m[2]
+		}
+		return out
+	}
+	share := func(percent string) *float64 {
+		v, err := strconv.ParseFloat(percent, 64)
+		if err != nil {
+			return nil
+		}
+		v /= 100
+		return &v
+	}
+	if m := overlapPairText.FindStringSubmatch(text); m != nil {
+		out.AssetID, out.Share, out.OtherAssetID = m[1], share(m[2]), m[3]
+	} else if m := overlapUnionText.FindStringSubmatch(text); m != nil {
+		out.AssetID, out.Share = m[1], share(m[3])
+		out.OtherAssetID = strings.ReplaceAll(m[2], ", ", "+")
+	}
+	return out
+}
+
+// StagingIssueWords words a staging build issue of a shot for the Creator,
+// naming the assets and the covered share; extras are the shot's extra
+// placements, which name the asset attached to a missing part.
+func StagingIssueWords(shotID string, issue ShotTimelineIssue, extras []ExtraPlacement) string {
+	switch {
+	case issue.Code == BuildIssuePlacementOverlap && issue.AssetID != "" && issue.Share != nil && strings.Contains(issue.OtherAssetID, "+"):
+		return fmt.Sprintf("%s · %s đặt thêm bị các hình %s cùng che %s ở đầu shot. Chọn ô khác cho %s hoặc gắn nó vào tài sản (attach_to).",
+			shotID, issue.AssetID, strings.ReplaceAll(issue.OtherAssetID, "+", ", "), sharePercent(*issue.Share), issue.AssetID)
+	case issue.Code == BuildIssuePlacementOverlap && issue.AssetID != "" && issue.Share != nil:
+		return fmt.Sprintf("%s · %s đặt thêm và %s đè nhau %s ở đầu shot (tính theo hộp nhỏ hơn). Chọn ô khác cho %s hoặc gắn nó vào tài sản (attach_to).",
+			shotID, issue.AssetID, issue.OtherAssetID, sharePercent(*issue.Share), issue.AssetID)
+	case issue.Code == BuildIssueAttachPartMissing && issue.AssetID != "":
+		attached := ""
+		for _, e := range extras {
+			if e.AttachTo != nil && e.AttachTo.AssetID == issue.AssetID && e.AttachTo.Part == issue.Part {
+				attached = e.AssetID + " "
+				break
+			}
+		}
+		return fmt.Sprintf("%s · %sgắn vào bộ phận “%s” của %s, nhưng %s không vẽ ra bộ phận này ở đầu shot. Chọn bộ phận khác hoặc để trống để gắn vào cả tài sản.",
+			shotID, attached, issue.Part, issue.AssetID, issue.AssetID)
+	}
+	return fmt.Sprintf("%s · %s", shotID, issue.Text)
+}
+
+// sharePercent is a share of 0..1 as a whole percent ("31%").
+func sharePercent(share float64) string {
+	return fmt.Sprintf("%d%%", int(math.Round(share*100)))
 }
 
 // ShotTimelineCheckResult is rendering's answer to a timeline-check: what it
@@ -225,8 +378,13 @@ func buildShotStage(in ShotStageInput) (ShotScene, error) {
 		if state == "" {
 			state, _ = RefState(frame.AssetRefs, e.AssetID)
 		}
-		scene.Frame.Placements = append(scene.Frame.Placements, ShotFramePlacement{AssetID: e.AssetID, Position: e.Position,
-			Angle: e.Angle, State: state, Source: PlacementSourceTimeline})
+		p := ShotFramePlacement{AssetID: e.AssetID, Position: e.Position, Angle: e.Angle, State: state, Source: PlacementSourceTimeline}
+		if e.AttachTo != nil {
+			p.Position = ""
+			p.Attach = &ShotPlacementAttach{AssetID: e.AttachTo.AssetID, Part: e.AttachTo.Part, Side: e.AttachTo.Side,
+				Ratio: attachRatio(assets[e.AssetID], e.AttachTo.AssetID)}
+		}
+		scene.Frame.Placements = append(scene.Frame.Placements, p)
 	}
 	minPx := in.Concept.RepresentationRules.Typography.Labels.MinPx
 	for _, l := range layout.Labels {
@@ -312,7 +470,8 @@ func NewShotRenderCommand(projectID string, version, buildNo, shotVersion int, r
 
 // renderBlockingCodes are the check errors that keep a shot from being sent
 // to render: what is drawn would not be what the step shows.
-var renderBlockingCodes = []string{ANTimelineStale, ANUnsupported, ANPlacement, ANPositionTaken, ANOverlap}
+var renderBlockingCodes = []string{ANTimelineStale, ANUnsupported, ANPlacement, ANPositionTaken, ANOverlap, ANAttach,
+	ANPlacementOverlap, ANAttachPart}
 
 // RenderBlockingChecks is the shot's check errors that keep it from rendering.
 func RenderBlockingChecks(checks []AnimationCheck, shotID string) []AnimationCheck {

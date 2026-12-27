@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-167: Shot không còn thẻ nền, không đè nhau, nhãn không chồng chữ, tài sản gắn vào bộ phận</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1c1c1a;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;
+--d1:#2e8b57;--d2:#5a9e3a;--d3:#c98a12;--d4:#d2601a;--d5:#c0392b;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--text:#ecebe6;--muted:#9c9b95;--line:#34342f;--accent:#7a9cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.sum{color:var(--muted);margin:0 0 16px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:16px}
+.bar .grow{flex:1;color:var(--muted);font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.id{font-weight:700;color:var(--muted)}
+.title{font-weight:600;flex:1;min-width:200px}
+.pill{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.diff{color:#fff;border:0}
+.st-done{color:var(--ok);border-color:var(--ok)}.st-failed{color:var(--bad);border-color:var(--bad)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+select{font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select.changed{border-color:var(--accent);outline:1px solid var(--accent)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13px}
+ul{margin:6px 0;padding-left:20px}code{font-size:12px;overflow-wrap:anywhere}
+.why{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h"></h1>
+<p class="sum" id="s"></p>
+<div class="bar">
+  <span class="grow" id="info"></span>
+  <button id="reset">Về model mặc định</button>
+  <button id="copy">Copy lựa chọn</button>
+  <button class="primary" id="save">Lưu file</button>
+</div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="plan">
+{
+  "title": "CR-167: Shot không còn thẻ nền, không đè nhau, nhãn không chồng chữ, tài sản gắn vào bộ phận",
+  "summary": "SH-023 (dự án 8e612ddb) cho thấy: tài sản dạng cặp so sánh tự tô nền nên hiện thành thẻ dán đè; bước 13 đặt thêm tài sản chỉ theo tên ô lưới nên đè lên khung; mũi tên lực không gắn được vào thân người nên trôi lẻ loi; hai nhãn callout chồng lên nhau. CR này: (A) cảnh báo tài sản tự vẽ nền ở bước 11 và 15 + luật prompt, (B) lỗi chồng lấn đo bằng hộp thật ở bước 13/16 + khung đầu trong xem trước, (C) extra_placements có attach_to {asset_id, part, side} đi theo cả tài sản đích, (D) placeLabel tránh va chạm. Ngoài phạm vi: nối các shot liền mạch (E), không đổi spec_hash khung storyboard.",
+  "branch": "feature/cr-167-shot-staging-clean",
+  "created": "2026-12-20",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "rendering: nhãn không chồng nhau (placeLabel tránh va chạm)",
+      "service": "rendering",
+      "goal": "Trong khung storyboard (host.tsx StoryboardFrame) và shot (shot.tsx ShotScene), không nhãn nào đè lên nhãn khác, nhãn không đè lên hộp của tài sản không phải đích của nó khi còn chỗ, và đường dẫn callout không đi xuyên qua chữ của nhãn khác.",
+      "steps": [
+        "Đọc stage.tsx placeLabel/freestSide/clampInFrame, host.tsx (dòng ~313-410) và shot.tsx (dòng ~191-222).",
+        "Đổi placeLabel (hoặc thêm placeLabels) để đặt cả danh sách nhãn một lượt: nhận hộp mọi tài sản đã đặt và các nhãn đã đặt trước; với callout thử các phía theo thứ tự chỗ trống (như freestSide hiện nay), chọn phía đầu tiên mà hộp nhãn không giao nhãn đã đặt, không giao hộp tài sản khác, và đường dẫn không cắt hộp nhãn đã đặt; sign và print chỉ dời theo chiều dọc khi va chạm.",
+        "Không phía nào sạch: chọn phía chồng ít nhất (diện tích giao nhỏ nhất), không ném lỗi; giữ hành vi clampInFrame và lỗi 'does not fit in the frame' hiện có.",
+        "Kết quả tất định: cùng input cùng chỗ đặt. Không đổi spec_hash hay khoá cache khung ở bất kỳ service nào.",
+        "Dùng hàm mới ở cả host.tsx và shot.tsx (shot.tsx: vị trí nhãn tính từ hộp ở frame hiện tại như nay).",
+        "Thêm test node (kit_tests/, chạy bằng npm run test:kit) cho hàm đặt nhãn: ca SH-023 (hai hố đen split_left/split_right cỡ lớn, hai callout) cho ra hai hộp nhãn không giao nhau và đường dẫn không cắt nhãn kia; ca một nhãn giữ đúng chỗ cũ."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/stage.tsx",
+        "services/rendering/remotion_project/src/illustration-preview/host.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/shot.tsx",
+        "services/rendering/remotion_project/kit_tests/"
+      ],
+      "acceptance": [
+        "npm run test:kit qua hết, kể cả test mới cho ca SH-023.",
+        "node tscheck.mjs (hoặc lệnh kiểm kiểu của dự án) không lỗi.",
+        "Không đổi cách tính spec_hash ở visual-service; git diff không chạm services/visual-service."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Hình học 2D cục bộ trong một service, có mẫu sẵn (freestSide), cần test tất định.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "placeLabels một lượt; test:kit 101/101, tscheck sạch; chưa xem ảnh thật (T12)"
+    },
+    {
+      "id": "T2",
+      "title": "rendering: đo hộp thật và lỗi placement_overlap cho tài sản đặt thêm",
+      "service": "rendering",
+      "goal": "Khi một placement source 'timeline' không có attach chồng lên hộp của bất kỳ tài sản nào khác ở đầu shot quá 1/4 diện tích hộp nhỏ hơn, timeline-check và render_shot báo lỗi mã placement_overlap nêu cả hai asset_id, theo cùng đường lỗi params_invalid hiện có.",
+      "steps": [
+        "Đọc shot.tsx (layoutBox, cách ném lỗi '<Part> was not drawn'), rendering/domain/shot_timeline.py, application/shot_timeline.py, application/shot_render.py, adapters/http/animation.py để thấy lỗi từ bộ dựng thành mã lỗi/issue thế nào.",
+        "Thêm vào stage.tsx hằng OVERLAP_SHARE = 0.25 (docstring nói vì sao) và hàm overlapShare(a, b) trên FrameBox.",
+        "Trong ShotScene, sau khi đo (laidOut ở đầu shot, pose t=0), với mỗi placement source 'timeline' không có attach: so với mọi placement khác (cả khung lẫn đặt thêm, trừ tài sản gắn vào nó); vượt ngưỡng thì ném lỗi có dạng máy đọc được, ví dụ 'placement_overlap: AST-A overlaps AST-B (0.62)'.",
+        "Python ánh xạ lỗi đó thành issue/mã placement_overlap (kèm asset_id, other_asset_id, share) ở cả timeline-check lẫn render_shot (shot_render_failed), như params_invalid. Không đoán: nếu đường lỗi hiện tại không mang được trường riêng, thêm trường vào issue theo đúng mẫu đang có.",
+        "Test Python (tests/application, tests/adapters) cho ánh xạ lỗi; test node cho overlapShare."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/stage.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/shot.tsx",
+        "services/rendering/domain/shot_timeline.py",
+        "services/rendering/application/shot_timeline.py",
+        "services/rendering/application/shot_render.py",
+        "services/rendering/adapters/http/animation.py",
+        "services/rendering/tests/",
+        "services/rendering/remotion_project/kit_tests/"
+      ],
+      "acceptance": [
+        "pytest của rendering qua hết; npm run test:kit qua hết.",
+        "Một timeline-check với scene của SH-023 (extra_placements hiện có) trả issue placement_overlap cho AST-TWOCLOCKRECONCILIATION-001 (chạy bằng fake/fixture trong test, không ghi DB).",
+        "Placement của khung storyboard với nhau không bao giờ bị báo (chỉ source 'timeline')."
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "difficulty": 4,
+      "reason": "Đi qua Remotion (TS) và Python, ánh xạ lỗi giữa hai lớp, ảnh hưởng render bước 16.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "Cặp + tổng phủ >0.25 → placement_overlap; SH-023: cặp 0.13/0.18 không báo, tổng 0.31 báo; render_shot qua error_message; test:kit 109/109"
+    },
+    {
+      "id": "T3",
+      "title": "rendering: attach_to trong bộ dựng shot (gắn vào bộ phận, đi theo cả tài sản)",
+      "service": "rendering",
+      "goal": "Placement có attach {asset_id, part, side, ratio} được đặt cạnh/trên hộp bộ phận của tài sản đích đo ở đầu shot, có cỡ theo ratio hay theo hộp bộ phận, và đi theo ma trận pose + độ mờ của tài sản đích suốt shot; bộ phận không vẽ ra thì lỗi attach_part_missing.",
+      "steps": [
+        "Mở rộng ShotPlacement trong shot.tsx: attach?: {asset_id: string; part: string; side: 'on'|'above'|'below'|'left'|'right'; ratio: number}; khi có attach thì position bị bỏ qua. checkScene: side ngoài từ vựng, đích không có trong placements, đích lại có attach (nối chuỗi) → ném lỗi.",
+        "Đo hộp bộ phận ở probe: phần tử [data-cf-part=name] (Part) hoặc [data-cf-bone=name] (thân người <Person>) bên trong probe của tài sản đích, getBoundingClientRect đổi về toạ độ sân khấu như measureBox; part '' = cả hộp tài sản. Không thấy → ném 'attach_part_missing: <asset> has no part <part>'.",
+        "Thêm attachBox(...) vào stage.tsx: cỡ = cạnh dài của tài sản đích đã vẽ × ratio khi ratio > 0, ngược lại cạnh dài hộp bộ phận; side 'on' đặt tâm vào tâm hộp bộ phận, các side khác đặt sát cạnh với ATTACH_GAP (hằng có docstring).",
+        "Vẽ tài sản gắn vào bên trong div pose của tài sản đích (thừa hưởng matrix và opacity), rồi áp pose riêng của nó (track của chính nó) tương đối; không theo cử động riêng của bộ phận.",
+        "Nhãn có target là tài sản gắn vào dùng hộp đã biến đổi như các tài sản khác.",
+        "Python domain/shot_timeline.py kiểm dạng trường attach mới (khoá lạ, side lạ → params_invalid như hiện nay) và ánh xạ attach_part_missing thành mã lỗi riêng giống placement_overlap ở T2.",
+        "Test node (attachBox, các side) và test Python (kiểm dạng, ánh xạ lỗi)."
+      ],
+      "files": [
+        "services/rendering/remotion_project/src/conceptflow-mini/shot.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/stage.tsx",
+        "services/rendering/remotion_project/src/conceptflow-mini/timeline.ts",
+        "services/rendering/domain/shot_timeline.py",
+        "services/rendering/application/shot_timeline.py",
+        "services/rendering/application/shot_render.py",
+        "services/rendering/tests/",
+        "services/rendering/remotion_project/kit_tests/"
+      ],
+      "acceptance": [
+        "pytest và npm run test:kit qua hết.",
+        "Test: mũi tên gắn 'on' part 'head' của một <Person> nằm trong hộp đầu đo được; khi người dịch 200px, mũi tên dịch theo đúng 200px.",
+        "Tài sản có attach không bao giờ bị T2 báo placement_overlap với chính đích của nó."
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "difficulty": 4,
+      "reason": "Đo DOM bộ phận + lồng ma trận pose trong bộ dựng tất định, sai là lệch hình mọi shot dùng attach.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "attach trong bộ dựng + attach_part_missing; test:kit 119/119; đo bộ phận DOM chưa chạy trình duyệt thật (T12)"
+    },
+    {
+      "id": "T4",
+      "title": "rendering: đo 'tài sản tự vẽ nền' trên ảnh tài sản",
+      "service": "rendering",
+      "goal": "Có hàm tất định đọc PNG tài sản nền trong suốt và trả own_background=true khi hộp phần kín gần như phủ hết và cả bốn góc hộp đều kín; kết quả có trong hàng draw_check (bước 11) và production_check (bước 15) cho mọi tài sản không phải backdrop.",
+      "steps": [
+        "Đọc application/project_assets.py (draw_check ~dòng 449, production_check ~359, _snapshot_preview) và kiểm ảnh xem trước tài sản có nền trong suốt thật không; nếu không, dừng và báo (không đoán).",
+        "Tạo domain/asset_background.py: cắt hộp theo alpha, tính tỷ lệ điểm kín trong hộp và độ kín bốn mảng góc (mỗi mảng 4% cạnh); own_background khi tỷ lệ kín ≥ 0.9 và cả bốn góc ≥ 0.9 kín. Hằng số đặt tên, docstring nói vì sao (hình tròn có góc hở nên không bị báo).",
+        "Thêm trường own_background (bool) và coverage (số) vào hàng draw_check và production_check, chỉ tính cho tài sản kind ≠ backdrop; backdrop luôn false.",
+        "Test với ảnh tạo bằng code: hình chữ nhật bo góc nhỏ đặc → true; hình tròn đặc → false; hai nhóm hình rời trên nền trong suốt → false."
+      ],
+      "files": [
+        "services/rendering/domain/asset_background.py",
+        "services/rendering/application/project_assets.py",
+        "services/rendering/adapters/http/project_assets.py",
+        "services/rendering/tests/"
+      ],
+      "acceptance": [
+        "pytest rendering qua hết, có test 3 ca trên.",
+        "Chạy hàm trên ảnh tài sản AST-TWOCLOCKRECONCILIATION-001 của dự án 8e612ddb (chép ra thư mục tạm, không sửa file gốc) cho true; AST-BLACKHOLE-001 cho false. Ghi kết quả vào báo cáo; xoá file tạm."
+      ],
+      "depends_on": [],
+      "difficulty": 3,
+      "reason": "Xử lý ảnh đơn giản trong một service, có chỗ cắm sẵn ở hai route kiểm.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Dựng ảnh nền trong suốt riêng để đo, own_background = coverage>=0.9; TWOCLOCK true 0.983, BLACKHOLE false 0.787; Pillow mới; pytest 1138 pass, 1 fail có sẵn trên main (merger useFigureFrame)"
+    },
+    {
+      "id": "T5",
+      "title": "visual-service: extra_placements có attach_to, đọc reply chặt và luật dàn cảnh",
+      "service": "visual-service",
+      "goal": "ExtraPlacement có đúng một trong position hoặc attach_to {asset_id, part, side}; reply AI bước 13 (motion_spec_beat) và bước 16 (shot_timeline) đọc chặt trường này; luật dàn cảnh bước 13/16 kiểm attach_to.",
+      "steps": [
+        "Đọc domain/shot_staging.go, motion_reply.go, shot_timeline_reply.go, motion_checks.go, motion_spec.go, person_body_parts.go.",
+        "Thêm AttachTo *ExtraAttach {AssetID, Part, Side} vào ExtraPlacement (json attach_to, omitempty); position và attach_to loại trừ nhau, thiếu cả hai cũng sai.",
+        "Đọc reply chặt: khoá lạ, side ngoài {on, above, below, left, right}, cả hai hay không trường nào → reply bị từ chối như các lỗi dạng hiện nay.",
+        "Luật dàn cảnh mới (StagingFindings, lỗi): đích attach_to không được đặt trong shot (khung hay đặt thêm không attach); đích lại có attach_to (nối chuỗi); part không phải '' mà không có trong parts của tài sản đích trong asset manifest, và với tài sản type human không có trong PERSON body words. extraPlacementFindings (position_taken) bỏ qua mục có attach_to.",
+        "Mã mục kiểm bước 13 (MS-…) và bước 16 (AN-…, fix_step 13) theo mẫu StagingUnsupportedPersonPart; thông điệp tiếng Việt nêu tài sản và bộ phận.",
+        "Bản schema motion-spec đọc bản cũ không có attach_to như cũ.",
+        "Test Go cho đọc reply và từng luật mới."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/shot_staging.go",
+        "services/visual-service/internal/domain/motion_reply.go",
+        "services/visual-service/internal/domain/shot_timeline_reply.go",
+        "services/visual-service/internal/domain/motion_checks.go",
+        "services/visual-service/internal/domain/motion_spec.go",
+        "services/visual-service/internal/domain/animation_production.go",
+        "services/visual-service/internal/domain/*_test.go"
+      ],
+      "acceptance": [
+        "go test ./... trong services/visual-service qua hết.",
+        "Reply có attach_to hợp lệ được lưu nguyên; reply có cả position lẫn attach_to bị từ chối.",
+        "Không đổi file seed prompt (*_prompt_seeds.go)."
+      ],
+      "depends_on": [],
+      "difficulty": 4,
+      "reason": "Đổi schema motion-spec và đọc reply AI chặt ở hai bước, luật dàn cảnh dùng chung 13/16.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "attach_to {asset_id,part,side}; MS-ATTACH/AN-ATTACH; go test ok. Còn lại: shot_render.go chặn ANAttach + truyền attach (T6); motion_spec_prompt.go/animation_production_prompt.go in extra placement (T9/T10); out-of-frame chưa tính cho tài sản gắn"
+    },
+    {
+      "id": "T6",
+      "title": "visual-service: truyền attach sang rendering, ánh xạ placement_overlap/attach_part_missing, khung đầu trong xem trước",
+      "service": "visual-service",
+      "goal": "Scene gửi rendering mang attach (kèm ratio lấy từ scale của asset manifest khi scale.ref là đích, không thì 0); lỗi placement_overlap và attach_part_missing từ timeline-check/render_shot thành mục kiểm lỗi chặn ở bước 13 (param_issues) và 16 (fix_step 13); xem trước AI bước 13 trả cả ảnh khung đầu và khung cuối.",
+      "steps": [
+        "Đọc domain/shot_render.go, adapters/rendering/animation.go, application/motion_spec_stills.go, motion_spec_desk.go, animation_production_render.go, animation_production_ai.go và cách params_invalid đi vào param_issues.",
+        "Dựng placement có attach trong scene (asset_id, part, side, ratio) cho mục extra_placements có attach_to.",
+        "Đọc mã lỗi mới từ rendering (T2, T3) và lưu như params_invalid: bước 13 thành mục chặn, bước 16 thành AN-… 'Sửa ở bước 13'. Thông điệp tiếng Việt nêu hai tài sản đè nhau và tỷ lệ chồng.",
+        "previewStills: gọi timeline-check ở still_at_seconds = 0 và = duration; MotionShotStill có first và last (giữ trường cũ cho tương thích nếu web-gui đang đọc).",
+        "Test Go với rendering fake."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/shot_render.go",
+        "services/visual-service/internal/domain/motion_checks.go",
+        "services/visual-service/internal/domain/animation_production.go",
+        "services/visual-service/internal/adapters/rendering/animation.go",
+        "services/visual-service/internal/application/motion_spec_stills.go",
+        "services/visual-service/internal/application/motion_spec_desk.go",
+        "services/visual-service/internal/application/animation_production_render.go",
+        "services/visual-service/internal/application/animation_production_ai.go",
+        "services/visual-service/internal/application/*_test.go",
+        "services/visual-service/internal/domain/*_test.go"
+      ],
+      "acceptance": [
+        "go test ./... visual-service qua hết.",
+        "Test: rendering fake trả placement_overlap → mục chặn ở bước 13 và chặn render bước 16 với nút sửa bước 13.",
+        "Xem trước bước 13 trả hai ảnh mỗi shot."
+      ],
+      "depends_on": [
+        "T3",
+        "T5"
+      ],
+      "difficulty": 4,
+      "reason": "Nối hợp đồng hai service và đường lỗi chặn ở hai bước.",
+      "model": "opus",
+      "effort": "medium",
+      "default_model": "opus",
+      "status": "done",
+      "note": "attach + ratio sang rendering; MS/AN-PLACEMENT-OVERLAP, MS/AN-ATTACH-PART chặn; xem trước có first_png_base64; sửa thêm motion_spec_shot_fix.go; giới hạn: Creator sửa tay không gọi rendering ở bước 13 (bước 16 vẫn bắt)"
+    },
+    {
+      "id": "T7",
+      "title": "visual-service: cảnh báo 'tài sản tự vẽ nền' ở bước 11 và bước 15",
+      "service": "visual-service",
+      "goal": "own_background từ rendering thành cảnh báo (không chặn) ở kết quả vẽ bước 11 và mục kiểm bước 15 kèm hướng sửa ở bước 11.",
+      "steps": [
+        "Đọc adapters/rendering/storyboard.go (draw check), domain/asset_production_checks.go, asset_production.go.",
+        "Bước 15: mục kiểm mới (mã theo mẫu đang có, ví dụ AP-OWN-BACKGROUND), mức warning, fix_step 11, thông điệp: tài sản tự tô nền/khung phủ hộp (độ phủ x%), sẽ hiện thành thẻ trên phông shot.",
+        "Bước 11: kết quả vẽ mang cảnh báo cùng nội dung để web-gui hiện trên thẻ tài sản.",
+        "Không chặn chốt bước 15 (đếm vào warning, không vào error).",
+        "Test Go."
+      ],
+      "files": [
+        "services/visual-service/internal/adapters/rendering/storyboard.go",
+        "services/visual-service/internal/domain/asset_production_checks.go",
+        "services/visual-service/internal/domain/asset_production.go",
+        "services/visual-service/internal/application/",
+        "services/visual-service/internal/domain/*_test.go"
+      ],
+      "acceptance": [
+        "go test ./... visual-service qua hết.",
+        "Chốt bước 15 vẫn được khi chỉ có cảnh báo này."
+      ],
+      "depends_on": [
+        "T4",
+        "T6"
+      ],
+      "difficulty": 3,
+      "reason": "Theo mẫu mục kiểm có sẵn; xếp sau T6 vì cùng chạm visual-service domain/test.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "AP-OWN-BACKGROUND warning fix 11, gửi kit trong production-check; bước 11 xem trước có own_background/coverage; go test ok trừ test nguyên văn shot_timeline do T10 đang sửa"
+    },
+    {
+      "id": "T8",
+      "title": "web-gui: khung đầu + khung cuối ở bước 13, hiện attach_to, cảnh báo nền ở bước 11 và 15",
+      "service": "web-gui",
+      "goal": "Bước 13: xem trước và thẻ shot hiện khung đầu và khung cuối; tài sản đặt thêm có attach_to hiện 'gắn vào <bộ phận> của <tài sản> (<phía>)' và sửa được trong hộp sửa shot nếu hộp đó đang sửa extra_placements; mục chặn chồng lấn hiện như mục chặn khác. Bước 11 và 15: cảnh báo tự vẽ nền hiện trên thẻ tài sản / mục kiểm kèm nút 'Sửa ở bước 11'.",
+      "steps": [
+        "Đọc docs/ux-ui-design-rules.md trước khi sửa màn.",
+        "Đọc components/motion/MotionShotCard.tsx, MotionShotDialog.tsx, pages/MotionStepPage.tsx, components/animationproduction/*, components/assetproduction/*, components/storyboard/* và api/client.ts.",
+        "Cập nhật kiểu trong api/client.ts (attach_to, first/last still, cảnh báo own_background).",
+        "Nút gọi server có trạng thái đang chạy và nói đã làm gì nếu màn không đổi (quy tắc dự án).",
+        "Test vitest cho các thẻ/hộp thoại đã đổi."
+      ],
+      "files": [
+        "services/web-gui/src/api/client.ts",
+        "services/web-gui/src/components/motion/",
+        "services/web-gui/src/pages/MotionStepPage.tsx",
+        "services/web-gui/src/components/animationproduction/",
+        "services/web-gui/src/components/assetproduction/",
+        "services/web-gui/src/components/storyboard/",
+        "services/web-gui/tests/"
+      ],
+      "acceptance": [
+        "npm test (vitest) và kiểm kiểu web-gui qua hết.",
+        "Không thêm màn hay bước mới; chỉ thêm vào thẻ/hộp thoại hiện có theo docs/ux-ui-design-rules.md."
+      ],
+      "depends_on": [
+        "T6",
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Việc UI trong một service theo mẫu thẻ/mục kiểm sẵn có.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Khung đầu+cuối bước 13/16, sửa attach_to ở hộp shot bước 13, cảnh báo nền bước 11/15; tsc sạch, 1421 test qua; bước 16 chỉ có nút bỏ gắn"
+    },
+    {
+      "id": "T9",
+      "title": "Soạn nguyên văn prompt mới để Creator duyệt (không sửa seed)",
+      "service": "visual-service",
+      "goal": "Có file aidlc-docs/plans/cr-167-shot-staging-clean/prompt-drafts.md chứa từng đoạn prompt trước/sau, nguyên văn tiếng Việt, cho: (1) bước 11 danh sách tài sản, chi tiết tài sản và brief vẽ: tài sản không phải phông nền không tô mảng nền/thẻ/khung phủ hộp, phần trống trong suốt; comparison_pair/map chỉ vẽ nội dung; screen_ui được có mặt màn vì đó là chính vật; (2) bước 13 motion_spec_beat: extra_placements dạng position hoặc attach_to, khi nào dùng attach_to (mũi tên, tín hiệu, hiệu ứng tác động lên một bộ phận), danh sách part lấy từ đâu, không đặt thêm tài sản vẽ lại thứ khung đã có, không đặt tài sản dạng cả cảnh lên trên khung; (3) bước 16 shot_timeline và các prompt sửa shot bước 13 nếu chúng viết extra_placements.",
+      "steps": [
+        "Đọc domain/storyboard_prompt_seeds.go, motion_prompt_seeds.go, animation_production_prompt_seeds.go và phần dựng prompt (motionAssetsText…) để biết model đang thấy gì; kiểm danh sách part của tài sản có tới được prompt bước 13 không — nếu không, ghi rõ cần thêm dòng nào.",
+        "Không dùng số cứng hay ca theo chủ đề trong prompt (quy tắc Creator).",
+        "Tên trường khớp T5 (attach_to, asset_id, part, side; side ∈ on, above, below, left, right).",
+        "Cuối file để dòng 'Creator duyệt: ' trống cho Creator điền."
+      ],
+      "files": [
+        "aidlc-docs/plans/cr-167-shot-staging-clean/prompt-drafts.md"
+      ],
+      "acceptance": [
+        "File có đủ 3 nhóm, mỗi đoạn có vị trí (hằng seed + dòng) và văn bản trước/sau.",
+        "Không file .go nào đổi."
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "difficulty": 3,
+      "reason": "Viết prompt AI cần khớp schema mới và quy tắc prompt của Creator, nhưng chỉ là văn bản.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "prompt-drafts.md: 4 nhóm; bộ vẽ nằm ở rendering/domain/drawer_prompts.py nên T10 sửa cả rendering; chờ Creator duyệt"
+    },
+    {
+      "id": "T10",
+      "title": "Sửa seed prompt theo bản Creator đã duyệt và nạp lại",
+      "service": "visual-service",
+      "goal": "Seed prompt bước 11, 13, 16 đúng nguyên văn bản đã duyệt trong prompt-drafts.md; prompt sống trong llm-db được nạp lại.",
+      "steps": [
+        "Mở prompt-drafts.md: nếu dòng 'Creator duyệt:' chưa có 'ok' thì DỪNG và báo blocker, không sửa gì.",
+        "Sửa các hằng seed đúng nguyên văn; thêm dòng dựng prompt (ví dụ danh sách part) nếu bản duyệt yêu cầu.",
+        "Kiểm không có prompt Creator tự sửa đang active cho các vai liên quan (llm-db prompts) trước khi nạp lại; có thì dừng và hỏi.",
+        "Nạp lại seed theo cách dự án đang làm (visual-service sở hữu seed; prompt sống ở llm-db).",
+        "Cập nhật test seed nếu có."
+      ],
+      "files": [
+        "services/visual-service/internal/domain/storyboard_prompt_seeds.go",
+        "services/visual-service/internal/domain/motion_prompt_seeds.go",
+        "services/visual-service/internal/domain/animation_production_prompt_seeds.go",
+        "services/visual-service/internal/application/",
+        "services/visual-service/internal/domain/*_test.go"
+      ],
+      "acceptance": [
+        "go test ./... visual-service qua hết.",
+        "Prompt trong llm-db cho các vai đã sửa khớp nguyên văn seed mới (đọc lại bằng SQL, ghi vào báo cáo)."
+      ],
+      "depends_on": [
+        "T9",
+        "T6",
+        "T7"
+      ],
+      "difficulty": 3,
+      "reason": "Chép văn bản đã duyệt vào seed và nạp lại; rủi ro là ghi đè prompt Creator nên có bước kiểm.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Seed + drawer_prompts.py + dòng «chỗ gắn được» cho human; go test ok, pytest 1160 pass; llm-db không có prompt Creator đang bật; nạp lại = rebuild visual-service (T12)"
+    },
+    {
+      "id": "T11",
+      "title": "ADR + cập nhật hợp đồng",
+      "service": "docs",
+      "goal": "ADR-0084 ghi các quyết định của CR-167; hợp đồng khớp code mới.",
+      "steps": [
+        "Viết aidlc-docs/decisions/ADR-0084-shot-staging-measured-overlap-attach-and-no-own-background.md: hộp thật thay tên ô, ngưỡng 1/4, attach_to ở bước 13 đi theo cả tài sản đích, không nối chuỗi, own_background là cảnh báo, không đổi spec_hash khung.",
+        "Cập nhật docs/contracts/motion-spec-v1.md (extra_placements.attach_to), animation-production-v1.md (attach trong scene, mã placement_overlap, attach_part_missing, timeline-check khung đầu), asset-production-v1.md (mục kiểm tự vẽ nền), storyboard-v1.md (cảnh báo sau khi vẽ, nhãn tránh va chạm), README.md mục lục nếu đổi.",
+        "Không ghi số CR hay lịch sử vào comment code."
+      ],
+      "files": [
+        "aidlc-docs/decisions/ADR-0084-shot-staging-measured-overlap-attach-and-no-own-background.md",
+        "docs/contracts/motion-spec-v1.md",
+        "docs/contracts/animation-production-v1.md",
+        "docs/contracts/asset-production-v1.md",
+        "docs/contracts/storyboard-v1.md",
+        "docs/contracts/README.md"
+      ],
+      "acceptance": [
+        "Mọi trường, mã lỗi, mã mục kiểm nêu trong tài liệu có thật trong code (grep được).",
+        "Số ADR chưa bị dùng (ls aidlc-docs/decisions)."
+      ],
+      "depends_on": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T10"
+      ],
+      "difficulty": 2,
+      "reason": "Viết tài liệu theo code đã xong.",
+      "model": "haiku",
+      "effort": "low",
+      "default_model": "haiku",
+      "status": "done",
+      "note": "ADR-0084 + 4 hợp đồng + README; mã/trường đều grep được"
+    },
+    {
+      "id": "T12",
+      "title": "Dựng lại service, kiểm thật trên SH-023, dọn dữ liệu kiểm",
+      "service": "rendering, visual-service, web-gui",
+      "goal": "Ba service chạy bản mới khoẻ; trên dự án 8e612ddb thấy được: timeline-check SH-023 báo placement_overlap, kiểm tài sản bước 15 báo tự vẽ nền cho AST-TWOCLOCKRECONCILIATION-001 và AST-MASSDEPENDENTTIDALEFFECT-001, ảnh khung SH-023 vẽ bằng bộ dựng mới có hai nhãn tách rời — không đổi dữ liệu của Creator.",
+      "steps": [
+        "Rebuild và restart rendering, visual-service, web-gui bằng docker compose build/up (agentic layer đã bỏ); chờ healthy.",
+        "Chạy test của ba service.",
+        "Gọi các route chỉ-đọc (timeline-check, production-check) cho SH-023; nếu route nào ghi DB hay file, chỉ chạy khi xoá được đúng thứ nó tạo, không thì dừng và hỏi.",
+        "Dựng một ảnh tĩnh shot SH-023 ra thư mục tạm để xem nhãn và chồng lấn; xoá file tạm sau khi xem.",
+        "Báo cáo: kết quả từng kiểm, thứ đã dọn, thứ chưa kiểm được."
+      ],
+      "files": [],
+      "acceptance": [
+        "docker ps cho thấy ba service healthy.",
+        "Ba kết quả kiểm thật đúng như goal, kèm bằng chứng (output) trong báo cáo.",
+        "Không còn file tạm hay hàng DB do lượt kiểm tạo ra."
+      ],
+      "depends_on": [
+        "T11"
+      ],
+      "difficulty": 3,
+      "reason": "Kiểm tích hợp trên dữ liệu thật mà không được làm hỏng dữ liệu Creator.",
+      "model": "sonnet",
+      "effort": "medium",
+      "default_model": "sonnet",
+      "status": "done",
+      "note": "Test 3 service qua (trừ 1 lỗi có sẵn trên main); rebuild healthy; prompt nạp 17:19; SH-023: TWOCLOCK placement_overlap 39%, own_background true 0.983 / BLACKHOLE false 0.787, nhãn tách rời"
+    }
+  ]
+}
+</script>
+<script>
+const MODELS=["haiku","sonnet","opus","fable"],EFFORTS=["low","medium","high","xhigh"];
+const plan=JSON.parse(document.getElementById("plan").textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.getElementById("h").textContent=plan.title||"Task plan";
+document.getElementById("s").textContent=plan.summary||"";
+function sel(opts,val,def,on){const s=el("select");opts.forEach(o=>{const op=el("option",null,o+(o===def?" (mặc định)":""));op.value=o;s.append(op)});s.value=val;
+  const mark=()=>s.classList.toggle("changed",def!=null&&s.value!==def);mark();s.onchange=()=>{on(s.value);mark();info()};return s}
+function render(){const L=document.getElementById("list");L.innerHTML="";
+ plan.tasks.forEach(t=>{const c=el("div","task"),h=el("div","head");
+  h.append(el("span","id",t.id),el("span","title",t.title));
+  const d=el("span","pill diff","Độ khó "+t.difficulty+"/5");d.style.background=`var(--d${t.difficulty})`;h.append(d);
+  h.append(el("span","pill st-"+t.status,t.status));c.append(h);
+  c.append(el("div",null,t.goal));
+  if(t.reason)c.append(el("div","why","Vì sao độ khó này: "+t.reason));
+  const ctl=el("div","ctl");ctl.append("Model");ctl.append(sel(MODELS,t.model,t.default_model,v=>t.model=v));
+  ctl.append("Effort");ctl.append(sel(EFFORTS,t.effort,null,v=>t.effort=v));
+  if(t.depends_on.length)ctl.append(el("span","pill","Chờ: "+t.depends_on.join(", ")));
+  if(t.service)ctl.append(el("span","pill",t.service));c.append(ctl);
+  const det=el("details");det.append(el("summary",null,"Chi tiết"));
+  if(t.steps&&t.steps.length){det.append(el("b",null,"Các bước"));const u=el("ul");t.steps.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.files.length){det.append(el("b",null,"File"));const u=el("ul");t.files.forEach(x=>{const li=el("li");li.append(el("code",null,x));u.append(li)});det.append(u)}
+  if(t.acceptance.length){det.append(el("b",null,"Tiêu chí hoàn thành"));const u=el("ul");t.acceptance.forEach(x=>u.append(el("li",null,x)));det.append(u)}
+  if(t.note)det.append(el("p","why","Ghi chú: "+t.note));
+  c.append(det);L.append(c)});info()}
+function info(){const n={};plan.tasks.forEach(t=>n[t.model]=(n[t.model]||0)+1);
+ document.getElementById("info").textContent=plan.tasks.length+" task · "+Object.entries(n).map(([m,k])=>k+" "+m).join(" · ")}
+function html(){const json=JSON.stringify(plan,null,2).replace(/<\//g,"<\\/");
+ const tag='<script type="application/json" id="plan">';const src=document.documentElement.outerHTML;
+ const a=src.indexOf(tag)+tag.length,b=src.indexOf("<\/script>",a);return"<!doctype html>\n"+src.slice(0,a)+"\n"+json+"\n"+src.slice(b)}
+document.getElementById("reset").onclick=()=>{plan.tasks.forEach(t=>t.model=t.default_model);render()};
+document.getElementById("copy").onclick=async()=>{const txt=plan.tasks.map(t=>`${t.id}=${t.model}/${t.effort}`).join(" ");
+ try{await navigator.clipboard.writeText(txt);alert("Đã copy:\n"+txt+"\nDán vào chat với /run-tasks.")}catch(e){prompt("Copy dòng này:",txt)}};
+document.getElementById("save").onclick=async()=>{const blob=new Blob([html()],{type:"text/html"});
+ if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:"tasks.html",types:[{description:"HTML",accept:{"text/html":[".html"]}}]});
+  const w=await h.createWritable();await w.write(blob);await w.close();alert("Đã lưu. Chọn đè lên đúng file tasks.html của plan.");return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a");a.href=URL.createObjectURL(blob);a.download="tasks.html";a.click();
+ alert("Trình duyệt đã tải tasks.html về thư mục Downloads. Chép đè lên file của plan, hoặc đưa đường dẫn đó cho /run-tasks.")};
+render();
+</script>
+</body>
+</html>

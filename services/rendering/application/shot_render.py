@@ -24,8 +24,11 @@ from application.shot_timeline import ShotAssetFilesPort, ShotAssetRecordsPort, 
 from domain.illustration import IllustrationError
 from domain.shot_timeline import (
     SHARED_ROOT,
+    ShotBuildFailedError,
     ShotRenderCancelledError,
+    TimelineIssue,
     build_scene_spec,
+    builder_issues,
     check_shot,
     frame_count,
     parse_shot_request,
@@ -40,6 +43,15 @@ MAX_FPS = 60
 
 class ShotRenderRejectedError(IllustrationError):
     """Lệnh dựng được đọc nhưng không dựng được: payload sai, timeline có lỗi, file đích đã có."""
+
+
+def timeline_rejected(shot_id: str, issues: list[TimelineIssue]) -> ShotRenderRejectedError:
+    """Lỗi từ chối dựng liệt kê các mục của timeline.
+
+    Thông báo: `timeline của <shot_id> còn lỗi: <code>[ (<action_id>)]: <text>; …`.
+    """
+    listed = "; ".join(f"{i.code}{f' ({i.action_id})' if i.action_id else ''}: {i.text}" for i in issues)
+    return ShotRenderRejectedError(f"timeline của {shot_id} còn lỗi: {listed}")
 
 
 class ShotVideoPort(Protocol):
@@ -161,8 +173,11 @@ class ShotRender:
 
         Bản render (`build_no` của payload) bị huỷ trước hay trong lúc dựng → ShotRenderCancelledError.
         Payload hay timeline sai, file đích đã có → ShotRenderRejectedError; thân sai hình dạng →
-        InvalidShotRequestError; cảnh không dựng được → ShotBuildFailedError; bộ dựng không chạy được →
-        ShotBuilderUnavailableError; lỗi ghi file → OSError. Lỗi nào cũng không để lại file trong `output.dir`.
+        InvalidShotRequestError; bộ dựng báo tài sản đặt thêm che tài sản khác → ShotRenderRejectedError
+        liệt kê từng mục `placement_overlap`, cũng vậy với `attach_part_missing` khi tài sản đích không vẽ bộ
+        phận được gắn vào; cảnh không dựng được → ShotBuildFailedError; bộ dựng không chạy
+        được → ShotBuilderUnavailableError; lỗi ghi file → OSError. Lỗi nào cũng không để lại file trong
+        `output.dir`.
         """
         key = (project_id, payload.get("build_no"))
         try:
@@ -184,9 +199,7 @@ class ShotRender:
         facts, missing = await read_asset_facts(self._records, self._files, project_id, request.assets)
         issues = missing + check_shot(request, facts)
         if issues:
-            listed = "; ".join(
-                f"{i.code}{f' ({i.action_id})' if i.action_id else ''}: {i.text}" for i in issues)
-            raise ShotRenderRejectedError(f"timeline của {request.shot_id} còn lỗi: {listed}")
+            raise timeline_rejected(request.shot_id, issues)
         scene = build_scene_spec(request, facts)
         frames = frame_count(request.duration_seconds, out.fps)
         placed = [p.asset_id for p in request.placements]
@@ -210,6 +223,11 @@ class ShotRender:
                     duration = await asyncio.to_thread(
                         self._builder.shot_video, scene, out.width, out.height, out.fps, frames, str(video),
                         str(poster), on_progress, cancel)
+                except ShotBuildFailedError as exc:
+                    overlaps = builder_issues(str(exc))
+                    if overlaps:
+                        raise timeline_rejected(request.shot_id, overlaps) from exc
+                    raise
                 finally:
                     del self._building[key]
                 if cancel.is_set():

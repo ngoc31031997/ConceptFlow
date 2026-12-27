@@ -25,6 +25,7 @@ from domain.shot_timeline import (
     ShotBuildFailedError,
     TimelineIssue,
     build_scene_spec,
+    builder_issues,
     check_shot,
     frame_count,
     parse_shot_request,
@@ -77,6 +78,8 @@ class ShotTimelineCheck:
 
         Thân sai hình dạng → InvalidShotRequestError (400). Bộ dựng không chạy được →
         ShotBuilderUnavailableError (503). Mọi lỗi khác của timeline nằm trong `errors`, khi đó không dựng.
+        Bộ dựng báo tài sản đặt thêm che tài sản khác → một mục `placement_overlap` mỗi cặp; tài sản đích
+        không vẽ bộ phận được gắn vào → mục `attach_part_missing`; lỗi dựng khác → một mục `build_failed`.
         """
         request = parse_shot_request(project_id, body, storyboard_assets=True)
         facts, missing = await read_asset_facts(self._records, self._files, project_id, request.assets)
@@ -91,6 +94,9 @@ class ShotTimelineCheck:
                 png = await asyncio.to_thread(
                     self._builder.shot_still, scene, STAGE_WIDTH, STAGE_HEIGHT, STILL_FPS, frames, frame)
         except ShotBuildFailedError as exc:
+            overlaps = builder_issues(str(exc))
+            if overlaps:
+                return TimelineCheckResult(tuple(overlaps), "")
             return TimelineCheckResult((TimelineIssue(CODE_BUILD_FAILED, "", str(exc)),), "")
         return TimelineCheckResult((), base64.b64encode(png).decode("ascii"))
 

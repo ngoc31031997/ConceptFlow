@@ -195,8 +195,12 @@ func motionAssetsText(src domain.MotionSources, beat string) string {
 			if a.Kind == domain.AssetKindBackdrop {
 				head += " — nền"
 			}
-			blocks = append(blocks, fmt.Sprintf("%s\nbộ phận: %s\ntrạng thái: %s\ngóc vẽ: %s",
-				head, orNone(strings.Join(parts, "; ")), orNone(strings.Join(states, "; ")), orNone(strings.Join(a.Views, ", "))))
+			block := fmt.Sprintf("%s\nbộ phận: %s\ntrạng thái: %s\ngóc vẽ: %s",
+				head, orNone(strings.Join(parts, "; ")), orNone(strings.Join(states, "; ")), orNone(strings.Join(a.Views, ", ")))
+			if a.Type == domain.AssetTypeHuman {
+				block += "\n" + attachablePartsLine()
+			}
+			blocks = append(blocks, block)
 		}
 	}
 	return blocksOrNone(blocks)
@@ -315,7 +319,7 @@ func motionPrevShotText(doc domain.MotionSpec, idx []int) string {
 		if state == "" {
 			state = "trạng thái của shot"
 		}
-		extra = append(extra, fmt.Sprintf("%s @ %s (%s, %s)", e.AssetID, e.Position, angle, state))
+		extra = append(extra, extraPlacementText(e, angle, state))
 	}
 	out := "chuyển cảnh ra: " + none
 	if t := s.TransitionOut; t != nil {
@@ -379,4 +383,38 @@ func motionCreatorFieldsText(rec MotionRecord, idx []int) string {
 		}
 	}
 	return orNone(strings.Join(out, ", "))
+}
+
+// attachSideLabels name the side of an attached asset against its target.
+var attachSideLabels = map[string]string{
+	"on": "đè lên", "above": "phía trên", "below": "phía dưới", "left": "bên trái", "right": "bên phải",
+}
+
+// attachablePartsLine lists the body part words a human asset accepts as the
+// part of an attach_to; they only attach, the body part does not move alone.
+func attachablePartsLine() string {
+	return "chỗ gắn được (chỉ để gắn, không cử động riêng): " + strings.Join(domain.PersonBodyWords(), ", ")
+}
+
+// attachTargetText says what an attached placement is attached to: the part
+// in quotes so it is copied character for character, or the whole target.
+func attachTargetText(a *domain.ExtraAttach) string {
+	what := "cả " + a.AssetID
+	if a.Part != "" {
+		what = "“" + a.Part + "” của " + a.AssetID
+	}
+	side := attachSideLabels[a.Side]
+	if side == "" {
+		side = a.Side
+	}
+	return "gắn vào " + what + ", " + side
+}
+
+// extraPlacementText writes one extra placement of a shot: its cell, or what
+// it is attached to, then its angle and state.
+func extraPlacementText(e domain.ExtraPlacement, angle, state string) string {
+	if e.AttachTo != nil {
+		return fmt.Sprintf("%s %s (%s, %s)", e.AssetID, attachTargetText(e.AttachTo), angle, state)
+	}
+	return fmt.Sprintf("%s @ %s (%s, %s)", e.AssetID, e.Position, angle, state)
 }

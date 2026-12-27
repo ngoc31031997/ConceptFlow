@@ -38,7 +38,7 @@ import {
   measureBox,
   MEASURE_ANCHOR,
   MEASURE_SIZE,
-  placeLabel,
+  placeLabels,
   POSITIONS,
   type CameraView,
   type FrameBox,
@@ -361,10 +361,8 @@ function StoryboardFrame() {
   laidOut?.forEach((entry, i) => {
     if (!placedBoxes.has(placements[i].asset_id)) placedBoxes.set(placements[i].asset_id, entry.frameBox);
   });
-  const placedLabels = measured ? on_screen_text.map((label, i) => {
-    const size = measured.labels[i];
-    return {label, size, ...placeLabel(label, size, placedBoxes.get(label.target) as FrameBox)};
-  }) : [];
+  const labelSpots = measured ? placeLabels(on_screen_text, measured.labels, placedBoxes) : [];
+  const placedLabels = labelSpots.map((spot, i) => ({label: on_screen_text[i], size: (measured as {labels: LabelSize[]}).labels[i], ...spot}));
   const leaders = placedLabels.filter((placed) => placed.leader);
   const labels = (
     <>

@@ -327,6 +327,21 @@ export function assetPoseAt(tracks: ShotTrack[], t: number, rest: RestBox, restS
   };
 }
 
+/**
+ * An asset attached to another at `t` as seen on the stage: `own` is its pose from its own tracks inside the
+ * target, `target` the pose of the asset it hangs on. The builder draws it inside the target's pose, so its
+ * map is the target's after its own, its opacity the product of both; it does not follow the motion of the
+ * target's Parts.
+ */
+export function attachedPose(target: AssetPose, own: AssetPose): AssetPose {
+  return {
+    matrix: compose(target.matrix, own.matrix),
+    centre: apply(target.matrix, own.centre),
+    opacity: target.opacity * own.opacity,
+    layers: own.layers,
+  };
+}
+
 /** One driven Part at `t`: `tracks` are the tracks of that Part only. */
 export function partPoseAt(tracks: ShotTrack[], t: number): PartPose {
   let shift: Vec2 = [0, 0];

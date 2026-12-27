@@ -181,15 +181,15 @@ func TestMotionFixShotRewritesDroppedParamsAndDrawsTheStill(t *testing.T) {
 	if len(pv.Stills) != 1 || pv.Stills[0].ShotID != "SH-001" || pv.Stills[0].StillPNGBase64 == "" || len(pv.ParamIssues) != 0 || len(pv.Checks) != 0 {
 		t.Fatalf("the fix preview has the shot's still and no issue left: %+v", pv)
 	}
-	if len(r.board.checked) != 1 {
-		t.Fatalf("one timeline-check for the fixed shot, got %d", len(r.board.checked))
+	if len(r.board.checked) != 2 {
+		t.Fatalf("two timeline-checks (first and last frame) for the fixed shot, got %d", len(r.board.checked))
 	}
 
 	paste := NewExternalAIRun(ExternalAIPaste, b1Reply).AfterPreview(raw)
 	if _, err := r.desk.FixShot(WithExternalAI(ctx, paste), project, "SH-001", ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.board.checked) != 1 {
+	if len(r.board.checked) != 2 {
 		t.Fatal("applying the fix must not draw the still again")
 	}
 	rec, err := r.store.MotionDraft(ctx, project)

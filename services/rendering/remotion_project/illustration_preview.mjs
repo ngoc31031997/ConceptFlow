@@ -18,7 +18,7 @@
  *       "on_screen_text": [{text, min_px, target: asset_id of a placement, style: sign|print|callout}],
  *       "text_color", "output": path}   (1280x720 storyboard frame)
  *   <- {"id", "ok": true, "path": output}
- *   -> {"id", "op": "shot", "kit", "materials", "background", "placements": [{asset_id, code, name, position,
+ *   -> {"id", "op": "shot", "kit", "materials", "background", "placements": [{asset_id, code, name, position | attach,
  *       tier, angle?, state?, source}], "camera_view", "on_screen_text", "text_color", "tracks",
  *       "width", "height", "fps", "frames", "frame", "output": path}   (one frame of a shot, see ShotScene)
  *   <- {"id", "ok": true, "path": output}
@@ -113,7 +113,7 @@ async function shotProps(req) {
   const placements = [];
   for (const pl of req.placements ?? []) {
     placements.push({asset_id: pl.asset_id, name: pl.name, position: pl.position, tier: pl.tier, source: pl.source,
-      ...(pl.angle ? {angle: pl.angle} : {}), ...(pl.state ? {state: pl.state} : {}), js: await compile(pl.code, pl.name)});
+      ...(pl.attach ? {attach: pl.attach} : {}), ...(pl.angle ? {angle: pl.angle} : {}), ...(pl.state ? {state: pl.state} : {}), js: await compile(pl.code, pl.name)});
   }
   const bd = req.background?.backdrop;
   const background = {color: req.background?.color ?? '#FFFFFF',

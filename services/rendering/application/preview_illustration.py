@@ -51,7 +51,7 @@ class PreviewIllustrationUseCase:
         self, kit: dict, name: str, code: str = "", props: dict | None = None, gif: bool = True,
         kind: str = "figure", detail: str = "medium", views: tuple[str, ...] = (),
         parts: tuple[str, ...] = (), states: tuple[str, ...] = (), type_id: str = "",
-        slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (),
+        slots: tuple[str, ...] = (), cells: tuple[tuple[str, str], ...] = (), background: str = "",
     ) -> IllustrationPreview:
         """Kiểm tra rồi dựng một hình (`kind` "figure") hay một nền ("backdrop") theo `kit`
         của phong cách tham chiếu.
@@ -67,9 +67,11 @@ class PreviewIllustrationUseCase:
         `states` là mã các trạng thái của tài sản (theo thứ tự) và `type_id` loại chi tiết: nhiều trạng thái
         thì component phải nhận prop state vẽ đủ các trạng thái; một trạng thái thì ảnh đơn với prop state
         đó; nền không có trạng thái nên bỏ `states` và báo bằng một cảnh báo. `slots` là tên các ô chữ:
-        `<text>` trong `<Part>` của một ô không bị cảnh báo S1. `cells` là các ô `(view, state)` được khai: nhiều
-        trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc, ô được khai vẽ hình, ô không khai
-        để trống và ghi "không khai"; chỉ nhiều trạng thái thì lưới mỗi trạng thái một ô.
+        `<text>` trong `<Part>` của một ô không bị cảnh báo S1. `cells` là các ô `(view, state)` được khai:
+        nhiều trạng thái và nhiều góc thì ảnh là lưới hàng trạng thái × cột góc, ô được khai vẽ hình,
+        ô không khai để trống và ghi "không khai"; chỉ nhiều trạng thái thì lưới mỗi trạng thái một ô.
+        `background` là màu nền CSS của ảnh (`transparent` cho PNG có alpha); rỗng thì dùng nền mặc
+        định của host.
 
         Bộ vật liệu đọc một lần ở đầu lượt và dùng cho luật style, cho dấu nội dung và cho lượt dựng, nên
         ảnh luôn khớp với dấu của nó. Cùng đầu vào (kể cả bộ vật liệu) trong thời hạn thì trả lại kết
@@ -80,6 +82,7 @@ class PreviewIllustrationUseCase:
             "kit": kit, "materials": material_rows, "name": name, "code": code, "props": props,
             "gif": gif, "kind": kind, "detail": detail, "views": views, "parts": parts,
             "states": states, "type_id": type_id, "slots": slots, "cells": cells,
+            "background": background,
         })
         kept = self._cache.get(key)
         if kept is not None:
@@ -87,7 +90,7 @@ class PreviewIllustrationUseCase:
             return _copy(kept)
         result = self._check_and_render(
             kit, name, code, props, gif, kind, detail, views, parts, states, type_id, slots, cells,
-            material_rows)
+            material_rows, background)
         if result.ok:
             self._cache.put(key, _copy(result))
         return result
@@ -96,6 +99,7 @@ class PreviewIllustrationUseCase:
         self, kit: dict, name: str, code: str, props: dict | None, gif: bool, kind: str, detail: str,
         views: tuple[str, ...], parts: tuple[str, ...], states: tuple[str, ...], type_id: str,
         slots: tuple[str, ...], cells: tuple[tuple[str, str], ...], material_rows: list[dict],
+        background: str,
     ) -> IllustrationPreview:
         """Luật tĩnh, tsc rồi dựng; `material_rows` là bộ vật liệu dùng cho cả luật style lẫn lượt dựng."""
         if code:
@@ -124,7 +128,8 @@ class PreviewIllustrationUseCase:
             states = ()
             cells = ()
         out = self._preview.preview(
-            kit, name, code, props, gif, kind, views, states, cells, materials=material_rows)
+            kit, name, code, props, gif, kind, views, states, cells, materials=material_rows,
+            background=background)
         if not out.ok:
             return IllustrationPreview(False, [{"message": out.error, "line": None}], warnings=warnings)
         return IllustrationPreview(True, png=out.png, gif=out.gif, warnings=warnings)

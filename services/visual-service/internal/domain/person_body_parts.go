@@ -17,13 +17,22 @@ var personSideWords = wordSet("left", "right", "l", "r", "near", "far", "trai", 
 // personBodyWords name the body parts <Person> draws. The same list is in
 // rendering's illustration_style.py (PERSON_BODY_WORDS), which lets step 11
 // and step 15 accept these names without a <Part> in the code.
-var personBodyWords = wordSet(
+var personBodyWordList = []string{
 	"head", "neck", "face", "eye", "eyes", "brow", "brows", "mouth", "jaw", "torso", "body", "chest", "spine",
 	"hip", "hips", "arm", "arms", "upper", "fore", "forearm", "elbow", "wrist", "hand", "hands", "finger",
 	"fingers", "leg", "legs", "thigh", "knee", "shin", "ankle", "foot", "feet", "lower", "calf", "shoulder",
 	"shoulders", "palm", "thumb", "toe", "toes", "pelvis", "waist", "belly", "abdomen", "stomach", "back",
 	"cheek", "cheeks", "nose", "ear", "ears", "lip", "lips", "chin", "forehead", "hair", "skin", "eyebrow",
-	"eyebrows", "eyelid", "eyelids", "eyelash", "eyelashes", "pupil", "pupils", "iris", "teeth", "tongue")
+	"eyebrows", "eyelid", "eyelids", "eyelash", "eyelashes", "pupil", "pupils", "iris", "teeth", "tongue"}
+
+var personBodyWords = wordSet(personBodyWordList...)
+
+// PersonBodyWords lists the body part words <Person> draws, in the order the
+// code keeps them, for a prompt that tells the model which words name a place
+// to attach to on a human asset.
+func PersonBodyWords() []string {
+	return append([]string(nil), personBodyWordList...)
+}
 
 // personLightWords name light and shade layers of the body (body_rim_light),
 // which the kit's materials draw on <Person>.

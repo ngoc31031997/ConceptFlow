@@ -70,6 +70,16 @@ const BROKEN = asset("AST-BROKEN-001", {
     },
   ],
 });
+const OWN_BG = asset("AST-BG-001", {
+  checks_items: [
+    {
+      code: "AP-OWN-BACKGROUND",
+      level: "warning",
+      asset_id: "AST-BG-001",
+      text: "AST-BG-001 · tự vẽ nền riêng phủ 96% hộp bao.",
+    },
+  ],
+});
 const STALE_VERSION = asset("AST-VER-001", {
   version: 3,
   fix_step: 12,
@@ -150,6 +160,18 @@ function renderPage() {
 }
 
 describe("AssetProductionStepPage", () => {
+  it("shows the own-background warning with a fix action that does not block completing", async () => {
+    production = draftState({ assets: [OWN_BG] });
+    renderPage();
+    expect(await screen.findByTestId("ap-asset-AST-BG-001-own-background")).toHaveTextContent(
+      "tự vẽ nền riêng phủ 96%",
+    );
+    expect(screen.getByTestId("ap-asset-AST-BG-001-fix")).toHaveTextContent("Sửa ở bước 11");
+    expect(screen.getByTestId("ap-asset-AST-BG-001-complete")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("ap-asset-AST-BG-001-fix"));
+    expect(await screen.findByTestId("ap-fix-note")).toHaveValue("tự vẽ nền riêng phủ 96% hộp bao.");
+  });
+
   it("is step 15 with the Input block above the Tài nguyên block", async () => {
     renderPage();
     const inputs = await screen.findByTestId("ap-section-inputs");

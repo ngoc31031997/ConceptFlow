@@ -13,11 +13,18 @@ from application.shot_measure import ShotMeasure
 from application.shot_render import ShotRender
 from application.shot_timeline import ShotTimelineCheck
 from tests.shot_timeline_fakes import (
+    COMPARISON_OVERLAP_ERROR,
+    HOLE_LEFT,
+    HOLE_RIGHT,
     PROJECT,
+    TWO_CLOCKS,
     FakeBuilder,
     FakeFiles,
     FakeRecords,
     body,
+    comparison_body,
+    comparison_codes,
+    comparison_records,
     drawn_records,
     storyboard_asset,
     track,
@@ -28,10 +35,10 @@ URL = f"/internal/v1/projects/{PROJECT}/animation/timeline-check"
 
 def client(
     builder: FakeBuilder | None = None, shot_render: ShotRender | None = None,
-    records: FakeRecords | None = None,
+    records: FakeRecords | None = None, files: FakeFiles | None = None,
 ) -> httpx.AsyncClient:
     check = ShotTimelineCheck(
-        records or FakeRecords(), FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
+        records or FakeRecords(), files or FakeFiles(), builder or FakeBuilder(), asyncio.Semaphore(1))
     app = FastAPI()
     app.include_router(create_animation_router(check, ShotMeasure(ShotVideoProbe()), shot_render))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rendering")
@@ -78,6 +85,20 @@ async def test_a_scene_that_fails_to_build_is_a_build_failed_error_not_a_5xx():
     expected = [{"code": "build_failed", "action_id": "", "text": "Robot threw: boom"}]
     assert response.json()["errors"] == expected
 
+
+
+async def test_an_overlapping_extra_placement_answers_200_with_placement_overlap_errors():
+    builder = FakeBuilder(fail=COMPARISON_OVERLAP_ERROR)
+    async with client(builder, records=FakeRecords(comparison_records()),
+                      files=FakeFiles(comparison_codes())) as http:
+        response = await http.post(URL, json=comparison_body())
+    assert response.status_code == 200
+    errors = response.json()["errors"]
+    fields = {"code", "action_id", "text", "asset_id", "other_asset_id", "share"}
+    assert [set(e) for e in errors] == [fields]
+    assert [(e["code"], e["action_id"], e["asset_id"], e["other_asset_id"], e["share"]) for e in errors] == [
+        ("placement_overlap", "", TWO_CLOCKS, f"{HOLE_LEFT}+{HOLE_RIGHT}", 0.31)]
+    assert response.json()["png_base64"] == ""
 
 
 async def test_storyboard_assets_answer_200_with_a_png_built_from_the_storyboard_code():

@@ -93,7 +93,7 @@ func main() {
 	router.WithAnimaticReview(application.NewAnimaticReviewDesk(postgres.NewAnimaticReviewRepository(pool), storyboardRendering,
 		authoringVoice, authoringVoice, orchestrator.NewClient(cfg.OrchestratorURL, 30*time.Second)).
 		WithAI(application.NewExternalAIProvider(llmClient, llmClient), llmClient, llmClient, cfg.MaxOutputTokens).WithRunRegistry(runRegistry))
-	router.WithAssetProduction(application.NewAssetProductionDesk(postgres.NewAssetProductionRepository(pool), storyboardRendering))
+	router.WithAssetProduction(application.NewAssetProductionDesk(postgres.NewAssetProductionRepository(pool), storyboardRendering, referenceLibrary))
 	animationBuildTimeout, err := durationEnv("ANIMATION_BUILD_TIMEOUT", domain.AnimationBuildTimeout)
 	if err != nil {
 		logger.Error("failed to load config", "error", err)

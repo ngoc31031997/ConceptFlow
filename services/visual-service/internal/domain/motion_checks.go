@@ -1,6 +1,9 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -9,29 +12,36 @@ import (
 
 // Check codes of the motion-spec.
 const (
-	MSInputStale     = "MS-INPUT-STALE"
-	MSBeatStale      = "MS-BEAT-STALE"
-	MSCoverage       = "MS-COVERAGE"
-	MSDurationValue  = "MS-DURATION-VALUE"
-	MSNarrationFit   = "MS-NARRATION-FIT"
-	MSTimeRange      = "MS-TIME-RANGE"
-	MSStatic         = "MS-STATIC"
-	MSAssetRef       = "MS-ASSET-REF"
-	MSAssetPart      = "MS-ASSET-PART"
-	MSAssetState     = "MS-ASSET-STATE"
-	MSScriptRef      = "MS-SCRIPT-REF"
-	MSSyncRange      = "MS-SYNC-RANGE"
-	MSSyncOrder      = "MS-SYNC-ORDER"
-	MSTransition     = "MS-TRANSITION"
-	MSDuration       = "MS-DURATION"
-	MSContinuity     = "MS-CONTINUITY"
-	MSParams         = "MS-PARAMS"
-	MSUnsupported    = "MS-UNSUPPORTED"
-	MSOverlap        = "MS-OVERLAP"
-	MSPlacement      = "MS-PLACEMENT"
-	MSPositionTaken  = "MS-POSITION-TAKEN"
-	MSOutOfFrame     = "MS-OUT-OF-FRAME"
-	MSStateSame      = "MS-STATE-SAME"
+	MSInputStale    = "MS-INPUT-STALE"
+	MSBeatStale     = "MS-BEAT-STALE"
+	MSCoverage      = "MS-COVERAGE"
+	MSDurationValue = "MS-DURATION-VALUE"
+	MSNarrationFit  = "MS-NARRATION-FIT"
+	MSTimeRange     = "MS-TIME-RANGE"
+	MSStatic        = "MS-STATIC"
+	MSAssetRef      = "MS-ASSET-REF"
+	MSAssetPart     = "MS-ASSET-PART"
+	MSAssetState    = "MS-ASSET-STATE"
+	MSScriptRef     = "MS-SCRIPT-REF"
+	MSSyncRange     = "MS-SYNC-RANGE"
+	MSSyncOrder     = "MS-SYNC-ORDER"
+	MSTransition    = "MS-TRANSITION"
+	MSDuration      = "MS-DURATION"
+	MSContinuity    = "MS-CONTINUITY"
+	MSParams        = "MS-PARAMS"
+	MSUnsupported   = "MS-UNSUPPORTED"
+	MSOverlap       = "MS-OVERLAP"
+	MSPlacement     = "MS-PLACEMENT"
+	MSPositionTaken = "MS-POSITION-TAKEN"
+	MSOutOfFrame    = "MS-OUT-OF-FRAME"
+	MSStateSame     = "MS-STATE-SAME"
+	MSAttach        = "MS-ATTACH"
+	// MSPlacementOverlap: drawing the shot found an extra placement covering,
+	// or covered by, other assets past the builder's limit.
+	MSPlacementOverlap = "MS-PLACEMENT-OVERLAP"
+	// MSAttachPart: drawing the shot found an attached placement on a part
+	// its target does not draw.
+	MSAttachPart     = "MS-ATTACH-PART"
 	MotionLevelError = "error"
 	MotionLevelWarn  = "warning"
 )
@@ -63,12 +73,13 @@ type MotionCheckInput struct {
 type motionChecker struct {
 	in  MotionCheckInput
 	out []MotionCheck
-	// kinds and frameAssets come from the pinned storyboard, states from the
-	// pinned asset-manifest; the staging rules read them.
+	// kinds and frameAssets come from the pinned storyboard, states and parts
+	// from the pinned asset-manifest; the staging rules read them.
 	kinds       map[string]string
 	types       map[string]string
 	frameAssets map[string]DocumentAsset
 	states      map[string][]string
+	parts       map[string][]string
 }
 
 func (c *motionChecker) add(code, level string, s *MotionShot, unitID, format string, args ...any) {
@@ -100,6 +111,10 @@ func MotionChecks(in MotionCheckInput) []MotionCheck {
 		c.kinds[a.AssetID], c.types[a.AssetID], c.frameAssets[a.AssetID] = a.Kind, a.Type, a
 	}
 	_, c.states = in.Sources.AssetViewsAndStates()
+	c.parts = map[string][]string{}
+	for _, a := range in.Sources.Manifest.Assets {
+		c.parts[a.AssetID] = partNames(a)
+	}
 	c.inputs()
 	c.beats()
 	c.coverage()
@@ -112,6 +127,7 @@ func MotionChecks(in MotionCheckInput) []MotionCheck {
 		c.shot(s)
 		c.params(s)
 		c.staging(s)
+		c.buildIssues(s)
 		c.transition(i)
 	}
 	c.unitDurations()
@@ -244,6 +260,103 @@ func (c *motionChecker) params(s *MotionShot) {
 	}
 }
 
+// buildIssues reports, as errors, the staging build issues rendering found
+// when it last drew the shot as it stands (ShotBuildIssues).
+func (c *motionChecker) buildIssues(s *MotionShot) {
+	for _, issue := range ShotBuildIssues(c.in.ParamIssues, *s, c.in.Refs.MotionSourceVersions) {
+		code := MSPlacementOverlap
+		if issue.Code == BuildIssueAttachPartMissing {
+			code = MSAttachPart
+		}
+		c.errf(code, s, "%s", StagingIssueWords(s.ShotID, issue, s.ExtraPlacements))
+	}
+}
+
+// Staging build issues of step 13 are kept in the draft's param issues, under
+// the key buildIssueKeyPrefix + shot id, as the JSON of a shotBuildRecord: the
+// issues rendering found drawing the shot and the hash of what it drew. The
+// record holds only while the shot and its pinned inputs still have that
+// hash; any edit of the shot drops it until the next preview draws it again.
+const buildIssueKeyPrefix = "build:"
+
+type shotBuildRecord struct {
+	Hash   string              `json:"hash"`
+	Issues []ShotTimelineIssue `json:"issues"`
+}
+
+// shotBuildHash is the hash of what a drawn still of the shot depends on in
+// the motion-spec: its duration, actions with their params, extra placements
+// and the pinned input versions. The kit and the assets' step 11 code are not
+// in it; the next preview draws them again. It is "" when the shot cannot be
+// encoded, and then no record matches it.
+func shotBuildHash(s MotionShot, v MotionSourceVersions) string {
+	raw, err := json.Marshal(struct {
+		Duration float64              `json:"duration"`
+		Static   bool                 `json:"static"`
+		Actions  []MotionAction       `json:"actions"`
+		Extras   []ExtraPlacement     `json:"extras"`
+		Versions MotionSourceVersions `json:"versions"`
+	}{s.DurationSeconds, s.IsStatic, s.Actions, s.ExtraPlacements, v})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// IsBuildIssueKey reports whether a param-issues key holds a shot's staging
+// build issues rather than an action's dropped params.
+func IsBuildIssueKey(key string) bool { return strings.HasPrefix(key, buildIssueKeyPrefix) }
+
+// RecordShotBuildIssues is a copy of issues where shot s's staging build
+// issues are the ones of found (other codes are left out), recorded against
+// the shot as it stands at the pinned versions v; with none, the shot's
+// record is removed.
+func RecordShotBuildIssues(issues map[string]string, s MotionShot, v MotionSourceVersions, found []ShotTimelineIssue) map[string]string {
+	out := make(map[string]string, len(issues)+1)
+	for k, why := range issues {
+		out[k] = why
+	}
+	key := buildIssueKeyPrefix + s.ShotID
+	delete(out, key)
+	rec := shotBuildRecord{Hash: shotBuildHash(s, v), Issues: []ShotTimelineIssue{}}
+	if rec.Hash == "" {
+		return out
+	}
+	seen := map[ShotTimelineIssue]bool{}
+	for _, issue := range found {
+		k := issue
+		k.Share = nil
+		if IsStagingBuildIssue(issue.Code) && !seen[k] {
+			seen[k] = true
+			rec.Issues = append(rec.Issues, issue)
+		}
+	}
+	if len(rec.Issues) == 0 {
+		return out
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return out
+	}
+	out[key] = string(raw)
+	return out
+}
+
+// ShotBuildIssues is the staging build issues recorded for shot s, when the
+// record still matches the shot at the pinned versions v; nil otherwise.
+func ShotBuildIssues(issues map[string]string, s MotionShot, v MotionSourceVersions) []ShotTimelineIssue {
+	raw, ok := issues[buildIssueKeyPrefix+s.ShotID]
+	if !ok {
+		return nil
+	}
+	var rec shotBuildRecord
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil || rec.Hash == "" || rec.Hash != shotBuildHash(s, v) {
+		return nil
+	}
+	return rec.Issues
+}
+
 // placementRules are the staging rules that read the extra placements and
 // the translate parameters; they run only on a shot whose actions all have
 // params, so a shot reopened with no params yet goes on to step 16 as before.
@@ -265,7 +378,7 @@ func (c *motionChecker) staging(s *MotionShot) {
 			params[a.ActionID] = a.Params
 		}
 	}
-	st := ShotStaging{Shot: *s, Layout: ShotFrameLayout(frame, c.frameAssets), Kinds: c.kinds, Types: c.types, Refs: frame.AssetRefs, States: c.states,
+	st := ShotStaging{Shot: *s, Layout: ShotFrameLayout(frame, c.frameAssets), Kinds: c.kinds, Types: c.types, Refs: frame.AssetRefs, States: c.states, Parts: c.parts,
 		Params: func(id string) map[string]any { return params[id] }, ExtraPlacements: s.ExtraPlacements}
 	all := s.HasAllParams()
 	for _, f := range StagingFindings(st) {
@@ -294,6 +407,12 @@ func (c *motionChecker) stagingText(shotID string, f StagingFinding) (string, st
 		return MSPositionTaken, fmt.Sprintf("%s · %s đặt ở “%s”, vị trí này đã có %s.", shotID, x.AssetID, x.Position, x.OtherAssetID)
 	case StagingNotInShot:
 		return MSPositionTaken, fmt.Sprintf("%s · %s không có trong shot ở storyboard v%d.", shotID, x.AssetID, c.in.Sources.Versions.Storyboard)
+	case StagingAttachTarget:
+		return MSAttach, fmt.Sprintf("%s · %s gắn vào %s, nhưng shot không đặt %s. Gắn vào tài sản có trong khung, hoặc đặt nó vào một vị trí.", shotID, x.AssetID, x.TargetAssetID, x.TargetAssetID)
+	case StagingAttachChain:
+		return MSAttach, fmt.Sprintf("%s · %s gắn vào %s, mà %s cũng đang gắn vào tài sản khác. Gắn thẳng vào tài sản được đặt trong khung.", shotID, x.AssetID, x.TargetAssetID, x.TargetAssetID)
+	case StagingAttachPart:
+		return MSAttach, fmt.Sprintf("%s · %s gắn vào bộ phận “%s” của %s, nhưng %s không có bộ phận này. Chọn một bộ phận của nó hoặc để trống để gắn vào cả tài sản.", shotID, x.AssetID, x.Part, x.TargetAssetID, x.TargetAssetID)
 	case StagingOverlap:
 		return MSOverlap, fmt.Sprintf("%s · %s và %s cùng đổi %s của %s%s trong %s–%s s.", shotID, x.FirstActionID, f.ActionID, x.Property, x.AssetID, partSuffix(x.Part), viSeconds(x.From), viSeconds(x.To))
 	case StagingOutOfFrame:

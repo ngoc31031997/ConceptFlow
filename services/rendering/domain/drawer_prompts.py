@@ -20,6 +20,7 @@ from domain.illustration import DetailLevel, IllustrationKind
 from domain.material import GROUPS, Material
 from domain.project_asset import (
     ANGLE_LABELS,
+    KIND_BACKDROP,
     KIND_CHARACTER,
     KIND_GRAPHIC,
     KIND_PROP,
@@ -91,8 +92,16 @@ _KIND_TEXT = {
                "của vật; vật có bộ phận chạy hay cử động thì dựng trên <Mechanism> với một <Part> cho mỗi bộ "
                "phận; không mặt trừ khi mô tả yêu cầu.",
     KIND_GRAPHIC: "LOẠI: ĐỒ HOẠ (graphic) — ký hiệu mang thông tin: vẽ phẳng, cạnh, góc và tỉ lệ chính xác "
-                  "như sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương.",
+                  "như sơ đồ, đọc được ngay ở cỡ nhỏ; không mặt, không bộ xương; chỉ vẽ nội dung của hình "
+                  "(các nhóm, nhãn, đường chia mảnh mỏng), không vẽ nền, thẻ hay khung phủ cả hộp.",
 }
+#: Đoạn dựng cho mọi tài sản không phải phông nền: hình nằm trên phông của shot nên không có nền riêng.
+_NO_BACKGROUND_TEXT = (
+    "KHÔNG VẼ NỀN — hình này sẽ nằm trên phông của shot, nên chỉ vẽ chính vật hay nội dung của nó. Không "
+    "vẽ vùng nền, thẻ, bảng hay khung phủ cả hộp của hình, không tô màu nền cho cả khung vẽ; mọi chỗ không "
+    "thuộc vật hay nội dung phải để trong suốt để phông của shot lộ ra. Đồ hoạ so sánh, bản đồ và hình "
+    "khái niệm chỉ vẽ các nhóm, nhãn và đường chia mảnh mỏng. Hình mà bản thân vật có mặt màn hình hay mặt "
+    "bảng (ví dụ giao diện) thì vẽ mặt đó vì nó là vật, nhưng không thêm nền hay khung ngoài vật.")
 _ARTICULATION_HEAD = (
     "BỘ PHẬN CỬ ĐỘNG — mỗi bộ phận dưới đây là MỘT <Part name=\"…\"> riêng, name chép đúng từng ký tự, pivot "
     "đặt tại điểm xoay ghi kèm, nằm trong một <Mechanism>; với nhân vật, đặt <Mechanism> bên trong <Bone> "
@@ -179,6 +188,8 @@ def build_instruction(build: DrawingBuild) -> str:
     paragraphs = [(_HUMAN_DETAIL_TEXT if human else _DETAIL_TEXT)[build.detail]]
     if build.kind in _KIND_TEXT:
         paragraphs.append(_KIND_TEXT[build.kind])
+    if build.kind and build.kind != KIND_BACKDROP:
+        paragraphs.append(_NO_BACKGROUND_TEXT)
     found_type = asset_type(build.type_id)
     if found_type is not None:
         paragraphs.append(_type_text(found_type))

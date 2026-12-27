@@ -222,6 +222,12 @@ type ProductionCheckResult struct {
 	// PairsMissing are the declared view × state cells the code has no branch
 	// for; a warning.
 	PairsMissing []ViewStatePair `json:"pairs_missing"`
+	// OwnBackground is true when the asset paints its own panel over (almost)
+	// all of its box; Coverage is the opaque share of that box, 0..1. Coverage
+	// is nil when rendering did not measure the asset (no kit sent, no code, or
+	// code that fails), and then OwnBackground is false.
+	OwnBackground bool     `json:"own_background"`
+	Coverage      *float64 `json:"coverage"`
 }
 
 // hasCode reports whether rendering holds code for the asset.

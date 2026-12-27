@@ -25,7 +25,7 @@ func TestProductionCheckSendsAssetsAndReadsResults(t *testing.T) {
 	}))
 	defer srv.Close()
 	got, err := NewClient(srv.URL, time.Second).ProductionCheck(context.Background(), "p1",
-		[]domain.ProductionCheckRequest{{AssetID: "AST-A-001", Parts: []string{"body"}, States: []string{"idle"}}})
+		[]domain.ProductionCheckRequest{{AssetID: "AST-A-001", Parts: []string{"body"}, States: []string{"idle"}}}, nil)
 	if err != nil || len(got) != 1 || !got[0].Found || got[0].Version != 2 || got[0].PartsMissing[0] != "body" {
 		t.Fatalf("results: %+v, %v", got, err)
 	}
@@ -45,7 +45,7 @@ func TestProductionCheckSendsDeclaredCellsAndReadsMissingOnes(t *testing.T) {
 	defer srv.Close()
 	got, err := NewClient(srv.URL, time.Second).ProductionCheck(context.Background(), "p1",
 		[]domain.ProductionCheckRequest{{AssetID: "AST-A-001", Parts: []string{}, States: []string{"idle", "on"},
-			Pairs: []domain.ViewStatePair{{View: "front", State: "idle"}, {View: "side", State: "on"}}}})
+			Pairs: []domain.ViewStatePair{{View: "front", State: "idle"}, {View: "side", State: "on"}}}}, nil)
 	if err != nil || len(got) != 1 || len(got[0].PairsMissing) != 1 || got[0].PairsMissing[0] != (domain.ViewStatePair{View: "side", State: "on"}) {
 		t.Fatalf("results: %+v, %v", got, err)
 	}
@@ -101,5 +101,21 @@ func TestAssetCodeReadsCodeAndVersion(t *testing.T) {
 	var re *application.RenderingError
 	if _, err := c.AssetCode(context.Background(), "p1", "AST-X"); !errors.As(err, &re) || re.Status != 404 {
 		t.Fatalf("unknown asset: want 404 RenderingError, got %v", err)
+	}
+}
+
+func TestProductionCheckSendsKitAndReadsOwnBackground(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if string(raw) != `{"assets":[{"asset_id":"AST-A-001","parts":[],"states":[]}],"kit":{"ink":"#101010"}}` {
+			t.Errorf("request: %s", raw)
+		}
+		_, _ = w.Write([]byte(`{"assets":[{"asset_id":"AST-A-001","found":true,"version":1,"own_background":true,"coverage":0.93},{"asset_id":"AST-B-001","found":true,"version":1,"own_background":false,"coverage":null}]}`))
+	}))
+	defer srv.Close()
+	got, err := NewClient(srv.URL, time.Second).ProductionCheck(context.Background(), "p1",
+		[]domain.ProductionCheckRequest{{AssetID: "AST-A-001", Parts: []string{}, States: []string{}}}, json.RawMessage(`{"ink":"#101010"}`))
+	if err != nil || len(got) != 2 || !got[0].OwnBackground || got[0].Coverage == nil || *got[0].Coverage != 0.93 || got[1].Coverage != nil {
+		t.Fatalf("results: %+v, %v", got, err)
 	}
 }

@@ -10,19 +10,30 @@ import pytest
 from application.shot_timeline import ShotTimelineCheck
 from domain.shot_timeline import (
     CODE_ASSET_FILE_MISSING,
+    CODE_ATTACH_PART_MISSING,
     CODE_BUILD_FAILED,
     CODE_PARAMS_INVALID,
+    CODE_PLACEMENT_OVERLAP,
     InvalidShotRequestError,
     ShotBuilderUnavailableError,
 )
 from tests.shot_timeline_fakes import (
+    ATTACH_PART_MISSING_ERROR,
+    COMPARISON_OVERLAP_ERROR,
+    HOLE_LEFT,
+    HOLE_RIGHT,
     PNG,
     PROJECT,
+    TWO_CLOCKS,
     FakeBuilder,
     FakeFiles,
     FakeRecords,
+    attached_body,
     body,
     codes,
+    comparison_body,
+    comparison_codes,
+    comparison_records,
     drawn_records,
     records,
     storyboard_asset,
@@ -76,6 +87,32 @@ async def test_a_scene_the_builder_cannot_build_is_one_build_failed_issue_with_i
     result = await check.check(PROJECT, body())
     assert [(e.code, e.text) for e in result.errors] == [
         (CODE_BUILD_FAILED, "<Part name=\"head\"> of AST-ROBOT-001 was not drawn")]
+    assert result.png_base64 == ""
+
+
+async def test_an_extra_placement_covered_by_the_frame_assets_is_a_placement_overlap_issue():
+    builder = FakeBuilder(fail=COMPARISON_OVERLAP_ERROR)
+    check, _ = make(builder, comparison_codes(), comparison_records())
+    result = await check.check(PROJECT, comparison_body())
+    [call] = builder.calls
+    assert [(p["position"], p["source"]) for p in call["scene"]["placements"]] == [
+        ("split_left", "storyboard"), ("split_right", "storyboard"), ("upper_center", "timeline")]
+    assert [(e.code, e.asset_id, e.other_asset_id, e.share) for e in result.errors] == [
+        (CODE_PLACEMENT_OVERLAP, TWO_CLOCKS, f"{HOLE_LEFT}+{HOLE_RIGHT}", 0.31)]
+    assert result.errors[0].text.startswith(f"extra_placements: {TWO_CLOCKS} đặt thêm bị các hình")
+    assert result.png_base64 == ""
+
+
+async def test_an_attached_placement_reaches_the_builder_and_a_part_it_cannot_find_is_attach_part_missing():
+    builder = FakeBuilder(fail=ATTACH_PART_MISSING_ERROR)
+    check, _ = make(builder)
+    result = await check.check(PROJECT, attached_body())
+    [call] = builder.calls
+    lamp = call["scene"]["placements"][-1]
+    assert lamp["attach"] == {"asset_id": "AST-ROBOT-001", "part": "head", "side": "on", "ratio": 0.2}
+    assert "position" not in lamp
+    assert [(e.code, e.asset_id, e.part) for e in result.errors] == [
+        (CODE_ATTACH_PART_MISSING, "AST-ROBOT-001", "head")]
     assert result.png_base64 == ""
 
 

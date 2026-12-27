@@ -142,3 +142,82 @@ class FakeBuilder:
         if self.fail:
             raise ShotBuildFailedError(self.fail)
         return PNG
+
+
+# Cảnh so sánh: hai hố đen lớn ở split_left/split_right do khung đặt, một bảng hai đồng hồ rộng timeline đặt
+# thêm ở upper_center, nằm đè lên cả hai.
+HOLE_LEFT = "AST-STELLARMASSBLACKHOLE-001"
+HOLE_RIGHT = "AST-SUPERMASSIVEBLACKHOLE-001"
+TWO_CLOCKS = "AST-TWOCLOCKRECONCILIATION-001"
+#: Lỗi bộ dựng trả cho cảnh này như đo ở SH-023: không cặp nào quá 1/4 nhưng hai hố đen cùng che 31% bảng
+#: đồng hồ; thông báo của Error mà `ShotScene` ném, trong câu bọc của trình duyệt.
+COMPARISON_OVERLAP_ERROR = (
+    f"Error: placement_overlap: {TWO_CLOCKS} overlaps {HOLE_LEFT}+{HOLE_RIGHT} (0.31)\n"
+    "    at ShotScene (bundle.js:1:2)")
+#: Lỗi bộ dựng khi bảng đồng hồ che cả từng hố đen lẫn hợp của hai hố đen.
+COMPARISON_PAIR_AND_UNION_ERROR = (
+    f"Error: placement_overlap: {TWO_CLOCKS} overlaps {HOLE_LEFT} (0.26); "
+    f"placement_overlap: {TWO_CLOCKS} overlaps {HOLE_RIGHT} (0.26); "
+    f"placement_overlap: {TWO_CLOCKS} overlaps {HOLE_LEFT}+{HOLE_RIGHT} (0.40)")
+
+
+#: Lỗi bộ dựng khi đèn gắn vào bộ phận `head` mà robot không vẽ ra bộ phận đó, trong câu bọc của trình duyệt.
+ATTACH_PART_MISSING_ERROR = (
+    "Error: attach_part_missing: AST-ROBOT-001 has no part head\n    at ShotScene (bundle.js:1:2)")
+
+
+def attached_body(**over) -> dict:
+    """Thân hợp lệ có thêm đèn (timeline đặt) gắn lên bộ phận `head` của robot thay vì một ô của khung."""
+    value = body(**over)
+    value["frame"]["placements"].append({
+        "asset_id": "AST-LAMP-001", "role": "", "angle": "", "state": "", "source": "timeline",
+        "attach": {"asset_id": "AST-ROBOT-001", "part": "head", "side": "on", "ratio": 0.2}})
+    value["assets"].append({"asset_id": "AST-LAMP-001", "name": "Lamp", "version": 1,
+                            "file_path": f"{FOLDER}/AST-LAMP-001.tsx"})
+    return value
+
+def comparison_records() -> dict[str, ProjectAsset]:
+    """Hồ sơ của cảnh so sánh: hai hố đen, bảng hai đồng hồ, nền."""
+    rows = {
+        asset_id: ProjectAsset(project_id=PROJECT, asset_id=asset_id, name=name, kind="prop", tier=tier,
+                               views=("front",))
+        for asset_id, name, tier in ((HOLE_LEFT, "StellarHole", "hero"),
+                                     (HOLE_RIGHT, "SupermassiveHole", "hero"),
+                                     (TWO_CLOCKS, "TwoClocks", "support"))}
+    rows["AST-SPACE-001"] = records()["AST-SPACE-001"]
+    return rows
+
+
+def comparison_codes() -> dict[str, str]:
+    """Code tsx đã chốt của cảnh so sánh."""
+    files = {f"{FOLDER}/{a}.tsx": f"export function {n}(fig: any) {{ return null; }}\n"
+             for a, n in ((HOLE_LEFT, "StellarHole"), (HOLE_RIGHT, "SupermassiveHole"),
+                          (TWO_CLOCKS, "TwoClocks"))}
+    files[f"{FOLDER}/AST-SPACE-001.tsx"] = SPACE_CODE
+    return files
+
+
+def comparison_body(**over) -> dict:
+    """Thân của cảnh so sánh: khung `comparison` đặt hai hố đen, timeline đặt thêm bảng hai đồng hồ."""
+    value = body(
+        frame={
+            "background": {"asset_id": "AST-SPACE-001", "color": "#0F1B3D"},
+            "camera_view": "comparison",
+            "text_color": "#FFFFFF",
+            "placements": [
+                {"asset_id": HOLE_LEFT, "role": "subject", "position": "split_left", "angle": "front",
+                 "state": "", "source": "storyboard"},
+                {"asset_id": HOLE_RIGHT, "role": "main", "position": "split_right", "angle": "front",
+                 "state": "", "source": "storyboard"},
+                {"asset_id": TWO_CLOCKS, "role": "", "position": "upper_center", "angle": "",
+                 "state": "", "source": "timeline"}],
+            "on_screen_text": [
+                {"text": "Khối lượng sao", "min_px": 28, "target": HOLE_LEFT, "style": "callout"},
+                {"text": "Siêu nặng", "min_px": 28, "target": HOLE_RIGHT, "style": "callout"}],
+        },
+        assets=[{"asset_id": a, "name": n, "version": 1, "file_path": f"{FOLDER}/{a}.tsx"}
+                for a, n in ((HOLE_LEFT, "StellarHole"), (HOLE_RIGHT, "SupermassiveHole"),
+                             (TWO_CLOCKS, "TwoClocks"), ("AST-SPACE-001", "Space"))],
+        tracks=[])
+    value.update(copy.deepcopy(over))
+    return value

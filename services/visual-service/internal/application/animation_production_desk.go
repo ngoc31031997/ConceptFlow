@@ -405,7 +405,8 @@ const (
 
 // animationFixSteps is the step that fixes each check code fixed elsewhere.
 var animationFixSteps = map[string]int{
-	domain.ANUnsupported: AnimationFixMotion, domain.ANOverlap: AnimationFixMotion,
+	domain.ANUnsupported: AnimationFixMotion, domain.ANOverlap: AnimationFixMotion, domain.ANAttach: AnimationFixMotion,
+	domain.ANPlacementOverlap: AnimationFixMotion, domain.ANAttachPart: AnimationFixMotion,
 	domain.ANPlacement: AnimationFixStoryboard, domain.ANRenderFailed: AnimationFixAssets,
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,13 +156,15 @@ type fakeProductionRendering struct {
 	results     map[string]domain.ProductionCheckResult
 	snapshotErr error
 	snapshots   []int
+	kits        []json.RawMessage
 }
 
 func (f *fakeProductionRendering) StoryboardVersion(_ context.Context, _ string, n int) (StoryboardVersionRecord, error) {
 	raw, _ := json.Marshal(f.storyboard)
 	return StoryboardVersionRecord{Version: n, Document: raw}, nil
 }
-func (f *fakeProductionRendering) ProductionCheck(_ context.Context, _ string, req []domain.ProductionCheckRequest) ([]domain.ProductionCheckResult, error) {
+func (f *fakeProductionRendering) ProductionCheck(_ context.Context, _ string, req []domain.ProductionCheckRequest, kit json.RawMessage) ([]domain.ProductionCheckResult, error) {
+	f.kits = append(f.kits, kit)
 	out := []domain.ProductionCheckResult{}
 	for _, r := range req {
 		if res, ok := f.results[r.AssetID]; ok {
@@ -209,7 +212,7 @@ func productionDesk(decision string) (*AssetProductionDesk, *fakeProductionStore
 		"AST-A-001": {AssetID: "AST-A-001", Found: true, Version: 2, AssetStatus: domain.RenderAssetApproved, CodeStatus: "ok"},
 		"AST-B-001": {AssetID: "AST-B-001", Found: true, Version: 1, AssetStatus: domain.RenderAssetApproved, CodeStatus: "ok"},
 	}}
-	d := NewAssetProductionDesk(store, rend)
+	d := NewAssetProductionDesk(store, rend, fakeKits{})
 	d.now = func() time.Time { return time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC) }
 	return d, store, rend
 }
@@ -433,5 +436,72 @@ func TestAssetProductionOldManifestOnlyWarnsAboutMissingSpecAndLocks(t *testing.
 	}
 	if _, err := d.Lock(ctx, "p1", ""); err != nil {
 		t.Fatalf("spec warnings do not stop the lock: %v", err)
+	}
+}
+
+func TestAssetProductionOwnBackgroundWarnsAtStep11AndStillLocks(t *testing.T) {
+	ctx := context.Background()
+	d, _, rend := productionDesk(domain.AnimaticApprove)
+	cov := 0.94
+	a := rend.results["AST-A-001"]
+	a.OwnBackground, a.Coverage = true, &cov
+	rend.results["AST-A-001"] = a
+	st, err := d.Refresh(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rend.kits) == 0 || !strings.Contains(string(rend.kits[0]), `"ink":"#101010"`) {
+		t.Fatalf("the video's kit must be sent to rendering: %q", rend.kits)
+	}
+	found := 0
+	for _, c := range st.Checks {
+		if c.Code != domain.APOwnBackground {
+			continue
+		}
+		found++
+		if c.Level != domain.AssetProductionLevelWarn || c.AssetID != "AST-A-001" || !strings.Contains(c.Text, "94%") {
+			t.Errorf("own background is a warning naming the share: %+v", c)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("want one AP-OWN-BACKGROUND item, got %d: %+v", found, st.Checks)
+	}
+	if got := productionFixStep(domain.AssetCheckItems(st.Checks, "AST-A-001"), false); got != ProductionFixRedraw {
+		t.Errorf("an asset with only this warning and others is fixed at step 11, got %d", got)
+	}
+	for id, v := range map[string]int{"AST-A-001": 2, "AST-B-001": 1} {
+		if _, err := d.Complete(ctx, "p1", id, v, ""); err != nil {
+			t.Fatalf("the warning does not stop %s from being done: %v", id, err)
+		}
+	}
+	if _, err := d.Lock(ctx, "p1", ""); err != nil {
+		t.Fatalf("the warning does not stop the lock: %v", err)
+	}
+}
+
+func TestAssetProductionOwnBackgroundNotMeasuredGivesNoItem(t *testing.T) {
+	d, _, rend := productionDesk(domain.AnimaticApprove)
+	a := rend.results["AST-A-001"]
+	a.OwnBackground = true // coverage nil: rendering did not measure it
+	rend.results["AST-A-001"] = a
+	st, err := d.Refresh(context.Background(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range st.Checks {
+		if c.Code == domain.APOwnBackground {
+			t.Fatalf("an asset not measured has no item: %+v", c)
+		}
+	}
+}
+
+func TestAssetProductionWithoutKitStillChecksCode(t *testing.T) {
+	d, _, rend := productionDesk(domain.AnimaticApprove)
+	d.kits = fakeKits{err: ErrReferenceKitMissing}
+	if _, err := d.Refresh(context.Background(), "p1"); err != nil {
+		t.Fatalf("a video with no kit is still checked: %v", err)
+	}
+	if len(rend.kits) == 0 || len(rend.kits[0]) != 0 {
+		t.Fatalf("no kit is sent when the video has none: %q", rend.kits)
 	}
 }

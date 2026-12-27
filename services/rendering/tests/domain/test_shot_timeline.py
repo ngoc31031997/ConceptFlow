@@ -7,22 +7,38 @@ import pytest
 from domain.shot_timeline import (
     ACTION_TYPES,
     CODE_ASSET_FILE_MISSING,
+    CODE_ATTACH_PART_MISSING,
     CODE_COMPONENT_MISSING,
     CODE_PARAMS_INVALID,
     CODE_PART_MISSING,
+    CODE_PLACEMENT_OVERLAP,
     CODE_UNSUPPORTED,
     SIGN_CONVENTIONS,
     AssetFacts,
     InvalidShotRequestError,
+    attach_part_missing_issues,
     build_scene_spec,
+    builder_issues,
     check_shot,
     exports_component,
     param_problems,
     parse_shot_request,
     part_names,
+    placement_overlap_issues,
     still_frame,
 )
-from tests.shot_timeline_fakes import PROJECT, codes, records, storyboard_asset, track
+from tests.shot_timeline_fakes import (
+    COMPARISON_OVERLAP_ERROR,
+    COMPARISON_PAIR_AND_UNION_ERROR,
+    HOLE_LEFT,
+    HOLE_RIGHT,
+    PROJECT,
+    TWO_CLOCKS,
+    codes,
+    records,
+    storyboard_asset,
+    track,
+)
 from tests.shot_timeline_fakes import body as make_body
 
 LAMP_FILE = {"asset_id": "AST-LAMP-001", "name": "Lamp", "version": 1,
@@ -394,3 +410,131 @@ def test_a_storyboard_asset_that_does_not_export_its_component_names_the_storybo
     found = check_shot(request, facts())
     assert (CODE_COMPONENT_MISSING, "") in codes_of(found)
     assert "code ở bước Storyboard của AST-ROBOT-001" in found[0].text
+
+
+def test_the_builder_overlap_error_reads_back_as_one_issue_per_pair_and_per_union():
+    found = placement_overlap_issues(COMPARISON_PAIR_AND_UNION_ERROR + "\n" + COMPARISON_PAIR_AND_UNION_ERROR)
+    assert [issue.to_json() | {"text": ""} for issue in found] == [
+        {"code": CODE_PLACEMENT_OVERLAP, "action_id": "", "text": "", "asset_id": TWO_CLOCKS,
+         "other_asset_id": HOLE_LEFT, "share": 0.26},
+        {"code": CODE_PLACEMENT_OVERLAP, "action_id": "", "text": "", "asset_id": TWO_CLOCKS,
+         "other_asset_id": HOLE_RIGHT, "share": 0.26},
+        {"code": CODE_PLACEMENT_OVERLAP, "action_id": "", "text": "", "asset_id": TWO_CLOCKS,
+         "other_asset_id": f"{HOLE_LEFT}+{HOLE_RIGHT}", "share": 0.40}]
+    assert found[0].text == (
+        f"extra_placements: {TWO_CLOCKS} đặt thêm che 26% hình {HOLE_LEFT} ở đầu shot "
+        f"(tính theo hộp nhỏ hơn; tối đa 25%); chọn ô khác cho {TWO_CLOCKS}")
+
+
+def test_a_union_of_frame_assets_over_an_extra_placement_reads_back_with_the_joined_ids():
+    [issue] = placement_overlap_issues(COMPARISON_OVERLAP_ERROR)
+    assert (issue.asset_id, issue.share) == (TWO_CLOCKS, 0.31)
+    assert issue.other_asset_id == f"{HOLE_LEFT}+{HOLE_RIGHT}"
+    assert issue.text == (
+        f"extra_placements: {TWO_CLOCKS} đặt thêm bị các hình {HOLE_LEFT}, {HOLE_RIGHT} che 31% (tối đa 25%) "
+        "ở đầu shot; chọn ô khác hay gắn vào tài sản (attach_to)")
+
+
+def test_a_builder_error_that_is_not_an_overlap_reads_back_as_no_overlap_issue():
+    assert placement_overlap_issues('ACT-009: <Part name="lid"> of AST-ROBOT-001 was not drawn') == []
+
+
+def test_an_issue_other_than_placement_overlap_keeps_its_three_fields():
+    [issue] = _with_extra(position="lower_left")
+    assert set(issue.to_json()) == {"code", "action_id", "text"}
+
+
+# --- tài sản gắn vào bộ phận của tài sản khác -------------------------------------------------------------
+
+ON_HEAD = {"asset_id": "AST-ROBOT-001", "part": "head", "side": "on", "ratio": 0.25}
+
+
+def _attached(attach, position=""):
+    """Đèn đặt thêm gắn vào robot theo `attach`; position rỗng trừ khi truyền vào."""
+    return _with_extra(position=position, attach=attach)
+
+
+def _attached_body(attach=ON_HEAD):
+    frame = make_body()["frame"]
+    frame["placements"].append({"asset_id": "AST-LAMP-001", "role": "", "angle": "", "state": "",
+                                "source": "timeline", "attach": attach})
+    return make_body(frame=frame, assets=make_body()["assets"] + [LAMP_FILE], tracks=[])
+
+
+def test_an_attached_extra_placement_needs_no_position_and_passes():
+    assert check_shot(parse_shot_request(PROJECT, _attached_body()), facts()) == []
+    assert _attached(ON_HEAD) == []
+    assert _attached({**ON_HEAD, "part": "", "side": "right", "ratio": 0}) == []
+
+
+def test_an_attached_placement_ignores_its_position_even_on_a_taken_cell():
+    assert _attached(ON_HEAD, position="lower_left") == []
+
+
+def test_the_scene_spec_carries_attach_instead_of_position():
+    spec = build_scene_spec(parse_shot_request(PROJECT, _attached_body()), facts())
+    lamp = spec["placements"][-1]
+    assert lamp["attach"] == {"asset_id": "AST-ROBOT-001", "part": "head", "side": "on", "ratio": 0.25}
+    assert "position" not in lamp and lamp["tier"] == "support" and lamp["source"] == "timeline"
+
+
+@pytest.mark.parametrize(("attach", "expected"), [
+    ("AST-ROBOT-001", "attach phải là đối tượng JSON"),
+    ({**ON_HEAD, "angle": 0}, "khoá lạ: angle"),
+    ({"asset_id": "AST-ROBOT-001", "part": "head", "side": "on"}, "thiếu khoá: ratio"),
+    ({**ON_HEAD, "side": "behind"}, "attach.side 'behind' ngoài on, above, below, left, right"),
+    ({**ON_HEAD, "ratio": -0.1}, "attach.ratio -0.1 phải là số ≥ 0"),
+    ({**ON_HEAD, "ratio": "0.2"}, "attach.ratio '0.2' phải là số ≥ 0"),
+    ({**ON_HEAD, "ratio": True}, "attach.ratio True phải là số ≥ 0"),
+    ({**ON_HEAD, "part": "a b"}, "attach.part 'a b'"),
+    ({**ON_HEAD, "asset_id": "robot"}, "attach.asset_id 'robot' không phải mã tài sản"),
+])
+def test_an_attach_of_the_wrong_shape_is_params_invalid(attach, expected):
+    found = _attached(attach)
+    assert codes_of(found) == [(CODE_PARAMS_INVALID, "")]
+    assert found[0].text.startswith("extra_placements: AST-LAMP-001 attach_to:") and expected in found[0].text
+
+
+@pytest.mark.parametrize(("attach", "expected"), [
+    ({**ON_HEAD, "asset_id": "AST-MOON-001"}, "đích AST-MOON-001 không phải tài sản khác có trên sân khấu"),
+    ({**ON_HEAD, "asset_id": "AST-LAMP-001"}, "đích AST-LAMP-001 không phải tài sản khác có trên sân khấu"),
+])
+def test_an_attach_to_an_asset_not_on_the_stage_or_to_itself_is_params_invalid(attach, expected):
+    found = _attached(attach)
+    assert codes_of(found) == [(CODE_PARAMS_INVALID, "")] and expected in found[0].text
+
+
+def test_an_attach_to_an_attached_asset_is_params_invalid_because_attachments_do_not_chain():
+    body = _attached_body()
+    body["frame"]["placements"][1].update(source="timeline", role="", position="")
+    body["frame"]["placements"][1]["attach"] = dict(ON_HEAD)
+    body["frame"]["placements"][-1]["attach"] = {**ON_HEAD, "asset_id": "AST-STAR-001"}
+    found = check_shot(parse_shot_request(PROJECT, body), facts())
+    assert [i.text for i in found if "nối chuỗi" in i.text] == [
+        "extra_placements: AST-LAMP-001 attach_to: đích AST-STAR-001 cũng đang gắn vào tài sản khác; "
+        "không gắn nối chuỗi"]
+
+
+def test_a_storyboard_placement_may_not_be_attached():
+    body = make_body()
+    body["frame"]["placements"][1]["attach"] = dict(ON_HEAD)
+    found = check_shot(parse_shot_request(PROJECT, body), facts())
+    assert codes_of(found) == [(CODE_PARAMS_INVALID, "")]
+    assert "chỉ tài sản đặt thêm" in found[0].text
+
+
+def test_the_builder_attach_part_missing_error_reads_back_as_one_issue_with_asset_and_part():
+    message = ("Error: attach_part_missing: AST-ROBOT-001 has no part head\n"
+               "    at ShotScene (bundle.js:1:2)\nattach_part_missing: AST-ROBOT-001 has no part head")
+    [issue] = attach_part_missing_issues(message)
+    assert issue.code == CODE_ATTACH_PART_MISSING == "attach_part_missing"
+    value = issue.to_json()
+    assert value["asset_id"] == "AST-ROBOT-001" and value["part"] == "head" and value["action_id"] == ""
+    assert set(value) == {"code", "action_id", "text", "asset_id", "part"}
+    assert "“head” của AST-ROBOT-001" in value["text"]
+
+
+def test_builder_issues_read_both_overlaps_and_missing_attach_parts():
+    found = builder_issues(COMPARISON_OVERLAP_ERROR + "; attach_part_missing: AST-ROBOT-001 has no part arm")
+    assert [i.code for i in found] == [CODE_PLACEMENT_OVERLAP, CODE_ATTACH_PART_MISSING]
+    assert builder_issues('ACT-009: <Part name="lid"> of AST-ROBOT-001 was not drawn') == []

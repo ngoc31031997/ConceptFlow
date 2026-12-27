@@ -5507,10 +5507,24 @@ export interface MotionAction {
   params: Record<string, unknown>;
 }
 
-/** An asset the frame does not place, put in the shot at a frame position. */
+/** Where an attached asset sits on its host: on it, above, below, left or right of it. */
+export type PlacementSide = "on" | "above" | "below" | "left" | "right";
+
+/** The asset (and its Part; "" for the whole asset) an extra placement is attached to. */
+export interface PlacementAttach {
+  asset_id: string;
+  part: string;
+  side: PlacementSide;
+}
+
+/**
+ * An asset the frame does not place, put in the shot either at a frame position or attached to
+ * another asset; exactly one of `position` and `attach_to` is set.
+ */
 export interface MotionExtraPlacement {
   asset_id: string;
-  position: string;
+  position?: string;
+  attach_to?: PlacementAttach | null;
   /** An angle of the asset; "" for its main one. */
   angle: string;
   /** A `state_id` of the asset; "" for its first. */
@@ -5649,11 +5663,17 @@ export interface MotionRenderError {
   code: string;
   action_id: string;
   text: string;
+  /** The asset, the other asset of an overlap, the share of the frame they cover and the Part, when the check names them. */
+  asset_id?: string;
+  other_asset_id?: string;
+  share?: number;
+  part?: string;
 }
 
-/** The last frame of one previewed shot as a base64 PNG, or what kept it from being drawn; never both. */
+/** The first and last frame of one previewed shot as base64 PNGs, or what kept them from being drawn; never both. */
 export interface MotionShotStill {
   shot_id: string;
+  first_png_base64?: string;
   still_png_base64?: string;
   render_errors?: MotionRenderError[];
 }
@@ -6371,7 +6391,8 @@ export interface AnimationCheck {
 /** An asset the timeline puts in the shot beside those the storyboard frame places. */
 export interface AnimationExtraPlacement {
   asset_id: string;
-  position: string;
+  position?: string;
+  attach_to?: PlacementAttach | null;
   angle: string;
   state: string;
 }
@@ -6482,8 +6503,9 @@ export interface AnimationShotPreview {
   creator_kept: string[] | null;
   /** Fields kept from step 13 (`ACT-x.params`, `extra_placements`) instead of the new AI reply. */
   motion_kept?: string[] | null;
+  first_png_base64?: string;
   still_png_base64?: string;
-  render_errors?: { code: string; action_id: string; text: string }[];
+  render_errors?: MotionRenderError[];
   revision: number;
 }
 

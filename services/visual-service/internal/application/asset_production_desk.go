@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -112,8 +113,10 @@ type AssetCode struct {
 type AssetProductionRenderingPort interface {
 	// StoryboardVersion returns one locked storyboard, or domain.ErrNoVersion.
 	StoryboardVersion(ctx context.Context, projectID string, version int) (StoryboardVersionRecord, error)
-	// ProductionCheck checks each asset's stored code; it writes nothing.
-	ProductionCheck(ctx context.Context, projectID string, assets []domain.ProductionCheckRequest) ([]domain.ProductionCheckResult, error)
+	// ProductionCheck checks each asset's stored code; it writes nothing. With a
+	// kit, rendering also renders each asset to measure whether it paints its own
+	// background; without one it checks the code only.
+	ProductionCheck(ctx context.Context, projectID string, assets []domain.ProductionCheckRequest, kit json.RawMessage) ([]domain.ProductionCheckResult, error)
 	// SnapshotAssets copies each asset's code and preview into the files of
 	// locked version n; an asset not at its version is an *AssetChangedError.
 	SnapshotAssets(ctx context.Context, projectID string, version int, assets []AssetSnapshotItem) ([]AssetSnapshotFile, error)
@@ -131,12 +134,13 @@ type AssetProductionRenderingPort interface {
 type AssetProductionDesk struct {
 	store     AssetProductionStorePort
 	rendering AssetProductionRenderingPort
+	kits      ProjectKitPort
 	now       func() time.Time
 }
 
 // NewAssetProductionDesk wires the desk.
-func NewAssetProductionDesk(store AssetProductionStorePort, rendering AssetProductionRenderingPort) *AssetProductionDesk {
-	return &AssetProductionDesk{store: store, rendering: rendering, now: time.Now}
+func NewAssetProductionDesk(store AssetProductionStorePort, rendering AssetProductionRenderingPort, kits ProjectKitPort) *AssetProductionDesk {
+	return &AssetProductionDesk{store: store, rendering: rendering, kits: kits, now: time.Now}
 }
 
 // --- inputs ----------------------------------------------------------------------
@@ -297,7 +301,11 @@ func (d *AssetProductionDesk) build(ctx context.Context, rec AssetProductionReco
 	if err != nil {
 		return nil, err
 	}
-	answers, err := d.rendering.ProductionCheck(ctx, rec.ProjectID, domain.ProductionCheckRequests(src))
+	kit, err := d.kit(ctx, rec.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := d.rendering.ProductionCheck(ctx, rec.ProjectID, domain.ProductionCheckRequests(src), kit)
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +316,20 @@ func (d *AssetProductionDesk) build(ctx context.Context, rec AssetProductionReco
 	doc, checks := domain.BuildAssetProduction(domain.AssetProductionBuild{ProjectID: rec.ProjectID, Version: rec.Version,
 		Sources: src, Pinned: rec.InputRefs, Latest: l.versions, Results: results, Completions: rec.Draft.Completions()})
 	return &productionBuild{doc: doc, checks: checks, results: results, sources: src}, nil
+}
+
+// kit reads the drawing kit of the style the video picked, which rendering
+// needs to render each asset. A video with no style or kit gets nil: the code
+// is still checked, only the own-background measure is skipped.
+func (d *AssetProductionDesk) kit(ctx context.Context, projectID string) (json.RawMessage, error) {
+	res, err := d.kits.KitOfProject(ctx, projectID)
+	if errors.Is(err, ErrNoReferencePicked) || errors.Is(err, ErrReferenceKitMissing) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(res.Kit)
 }
 
 // --- the screen -----------------------------------------------------------------------

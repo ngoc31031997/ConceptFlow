@@ -37,7 +37,7 @@ class CountingPreviewer:
     def materials(self):
         return [{"name": n} for n in self.names]
 
-    def preview(self, kit, name, code, props, gif, kind, views=(), states=(), cells=(), materials=None):
+    def preview(self, kit, name, code, props, gif, kind, views=(), states=(), cells=(), materials=None, background=""):
         self.calls += 1
         self.passed_materials = materials
         ok, calls = self.ok, self.calls

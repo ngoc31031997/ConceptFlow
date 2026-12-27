@@ -213,7 +213,9 @@ func (d *AnimationProductionDesk) RenderShots(ctx context.Context, projectID str
 
 // previewStill has rendering's shot builder check the shot with timeline tl
 // and draw its last frame into the preview: the still when it builds, else
-// what the builder cannot build in render_errors and no still. A builder that
+// what the builder cannot build in render_errors and no still; the staging
+// issues among them (placement_overlap, attach_part_missing) also join the
+// preview's checks as step 16 errors fixed at step 13. A builder that
 // reports nothing wrong yet gives no image is domain.ErrShotStillFailed: the
 // preview never carries an empty image.
 func (d *AnimationProductionDesk) previewStill(ctx context.Context, st *AnimationProductionState, pv *ShotTimelinePreview) error {
@@ -227,6 +229,7 @@ func (d *AnimationProductionDesk) previewStill(ctx context.Context, st *Animatio
 	}
 	if len(res.Errors) > 0 {
 		pv.RenderErrors = res.Errors
+		pv.Checks = append(pv.Checks, domain.AnimationStagingBuildChecks(pv.ShotID, res.Errors, pv.Timeline.ExtraPlacements)...)
 		return nil
 	}
 	if strings.TrimSpace(res.PNGBase64) == "" {

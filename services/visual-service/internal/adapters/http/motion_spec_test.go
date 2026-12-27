@@ -214,7 +214,7 @@ func TestMotionShotEditPassesParamsAndExtraPlacements(t *testing.T) {
 func TestMotionGenerateAnswers502WhenRenderingDrawsNoStill(t *testing.T) {
 	err := fmt.Errorf("%w của SH-001: %v", application.ErrMotionStillFailed, application.ErrTimelineCheckFailed)
 	rec := motionCall(t, &fakeMotion{err: err}, "POST", "/v1/projects/p1/motion-spec/beats/b1/generate", `{"note":""}`)
-	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "rendering không dựng được ảnh khung cuối của SH-001") {
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "rendering không dựng được ảnh khung đầu hoặc khung cuối của SH-001") {
 		t.Fatalf("no still is a clear 502: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = motionCall(t, &fakeMotion{err: err}, "POST", "/v1/projects/p1/motion-spec/shots/SH-001/fix", `{"note":""}`)
